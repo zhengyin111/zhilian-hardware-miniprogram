@@ -1,0 +1,22 @@
+<view class="pick">
+  <view class="search-bar">
+    <input class="search-input" value="{{keyword}}" bindinput="onSearch" placeholder="搜索型号 / 类别 / 参数" placeholder-class="ph" />
+  </view>
+  <scroll-view scroll-y class="pick-list">
+    <block wx:for="{{groups}}" wx:key="cid" wx:for-item="g">
+      <view class="g-title">{{g.name}}</view>
+      <view wx:for="{{g.products}}" wx:for-item="p" wx:key="id" class="g-item" data-id="{{p.id}}" bindtap="pick">
+        <view class="g-thumb">
+          <image wx:if="{{p.images && p.images[0]}}" src="{{p.images[0]}}" mode="aspectFill" class="g-img" />
+          <view wx:else class="g-ph">{{p.model}}</view>
+        </view>
+        <view class="g-body">
+          <text class="g-name">{{p.model}}</text>
+          <text class="g-meta">{{p.brand || ''}} · {{p.ownerTier}} ¥{{p.ownerPrice}}</text>
+        </view>
+        <text class="g-add">添加</text>
+      </view>
+    </block>
+    <view wx:if="{{groups.length === 0}}" class="empty">没有匹配的商品</view>
+  </scroll-view>
+</view>

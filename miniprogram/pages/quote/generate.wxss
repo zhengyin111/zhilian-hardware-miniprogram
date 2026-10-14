@@ -1,0 +1,34 @@
+.gen { height: 100vh; display: flex; flex-direction: column; }
+/* 项目名称卡：input 原生组件用 height 定高（上下 padding 会裁字） */
+.note-card {
+  flex-shrink: 0;
+  display: flex; align-items: center; gap: 16rpx;
+  margin: 24rpx 24rpx 0; padding: 16rpx 20rpx;
+  background: #fff; border-radius: 16rpx;
+  border: 2rpx dashed #C7CBD4;
+}
+.nc-label { font-size: 26rpx; font-weight: 600; color: #18191C; flex-shrink: 0; }
+.nc-input { flex: 1; min-width: 0; height: 64rpx; font-size: 26rpx; color: #18191C; }
+/* 列表用 scroll-view 内部滚动：flex:1 + min-height:0 锁定高度，避免被内容撑高变成整页滚动 */
+.list {
+  flex: 1;
+  min-height: 0;
+  padding: 24rpx;
+  box-sizing: border-box;
+}
+.q-item { margin-bottom: 16rpx; display: flex; flex-direction: column; gap: 12rpx; }
+.qi-name { font-size: 28rpx; font-weight: 600; color: #18191C; }
+.qi-unit { font-size: 22rpx; color: #8A8A93; font-weight: 400; }
+.qi-grid { display: grid; grid-template-columns: 1fr auto; row-gap: 8rpx; font-size: 24rpx; }
+.qi-l { color: #8A8A93; }
+.qi-v { color: #4B5563; text-align: right; }
+.empty { text-align: center; color: #8A8A93; font-size: 26rpx; padding: 80rpx 0; }
+/* 底部栏固定在底部：flex-shrink:0 保证不被列表挤压、不随列表滚动 */
+.total-bar {
+  flex-shrink: 0;
+  display: flex; align-items: center; gap: 16rpx;
+  padding: 16rpx 24rpx; background: #fff; border-top: 2rpx solid #F0F2F5;
+}
+.totals { flex: 1; display: flex; flex-direction: column; font-size: 22rpx; color: #8A8A93; }
+.qt { font-size: 30rpx; font-weight: 700; color: #EF4444; }
+.g-btn { width: 280rpx; }

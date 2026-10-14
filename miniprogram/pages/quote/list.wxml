@@ -1,0 +1,36 @@
+<view class="page">
+  <view wx:if="{{isAdmin}}" class="all-switch" bindtap="toggleAll">
+    <text>{{showAll ? '当前：全部客户的报价单' : '当前：我的报价单'}}</text>
+    <text class="switch-btn">切换</text>
+  </view>
+
+  <!-- 搜索：项目名称 / 型号 -->
+  <view class="search card">
+    <text class="s-icon">🔍</text>
+    <input class="s-input" value="{{keyword}}" bindinput="onKeyword"
+           placeholder="搜索项目名称或型号" confirm-type="search" />
+    <text wx:if="{{keyword}}" class="s-clear" bindtap="clearKeyword">×</text>
+  </view>
+
+  <!-- 刷新不显示大块加载卡：已有列表保持原样静默更新，空态只在加载完且无数据时出现 -->
+  <view wx:if="{{!loading && !list.length}}" class="empty">
+    <view>{{emptyText}}</view>
+    <view wx:if="{{!searching}}" class="empty-sub">购物车里选好商品后点「存为报价单」</view>
+    <button wx:if="{{!searching}}" class="go-cart" bindtap="goCart">去购物车</button>
+  </view>
+
+  <view wx:for="{{list}}" wx:key="_id" class="q card" bindtap="goDetail" data-id="{{item._id}}">
+    <view class="q-head">
+      <text class="q-note">{{item.note}}</text>
+      <text class="q-status {{item.status === 'ordered' ? 'st-done' : 'st-draft'}}">{{item.status === 'ordered' ? '已转订单' : '待提交'}}</text>
+    </view>
+    <view class="q-summary">{{item.summaryText}}</view>
+    <view wx:if="{{item.ownerText}}" class="q-owner">归属：{{item.ownerText}}</view>
+    <view class="q-meta">{{item.count}} 件 · ¥{{item.total}} · {{item.timeText}}</view>
+    <view wx:if="{{item.orderNo}}" class="q-order">订单号：{{item.orderNo}}</view>
+    <view class="q-ops" wx:if="{{item.status !== 'ordered'}}">
+      <button class="mini mini-del" catchtap="remove" data-id="{{item._id}}">删除</button>
+      <button class="mini mini-main" loading="{{submittingId === item._id}}" catchtap="submitOrder" data-id="{{item._id}}">提交订单</button>
+    </view>
+  </view>
+</view>

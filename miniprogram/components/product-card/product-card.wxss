@@ -1,0 +1,148 @@
+.pc-card {
+  display: flex;
+  flex-direction: column;
+  background: #fff;
+  border-radius: 16rpx;
+  padding: 16rpx;
+  gap: 12rpx;
+}
+/* 上排：图片（左） + 型号 / 简介 / 参数（右） */
+.pc-top {
+  display: flex;
+  align-items: flex-start;
+  gap: 16rpx;
+}
+.pc-thumb {
+  width: 160rpx; height: 160rpx;
+  border-radius: 12rpx;
+  background: #F0F2F5;
+  overflow: hidden;
+  flex-shrink: 0;
+  display: flex; align-items: center; justify-content: center;
+}
+.pc-img { width: 100%; height: 100%; }
+.pc-placeholder {
+  font-size: 22rpx; color: #8A8A93; text-align: center; padding: 8rpx;
+}
+/* 价格区：整卡下方；两行；固定最小高度，加减切换不撑高卡片 */
+.pc-bottom {
+  margin-top: 2rpx;
+  min-height: 84rpx;
+  display: flex;
+  flex-direction: column;
+  gap: 8rpx;
+}
+/* 右列：型号 + 参数，不再显示价格。
+   min-height 与缩略图同高（160rpx）：参数短的时候卡片也不会忽高忽低，
+   同时给「参数」留出可铺开的高度，右侧空白不至于空着。 */
+.pc-info {
+  flex: 1; min-width: 0;
+  min-height: 160rpx;
+  display: flex; flex-direction: column;
+  overflow: hidden;
+}
+/* 型号行：型号占主位，库存标记紧随其后（型号过长时先被压缩，库存永远可见） */
+.pc-name-row {
+  display: flex;
+  align-items: center;
+  gap: 10rpx;
+  min-width: 0;
+}
+/* 型号：最多 2 行。长型号（带后缀/规格串）以前被截成一行省略号，
+   右侧明明还有空间；两行足够放下绝大多数型号，且不会把卡片撑得太高。 */
+.pc-name {
+  font-size: 28rpx; font-weight: 600; color: #18191C; line-height: 1.3;
+  flex: 1; min-width: 0;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+  overflow: hidden; word-break: break-all;
+}
+/* 库存标记：紧跟在型号右侧，一眼可扫。
+   配色与价格区语义一致——绿=充足、橙=偏低、红=缺货/已加购超量、灰=未取到。
+   「未取到」必须与「缺货」在视觉上区分：查不到不等于没货。 */
+.pc-stock {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 3rpx;
+  padding: 1rpx 8rpx;
+  border-radius: 6rpx;
+  font-size: 18rpx;
+  line-height: 1.6;
+  background: #F0F2F5;
+  color: #6B7280;
+}
+.pc-stock-label { font-size: 18rpx; opacity: 0.75; }
+.pc-stock-num { font-size: 21rpx; font-weight: 700; }
+.pc-stock-ok { background: #ECFDF5; color: #047857; }
+.pc-stock-low { background: #FFF7ED; color: #C2410C; }
+.pc-stock-out { background: #FEF2F2; color: #DC2626; }
+.pc-stock-unknown { background: #F3F4F6; color: #9CA3AF; }
+/* 需求4：未映射（无法拉库存）→ 红；库存为 0 → 黄 */
+.pc-stock-unmapped { background: #FEF2F2; color: #DC2626; }
+.pc-stock-zero { background: #FEFCE8; color: #CA8A04; }
+/* 参数：一句话摘要，最多铺 4 行（原来 nowrap 只露一行，右边大片空白白扔了）。
+   短参数自然只占 1~2 行；flex:1 让它吃掉右列剩余高度，卡片高度仍由缩略图托底。 */
+.pc-summary {
+  font-size: 22rpx; color: #8A8A93; margin-top: 6rpx; line-height: 1.35;
+  flex: 1; min-height: 0;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4;
+  overflow: hidden; word-break: break-all;
+}
+.pc-params { font-size: 20rpx; color: #9CA3AF; margin-top: 6rpx; flex: 1; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; line-height: 1.45; }
+/* 价格区：两行；行一=成本价+零售价，行二=经销商价+加减 */
+/* gap 由 10rpx 调大到 24rpx：成本价与零售价之间拉开距离，两档价不再挤在一起 */
+.pc-line { display: flex; align-items: center; flex-wrap: wrap; gap: 24rpx; min-width: 0; }
+.pc-line2 { justify-content: space-between; }
+.pc-price { display: inline-flex; align-items: baseline; gap: 6rpx; }
+.price-tag {
+  font-size: 20rpx; line-height: 1.5;
+  padding: 0 8rpx; border-radius: 6rpx;
+  background: var(--color-retail-bg); color: var(--color-retail);
+}
+.pc-price-num { font-size: 22rpx; font-weight: 700; color: var(--color-retail); }
+/* 零售价：绿（默认档） */
+.pc-retail .price-tag { background: var(--color-retail-bg); color: var(--color-retail); }
+.pc-retail .pc-price-num { color: var(--color-retail); }
+/* 成本价：黄 */
+.pc-b2b .price-tag { background: var(--color-cost-bg); color: var(--color-cost); }
+.pc-b2b .pc-price-num { color: var(--color-cost); }
+/* 经销商价：红 */
+.pc-dealer .price-tag { background: var(--color-dealer-bg); color: var(--color-dealer); }
+.pc-dealer .pc-price-num { color: var(--color-dealer); }
+/* 默认下单价（可见最低价）加粗 + 角标 */
+.pc-price.pc-active .pc-price-num { font-weight: 800; }
+.pc-default { font-size: 18rpx; color: #fff; background: var(--color-primary); padding: 1rpx 8rpx; border-radius: 6rpx; margin-left: 6rpx; align-self: center; }
+
+/* 列表加减步进器：始终贴右。
+   第二行是 space-between，若当前角色看不到经销商价、行内只剩步进器一个元素，
+   space-between 会让它跑到左边 —— margin-left:auto 保证任何情况下都靠右。
+   padding 给 +号 一圈缓冲：手指瞄偏一点也落在操作区（catchtap 兜住），不会窜到详情。 */
+.pc-action {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-shrink: 0;
+  margin-left: auto;
+  padding: 8rpx 0;
+}
+.pc-add {
+  width: 56rpx; height: 56rpx; border-radius: 50%;
+  background: var(--color-primary); color: #fff;
+  font-size: 36rpx; font-weight: 600;
+  display: flex; align-items: center; justify-content: center;
+}
+.pc-stepper { display: flex; align-items: center; gap: 10rpx; }
+.pc-step {
+  width: 48rpx; height: 48rpx; border-radius: 50%;
+  background: #F0F2F5; color: var(--color-text);
+  font-size: 32rpx;
+  display: flex; align-items: center; justify-content: center;
+}
+/* 中间数字可直接点击编辑数量 */
+.pc-qty-input {
+  width: 60rpx; height: 40rpx; line-height: 40rpx;
+  font-size: 24rpx; color: var(--color-text);
+  text-align: center;
+  background: #F7F8FA; border-radius: 8rpx;
+  padding: 0;
+}

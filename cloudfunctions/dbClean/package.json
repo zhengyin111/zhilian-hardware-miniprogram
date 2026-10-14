@@ -1,0 +1,9 @@
+{
+  "name": "dbClean",
+  "version": "1.0.0",
+  "description": "清理类别错乱的脏数据（diagnose / clean）",
+  "main": "index.js",
+  "dependencies": {
+    "wx-server-sdk": "~2.6.3"
+  }
+}

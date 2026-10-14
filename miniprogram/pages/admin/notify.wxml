@@ -1,0 +1,68 @@
+<view class="notify-admin">
+  <view wx:if="{{!isAdmin}}" class="noauth card">无权限：仅管理员可访问通知设置。</view>
+
+  <block wx:else>
+    <view class="hint">客户下单后自动通知管理员。建议两条通道都配：企微「消息推送」稳定实时，微信订阅消息做兜底。</view>
+
+    <!-- ① 企业微信群机器人 -->
+    <view class="card sec">
+      <text class="sec-title">① 企业微信「消息推送」（原「群机器人」）</text>
+
+      <view class="guide">
+        <text class="guide-line">1. 电脑端企业微信 → 进一个内部群 → 右上角「…」</text>
+        <text class="guide-line">2. 点「消息推送」（旧版本里叫「群机器人」）→ 添加 → 新创建一个机器人</text>
+        <text class="guide-line">3. 起名保存后会弹出 Webhook 地址，复制 → 粘贴到下面 → 保存</text>
+      </view>
+
+      <view class="warn">
+        <text class="warn-title">找不到入口 / 拿不到地址？</text>
+        <text class="guide-line">· 别在管理后台找：后台的「智能机器人」是群里 @ 它问答的 AI，没有 Webhook，不是这个</text>
+        <text class="guide-line">· 群里已有别人的机器人但拿不到地址：Webhook 仅创建人可见 → 自己「新创建一个」即可，数量无上限</text>
+        <text class="guide-line">· 群里完全没有「消息推送」：外部群不支持（群内有微信/外公司的人）；群开了「仅群主管理」则只有群主能加</text>
+        <text class="guide-line">· 管理员在「管理后台 → 应用管理 → 消息推送」可限定哪些成员能创建</text>
+      </view>
+      <view class="saved-row">
+        <view class="saved-dot {{wecomSaved ? 'on' : ''}}"></view>
+        <text class="saved-text {{wecomSaved ? 'ok' : ''}}">{{wecomSaved ? '已保存（尾号 …' + webhookTail + '）' : '尚未保存，下单不会推送'}}</text>
+      </view>
+      <textarea class="cfg-input ta" value="{{wecomWebhook}}" bindinput="onWebhook" placeholder="https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=..." show-confirm-bar="{{false}}" />
+      <button class="btn-primary" bindtap="saveWecom" loading="{{saving}}">{{wecomWebhook ? '更新并启用' : '保存并启用'}}</button>
+      <text class="sec-note">留空并保存即关闭该通道。消息走云函数直推，不需要任何用户授权。</text>
+    </view>
+
+    <!-- ② 微信订阅消息 -->
+    <view class="card sec">
+      <text class="sec-title">② 微信订阅消息（一次性）</text>
+      <text class="sec-guide">公众平台 → 订阅消息 → 我的模板 → 添加模板（选「订单提交成功通知」这类）→ 复制模板 ID。</text>
+      <view class="saved-row">
+        <view class="saved-dot {{tmplSaved ? 'on' : ''}}"></view>
+        <text class="saved-text {{tmplSaved ? 'ok' : ''}}">{{tmplSaved ? '模板 ID 已保存' : '尚未保存模板 ID'}}</text>
+      </view>
+      <input class="cfg-input" value="{{tmplId}}" bindinput="onTmpl" placeholder="模板 ID，如 xxxx-xxxxxxxxxxxx" />
+      <button class="btn-ghost" bindtap="saveTmpl" loading="{{saving}}">保存模板 ID</button>
+
+      <view class="quota-row">
+        <text class="quota">当前可下发额度：{{myQuota}} 条</text>
+        <button class="btn-primary sub-btn" bindtap="openSubscribe">开启微信提醒（+1 条）</button>
+      </view>
+      <text class="sec-note">一次性订阅：每点一次「开启」只能收到 1 条通知，用完需再点。商业类目无法申请长期订阅，这是微信平台限制，不是配置问题。</text>
+
+      <view class="state-row">
+        <text class="state-label">点击通知跳转到</text>
+        <view class="state-chips">
+          <view class="state-chip {{miniprogramState === 'trial' ? 'on' : ''}}" data-value="trial" bindtap="setState">体验版</view>
+          <view class="state-chip {{miniprogramState === 'formal' ? 'on' : ''}}" data-value="formal" bindtap="setState">正式版</view>
+        </view>
+      </view>
+      <text class="sec-note">小程序正式发布后请切到「正式版」，否则点通知会跳到体验版。</text>
+    </view>
+
+    <!-- ③ 测试 -->
+    <view class="card sec">
+      <text class="sec-title">③ 验证是否真的能收到</text>
+      <button class="btn-primary" bindtap="testPush" loading="{{testing}}">发送测试推送</button>
+      <view wx:if="{{testResult}}" class="test-result">{{testResult}}</view>
+      <text class="sec-note">测试会按当前配置各发一条。企微群里应立即出现；微信通知在「服务通知」里看。</text>
+    </view>
+  </block>
+</view>

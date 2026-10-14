@@ -1,0 +1,106 @@
+<view class="erp">
+  <view wx:if="{{!isAdmin}}" class="noauth card">
+    <text>仅管理员可用。</text>
+  </view>
+
+  <block wx:if="{{isAdmin}}">
+    <!-- 商品映射（逐型号对上管家婆商品编号）已合并到「商品管理 → 编辑商品 → ERP 映射」，
+         客户映射已合并到「客户与授权管理」页。本页只保留 ERP 直连设置与诊断。 -->
+    <view class="card tip">
+      <text>这里配置 ERP 账号与开关。开单本身在「订单管理 → 订单详情」里操作：改价、设整单折扣、点「开单到ERP」。</text>
+      <text>照着管家婆登录框从上到下抄四项，再点「测试连接」确认能通，最后打开「启用直连」。</text>
+      <text class="tip-warn">⚠️ 密码连错多次会被管家婆锁 15 分钟，别反复点测试。</text>
+    </view>
+    <view class="card cfg-body">
+      <view class="field">
+        <text class="f-k">公司名称</text>
+        <input class="f-v" placeholder="管家婆登录框第①项" value="{{company}}" bindinput="onCompany" />
+      </view>
+      <view class="field">
+        <text class="f-k">用户名</text>
+        <input class="f-v" placeholder="管家婆登录框第②项" value="{{user}}" bindinput="onUser" />
+      </view>
+      <view class="field">
+        <text class="f-k">密码</text>
+        <input class="f-v" password="{{true}}" placeholder="{{hasPassword ? '已保存，留空表示不修改' : '管家婆登录框第③项'}}" value="{{password}}" bindinput="onPwd" />
+      </view>
+      <view class="field">
+        <text class="f-k">账套</text>
+        <input class="f-v" placeholder="登录框第④项那个下拉框" value="{{dbName}}" bindinput="onDbName" />
+      </view>
+      <button class="btn-ghost sm" loading="{{testing}}" bindtap="loadAccounts">自动获取账套编号</button>
+      <text class="f-hint">账套下拉框里显示的是账套全名（常就是公司名），但真正要填的是它背后的编号。点这个按钮让程序去管家婆查真实编号，避免抄错。</text>
+      <view class="field">
+        <text class="f-k">仓库编号</text>
+        <input class="f-v" placeholder="默认 00001" value="{{apiKtypeid}}" bindinput="onApiKtype" />
+      </view>
+      <view class="field">
+        <text class="f-k">默认经手人编号</text>
+        <input class="f-v" placeholder="填了则形如 00002" value="{{apiEtypeid}}" bindinput="onApiEtype" />
+      </view>
+      <text class="f-hint f-hint-strong">客户档案上的经手人读不到时（目前宽列也读不到），<b>所有单统一用这个编号</b>。填的是<b>职员编号</b>（不是姓名）：管家婆 →「基础资料 → 职员」里那一列编号。</text>
+      <text class="f-hint">⚠️ 它会对每一张单生效，<b>包括帮同事开的代客单</b> —— 那些单的业绩也会记到这个编号头上。别填你自己，除非你接受这一点。个别单要指定别人的，在订单详情页单独填，不必动这里。</text>
+      <text class="f-hint">留空 = 单据不带经手人，业绩不归属任何人。</text>
+      <view class="field">
+        <text class="f-k">经手人姓名</text>
+        <input class="f-v" placeholder="选填，只用于对账时看名字" value="{{apiEtypeName}}" bindinput="onApiEtypeName" />
+      </view>
+      <view class="field">
+        <text class="f-k">单号前缀</text>
+        <input class="f-v" placeholder="建议留空" value="{{apiBillPrefix}}" bindinput="onApiPrefix" />
+        <text class="f-sub">留空 = ERP 单号与小程序订单号完全一致（对账最省事）。填了就会多一个前缀，两边单号对不上。</text>
+      </view>
+      <view class="switch-row">
+        <view class="sw-l">
+          <text class="f-k">启用直连</text>
+          <text class="sw-sub">关掉则订单页无法开单到ERP</text>
+        </view>
+        <switch checked="{{apiEnabled}}" bindchange="onApiEnabled" color="#2563EB" />
+      </view>
+      <view class="switch-row">
+        <view class="sw-l">
+          <text class="f-k">下单自动开单</text>
+          <text class="sw-sub">客户一下单就直接写进 ERP</text>
+        </view>
+        <switch checked="{{autoPush}}" bindchange="onAutoPush" color="#2563EB" />
+      </view>
+      <button class="btn-primary sm" bindtap="saveApiCfg">保存</button>
+    </view>
+
+    <view class="card">
+      <text class="guide-t">第一步：先测出网</text>
+      <text class="guide-l">不需要账号，只确认云函数能不能连到 ERP 的服务器。若这一步不通，说明是出网被限制，改账号密码没有意义。</text>
+      <button class="btn-ghost sm" loading="{{testing}}" bindtap="diagApi">测云函数出网</button>
+    </view>
+
+    <view class="card">
+      <text class="guide-t">第二步：测连接（需要账号）</text>
+      <text class="guide-l">依次验证：登录 → 建立会话 → 查商品 → 查客户。任一步失败都会写明原因。</text>
+      <button class="btn-ghost sm" loading="{{testing}}" bindtap="testApi">测试连接</button>
+      <view wx:if="{{testLog}}" class="testlog">{{testLog}}</view>
+    </view>
+
+    <view class="card">
+      <text class="guide-t">同步商品编号</text>
+      <text class="guide-l">把产品库里的型号逐个去 ERP 查内部商品 ID（ptypeid）写进映射表，开单会更快，也能提前发现对不上的型号。</text>
+      <button class="btn-ghost sm" loading="{{syncing}}" bindtap="syncGoods">开始同步</button>
+    </view>
+
+    <view class="card">
+      <text class="guide-t">修复 ERP 绑定双源（存量补写）</text>
+      <text class="guide-l">史前「先绑 ERP 再合并注册用户」的客户，绑定只写到了一边（客户档案或 erpCustomers 映射），导致开了单却拉不到 ERP 公司名。点这里先预览会补几条、再确认执行：只补「缺的一边」，绝不覆盖「两边都有但不一致」的冲突。</text>
+      <button class="btn-ghost sm" loading="{{syncing}}" bindtap="backfillBindings">扫描并补写</button>
+    </view>
+
+    <view class="card">
+      <text class="guide-t">探测删除接口（只读，不动任何单据）</text>
+      <text class="guide-l">撤销开单会自动试几个常见删除接口；若都返回 500，说明管家婆的真实删除接口名不在这几个里。点这里让程序去管家婆列出所有服务方法、找出带「删除 / 作废 / 撤销」的接口名，写进配置，下次撤销会自动优先试它们。全程只读，不会删任何单据。</text>
+      <button class="btn-ghost sm" loading="{{probing}}" disabled="{{probing}}" bindtap="probeDeleteApi">探测删除接口</button>
+      <view wx:if="{{probeMsg}}" class="probe-result lv-{{probeLevel}}">
+        <text class="probe-text">{{probeMsg}}</text>
+        <view wx:if="{{probeLog.length}}" class="probe-log">{{probeLog.join('\n')}}</view>
+      </view>
+    </view>
+    <view class="tail"></view>
+  </block>
+</view>

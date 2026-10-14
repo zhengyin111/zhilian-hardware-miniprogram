@@ -1,0 +1,109 @@
+.mine { padding: 24rpx; display: flex; flex-direction: column; gap: 20rpx; }
+.profile { display: flex; align-items: center; gap: 24rpx; }
+.avatar, .avatar-ph {
+  width: 100rpx; height: 100rpx; border-radius: 50%;
+  background: #EBF2FF; display: flex; align-items: center; justify-content: center;
+  font-size: 36rpx; color: #2563EB; flex-shrink: 0;
+}
+.avatar { width: 100rpx; height: 100rpx; }
+.avatar-wrap { position: relative; flex-shrink: 0; }
+.avatar-wrap.tappable { cursor: pointer; }
+.avatar-edit-badge {
+  position: absolute; right: -6rpx; bottom: -6rpx;
+  font-size: 18rpx; color: #fff; background: #2563EB;
+  padding: 2rpx 10rpx; border-radius: 16rpx; line-height: 1.4;
+}
+.profile-body { display: flex; flex-direction: column; gap: 8rpx; }
+/* 身份切换卡（仅真实管理员） */
+.identity { display: flex; flex-direction: column; gap: 10rpx; background: #EBF2FF; }
+.id-row { display: flex; align-items: center; gap: 16rpx; }
+.id-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6rpx; }
+.id-label { font-size: 22rpx; color: #7C93C4; }
+.id-name { font-size: 30rpx; font-weight: 600; color: #1D4ED8; }
+.id-btn {
+  flex-shrink: 0; font-size: 26rpx; color: #fff; background: #2563EB;
+  padding: 12rpx 28rpx; border-radius: 999rpx; line-height: 1.4;
+}
+.id-tip { font-size: 22rpx; color: #5C7BB5; line-height: 32rpx; }
+.nick { font-size: 32rpx; font-weight: 600; color: #18191C; }
+.role { font-size: 24rpx; color: #8A8A93; }
+.menu { padding: 0 24rpx; }
+.menu-item {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 32rpx 0; border-bottom: 2rpx solid #F5F6F8; font-size: 30rpx; color: #18191C;
+}
+.menu-item:last-child { border-bottom: none; }
+.menu-item.admin { color: #2563EB; font-weight: 500; }
+.arrow { color: #C0C4CC; font-size: 36rpx; }
+.tip { font-size: 24rpx; color: #8A8A93; line-height: 36rpx; }
+/* 微信授权（注册）卡片 */
+.reg { display: flex; flex-direction: column; gap: 16rpx; }
+.reg-tip { font-size: 24rpx; color: #8A8A93; line-height: 34rpx; }
+.reg-row { display: flex; align-items: center; gap: 20rpx; }
+.reg-onekey { margin-top: 4rpx; }
+.reg-opt-title { font-size: 22rpx; color: #8A8A93; }
+/* 补绑手机号卡（已登录但还没手机号） */
+.phone { display: flex; flex-direction: column; gap: 16rpx; }
+.phone-tip { font-size: 24rpx; color: #8A8A93; line-height: 34rpx; }
+.phone-btn { margin: 0; }
+/* 资料区：已绑定的脱敏手机号 */
+.phone-tag { margin-top: 6rpx; font-size: 24rpx; color: #15803D; }
+/* 微信同步引导卡的样式（.wxsync*）已随卡片整体移除 —— 不再有手动同步头像昵称的入口 */
+/* 已认证信息卡 */
+.cert { display: flex; flex-direction: column; gap: 12rpx; }
+.cert-badge {
+  align-self: flex-start; font-size: 24rpx; font-weight: 600; color: #15803D;
+  background: #DCFCE7; padding: 6rpx 18rpx; border-radius: 20rpx;
+}
+.cert-line { display: flex; align-items: center; gap: 16rpx; font-size: 28rpx; color: #18191C; }
+.cert-k { color: #8A8A93; width: 80rpx; flex-shrink: 0; }
+.cert-v { color: #18191C; font-weight: 500; }
+.cert-foot { font-size: 22rpx; color: #8A8A93; line-height: 32rpx; }
+.openid { display: flex; flex-direction: column; gap: 8rpx; }
+.oid-label { font-size: 22rpx; color: #8A8A93; }
+.oid-value { font-size: 22rpx; color: #4B5563; word-break: break-all; line-height: 32rpx; }
+.claim { display: flex; flex-direction: column; gap: 12rpx; }
+.claim-title { font-size: 28rpx; font-weight: 600; color: #18191C; }
+.claim-tip { font-size: 22rpx; color: #8A8A93; line-height: 32rpx; }
+.claim-input {
+  height: 80rpx; padding: 0 20rpx; border: 2rpx solid #E5E7EB; border-radius: 12rpx;
+  font-size: 28rpx; color: #18191C; background: #fff;
+}
+.claim-btn { margin-top: 4rpx; }
+/* 隐私授权前置提示条（未同意隐私协议时出现，引导先同意再登录） */
+.privacy-tip { display: flex; align-items: center; justify-content: space-between; gap: 20rpx; background: #EBF2FF; }
+.pt-text { flex: 1; min-width: 0; font-size: 24rpx; color: #1D4ED8; line-height: 34rpx; }
+.pt-btn {
+  flex-shrink: 0; font-size: 26rpx; color: #fff; background: #2563EB;
+  padding: 14rpx 32rpx; border-radius: 999rpx; line-height: 1.4;
+}
+/* 新用户首次登录后：官方头像昵称一次性填写弹窗（遮罩 + 卡片） */
+.fill-mask {
+  position: fixed; left: 0; top: 0; right: 0; bottom: 0;
+  background: rgba(0, 0, 0, 0.5); display: flex; align-items: center; justify-content: center;
+  z-index: 100; padding: 48rpx;
+}
+.fill-card {
+  width: 100%; max-width: 600rpx; background: #fff; border-radius: 24rpx;
+  padding: 48rpx 40rpx 40rpx; display: flex; flex-direction: column; align-items: center; gap: 20rpx;
+  box-shadow: 0 12rpx 48rpx rgba(0, 0, 0, 0.18);
+}
+.fill-title { font-size: 34rpx; font-weight: 700; color: #18191C; }
+.fill-sub { font-size: 22rpx; color: #8A8A93; line-height: 32rpx; text-align: center; }
+.fill-avatar {
+  width: 150rpx; height: 150rpx; border-radius: 50%; padding: 0; margin: 8rpx 0 0;
+  background: #EBF2FF; display: flex; align-items: center; justify-content: center; line-height: 1;
+  border: none; box-sizing: border-box;
+}
+.fill-avatar::after { border: none; }
+.fill-avatar-img { width: 150rpx; height: 150rpx; border-radius: 50%; }
+.fill-avatar-ph { font-size: 56rpx; color: #2563EB; }
+.fill-avatar-tip { font-size: 22rpx; color: #8A8A93; margin-top: -8rpx; }
+.fill-field { width: 100%; display: flex; align-items: center; gap: 16rpx; }
+.fill-label { font-size: 26rpx; color: #8A8A93; flex-shrink: 0; }
+.fill-input {
+  flex: 1; min-width: 0; height: 80rpx; padding: 0 20rpx;
+  border: 2rpx solid #E5E7EB; border-radius: 12rpx; font-size: 28rpx; color: #18191C; background: #fff;
+}
+.fill-confirm { width: 100%; margin-top: 8rpx; }
+.fill-skip { font-size: 24rpx; color: #8A8A93; margin-top: 4rpx; }

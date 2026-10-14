@@ -1,0 +1,16 @@
+<view class="notify">
+  <view class="svc">
+    <view class="svc-head">
+      <view class="svc-logo">数</view>
+      <text class="svc-name">数通&布线订单报价服务通知</text>
+    </view>
+    <view class="svc-body">
+      <text class="sb-title">订单状态更新</text>
+      <text class="sb-line">订单号 {{orderId}}</text>
+      <text class="sb-line">状态：已发货，等待您收货</text>
+      <text class="sb-line">物流：顺丰速运（详见订单）</text>
+    </view>
+    <view class="svc-foot">数通&布线订单报价 · 产品分销下单</view>
+  </view>
+  <text class="tip">通过微信订阅消息通知客户发货 / 收货状态（演示页）。正式环境需申请订阅消息模板。</text>
+</view>

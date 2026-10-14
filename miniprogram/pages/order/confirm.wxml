@@ -1,0 +1,120 @@
+<view class="confirm">
+  <!-- 管理员代客开单横幅：让管理员全程知道这张单开给谁 -->
+  <view wx:if="{{forCustomer}}" class="for-cust">
+    <text class="fc-tag">代客开单</text>
+    <text class="fc-name">{{forCustomer.title || forCustomer.company || forCustomer.name || '该客户'}}</text>
+  </view>
+
+  <!-- 收货地址条：默认取「下单对象自己的地址」（代客=客户档案/客户地址簿，本人=我的默认地址），
+       点一下可换。提交订单前还会再弹一次确认，避免默认地址没换就把货发到旧地址。 -->
+  <view class="addr card" bindtap="openAddrSheet">
+    <view wx:if="{{shipTo}}" class="addr-in">
+      <view class="addr-l1">
+        <text class="addr-name">{{shipTo.name}}</text>
+        <text class="addr-phone" wx:if="{{shipTo.phone}}">{{shipTo.phone}}</text>
+        <text wx:if="{{shipTo.from}}" class="addr-src">{{shipTo.from}}</text>
+      </view>
+      <view class="addr-l2">{{shipTo.address}}</view>
+      <text class="addr-hint">{{forCustomer ? '选客户地址 / 搜索 / 新增 ›' : '选地址 / 搜索 / 新增 ›'}}</text>
+    </view>
+    <view wx:else class="addr-empty">
+      <text>{{forCustomer ? '该客户暂无收货地址，本单将不带地址' : '请选择收货地址'}}</text>
+      <text class="addr-hint">{{forCustomer ? '点击选择 / 手填 ›' : '点击选择 ›'}}</text>
+    </view>
+  </view>
+
+  <view class="items card">
+    <view wx:for="{{items}}" wx:key="key" class="o-item">
+      <view class="oi-thumb">
+        <image wx:if="{{item.image}}" src="{{item.image}}" mode="aspectFill" class="oi-img" />
+        <view wx:else class="oi-ph">{{item.model}}</view>
+      </view>
+      <view class="oi-body">
+        <text class="oi-name">{{item.model}}</text>
+        <view class="oi-prices">
+          <text wx:if="{{item.showDealer}}" class="oi-p dealer {{item.orderLabel === '经销商价' ? 'oi-order' : ''}}">经销商价 ¥{{item.dealer}}</text>
+          <text wx:if="{{item.cost != null}}" class="oi-p cost {{item.orderLabel === '成本价' ? 'oi-order' : ''}}">成本价 ¥{{item.cost}}</text>
+          <text class="oi-p retail {{item.orderLabel === '零售价' ? 'oi-order' : ''}}">零售价 ¥{{item.retail}}</text>
+        </view>
+        <text class="oi-sub">下单价 · {{item.orderLabel}} ¥{{item.orderPrice}} × {{item.quantity}} = ¥{{item.unitPrice * item.quantity}}</text>
+      </view>
+    </view>
+  </view>
+
+  <view class="pay card">
+    <text class="pay-title">结算方式</text>
+    <view class="pay-row">
+      <text>线下结算</text>
+      <text class="pay-tag">对公 / 转账</text>
+    </view>
+    <text class="pay-tip">下单后由专属销售与您确认账款，支持对公转账，不开通线上支付。</text>
+  </view>
+
+  <!-- 订单备注：用户/管理员开单可填，随订单落库，并入 ERP 单据与通知推送（需求①） -->
+  <view class="remark-card card">
+    <text class="remark-title">订单备注<text class="remark-opt">（选填）</text></text>
+    <textarea class="remark-input" value="{{remark}}" bindinput="onRemark"
+              maxlength="200" placeholder="如：要货急、指定物流、开票信息、特殊包装等"
+              placeholder-class="remark-ph" auto-height />
+    <text class="remark-count">{{remark.length || 0}}/200</text>
+  </view>
+
+  <view class="total-bar safe-bottom">
+    <text class="total-text">应付 <text class="total-num">¥{{total}}</text></text>
+    <button class="btn-primary submit-btn" bindtap="onSubmit" disabled="{{submitting}}">
+      {{submitting ? '提交中…' : '提交订单'}}
+    </button>
+  </view>
+
+  <!-- 地址选择弹层：搜索常用地址 + 选一条 + 新增到地址簿。
+       用过的地址在下单成功后会自动存进地址管理，下次直接出现在列表里。 -->
+  <view wx:if="{{showAddr}}" class="as-mask" bindtap="closeAddrSheet" catchtouchmove="noop">
+    <view class="as-sheet" catchtap="noop">
+      <view class="as-head">
+        <text class="as-title">{{forCustomer ? '客户收货地址' : '我的收货地址'}}</text>
+        <text class="as-close" bindtap="closeAddrSheet">关闭</text>
+      </view>
+
+      <view class="as-search-wrap">
+        <input class="as-search" value="{{addrKw}}" bindinput="onAddrKw"
+               placeholder="搜联系人 / 手机号 / 地址关键词" placeholder-class="as-ph" />
+        <text wx:if="{{addrKw}}" class="as-search-clear" bindtap="clearAddrKw">×</text>
+      </view>
+
+      <scroll-view scroll-y class="as-list">
+        <view wx:for="{{addrRows}}" wx:key="key" class="as-row" data-idx="{{index}}" bindtap="chooseAddr">
+          <view class="as-r1">
+            <text class="as-name">{{item.name || '（未填联系人）'}}</text>
+            <text wx:if="{{item.phone}}" class="as-phone">{{item.phone}}</text>
+            <text wx:if="{{item.tag}}" class="as-tag">{{item.tag}}</text>
+          </view>
+          <view class="as-r2">{{item.address}}</view>
+        </view>
+        <view wx:if="{{!addrRows.length}}" class="as-empty">
+          {{addrKw ? '没搜到匹配的地址，可以新增一条或手填本次地址' : '还没有常用地址，新增一条吧'}}
+        </view>
+      </scroll-view>
+
+      <!-- 新增表单：填完可「存入地址簿」（下次能搜到）或「仅本次使用」 -->
+      <view wx:if="{{addrForm}}" class="as-form">
+        <input class="as-input" value="{{addrDraft.name}}" data-field="name" bindinput="onAddrField"
+               placeholder="联系人" placeholder-class="as-ph" />
+        <input class="as-input" value="{{addrDraft.phone}}" data-field="phone" bindinput="onAddrField"
+               placeholder="手机号（选填）" placeholder-class="as-ph" />
+        <input class="as-input" value="{{addrDraft.address}}" data-field="address" bindinput="onAddrField"
+               placeholder="省市区 + 街道门牌 / 收货点" placeholder-class="as-ph" />
+        <view class="as-form-btns">
+          <text class="as-btn ghost" bindtap="cancelAddrForm">取消</text>
+          <text class="as-btn ghost" bindtap="useDraftOnce">仅本次</text>
+          <text class="as-btn primary" bindtap="saveAddrToBook">{{addrSaving ? '保存中…' : '存入地址簿'}}</text>
+        </view>
+      </view>
+
+      <view wx:else class="as-foot">
+        <text class="as-fbtn primary" bindtap="openAddrForm">＋ 新增地址</text>
+        <text wx:if="{{!forCustomer}}" class="as-fbtn" bindtap="goAddressBook">地址管理</text>
+        <text wx:if="{{shipTo}}" class="as-fbtn danger" bindtap="clearShipTo">清空本次</text>
+      </view>
+    </view>
+  </view>
+</view>

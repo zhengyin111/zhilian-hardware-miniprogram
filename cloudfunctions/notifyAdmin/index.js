@@ -1,0 +1,469 @@
+// cloudfunctions/notifyAdmin/index.js
+// 管理员订单通知。两条通道：
+//   ① 企业微信群机器人（主力）：零授权、实时、稳定，管理员在企业微信群里直接收到。
+//   ② 小程序订阅消息（兜底）：一次性订阅，管理员点一次「开启提醒」只能收一条，
+//      之后要再收需重新点一次 —— 商业类目申请不到长期订阅，这是平台限制。
+// 配置存于 config 集合的 notify 文档：{ wecomWebhook, tmplId, miniprogramState, subs }
+const cloud = require('wx-server-sdk');
+cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV });
+const db = cloud.database();
+const https = require('https');
+const urlMod = require('url');
+
+const DOC_ID = 'notify';
+
+// ---------- 配置读写 ----------
+// config 集合可能从未创建（没跑过 initData），写入前兜底建集合，
+// 否则会报 -502005 collection not exists —— 表现为「点了保存却没存进去」。
+async function ensureCollection(name) {
+  try {
+    await db.createCollection(name);
+  } catch (e) {
+    const m = String((e && e.message) || e || '');
+    if (!/already exist|已存在|exist/i.test(m)) throw e;
+  }
+}
+
+async function getConfig() {
+  try {
+    const r = await db.collection('config').doc(DOC_ID).get();
+    return r.data || {};
+  } catch (e) {
+    return {}; // 文档不存在即「未配置」
+  }
+}
+
+async function saveConfig(patch) {
+  await ensureCollection('config');
+  // 不能用 doc().update()：文档不存在时云开发**不抛错**，只返回 stats.updated = 0，
+  // 结果就是「保存返回成功、其实一行都没写」——正是「保存未生效」的根因。
+  // 改为先读再合并后整体 set：文档不存在则创建，存在则整体覆盖，幂等可靠。
+  const cur = await getConfig();
+  const next = Object.assign({}, cur, patch);
+  delete next._id; // 内部字段不参与写入
+  await db.collection('config').doc(DOC_ID).set({ data: next });
+  return next;
+}
+
+// ---------- HTTP ----------
+function postJson(urlStr, body) {
+  return new Promise((resolve, reject) => {
+    let u;
+    try {
+      u = new urlMod.URL(urlStr);
+    } catch (e) {
+      return reject(new Error('Webhook 地址格式不正确：' + urlStr));
+    }
+    if (u.protocol !== 'https:') return reject(new Error('Webhook 必须是 https 地址'));
+    const payload = JSON.stringify(body);
+    const req = https.request({
+      hostname: u.hostname,
+      port: u.port || 443,
+      path: u.pathname + (u.search || ''),
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Content-Length': Buffer.byteLength(payload)
+      },
+      timeout: 8000
+    }, (res) => {
+      let buf = '';
+      res.setEncoding('utf8');
+      res.on('data', (c) => { buf += c; });
+      res.on('end', () => resolve(buf));
+    });
+    req.on('error', reject);
+    req.on('timeout', () => req.destroy(new Error('推送超时（8 秒），请检查云环境出网是否被限制')));
+    req.write(payload);
+    req.end();
+  });
+}
+
+// 企业微信机器人推送（markdown）。返回 { ok, msg }
+async function pushWecom(webhook, content) {
+  const raw = await postJson(webhook, { msgtype: 'markdown', markdown: { content: content } });
+  let j = null;
+  try { j = JSON.parse(raw); } catch (e) { /* 非 JSON，按原文报错 */ }
+  if (!j) return { ok: false, msg: '企微返回异常：' + String(raw).slice(0, 200) };
+  if (j.errcode === 0) return { ok: true, msg: 'ok' };
+  // 常见错误：93000 webhook 失效 / 机器人被移除；45009 接口调用超过频率限制
+  const tips = {
+    93000: '消息推送地址已失效，或机器人被移出群聊，请在群里重新添加并更新地址',
+    45009: '推送过于频繁（企业微信限制每分钟 20 条）',
+    40058: '请求参数不合法，请检查 Webhook 地址是否完整'
+  };
+  return { ok: false, msg: (tips[j.errcode] || j.errmsg || '未知错误') + '（errcode ' + j.errcode + '）' };
+}
+
+// ---------- 订阅消息 ----------
+function clip(s, n) {
+  const t = String(s == null ? '' : s);
+  return t.length > n ? t.slice(0, n - 1) + '…' : t;
+}
+
+// 按关键词语义给模板字段填值。模板结构从「我的模板」实时读取，
+// 免去管理员手工维护字段映射；不同模板的字段类型/数量各不相同。
+function pickValue(name, p) {
+  const n = String(name || '');
+  if (/订单号|单号|编号/.test(n)) return clip(p.orderNo, 32);
+  if (/金额|价格|费用|总价/.test(n)) return clip(p.totalNum, 32);
+  if (/时间|日期/.test(n)) return clip(p.timeText, 32);
+  if (/客户|公司|姓名|下单人|联系人|用户/.test(n)) return clip(p.customer, 20);
+  if (/商品|名称|内容|摘要|详情/.test(n)) return clip(p.goods, 20);
+  if (/备注|说明/.test(n)) return clip(p.remark, 20);
+  return clip(p.fallback, 20); // thing 类型上限 20 字符，兜底按最短来
+}
+
+async function buildMsgData(tmplId, p) {
+  const r = await cloud.openapi.subscribeMessage.getTemplateList({});
+  const list = (r && r.data) || [];
+  const t = list.filter((x) => x.priTmplId === tmplId)[0];
+  if (!t) throw new Error('模板不在本小程序的「我的模板」列表中：' + tmplId);
+  const data = {};
+  (t.keywordList || []).forEach((k) => {
+    const key = String(k.rule || 'thing') + String(k.kid);
+    data[key] = { value: pickValue(k.name, p) };
+  });
+  return data;
+}
+
+async function sendSubscribe(openid, cfg, p) {
+  const data = await buildMsgData(cfg.tmplId, p);
+  const r = await cloud.openapi.subscribeMessage.send({
+    touser: openid,
+    templateId: cfg.tmplId,
+    page: 'pages/order/list?admin=1',
+    miniprogramState: cfg.miniprogramState || 'trial',
+    lang: 'zh_CN',
+    data: data
+  });
+  return r;
+}
+
+// ---------- 管理员名单 ----------
+async function listAdminOpenids() {
+  const out = {};
+  try {
+    const w = await db.collection('config').doc('adminWhitelist').get();
+    (w.data && w.data.openids || []).forEach((o) => { if (o) out[o] = true; });
+  } catch (e) { /* 未配置则忽略 */ }
+  try {
+    const us = await db.collection('users').where({ role: 'admin' }).field({ _openid: true }).limit(100).get();
+    us.data.forEach((u) => { if (u._openid) out[u._openid] = true; });
+  } catch (e) { /* 忽略 */ }
+  return Object.keys(out);
+}
+
+// ---------- 内容组装 ----------
+// 统一按北京时间（Asia/Shanghai, GMT+8）渲染，避免云函数运行时时区（常为 UTC）导致偏移 8 小时。
+// getTime()/getUTC* 均为绝对时区无关：把时刻 +8h 后按 UTC 字段读出，即北京时间，与运行时时区无关。
+function fmtTime(d) {
+  const dt = (d instanceof Date) ? d : new Date(d);
+  if (isNaN(dt.getTime())) return '';
+  const b = new Date(dt.getTime() + 8 * 3600000);
+  const p2 = (n) => String(n).padStart(2, '0');
+  return b.getUTCFullYear() + '-' + p2(b.getUTCMonth() + 1) + '-' + p2(b.getUTCDate()) +
+    ' ' + p2(b.getUTCHours()) + ':' + p2(b.getUTCMinutes());
+}
+
+async function buildPayload(orderId, fallbackOrderNo) {
+  const p = {
+    orderNo: fallbackOrderNo || '',
+    totalNum: '0.00',
+    totalText: '¥0.00',
+    timeText: fmtTime(new Date()),
+    customer: '未填写',
+    goods: '见订单详情',
+    remark: '',
+    fallback: '您有一笔新订单'
+  };
+  try {
+    const o = await db.collection('orders').doc(orderId).get();
+    const od = o.data || {};
+    p.orderNo = od.orderNo || p.orderNo;
+    const total = Number(od.total || 0);
+    p.totalNum = total.toFixed(2);
+    p.totalText = '¥' + total.toFixed(2);
+    if (od.createdAt) p.timeText = fmtTime(new Date(od.createdAt));
+    const items = od.items || [];
+    if (items.length) {
+      // 需求③：商品型号及数量完整展示，不做截断
+      p.goods = items.map((i) => (i.model || '商品') + ' ×' + (i.quantity || 1)).join('、');
+    }
+    // 订单备注（需求①：推送一并带出备注）
+    p.remark = String(od.remark || '');
+    // 下单人：优先公司名，其次姓名 / 昵称
+    if (od._openid) {
+      try {
+        const u = await db.collection('users').where({ _openid: od._openid }).get();
+        const uu = (u.data || [])[0] || {};
+        p.customer = uu.company || uu.realName || (uu.userInfo && uu.userInfo.nickName) || '未填写资料';
+      } catch (e) { /* 忽略 */ }
+    }
+  } catch (e) {
+    p.remark = '订单信息读取失败：' + (e && e.message ? e.message : e);
+  }
+  return p;
+}
+
+// 新订单推送（企业微信 markdown）。需求③：不显示金额、不显示结尾「请进入小程序…」引导行；
+// 备注有内容时追加「备注」行。
+function buildOrderMarkdown(p) {
+  const lines = [
+    '### 🔔 新订单待处理',
+    '> 订单号：<font color="info">' + p.orderNo + '</font>',
+    '> 客户：<font color="info">' + p.customer + '</font>',
+    '> 商品：' + p.goods
+  ];
+  if (p.remark) lines.push('> 备注：' + p.remark);
+  lines.push('> 下单时间：' + p.timeText);
+  return lines.join('\n');
+}
+
+// 取消订单推送（需求⑤）：订单已删除，快照由 deleteOrder 传入，不读库
+function buildCancelMarkdown(p) {
+  const lines = [
+    '### 🚫 订单已取消',
+    '> 订单号：<font color="info">' + p.orderNo + '</font>',
+    '> 客户：<font color="info">' + p.customer + '</font>',
+    '> 商品：' + p.goods
+  ];
+  if (p.remark) lines.push('> 备注：' + p.remark);
+  lines.push('> 取消时间：' + p.timeText);
+  return lines.join('\n');
+}
+
+// ---------- 主入口 ----------
+exports.main = async (event) => {
+  const { OPENID } = cloud.getWXContext();
+  const action = event.action || 'get';
+  const cfg = await getConfig();
+
+  // 管理员校验（pushOrder 由 createOrder 内部调用，不校验调用者）
+  async function requireAdmin() {
+    const me = (await db.collection('users').where({ _openid: OPENID }).get()).data[0];
+    if (!me || me.role !== 'admin') throw new Error('无权限：仅管理员可操作通知设置');
+  }
+
+  // 缺货告警推送：管理员在开单前发现库存不足，主动推到企业微信群。
+  // 只走企微（这是"要立刻知道"的运营告警，不是需要用户确认的订阅消息），
+  // 但仍逐通道独立 try/catch —— 推送失败绝不能影响开单。
+  if (action === 'pushShortage') {
+    await requireAdmin();
+    const items = Array.isArray(event.shortages) ? event.shortages : [];
+    if (!items.length) return { success: false, errMsg: '没有缺货明细可推送' };
+    if (!cfg.wecomWebhook) {
+      return { success: false, errMsg: '未配置企业微信 Webhook（我的 → 管理员区 → 通知设置 里粘贴地址）' };
+    }
+    const lines = items.map((s, i) => '> ' + (i + 1) + '. ' + (s.model || '-') +
+      ' 需 <font color="warning">' + (s.need || 0) + '</font>，' +
+      (s.stock === null || s.stock === undefined
+        ? '<font color="comment">库存未知</font>'
+        : '仅 <font color="warning">' + s.stock + '</font>，缺 <font color="warning">' + (s.missing || 0) + '</font>'));
+    const md = [
+      '### ⚠️ 缺货告警（' + (event.orderNo || '-') + '）',
+      '> 客户：<font color="info">' + clip(event.customer || '未填写', 30) + '</font>',
+      '> 金额：<font color="info">' + (event.totalText || '-') + '</font>',
+      '',
+      lines.join('\n'),
+      '',
+      '开单人已确认发货，请尽快补货。'
+    ].join('\n');
+    try {
+      const r = await pushWecom(cfg.wecomWebhook, md);
+      if (!r.ok) return { success: false, errMsg: r.msg };
+      return { success: true, pushed: items.length };
+    } catch (e) {
+      return { success: false, errMsg: '推送异常：' + ((e && e.message) || String(e)) };
+    }
+  }
+
+  if (action === 'get') {
+    await requireAdmin();
+    const subs = cfg.subs || {};
+    return {
+      success: true,
+      wecomWebhook: cfg.wecomWebhook || '',
+      wecomSaved: !!cfg.wecomWebhook,
+      webhookTail: cfg.wecomWebhook ? String(cfg.wecomWebhook).slice(-8) : '',
+      tmplId: cfg.tmplId || '',
+      tmplSaved: !!cfg.tmplId,
+      miniprogramState: cfg.miniprogramState || 'trial',
+      myQuota: (subs[OPENID] && subs[OPENID].count) || 0
+    };
+  }
+
+  if (action === 'save') {
+    await requireAdmin();
+    const patch = {};
+    if (event.wecomWebhook != null) patch.wecomWebhook = String(event.wecomWebhook).trim();
+    if (event.tmplId != null) patch.tmplId = String(event.tmplId).trim();
+    if (event.miniprogramState != null) patch.miniprogramState = String(event.miniprogramState);
+    const after = await saveConfig(patch);
+    // 立即回读并返回落库结果，前端可直接判定，不必再依赖二次请求
+    return {
+      success: true,
+      saved: {
+        wecom: !!after.wecomWebhook,
+        wecomTail: after.wecomWebhook ? String(after.wecomWebhook).slice(-8) : '',
+        tmpl: !!after.tmplId
+      }
+    };
+  }
+
+  // 记录一次订阅授权（前端 requestSubscribeMessage 返回 accept 后调用）
+  if (action === 'subscribe') {
+    await requireAdmin();
+    const subs = Object.assign({}, cfg.subs || {});
+    const cur = subs[OPENID] || { count: 0, ts: 0 };
+    // 一次性订阅：点一次授权换一条下发额度，累加而不是覆盖
+    subs[OPENID] = { count: (cur.count || 0) + 1, ts: Date.now() };
+    await saveConfig({ subs: subs });
+    return { success: true, quota: subs[OPENID].count };
+  }
+
+  if (action === 'test') {
+    await requireAdmin();
+    const p = await buildPayload(event.orderId || '', '');
+    if (!p.orderNo) {
+      p.orderNo = 'TEST' + Date.now();
+      p.goods = '测试商品 ×1';
+      p.remark = '这是一条测试推送';
+    }
+    // 关键：两条通道各自独立 try/catch，任何一条炸了都不能让整个云函数抛错，
+    // 否则前端只能收到一句「云函数调用失败」，看不出到底是哪条通道的问题。
+    const out = {
+      success: true,
+      wecom: null,
+      subscribe: null,
+      usedWebhookTail: cfg.wecomWebhook ? String(cfg.wecomWebhook).slice(-8) : '',
+      usedTmplId: cfg.tmplId || ''
+    };
+
+    if (cfg.wecomWebhook) {
+      try {
+        out.wecom = await pushWecom(cfg.wecomWebhook, '### ✅ 通知配置测试\n' + buildOrderMarkdown(p));
+      } catch (e) {
+        out.wecom = { ok: false, msg: '推送异常：' + ((e && e.message) || String(e)) };
+      }
+    } else {
+      out.wecom = { ok: false, msg: '未配置企业微信 Webhook（请先粘贴地址并点保存）' };
+    }
+
+    if (cfg.tmplId && event.alsoSubscribe !== false) {
+      const subs = cfg.subs || {};
+      const q = (subs[OPENID] && subs[OPENID].count) || 0;
+      if (q <= 0) {
+        out.subscribe = { ok: false, msg: '当前没有可用的微信订阅额度，请先点「开启微信提醒」授权一次' };
+      } else {
+        try {
+          await sendSubscribe(OPENID, cfg, p);
+          subs[OPENID] = { count: q - 1, ts: Date.now() };
+          await saveConfig({ subs: subs });
+          out.subscribe = { ok: true, msg: '已发送，剩余额度 ' + subs[OPENID].count };
+        } catch (e) {
+          const msg = (e && e.errMsg) || (e && e.message) || String(e);
+          out.subscribe = { ok: false, msg: '发送失败：' + msg };
+        }
+      }
+    }
+    return out;
+  }
+
+  // 下单后推送（由 createOrder 云函数内部调用）
+  if (action === 'pushOrder') {
+    const p = await buildPayload(event.orderId || '', event.orderNo || '');
+    const out = { success: true, wecom: null, subscribe: [] };
+
+    if (cfg.wecomWebhook) {
+      try {
+        out.wecom = await pushWecom(cfg.wecomWebhook, buildOrderMarkdown(p));
+      } catch (e) {
+        out.wecom = { ok: false, msg: (e && e.message) || String(e) };
+      }
+    } else {
+      out.wecom = { ok: false, msg: '未配置企业微信 Webhook（跳过）' };
+    }
+
+    if (cfg.tmplId) {
+      const subs = Object.assign({}, cfg.subs || {});
+      const admins = await listAdminOpenids();
+      let changed = false;
+      for (const openid of admins) {
+        const q = (subs[openid] && subs[openid].count) || 0;
+        if (q <= 0) continue;
+        try {
+          await sendSubscribe(openid, cfg, p);
+          subs[openid] = { count: q - 1, ts: Date.now() };
+          changed = true;
+          out.subscribe.push({ openid: openid, ok: true, left: subs[openid].count });
+        } catch (e) {
+          const msg = (e && e.errMsg) || (e && e.message) || String(e);
+          // 43101 = 用户拒绝接收 / 无订阅额度；模板字段不匹配时也直接清零，避免每次下单都白试
+          if (/43101|47003|43104|无效|不存在|refuse/i.test(msg)) {
+            subs[openid] = { count: 0, ts: Date.now() };
+            changed = true;
+          }
+          out.subscribe.push({ openid: openid, ok: false, msg: msg });
+        }
+      }
+      if (changed) await saveConfig({ subs: subs });
+    }
+    return out;
+  }
+
+  // 取消订单推送（需求⑤：由 deleteOrder 云函数在删除成功后调用，订单文档已删，
+  // 故快照全部由 event 传入，不再读库）。同样走企微 + 微信订阅双通道，尽力而为。
+  if (action === 'pushOrderCancel') {
+    const items = Array.isArray(event.items) ? event.items : [];
+    const p = {
+      orderNo: event.orderNo || '',
+      customer: event.customer || '未填写',
+      // 需求③：商品型号及数量完整展示（取消单同样不显示金额、不显示结尾引导行）
+      goods: items.length
+        ? items.map((i) => (i.model || '商品') + ' ×' + (i.quantity || 1)).join('、')
+        : '见订单详情',
+      remark: String(event.remark || ''),
+      timeText: fmtTime(new Date()),
+      fallback: '订单已取消'
+    };
+    const out = { success: true, wecom: null, subscribe: [] };
+
+    if (cfg.wecomWebhook) {
+      try {
+        out.wecom = await pushWecom(cfg.wecomWebhook, buildCancelMarkdown(p));
+      } catch (e) {
+        out.wecom = { ok: false, msg: (e && e.message) || String(e) };
+      }
+    } else {
+      out.wecom = { ok: false, msg: '未配置企业微信 Webhook（跳过）' };
+    }
+
+    if (cfg.tmplId) {
+      const subs = Object.assign({}, cfg.subs || {});
+      const admins = await listAdminOpenids();
+      let changed = false;
+      for (const openid of admins) {
+        const q = (subs[openid] && subs[openid].count) || 0;
+        if (q <= 0) continue;
+        try {
+          await sendSubscribe(openid, cfg, p);
+          subs[openid] = { count: q - 1, ts: Date.now() };
+          changed = true;
+          out.subscribe.push({ openid: openid, ok: true, left: subs[openid].count });
+        } catch (e) {
+          const msg = (e && e.errMsg) || (e && e.message) || String(e);
+          if (/43101|47003|43104|无效|不存在|refuse/i.test(msg)) {
+            subs[openid] = { count: 0, ts: Date.now() };
+            changed = true;
+          }
+          out.subscribe.push({ openid: openid, ok: false, msg: msg });
+        }
+      }
+      if (changed) await saveConfig({ subs: subs });
+    }
+    return out;
+  }
+
+  return { success: false, errMsg: '未知 action：' + action };
+};

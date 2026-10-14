@@ -1,0 +1,54 @@
+{
+  "pages": [
+    "pages/index/index",
+    "pages/cart/cart",
+    "pages/mine/mine",
+    "pages/mine/edit",
+    "pages/mine/addresses"
+  ],
+  "subpackages": [
+    { "root": "pages/product", "pages": ["detail"] },
+    { "root": "pages/order", "pages": ["confirm", "success", "list", "ship", "detail", "pick"] },
+    { "root": "pages/quote", "pages": ["generate", "preview", "share", "list"] },
+    { "root": "pages/auth", "pages": ["apply"] },
+    { "root": "pages/notify", "pages": ["wecom", "wechat"] },
+    { "root": "pages/admin", "pages": ["import", "notify", "erp", "customers", "products/products", "products/edit", "zip-images/index"] }
+  ],
+  "window": {
+    "navigationBarBackgroundColor": "#ffffff",
+    "navigationBarTitleText": "数通&布线订单报价",
+    "navigationBarTextStyle": "black",
+    "backgroundColor": "#f5f6f8",
+    "backgroundTextStyle": "dark"
+  },
+  "tabBar": {
+    "color": "#8A8A93",
+    "selectedColor": "#2563EB",
+    "backgroundColor": "#ffffff",
+    "borderStyle": "black",
+    "list": [
+      {
+        "pagePath": "pages/index/index",
+        "text": "产品",
+        "iconPath": "assets/icons/tab-catalog.png",
+        "selectedIconPath": "assets/icons/tab-catalog-active.png"
+      },
+      {
+        "pagePath": "pages/cart/cart",
+        "text": "购物车",
+        "iconPath": "assets/icons/tab-cart.png",
+        "selectedIconPath": "assets/icons/tab-cart-active.png"
+      },
+      {
+        "pagePath": "pages/mine/mine",
+        "text": "我的",
+        "iconPath": "assets/icons/tab-mine.png",
+        "selectedIconPath": "assets/icons/tab-mine-active.png"
+      }
+    ]
+  },
+  "sitemapLocation": "sitemap.json",
+  "lazyCodeLoading": "requiredComponents",
+  "style": "v2",
+  "__usePrivacyCheck__": true
+}

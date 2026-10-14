@@ -1,0 +1,10 @@
+.notify { padding: 24rpx; display: flex; flex-direction: column; gap: 20rpx; }
+.msg { background: #F5F6F8; border-radius: 16rpx; padding: 20rpx; }
+.msg-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12rpx; }
+.badge { font-size: 22rpx; color: #2F6BE5; background: #E8F0FE; padding: 4rpx 12rpx; border-radius: 6rpx; }
+.msg-time { font-size: 22rpx; color: #8A8A93; }
+.msg-card { background: #fff; border-radius: 12rpx; padding: 20rpx; display: flex; flex-direction: column; gap: 10rpx; }
+.mc-title { font-size: 28rpx; font-weight: 600; color: #18191C; }
+.mc-line { font-size: 24rpx; color: #4B5563; }
+.mc-action { font-size: 24rpx; color: #2F6BE5; }
+.tip { font-size: 22rpx; color: #8A8A93; line-height: 34rpx; }

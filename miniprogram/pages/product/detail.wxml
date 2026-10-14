@@ -1,0 +1,95 @@
+<view class="container" wx:if="{{product}}">
+  <scroll-view scroll-y class="detail-scroll">
+    <!-- 管理员编辑入口（仅管理员可见）：直接进入商品管理那套完整编辑器 -->
+    <view wx:if="{{isAdmin}}" class="edit-bar">
+      <text class="edit-hint">管理员可编辑商品信息</text>
+      <view class="edit-btn" bindtap="goEditProduct">编辑</view>
+    </view>
+
+    <!-- 主图：点任意位置看大图（右下角留一个「查看大图」角标做提示，
+         否则用户不知道这张图能点开 —— 大图里的下载按钮就永远没机会被看见） -->
+    <view class="gallery" wx:if="{{product.images.length}}" bindtap="openViewer">
+      <image src="{{product.images[0]}}" mode="aspectFill" class="gallery-img" />
+      <view class="gallery-zoom">
+        <view class="gz-ico"></view>
+        <text class="gz-txt">查看大图</text>
+      </view>
+    </view>
+    <view class="gallery" wx:else>
+      <view class="gallery-ph">{{product.model}}</view>
+    </view>
+
+    <!-- 型号 / 参数（原「简介」） / 价格 -->
+    <view class="info card">
+      <view class="info-head">
+        <text class="name">{{product.model}}</text>
+        <view class="copy-chip" bindtap="copyInfo">复制型号+参数</view>
+      </view>
+      <!-- 「参数」= 一句话卖点（原「简介」），与下方「详细参数」区分 -->
+      <view wx:if="{{product.summary}}" class="param-line">
+        <text class="pl-label">参数</text>
+        <text class="pl-value">{{product.summary}}</text>
+      </view>
+      <price-tag product="{{product}}" mode="display"></price-tag>
+    </view>
+
+    <!-- 详细参数（原「参数」） -->
+    <view class="params card">
+      <text class="sec-title">详细参数</text>
+      <view wx:for="{{product.params}}" wx:key="label" class="param-row">
+        <text class="param-label">{{item.label}}</text>
+        <text class="param-value">{{item.value}}</text>
+      </view>
+    </view>
+
+    <!-- iOS 上 scroll-view 的 padding-bottom 不计入 contentSize，末尾会被裁一截，
+         用占位块保证末尾内容能完整滚出来 -->
+    <view class="scroll-tail"></view>
+  </scroll-view>
+
+  <!-- 底部操作栏 -->
+  <view class="footer safe-bottom">
+    <button class="btn-ghost footer-btn" bindtap="openSku">加入购物车</button>
+    <button class="btn-primary footer-btn" bindtap="openSku">立即购买</button>
+  </view>
+</view>
+
+<!-- 看大图浮层：点主图打开，右下角可保存到相册。
+     挂在页面根层（不在 scroll-view 内）：避免跟随滚动、也避免与内部导航栏叠层冲突 -->
+<image-viewer show="{{viewerShow}}" images="{{product.images}}" current="{{viewerIndex}}"
+  bind:close="closeViewer" />
+
+<!-- 复制兜底浮层：剪贴板接口 fail 时把内容摊开。文本区已**自动全选**，长按一下就能复制 -->
+<view wx:if="{{showCopy}}" class="copy-mask" bindtap="closeCopy">
+  <view class="copy-sheet" catchtap="noop">
+    <text class="cs-title">已自动全选 —— 长按下方文字，点「复制」</text>
+    <textarea class="cs-text" value="{{copyText}}" selection-start="0" selection-end="{{copyLen}}"
+      focus="{{copyFocus}}" show-confirm-bar="{{false}}" auto-height maxlength="-1" bindblur="restoreCopy" />
+    <text wx:if="{{copyFix}}" class="cs-fix" user-select="true">怎么办：{{copyFix}}</text>
+    <!-- 失败原因原样摊开：未声明 scope / 隐私被拒 / 接口异常，一看就知道该找谁 -->
+    <text wx:if="{{copyErr}}" class="cs-err" user-select="true">失败原因：{{copyErr}}</text>
+    <view class="cs-btns">
+      <view class="cs-btn ghost" bindtap="closeCopy">关闭</view>
+      <view class="cs-btn primary" bindtap="retryCopy">再试一次</view>
+    </view>
+  </view>
+</view>
+
+<!-- 数量选择弹层 -->
+<view wx:if="{{showSku}}" class="mask" bindtap="closeSku">
+  <view class="sheet" catchtap="noop">
+    <text class="sheet-title">数量</text>
+    <view class="qty-row">
+      <text class="qty-label">购买数量</text>
+      <view class="stepper">
+        <view class="step-btn" data-delta="-1" bindtap="changeQty">−</view>
+        <input class="step-input" type="number" value="{{quantity}}" bindblur="onQtyInput" bindconfirm="onQtyInput" />
+        <view class="step-btn" data-delta="1" bindtap="changeQty">＋</view>
+      </view>
+    </view>
+    <view class="sheet-btns">
+      <button class="btn-ghost sheet-btn" bindtap="addToCart">加入购物车</button>
+      <button class="btn-primary sheet-btn" bindtap="buyNow">立即购买</button>
+    </view>
+  </view>
+</view>

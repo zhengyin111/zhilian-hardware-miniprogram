@@ -1,0 +1,96 @@
+<view class="zp">
+  <view wx:if="{{!isAdmin}}" class="noauth card">无权限：仅管理员可批量上传产品图。</view>
+
+  <block wx:else>
+    <!-- 步骤 1：选择压缩包 -->
+    <block wx:if="{{step === 'idle'}}">
+      <view class="card empty-state">
+        <text class="es-title">批量上传产品图</text>
+        <text class="es-sub">把产品图打包成 .zip，从微信聊天转发过来，点下方按钮选择即可自动按型号匹配。</text>
+
+        <button class="btn-primary" bindtap="chooseZip">从微信聊天选择压缩包(.zip)</button>
+
+        <view class="es-steps">
+          <text class="es-step">① 图片文件名 = 商品型号（可带 _1 / _2 区分同型号多张图）</text>
+          <text class="es-step">② 例：SFP-1000.jpg、SFP-1000_1.png、ABC-200_2.png → 自动归到型号 SFP-1000 / ABC-200</text>
+          <text class="es-step">③ 系统解压后逐张匹配商品并写入「图片」，每款最多 9 张</text>
+        </view>
+
+        <text class="es-tip">支持 jpg / png / webp / gif / bmp；zip 里请只放图片，非图片文件会被忽略。</text>
+
+        <view wx:if="{{!isReal}}" class="es-warn">⚠ 当前为开发者工具环境：微信文件选择框仅在真机微信 / PC 微信可用。请到真机或 PC 微信里，把 zip 转发到会话后再用本页选择。</view>
+      </view>
+    </block>
+
+    <!-- 步骤 2：上传 / 处理中 -->
+    <block wx:if="{{step === 'uploading' || step === 'processing'}}">
+      <view class="card processing">
+        <text class="pr-file">{{fileName}}</text>
+        <view class="pr-bar">
+          <view class="pr-fill" style="width:{{ total ? (done / total * 100) : 5 }}%"></view>
+        </view>
+        <text class="pr-text">{{progressText || '处理中…'}}</text>
+        <text wx:if="{{total}}" class="pr-count">已处理 {{done}} / {{total}}</text>
+        <text class="pr-hint">后台正在处理，你可以先去其它页面；处理完会提示。</text>
+      </view>
+    </block>
+
+    <!-- 步骤 3：结果 -->
+    <block wx:if="{{step === 'done'}}">
+      <view class="card done">
+        <text class="dn-title">{{ soft ? '后台仍在同步' : '传图完成' }}</text>
+        <view wx:if="{{!soft}}" class="dn-row"><text>成功匹配并写入</text><text class="dn-num">{{report.matched}}</text><text>张</text></view>
+        <view class="dn-row"><text>压缩包内图片</text><text class="dn-num">{{ total ? total : '—' }}</text><text>张</text></view>
+        <text wx:if="{{report.note}}" class="dn-note">{{report.note}}</text>
+        <text wx:if="{{soft}}" class="dn-note">已提交后台处理，稍后到「商品管理」刷新即可看到新图。</text>
+      </view>
+
+      <view wx:if="{{report.unmatched.length}}" class="card rep">
+        <view class="rep-h">
+          <text class="rep-t">未匹配到商品（{{report.unmatched.length}}）</text>
+          <text class="rep-copy" catchtap="copyList" data-which="unmatched">复制</text>
+        </view>
+        <text class="rep-sub">文件名与任何商品型号都不一致，请核对文件名是否为准确型号。</text>
+        <view class="rep-list">
+          <text wx:for="{{report.unmatched}}" wx:key="*this" class="rep-item">{{item}}</text>
+        </view>
+      </view>
+
+      <view wx:if="{{report.overCap.length}}" class="card rep">
+        <view class="rep-h">
+          <text class="rep-t">已达 9 张上限（{{report.overCap.length}}）</text>
+          <text class="rep-copy" catchtap="copyList" data-which="overCap">复制</text>
+        </view>
+        <text class="rep-sub">以下型号已含 9 张图，多余图片未写入（单款最多 9 张）。</text>
+        <view class="rep-list">
+          <text wx:for="{{report.overCap}}" wx:key="*this" class="rep-item">{{item}}</text>
+        </view>
+      </view>
+
+      <view wx:if="{{report.errors.length}}" class="card rep">
+        <view class="rep-h">
+          <text class="rep-t">处理异常（{{report.errors.length}}）</text>
+          <text class="rep-copy" catchtap="copyList" data-which="errors">复制</text>
+        </view>
+        <text class="rep-sub">以下图片上传或写入失败，可重试或联系开发。</text>
+        <view class="rep-list">
+          <text wx:for="{{report.errors}}" wx:key="*this" class="rep-item">{{item}}</text>
+        </view>
+      </view>
+
+      <button class="btn-primary safe-bottom" bindtap="reset">再传一份</button>
+      <button class="btn-ghost safe-bottom" bindtap="goProducts">去商品管理查看</button>
+    </block>
+
+    <!-- 错误 -->
+    <block wx:if="{{step === 'error'}}">
+      <view class="card es-err">
+        <text class="er-t">{{errorText}}</text>
+        <text wx:if="{{errorRaw}}" class="er-raw-label">技术详情（排查用，可复制反馈）</text>
+        <text wx:if="{{errorRaw}}" class="er-raw">{{errorRaw}}</text>
+        <text class="er-copy" catchtap="copyErr">复制错误信息</text>
+      </view>
+      <button class="btn-primary safe-bottom" bindtap="reset">重新选择</button>
+    </block>
+  </block>
+</view>

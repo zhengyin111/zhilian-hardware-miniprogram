@@ -1,0 +1,21 @@
+.pt-wrap { display: flex; flex-direction: column; gap: 10rpx; }
+.pt-row {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 12rpx 16rpx;
+  border-radius: 10rpx;
+  background: #F5F6F8;
+  border: 2rpx solid transparent;
+  box-sizing: border-box;
+}
+.pt-label { font-size: 24rpx; color: #4B5563; }
+.pt-value { font-size: 26rpx; font-weight: 600; color: #18191C; }
+/* 三档价配色（与产品列表、购物车同一口径）：零售=绿 / 成本=黄 / 经销商=红 */
+.pt-retail { background: var(--color-retail-bg); }
+.pt-retail .pt-label, .pt-retail .pt-value { color: var(--color-retail); }
+.pt-b2b { background: var(--color-cost-bg); }
+.pt-b2b .pt-label, .pt-b2b .pt-value { color: var(--color-cost); }
+.pt-dealer { background: var(--color-dealer-bg); }
+.pt-dealer .pt-label, .pt-dealer .pt-value { color: var(--color-dealer); }
+/* 本次下单价（仅 order 模式）：蓝色描边标记，不再改底色以免盖掉档位配色 */
+.pt-active { border-color: var(--color-primary); }
+.pt-active .pt-value { font-weight: 700; }

@@ -1,0 +1,45 @@
+.preview { height: 100vh; width: 100%; overflow: hidden; display: flex; flex-direction: column; }
+.doc-head { display: flex; align-items: baseline; justify-content: space-between; margin: 24rpx 24rpx 0; }
+.doc-title { font-size: 34rpx; font-weight: 700; color: #18191C; }
+.doc-no { font-size: 24rpx; color: #8A8A93; }
+.doc-customer { font-size: 26rpx; color: #4B5563; margin: 8rpx 24rpx 0; }
+.doc-status { font-size: 22rpx; font-weight: 600; margin: 8rpx 24rpx 0; padding: 2rpx 14rpx; border-radius: 8rpx; align-self: flex-start; }
+.doc-status.st-draft { color: #B7791F; background: #FFF7E0; }
+.doc-status.st-done { color: #15803D; background: #E8F5E9; }
+/* 加载 / 错误态：说清原因，不留空白页 */
+.doc-state { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12rpx; padding: 0 48rpx; }
+.doc-state-err { font-size: 28rpx; font-weight: 600; color: #EF4444; text-align: center; }
+.doc-state-sub { font-size: 24rpx; color: #8A8A93; text-align: center; line-height: 1.6; }
+.doc-body { flex: 1; min-height: 0; margin: 16rpx 24rpx 0; }
+/* 表格与导出同列序，列多所以外层横向可滑；每列定宽，行内不挤压 */
+.table-scroll { width: 100%; white-space: nowrap; }
+.table {
+  display: inline-block; min-width: 100%;
+  border: 2rpx solid #F0F2F5; border-radius: 12rpx; overflow: hidden;
+}
+.tr { display: flex; align-items: stretch; border-bottom: 2rpx solid #F5F6F8; font-size: 22rpx; color: #4B5563; }
+.tr:last-child { border-bottom: none; }
+.th { background: #F5F6F8; font-weight: 600; color: #18191C; }
+.tr-total { background: #FCFCFD; font-weight: 700; color: #18191C; }
+.td {
+  flex-shrink: 0; padding: 14rpx 12rpx; text-align: center;
+  display: flex; align-items: center; justify-content: center;
+}
+/* 参数列允许换行（一句话参数可能较长），其余列单行不挤压 */
+.td-brand { width: 110rpx; }
+.td-cat { width: 130rpx; }
+.td-model { width: 200rpx; white-space: normal; word-break: break-all; }
+.td-params { width: 300rpx; white-space: normal; text-align: left; justify-content: flex-start; line-height: 1.5; word-break: break-all; }
+.td-unit { width: 80rpx; }
+.td-qty { width: 80rpx; }
+.td-price { width: 130rpx; }
+.td.dealer { color: var(--color-primary); font-weight: 600; }
+.th .td.dealer { color: var(--color-primary); }
+.td.cost { color: #B7791F; }
+.th .td.cost { color: #B7791F; }
+.doc-total { display: flex; flex-direction: column; gap: 6rpx; font-size: 24rpx; color: #4B5563; padding: 12rpx 0; }
+.dt-dealer { color: var(--color-primary); font-weight: 600; }
+.dt-q { font-size: 30rpx; font-weight: 700; color: #EF4444; }
+.doc-note { font-size: 22rpx; color: #8A8A93; line-height: 34rpx; padding-bottom: 16rpx; }
+.actions { display: flex; gap: 20rpx; padding: 16rpx 24rpx; background: #fff; border-top: 2rpx solid #F0F2F5; flex-shrink: 0; }
+.act-btn { flex: 1; }

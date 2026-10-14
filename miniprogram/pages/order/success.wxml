@@ -1,0 +1,15 @@
+<view class="success">
+  <view class="ok-icon">✓</view>
+  <text class="ok-title">订单已提交</text>
+  <text class="ok-sub">订单号 {{orderNo}}</text>
+
+  <view class="push card">
+    <text class="push-title">通知推送</text>
+    <text class="push-text">订单已同步至企微 / 微信，专属销售将尽快与您确认账款并安排发货。</text>
+  </view>
+
+  <view class="actions safe-bottom">
+    <button class="btn-ghost act-btn" bindtap="goOrders">查看我的订单</button>
+    <button class="btn-primary act-btn" bindtap="goHome">返回产品</button>
+  </view>
+</view>

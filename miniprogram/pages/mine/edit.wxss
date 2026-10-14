@@ -1,0 +1,36 @@
+.edit { padding: 24rpx; display: flex; flex-direction: column; gap: 20rpx; }
+.avatar-card { display: flex; flex-direction: column; align-items: center; gap: 16rpx; padding: 40rpx 24rpx; }
+.edit-avatar {
+  width: 160rpx; height: 160rpx; padding: 0; margin: 0; border-radius: 50%;
+  background: #EBF2FF; overflow: hidden; display: flex; align-items: center; justify-content: center;
+}
+.edit-avatar::after { border: none; }
+.edit-avatar-img { width: 160rpx; height: 160rpx; }
+.edit-avatar-ph { width: 160rpx; height: 160rpx; display: flex; align-items: center; justify-content: center; font-size: 52rpx; color: #2563EB; }
+.edit-avatar-tip { font-size: 24rpx; color: #8A8A93; }
+.form { padding: 0 24rpx; }
+.field {
+  display: flex; align-items: center; gap: 24rpx;
+  padding: 32rpx 0; border-bottom: 2rpx solid #F5F6F8;
+}
+.field:last-child { border-bottom: none; }
+.label { width: 140rpx; flex-shrink: 0; font-size: 28rpx; color: #8A8A93; }
+.input {
+  flex: 1; width: auto; height: 72rpx; line-height: 72rpx;
+  font-size: 28rpx; color: #18191C; text-align: right;
+}
+.save { margin-top: 8rpx; }
+.hint { font-size: 22rpx; color: #8A8A93; line-height: 32rpx; text-align: center; }
+
+.danger-zone {
+  margin-top: 8rpx; padding: 24rpx; display: flex; flex-direction: column; align-items: center; gap: 12rpx;
+}
+.btn-danger {
+  width: 100%; height: 88rpx; line-height: 88rpx; border-radius: 12rpx; font-size: 30rpx; color: #fff;
+  background: #EF4444; padding: 0;
+}
+.btn-danger::after { border: none; }
+.unregister { font-weight: 500; }
+.danger-tip {
+  font-size: 22rpx; color: #B0B3B8; line-height: 32rpx; text-align: center;
+}

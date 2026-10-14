@@ -1,0 +1,9 @@
+{
+  "name": "getOrder",
+  "version": "1.0.0",
+  "description": "取订单详情并由服务端生成发货单照片临时链接",
+  "main": "index.js",
+  "dependencies": {
+    "wx-server-sdk": "~2.6.3"
+  }
+}

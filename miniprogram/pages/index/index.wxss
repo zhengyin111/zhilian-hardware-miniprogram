@@ -1,0 +1,337 @@
+/* ⚠️ 关键：必须显式声明 page 高度。
+   真机上 page 元素默认高度是 auto，此时 .container 的 height:100% 没有确定参照，
+   .home{flex:1}（flex-basis:0%）会塌成 0 高 → 两个 scroll-view 全部不可见，
+   表现为「只剩『产品类别』表头和搜索栏，类别与商品全消失」。
+   而开发者工具的内核会把 page 撑满视口，所以本地调试看不出这个问题。
+   显式 height:100% 后，% 链才有确定参照（真机与工具表现一致）。 */
+page {
+  height: 100%;
+  overflow: hidden;
+}
+/* 根容器锚定「页面可视内容区」（天然排除导航栏与 tabBar），
+   overflow:hidden 钉死不让 page 整体滚动——这是左右两个列表能独立滚动的前提。 */
+.container {
+  height: 100%;
+  width: 100%;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+/* ── 代客开单横幅（与购物车页同视觉）──
+   必须 flex-shrink:0：.container 是纵向 flex，不钉住会被下面的 .home{flex:1} 挤成 0 高。 */
+.admin-for { display: flex; align-items: center; gap: 12rpx; background: #fff7e8; border: 1rpx solid #f5d8a3; border-radius: 12rpx; padding: 14rpx 20rpx; margin: 16rpx 16rpx 0; flex-shrink: 0; }
+.af-tag { font-size: 20rpx; color: #b25e00; border: 1rpx solid #eab064; border-radius: 6rpx; padding: 2rpx 10rpx; flex-shrink: 0; }
+.af-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.af-line1 { display: flex; align-items: center; gap: 8rpx; min-width: 0; }
+.af-name { flex: 1; min-width: 0; font-size: 26rpx; color: #6b4a10; font-weight: 600; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+/* 「ERP」小标：横幅上显示的名字来自 ERP 客户档案，可直接据此核对开单对象 */
+.af-erp { flex-shrink: 0; font-size: 18rpx; color: #fff; background: #C2410C; border-radius: 6rpx; padding: 2rpx 8rpx; }
+.af-tip { font-size: 20rpx; color: #a1702a; margin-top: 2rpx; }
+.af-cancel { font-size: 24rpx; color: #2563eb; flex-shrink: 0; }
+
+.home {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+/* 左栏外框：固定表头 + 可滚动类别列表（尽量缩窄，仅放文字） */
+.cats-wrap {
+  width: 160rpx;
+  flex-shrink: 0;
+  height: 100%;
+  box-sizing: border-box;
+  background: #fff;
+  border-right: 2rpx solid #F0F2F5;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+/* 固定表头：高度与右侧搜索栏一致（104rpx 内容 + 2rpx 下边框），两列表头下沿对齐 */
+.cats-head {
+  flex-shrink: 0;
+  height: 106rpx;
+  box-sizing: border-box;
+  border-bottom: 2rpx solid #F0F2F5;
+  background: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 22rpx;
+  font-weight: 600;
+  color: #6B7280;
+  letter-spacing: 0;
+  padding: 0 6rpx;
+}
+.cats {
+  /* 高度由 CSS 链路给出：.cats-wrap(100%) → .home 定高 → page 定高，
+     这里 flex:1 + min-height:0 撑满表头以下区域，成为独立滚动容器。
+     不再用 JS 写内联 px 高度——一旦测量失败会写成 height:0px，把兜底钉死导致整列不可见。 */
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 16rpx 0;
+}
+.auth-card {
+  margin: 0 16rpx 16rpx;
+  padding: 16rpx;
+  background: #FFF7E6;
+  border-radius: 12rpx;
+  display: flex;
+  flex-direction: column;
+  gap: 6rpx;
+}
+.auth-title { font-size: 22rpx; color: #B45309; }
+.auth-link { font-size: 22rpx; color: #2563EB; }
+.cat-item {
+  padding: 18rpx 8rpx;
+  font-size: 22rpx;
+  color: #4B5563;
+  text-align: center;
+  border-left: 6rpx solid transparent;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cat-active {
+  background: #F5F6F8;
+  color: #2563EB;
+  font-weight: 600;
+  border-left-color: #2563EB;
+}
+
+/* 「产品类别」标题下的小提示：引导用户轻触分类、点全部看所有 */
+.cats-tip {
+  /* flex-shrink:0 必须写：.cats-wrap 是 column flex，表头之下的这块提示若不钉住，
+     空间紧张时会被压缩变形；而真正该让位的是 .cats（flex:1）本身。 */
+  flex-shrink: 0;
+  padding: 10rpx 12rpx 12rpx;
+  font-size: 18rpx;
+  line-height: 1.35;
+  color: #9CA3AF;
+  background: #fff;
+}
+
+/* 「全部商品」虚拟项：与具体分类平级，但加粗 + 顶部细分隔线区分 */
+.cat-all {
+  font-weight: 600;
+  border-top: 2rpx solid #F0F2F5;
+  margin-top: 6rpx;
+}
+/* 左侧栏底部诊断行：一眼看出云端目录到底有几个类别、覆盖哪些品牌 */
+.cat-diag {
+  padding: 16rpx 12rpx 20rpx;
+  font-size: 17rpx;
+  line-height: 1.4;
+  color: #9CA3AF;
+  border-top: 2rpx solid #F0F2F5;
+  margin-top: 8rpx;
+}
+.content {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  overflow: hidden;
+}
+.search-bar {
+  flex-shrink: 0;
+  padding: 16rpx;
+  background: var(--color-card);
+  border-bottom: 2rpx solid #F0F2F5;
+}
+.search-box {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  height: 72rpx;
+  padding: 0 24rpx;
+  background: var(--color-bg);
+  border-radius: 999rpx;
+}
+.search-ico { font-size: 28rpx; color: var(--color-text-3); flex-shrink: 0; }
+.search-input {
+  flex: 1;
+  height: 72rpx;
+  line-height: 72rpx;
+  font-size: 28rpx;
+  color: var(--color-text);
+}
+.search-clear {
+  width: 36rpx; height: 36rpx; border-radius: 50%;
+  background: #D1D5DB; color: #fff; font-size: 22rpx;
+  display: flex; align-items: center; justify-content: center;
+  flex-shrink: 0;
+}
+/* 库存状态条（仅管理员）：贴在搜索栏下方。
+   flex-shrink:0 必须写 —— .content 是 column flex，不写会被下方 .list(flex:1) 挤扁到不可见。
+   配色与商品卡库存标记一致：绿=已同步、灰=加载中、红=取不到。 */
+.stock-bar {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  padding: 10rpx 16rpx;
+  background: var(--color-card);
+  border-bottom: 2rpx solid #F0F2F5;
+}
+.stock-bar-l { flex: 1; min-width: 0; }
+.stock-bar-txt { font-size: 20rpx; line-height: 1.5; }
+.stock-bar-ok { color: #047857; }
+.stock-bar-load { color: var(--color-text-3); }
+.stock-bar-err { color: #DC2626; }
+/* 错误态：一行原因 + 右侧「详情」入口（完整日志按需展开，不自动糊一脸） */
+.stock-bar-err-wrap { display: flex; align-items: center; gap: 12rpx; min-width: 0; }
+.stock-bar-err-wrap .stock-bar-txt { flex: 1; min-width: 0; }
+.stock-bar-detail { flex-shrink: 0; font-size: 20rpx; color: #2563EB; }
+/* 🚨 兜底钳位：状态条最多占两行。
+   曾经有一版把云函数原始报错（含 errCode / callid / trace）直接绑到这里，
+   一大片红字把商品列表整个顶出屏幕（真机截图里就是这个样子）。
+   源头已经在 services/erp 收口只出人话，这里再上一道保险：
+   无论以后谁往 stockNote / stockProgress 里写了多长的东西，都不可能吃掉半屏。 */
+.stock-bar-err, .stock-bar-load {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  word-break: break-all;
+}
+/* 同步中那一行的副文案 + 「详情」入口 */
+.stock-bar-subrow { display: flex; align-items: center; gap: 12rpx; margin-top: 2rpx; }
+.stock-bar-subrow .stock-bar-sub { flex: 1; min-width: 0; margin-top: 0; }
+/* 副行：解释性文案（快照≠实时、刷新是后台进行的），比主文案更弱一档 */
+.stock-bar-sub { display: block; color: #9CA3AF; font-size: 18rpx; line-height: 1.5; margin-top: 2rpx; }
+/* 同步中：左侧加一条细进度条，让"后台还在跑"这件事是可见的（不用遮罩也能感知） */
+.stock-bar.is-busy { border-color: #93C5FD; background: #EFF6FF; }
+.stock-bar.is-busy::before {
+  content: '';
+  position: absolute;
+  left: 0; top: 0; bottom: 0;
+  width: 4rpx;
+  background: #2563EB;
+  border-radius: 12rpx 0 0 12rpx;
+}
+.stock-bar { position: relative; }
+.stock-bar-btn {
+  flex-shrink: 0;
+  padding: 4rpx 18rpx;
+  border-radius: 999rpx;
+  border: 2rpx solid var(--color-primary);
+  color: var(--color-primary);
+  font-size: 20rpx;
+  line-height: 1.6;
+}
+.list {
+  /* 同 .cats：高度由 CSS 链路（page 定高 → .home 定高 → .content 100%）给出，
+     flex:1 + min-height:0 撑满搜索栏以下区域。两侧各自独立滚动，互不干扰。 */
+  flex: 1;
+  min-height: 0;
+  padding: 16rpx;
+  padding-bottom: calc(20rpx + env(safe-area-inset-bottom, 0rpx));
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+.list-item { margin-bottom: 16rpx; }
+.empty {
+  text-align: center;
+  color: #8A8A93;
+  font-size: 26rpx;
+  padding: 60rpx 24rpx;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 20rpx;
+}
+.empty-msg { font-size: 26rpx; }
+/* 数据与类别对不上时的排查提示（正常部署下不会出现） */
+.empty-diag {
+  font-size: 22rpx;
+  line-height: 1.7;
+  color: #B45309;
+  background: #FFF7E6;
+  border-radius: 12rpx;
+  padding: 20rpx;
+  text-align: left;
+  width: 100%;
+  box-sizing: border-box;
+}
+.empty-diag text { display: block; }
+.empty-btn {
+  padding: 14rpx 44rpx;
+  font-size: 26rpx;
+  color: #2563EB;
+  border: 2rpx solid #2563EB;
+  border-radius: 999rpx;
+}
+/* 管理员专用主按钮：应用内一键生成锐捷/胜为测试数据 */
+.empty-btn-primary {
+  color: #fff;
+  background: #2563EB;
+  border-color: #2563EB;
+}
+
+/* 冷启动加载指示：诚实的「加载中」，不仿真商品卡，避免误导用户以为已有内容 */
+.list-loading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 80rpx 0 100rpx;
+}
+.spinner {
+  width: 56rpx; height: 56rpx;
+  border: 6rpx solid #E5E7EB;
+  border-top-color: #2563EB;
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+.list-loading-text {
+  margin-top: 20rpx;
+  font-size: 24rpx;
+  color: #9CA3AF;
+}
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+/* ── 品牌横列（首页顶部）：上行小 logo + 品牌名，下行一句话简介，横向滚动 ── */
+.brand-strip {
+  flex-shrink: 0;
+  width: 100%;
+  white-space: nowrap;
+  padding: 16rpx 20rpx 12rpx;
+  background: var(--color-bg);
+}
+.bs-item {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8rpx;
+  background: #fff;
+  border: 2rpx solid transparent;
+  border-radius: 16rpx;
+  padding: 14rpx 20rpx;
+  margin-right: 16rpx;
+  vertical-align: top;
+}
+.bs-item.bs-on { border-color: var(--color-primary); background: var(--color-primary-bg); }
+.bs-top { display: flex; align-items: center; gap: 10rpx; }
+.bs-logo {
+  width: 48rpx; height: 48rpx; border-radius: 10rpx;
+  color: #fff; font-size: 24rpx; font-weight: 700;
+  display: flex; align-items: center; justify-content: center;
+  flex-shrink: 0;
+}
+.bs-logo-all { background: #4B5563; font-size: 17rpx; font-weight: 600; }
+.bs-name { font-size: 26rpx; font-weight: 600; color: var(--color-text); line-height: 1.3; }
+.bs-intro {
+  font-size: 20rpx; color: var(--color-text-3);
+  max-width: 320rpx; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.bs-manage { border-style: dashed; border-color: #D1D5DB; }
+.bs-logo-manage { background: #E5E7EB; color: #6B7280; font-size: 22rpx; }

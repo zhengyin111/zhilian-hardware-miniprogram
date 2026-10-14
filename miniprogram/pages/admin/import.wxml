@@ -1,0 +1,120 @@
+<view class="imp">
+  <view wx:if="{{!isAdmin}}" class="noauth card">无权限：仅管理员可上传产品。</view>
+
+  <block wx:else>
+    <!-- 步骤 1：选择文件 -->
+    <block wx:if="{{step === 'idle'}}">
+      <view wx:if="{{libError}}" class="card es-err">
+        表格解析库未加载，暂时无法导入。请联系开发同学确认代码里包含 pages/admin/vendor/xlsx.full.min.js。
+      </view>
+
+      <view class="card empty-state">
+        <text class="es-title">上传产品</text>
+        <text class="es-sub">没有模版？先下载《产品上传模版》按表头填写，再选文件上传。</text>
+
+        <button class="btn-template" bindtap="downloadTemplate" disabled="{{libError}}">下载《产品上传模版》</button>
+
+        <button class="btn-primary" bindtap="chooseFile" loading="{{parsing}}" disabled="{{parsing || libError}}">
+          {{parsing ? '解析中…' : '从微信聊天选择文件'}}
+        </button>
+        <button class="btn-ghost" bindtap="chooseLocalFile" disabled="{{parsing || libError}}">
+          从本机选择文件
+        </button>
+        <text class="es-paste-link" bindtap="openPaste">或：直接粘贴表格数据 ›</text>
+
+        <view class="es-steps">
+          <text class="es-step">① 手机：把《产品上传模版》转发到微信会话后，用上方按钮选取</text>
+          <text class="es-step">② 电脑：点「从本机选择文件」，直接选电脑里的 .xlsx</text>
+          <text class="es-step">③ 解析后预览，确认无误再一键导入</text>
+        </view>
+
+        <text class="es-tip">支持 .xlsx / .xls；列头需与模版一致（品牌/产品类别/型号/参数/单位/零售价/成本价/经销商价/库存/图片/详细参数）。</text>
+
+        <view wx:if="{{!isReal}}" class="es-warn">⚠ 当前为开发者工具环境：微信文件选择框仅在真机微信 / PC 微信可用。在此环境请用「粘贴表格数据」验证流程 —— 在 Excel 里选中含表头的区域复制，再粘贴进去即可。</view>
+      </view>
+
+      <!-- 粘贴录入面板 -->
+      <view wx:if="{{pasteMode}}" class="card paste-panel">
+        <text class="pp-title">粘贴表格数据</text>
+        <text class="pp-sub">在 Excel / WPS 中选中「含表头」的区域 → 复制 → 粘贴到下方。列顺序与模版一致即可。</text>
+        <textarea
+          class="pp-input"
+          value="{{pasteText}}"
+          bindinput="onPasteInput"
+          placeholder="在此粘贴（Ctrl / Cmd + V）"
+          maxlength="{{-1}}"
+          auto-height
+        />
+        <view class="pp-actions">
+          <button class="btn-ghost" bindtap="closePaste">取消</button>
+          <button class="btn-primary" bindtap="confirmPaste" loading="{{parsing}}">解析预览</button>
+        </view>
+      </view>
+    </block>
+
+    <!-- 步骤 2：预览 + 选模式 -->
+    <block wx:if="{{step === 'preview'}}">
+      <view class="card file-bar">
+        <text class="fb-name">{{fileName}}</text>
+        <text class="fb-re" bindtap="resetFile">重新选择</text>
+      </view>
+
+      <view class="card stat">
+        <view class="st-item"><text class="st-num">{{validCount}}</text><text class="st-label">有效产品</text></view>
+        <view class="st-item"><text class="st-num warn">{{conflictCount}}</text><text class="st-label">与现有重复</text></view>
+        <view class="st-item"><text class="st-num">{{rawCount}}</text><text class="st-label">文件总行</text></view>
+      </view>
+
+      <view wx:if="{{sampleCount > 0}}" class="card sample-warn">
+        <text class="sw-title">检测到 {{sampleCount}} 行模版示例数据</text>
+        <text class="sw-sub">这些行的品牌是「品牌A / 品牌B …」，属于模版自带的占位内容。直接导入会把示例产品写进正式库，建议先在 Excel 里替换成真实产品再上传。</text>
+      </view>
+
+      <view wx:if="{{catWarnCount > 0}}" class="card sample-warn">
+        <text class="sw-title">{{catWarnCount}} 行的类别不在当前类别列表</text>
+        <text class="sw-sub">类别名（{{catWarnNames.slice(0,5).join('、')}}{{catWarnNames.length > 5 ? ' 等' : ''}}）在「商品管理 → 类别管理」里不存在（未新增或已删除）。这些行导入后会进「未分类」桶，不会丢货；建议先新建同名类别再导入，或导入后在商品编辑里改类别。</text>
+      </view>
+
+      <view wx:if="{{skippedTop > 0}}" class="card skip-note">
+        已跳过表头之前的 {{skippedTop}} 行说明文字，表头识别为第 {{skippedTop + 1}} 行。
+      </view>
+
+      <view wx:if="{{conflictCount > 0}}" class="card conflict">
+        <text class="cf-title">重复项（相同「类别+型号」，按下方模式处理）</text>
+        <view wx:for="{{conflicts}}" wx:key="*this" class="cf-row">{{item}}</view>
+      </view>
+
+      <view class="card mode">
+        <text class="mode-title">导入方式</text>
+        <view class="mode-grid">
+          <view class="mode-chip {{mode === 'add' ? 'on' : ''}}" data-mode="add" bindtap="onModeChange">
+            <text class="mc-name">增加</text>
+            <text class="mc-desc">仅新增不存在的；重复项跳过</text>
+          </view>
+          <view class="mode-chip {{mode === 'overwrite' ? 'on' : ''}}" data-mode="overwrite" bindtap="onModeChange">
+            <text class="mc-name">覆盖</text>
+            <text class="mc-desc">重复项整条更新</text>
+          </view>
+        </view>
+        <text wx:if="{{mode === 'overwrite' && conflictCount > 0}}" class="mode-warn">覆盖模式将在提交时二次确认是否覆盖这 {{conflictCount}} 个重复产品。</text>
+      </view>
+
+      <button class="btn-primary safe-bottom" bindtap="startImport">开始导入（{{mode === 'add' ? '增加' : '覆盖'}}）</button>
+    </block>
+
+    <!-- 步骤 3：结果 -->
+    <block wx:if="{{step === 'done'}}">
+      <view class="card done">
+        <text class="dn-title">导入完成</text>
+        <view class="dn-row"><text>新增</text><text class="dn-num">{{summary.added}}</text></view>
+        <view class="dn-row"><text>覆盖更新</text><text class="dn-num">{{summary.updated}}</text></view>
+        <view class="dn-row"><text>跳过（已存在）</text><text class="dn-num">{{summary.skipped}}</text></view>
+      </view>
+      <view wx:if="{{warnings.length}}" class="card warn-box">
+        <text class="wb-title">提示</text>
+        <view wx:for="{{warnings}}" wx:key="*this" class="wb-row">{{item}}</view>
+      </view>
+      <button class="btn-primary safe-bottom" bindtap="resetFile">再传一份</button>
+    </block>
+  </block>
+</view>

@@ -1,0 +1,18 @@
+<view class="share">
+  <view class="card-preview card">
+    <view class="cp-head">
+      <view class="cp-logo">数</view>
+      <view class="cp-title">
+        <text class="cp-name">数通&布线订单报价 · 产品报价单</text>
+        <text class="cp-sub">授权服务商</text>
+      </view>
+    </view>
+    <text class="cp-no">单号 {{quoteId}}</text>
+  </view>
+
+  <view class="share-note">
+    备注：报价仅为当前实时报价，时效有限；具体下单价格以实时波动为准。
+  </view>
+
+  <button class="btn-primary share-btn safe-bottom" open-type="share">转发给好友 / 群聊</button>
+</view>

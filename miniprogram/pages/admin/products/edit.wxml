@@ -1,0 +1,114 @@
+<view class="page">
+  <view wx:if="{{loading}}" class="loading">读取中…</view>
+
+  <block wx:else>
+    <!-- 图片 -->
+    <view class="sec">
+      <view class="sec-h">商品图片</view>
+      <view class="imgs">
+        <view class="img" wx:for="{{product.images}}" wx:key="*this">
+          <image class="img-el" src="{{item}}" mode="aspectFill" />
+          <text class="img-del" catchtap="removeImage" data-i="{{index}}">✕</text>
+        </view>
+        <view class="img img-add" bindtap="chooseImage">
+          <text class="img-add-ico">＋</text>
+          <text class="img-add-t">编辑图片</text>
+        </view>
+      </view>
+    </view>
+
+    <!-- 基础信息 -->
+    <view class="sec">
+      <view class="sec-h">基础信息</view>
+      <view class="row">
+        <text class="row-l">品牌</text>
+        <picker class="row-v" mode="selector" range="{{brands}}" value="{{brandIndex}}" bindchange="onBrand">
+          <view class="picker">{{product.brand || '请选择品牌'}}</view>
+        </picker>
+      </view>
+      <view class="row">
+        <text class="row-l">类别</text>
+        <picker class="row-v" mode="selector" range="{{catOptions}}" range-key="name" value="{{categoryIndex}}" bindchange="onCategory">
+          <view class="picker">{{product.categoryName || (catOptions[categoryIndex] && catOptions[categoryIndex].name) || (product.brand ? '请选择类别' : '请先选品牌')}}</view>
+        </picker>
+      </view>
+      <view wx:if="{{catEmpty}}" class="row-hint">「{{product.brand}}」下还没有类别，请先到「商品管理 → 类别管理」添加该品牌的类别。</view>
+      <view class="row">
+        <text class="row-l">型号</text>
+        <input class="row-i" placeholder="如 RG-EG2100S" value="{{product.model}}" bindinput="onModel" maxlength="60" />
+      </view>
+      <view class="row">
+        <text class="row-l">单位</text>
+        <input class="row-i" placeholder="如 台 / 条" value="{{product.unit}}" bindinput="onUnit" maxlength="10" />
+      </view>
+      <view class="row">
+        <text class="row-l">库存</text>
+        <text class="row-static">由 ERP 自动同步（无需填写）</text>
+      </view>
+      <view class="row row-col">
+        <text class="row-l">参数</text>
+        <textarea class="row-ta" placeholder="一句话参数，如：24口千兆交换机 · 4 SFP 光口" value="{{product.summary}}" bindinput="onSummary" maxlength="200" />
+      </view>
+    </view>
+
+    <!-- 价格三档 -->
+    <view class="sec">
+      <view class="sec-h">价格（元）</view>
+      <view class="row">
+        <text class="row-l price-tag retail">零售价</text>
+        <input class="row-i" type="digit" placeholder="0" value="{{product.retailPrice}}" data-k="retailPrice" bindinput="onPrice" />
+      </view>
+      <view class="row">
+        <text class="row-l price-tag cost">成本价</text>
+        <input class="row-i" type="digit" placeholder="0" value="{{product.wholesalePrice}}" data-k="wholesalePrice" bindinput="onPrice" />
+      </view>
+      <view class="row">
+        <text class="row-l price-tag dealer">经销价</text>
+        <input class="row-i" type="digit" placeholder="0" value="{{product.dealerPrice}}" data-k="dealerPrice" bindinput="onPrice" />
+      </view>
+    </view>
+
+    <!-- 详细参数（原「参数」） -->
+    <view class="sec">
+      <view class="sec-h">详细参数</view>
+      <view class="params">
+        <view class="param" wx:for="{{product.params}}" wx:key="index">
+          <text class="param-k">{{item.label}}</text>
+          <text class="param-v">{{item.value}}</text>
+          <text class="param-x" catchtap="removeParam" data-i="{{index}}">✕</text>
+        </view>
+        <view wx:if="{{!product.params.length}}" class="param-empty">暂无详细参数</view>
+      </view>
+      <view class="param-add">
+        <input class="pa-i" placeholder="名称" value="{{paramLabel}}" bindinput="onParamLabel" maxlength="30" />
+        <input class="pa-i" placeholder="值" value="{{paramValue}}" bindinput="onParamValue" maxlength="60" />
+        <view class="pa-btn" bindtap="addParam">添加</view>
+      </view>
+    </view>
+
+    <!-- ERP 映射 -->
+    <view class="sec">
+      <view class="sec-h">ERP 商品映射
+        <text class="erp-badge {{erp.mapped ? 'erp-yes' : 'erp-no'}}">{{erp.mapped ? '已映射' : '未映射'}}</text>
+      </view>
+      <view class="row">
+        <text class="row-l">ERP编号</text>
+        <input class="row-i" placeholder="留空则按型号校验" value="{{erp.erpCode}}" bindinput="onErpCode" maxlength="40" />
+        <view class="mini-btn" bindtap="verifyErp">校验</view>
+      </view>
+      <view class="row-hint">编号可不填：留空时直接拿型号到 ERP 里查找，匹配上会把真实编号自动回填。只有手动填了编号才会做编号比对。</view>
+      <view wx:if="{{erp.name}}" class="erp-info">ERP名称：{{erp.name}}<text wx:if="{{erp.unit}}"> · 单位 {{erp.unit}}</text><text wx:if="{{erp.stock}}"> · 库存 {{erp.stock}}</text></view>
+      <view class="erp-save" bindtap="saveErp">保存映射</view>
+      <!-- 取消映射：只在已映射时出现。没映射可取消时给了按钮反而报错，索性不渲染 -->
+      <view wx:if="{{erp.mapped}}" class="erp-clear" bindtap="clearErp">取消映射（删除这条 ERP 关联）</view>
+    </view>
+
+    <view class="foot-space"></view>
+  </block>
+
+  <!-- 底部操作 -->
+  <view wx:if="{{!loading}}" class="foot">
+    <button wx:if="{{!isNew}}" class="btn-del" loading="{{deleting}}" bindtap="remove">删除</button>
+    <button class="btn-primary foot-btn" loading="{{saving}}" bindtap="save">保存</button>
+  </view>
+</view>

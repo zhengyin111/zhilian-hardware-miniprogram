@@ -1,0 +1,32 @@
+<view class="edit">
+  <view class="card avatar-card">
+    <button class="edit-avatar" open-type="chooseAvatar" bind:chooseavatar="onChooseAvatar">
+      <image wx:if="{{avatarUrl}}" src="{{avatarUrl}}" class="edit-avatar-img" />
+      <view wx:else class="edit-avatar-ph">我</view>
+    </button>
+    <text class="edit-avatar-tip">点击设置微信头像</text>
+  </view>
+
+  <view class="card form">
+    <view class="field">
+      <text class="label">微信昵称</text>
+      <input class="input" type="nickname" placeholder="点此填充微信昵称" value="{{nickName}}" bindinput="onNickInput" bindblur="onNickBlur" bindconfirm="onNickBlur" />
+    </view>
+    <view class="field">
+      <text class="label">公司名称</text>
+      <input class="input" placeholder="如：XX科技有限公司" value="{{company}}" bindinput="onCompanyInput" bindblur="onCompanyBlur" bindconfirm="onCompanyBlur" />
+    </view>
+    <view class="field">
+      <text class="label">联系人</text>
+      <input class="input" placeholder="您的姓名" value="{{realName}}" bindinput="onNameInput" bindblur="onNameBlur" bindconfirm="onNameBlur" />
+    </view>
+  </view>
+
+  <button class="btn-primary save" loading="{{saving}}" bindtap="onSave">保存</button>
+  <text class="hint">保存后，「我的」页与管理后台将同步更新（手机号不在此展示）。</text>
+
+  <view class="danger-zone" wx:if="{{!isAdmin}}">
+    <button class="btn-danger unregister" loading="{{unregistering}}" bindtap="onUnregister">注销账号</button>
+    <text class="danger-tip">注销后登录账号、价目授权、客户备注会一并清除，需重新登录才能使用；已下订单不受影响。</text>
+  </view>
+</view>

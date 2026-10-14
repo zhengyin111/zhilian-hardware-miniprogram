@@ -1,0 +1,123 @@
+<view class="mine">
+  <!-- 个人资料区 -->
+  <view class="profile card">
+    <view class="avatar-wrap {{registered ? 'tappable' : ''}}" bindtap="{{registered ? 'goEdit' : ''}}">
+      <image wx:if="{{avatarUrl}}" src="{{avatarUrl}}" class="avatar" />
+      <view wx:else class="avatar-ph">我</view>
+      <text wx:if="{{registered}}" class="avatar-edit-badge">编辑</text>
+    </view>
+    <view class="profile-body">
+      <text class="nick">{{nickName}}</text>
+      <text class="role" bindlongpress="onRevealClaim">{{roleText}}</text>
+      <text wx:if="{{phoneMask}}" class="phone-tag">{{phoneMask}}</text>
+    </view>
+  </view>
+
+  <!-- 隐私授权前置：未同意隐私协议时先引导，否则 getPhoneNumber 直接 fail 且连弹框都没有 -->
+  <view wx:if="{{privacyNeedAuth}}" class="privacy-tip card">
+    <text class="pt-text">使用微信登录前，请先阅读并同意《隐私保护指引》。</text>
+    <view class="pt-btn" bindtap="onAgreePrivacy">同意并继续</view>
+  </view>
+
+  <!-- 身份切换（仅真实管理员可见）：切到经销商后本卡仍在，保证任何情况下都能切回 -->
+  <view wx:if="{{realIsAdmin}}" class="identity card">
+    <view class="id-row">
+      <view class="id-main">
+        <text class="id-label">当前身份</text>
+        <text class="id-name">{{identityLabel}}</text>
+      </view>
+      <view class="id-btn" bindtap="switchIdentity">{{identityBtn}}</view>
+    </view>
+    <text class="id-tip" wx:if="{{viewAs === 'dealer'}}">经销商身份下不显示管理入口（订单 / 商品 / 客户 / ERP / 通知），价格仍按你的管理员权限显示。</text>
+    <text class="id-tip" wx:else>切换到经销商身份，可自查经销商看到的价格与界面；随时可切回。</text>
+  </view>
+
+  <!-- 未注册：一键登录（手机号快速验证）——点一次即完成登录 + 拿到微信绑定手机号 -->
+  <view wx:if="{{!registered}}" class="reg card">
+    <button class="btn-primary reg-onekey" open-type="getPhoneNumber" bindgetphonenumber="onOneKeyLogin" loading="{{saving}}">微信一键登录</button>
+    <text class="reg-opt-title">授权即带入微信绑定手机号，一步完成，无需二次操作</text>
+  </view>
+
+  <!-- 🚨 登录后**不再**出现「手动获取头像昵称 / 保存同步」卡片（用户明确要求去掉）。
+       微信平台限制：手机号（getPhoneNumber）与头像昵称是两套独立授权，
+       且每一套都必须在用户手势里单独触发，没有任何「一次点击同时拿到」的静默接口 ——
+       所以「一键登录顺带拿到真实头像昵称」在微信上做不到，能做的是不给用户添二次操作。
+       头像昵称改为「想改的人自己去改」：点顶部头像 → 信息编辑页（chooseAvatar + nickname 输入）。
+       不做任何自动引导，也不在主界面放任何手动按钮。 -->
+
+  <!-- 已登录但还没手机号：补绑一次，后台客户管理即可看到真实手机号 -->
+  <view wx:if="{{registered && !phone}}" class="phone card">
+    <text class="phone-tip">（仅用于订单沟通，不对外展示）</text>
+    <button class="btn-primary phone-btn" open-type="getPhoneNumber" bindgetphonenumber="onBindPhone" loading="{{binding}}">绑定手机号</button>
+  </view>
+
+  <!-- 已认证（工程商 / 经销商 / 管理员）：头像下方显示认证信息，手机号不展示 -->
+  <view wx:if="{{certified}}" class="cert card">
+    <text class="cert-badge">已认证 · {{roleText}}</text>
+    <view class="cert-line" wx:if="{{company}}"><text class="cert-k">公司</text><text class="cert-v">{{company}}</text></view>
+    <view class="cert-line" wx:if="{{realName}}"><text class="cert-k">姓名</text><text class="cert-v">{{realName}}</text></view>
+    <text class="cert-foot">认证信息已同步至管理后台（手机号不对外展示）</text>
+  </view>
+
+  <view class="menu card">
+    <view class="menu-item" bindtap="goOrders">
+      <text>我的订单</text><text class="arrow">›</text>
+    </view>
+    <view class="menu-item" bindtap="goQuotes">
+      <text>我的报价单</text><text class="arrow">›</text>
+    </view>
+    <view class="menu-item" bindtap="goAddresses">
+      <text>地址管理（收货地址）</text><text class="arrow">›</text>
+    </view>
+    <view wx:if="{{!certified}}" class="menu-item" bindtap="goApply">
+      <text>工程商认证</text><text class="arrow">›</text>
+    </view>
+    <view wx:if="{{isAdmin}}" class="menu-item admin" bindtap="goAdminOrders">
+      <text>订单管理（改价 / 开单 / 发货）</text><text class="arrow">›</text>
+    </view>
+    <view wx:if="{{isAdmin}}" class="menu-item admin" bindtap="goAdminProducts">
+      <text>商品管理（上传 / 编辑 / 品牌 / ERP映射）</text><text class="arrow">›</text>
+    </view>
+    <view wx:if="{{isAdmin}}" class="menu-item admin" bindtap="goAdminCustomers">
+      <text>客户与授权 / ERP映射（建档 / 代客开单 / 按品牌放通）</text><text class="arrow">›</text>
+    </view>
+    <view wx:if="{{isAdmin}}" class="menu-item admin" bindtap="goAdminNotify">
+      <text>通知设置（新订单提醒）</text><text class="arrow">›</text>
+    </view>
+    <view wx:if="{{isAdmin}}" class="menu-item admin" bindtap="goAdminErp">
+      <text>ERP对接设置（商品 / 账号）</text><text class="arrow">›</text>
+    </view>
+  </view>
+
+  <view wx:if="{{showClaim}}" class="claim card">
+    <text class="claim-title">管理员自助开通</text>
+    <text class="claim-tip" wx:if="{{!hasAdmin}}">系统暂未设置任何管理员，输入开通码即可成为首个管理员。</text>
+    <text class="claim-tip" wx:else>输入开通码即可成为管理员（仅本人可见，长按角色文字触发）。</text>
+    <input class="claim-input" placeholder="请输入开通码" value="{{claimCode}}" bindinput="onClaimInput" />
+    <button class="btn-primary claim-btn" loading="{{claiming}}" bindtap="onClaimAdmin">开通管理员</button>
+    <view class="openid">
+      <text class="oid-label">我的 openid（填白名单用，可长按复制）</text>
+      <text class="oid-value" selectable="true" user-select="true">{{openid}}</text>
+    </view>
+  </view>
+
+  <!-- 新用户首次登录后：微信官方头像昵称一次性填写（点「确认」才生效；确认/跳过后再也不弹） -->
+  <view wx:if="{{showProfileFill}}" class="fill-mask">
+    <view class="fill-card">
+      <text class="fill-title">完善你的头像和昵称</text>
+      <text class="fill-sub">填写后展示在「我的」与管理后台，便于订单沟通（可稍后在编辑页修改）</text>
+      <button class="fill-avatar" open-type="chooseAvatar" bindchooseavatar="onFillChooseAvatar">
+        <image wx:if="{{fillAvatarUrl}}" src="{{fillAvatarUrl}}" class="fill-avatar-img" />
+        <view wx:else class="fill-avatar-ph">我</view>
+      </button>
+      <text class="fill-avatar-tip">点击使用微信头像</text>
+      <view class="fill-field">
+        <text class="fill-label">微信昵称</text>
+        <input class="fill-input" type="nickname" placeholder="点此填充微信昵称" value="{{fillNickName}}" bindinput="onFillNickInput" bindblur="onFillNickInput" />
+      </view>
+      <button class="btn-primary fill-confirm" loading="{{fillUploading}}" bindtap="onFillConfirm">确认</button>
+      <text class="fill-skip" bindtap="onFillSkip">暂不填写</text>
+    </view>
+  </view>
+
+</view>

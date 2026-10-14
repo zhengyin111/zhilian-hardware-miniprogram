@@ -1,0 +1,134 @@
+// pages/order/services/order.js
+// 订单相关服务封装。仅被 pages/order 分包内页面使用，故随分包下沉，
+// 避免「主包内存在主包未使用的 JS 文件」导致代码质量校验不通过。
+const { callFunction } = require('../../../utils/cloud');
+
+// items: [{ productId, model, unit, quantity, unitPrice }]
+// payload 可扩展：shipTo（收货地址快照）、forCustomer（管理员代客开单的客户档案快照）
+async function createOrder(payload) {
+  if (Array.isArray(payload)) payload = { items: payload }; // 兼容旧调用（只传 items 数组）
+  return callFunction('createOrder', payload);
+}
+
+async function getOrders(status) {
+  try {
+    const res = await callFunction('getOrders', { status: status || '' });
+    return res.list || [];
+  } catch (e) {
+    return [];
+  }
+}
+
+// 取单个订单详情（含服务端生成的发货单临时链接 shipImageUrl）。
+// 云函数未部署时回退本地演示订单（localOrders）。
+async function getOrder(orderId) {
+  try {
+    const res = await callFunction('getOrder', { orderId });
+    if (res && res.success && res.order) return res.order;
+  } catch (e) {
+    // 云函数未部署：走本地回退
+  }
+  const local = wx.getStorageSync('localOrders') || [];
+  return local.find(o => o.orderId === orderId) || null;
+}
+
+// 管理员发货：上传发货单图片到云存储，回传 fileID
+async function uploadShipImage(tempFilePath) {
+  const ext = (tempFilePath.split('.').pop() || 'png').split('?')[0];
+  const cloudPath = `ship/${Date.now()}-${Math.floor(Math.random() * 1e6)}.${ext}`;
+  const res = await wx.cloud.uploadFile({ cloudPath, filePath: tempFilePath });
+  return res.fileID;
+}
+
+async function shipOrder({ orderId, imageFileID, shippingNo }) {
+  return callFunction('shipOrder', { orderId, imageFileID, shippingNo: shippingNo || '' });
+}
+
+// 管理员取消发货：把订单从 shipped 回退到 pending，清空发货单照片与物流单号。
+// 本地状态回退，不碰 ERP。失败时后端返回 { success:false }，**不会**抛异常，必须显式判断。
+async function cancelShipOrder({ orderId }) {
+  const res = await callFunction('cancelShipOrder', { orderId });
+  if (!res || res.success === false) {
+    const err = new Error((res && res.errMsg) || '取消发货失败');
+    err.reason = (res && res.reason) || '';
+    throw err;
+  }
+  return res;
+}
+
+// 删除订单（用户删自己的、管理员删任意人的）。
+// 🚨 云端强校验：已开单 / 已发货（含已收货）一律拒绝，返回 { success:false, errMsg, reason }。
+// ⚠️ 云函数失败返回的是 { success:false }，**不会抛异常**，调用方必须显式判断，
+//    否则会出现「提示已删除、实际还在」的静默误报。
+async function deleteOrder({ orderId }) {
+  const res = await callFunction('deleteOrder', { orderId });
+  if (!res || res.success === false) {
+    const err = new Error((res && res.errMsg) || '删除失败');
+    err.reason = (res && res.reason) || '';
+    throw err;
+  }
+  return res;
+}
+
+// 管理员发货前编辑订单：提交 productId+unit+quantity 列表，由服务端按授权重算单价与合计。
+// 管理员可额外传 unitPrice（手动改价）与 billDiscount（整单折扣，0.95 = 95折）；
+// 顾客本人只能改数量，传了价格/折扣服务端会拒绝。
+async function updateOrderItems({ orderId, items, billDiscount }) {
+  const payload = { orderId, items };
+  if (billDiscount != null && billDiscount !== '') payload.billDiscount = billDiscount;
+  return callFunction('updateOrderItems', payload);
+}
+
+// 开单到 ERP（管家婆云辉煌）：管理员在订单详情点「开单到ERP」时调用。
+// billDiscount 传本次开单用的整单折扣；不传则用订单上存的。
+// etypeid 传本次开单的**经手人（职员编号）**：
+//   不传 / 传空 → ERP 单据不指定经手人，业绩**不会**算到开单人头上
+//   ——「帮同事代开单」就靠这个，否则 ERP 默认按开单人归属，同事的客户会算到自己名下。
+// 失败时后端返回 { success:false, errMsg }，**不会**抛异常，调用方必须显式判断。
+async function pushOrderToErp({ orderId, billDiscount, etypeid }) {
+  const payload = { action: 'pushOrder', orderId: orderId };
+  if (billDiscount != null && billDiscount !== '') payload.billDiscount = billDiscount;
+  if (etypeid != null && String(etypeid).trim() !== '') payload.etypeid = String(etypeid).trim();
+  return callFunction('erpApi', payload);
+}
+
+// 读ERP 直连配置：订单详情要据此判断「开单到ERP」按钮是否可用（未启用则给出引导）
+async function getErpApiConfig() {
+  return callFunction('erpApi', { action: 'getConfig' });
+}
+
+// 撤销已开单：删除 ERP 单据 + 清除小程序侧开单标记，订单回到「待开单」。
+//   dryRun: true → 只探测不真删（用于确认删除接口是否可用）
+//   clearOnly: true → ERP 单据已由人工在管家婆删掉，这里只清标记
+// 返回体带 log（逐个候选接口的尝试结果），前端必须展示，否则等于没诊断。
+async function cancelErpOrder({ orderId, dryRun, clearOnly }) {
+  const payload = { action: 'cancelOrder', orderId: orderId };
+  if (dryRun) payload.dryRun = true;
+  if (clearOnly) payload.clearOnly = true;
+  return callFunction('erpApi', payload);
+}
+
+// 查 ERP 实时库存：入参型号数组，返回 { model: 数量 }。
+// 失败时抛错由调用方兜底 —— 开单不能因为查不到库存就卡死。
+async function getErpStock(models) {
+  if (!models || !models.length) return { success: true, map: {}, log: [] };
+  return callFunction('erpApi', { action: 'stock', models: models });
+}
+
+// 缺货告警推送到企业微信群（管理员在开单前主动触发）
+async function pushShortage({ orderId, orderNo, customer, totalText, shortages }) {
+  return callFunction('notifyAdmin', {
+    action: 'pushShortage',
+    orderId: orderId,
+    orderNo: orderNo,
+    customer: customer,
+    totalText: totalText,
+    shortages: shortages
+  });
+}
+
+module.exports = {
+  createOrder, getOrders, getOrder, uploadShipImage, shipOrder, cancelShipOrder, deleteOrder,
+  updateOrderItems, pushOrderToErp, getErpApiConfig, cancelErpOrder,
+  getErpStock, pushShortage
+};

@@ -1,0 +1,9 @@
+{
+  "name": "updateProduct",
+  "version": "1.0.0",
+  "description": "管理员编辑单个产品（型号/简介/参数/品牌）",
+  "main": "index.js",
+  "dependencies": {
+    "wx-server-sdk": "~2.6.3"
+  }
+}

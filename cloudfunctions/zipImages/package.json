@@ -1,0 +1,10 @@
+{
+  "name": "zipImages",
+  "version": "1.0.0",
+  "description": "批量上传产品图片：解压 zip 并按文件名（型号）匹配商品写入 images",
+  "main": "index.js",
+  "dependencies": {
+    "wx-server-sdk": "latest",
+    "jszip": "3.10.1"
+  }
+}

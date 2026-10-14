@@ -1,0 +1,9 @@
+{
+  "name": "adminSetPerm",
+  "version": "1.0.0",
+  "description": "管理员按品牌放通用户权限（角色/成本价/经销商价）",
+  "main": "index.js",
+  "dependencies": {
+    "wx-server-sdk": "latest"
+  }
+}

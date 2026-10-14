@@ -1,0 +1,9 @@
+{
+  "name": "getProducts",
+  "version": "1.0.0",
+  "description": "按身份下发商品与价格",
+  "main": "index.js",
+  "dependencies": {
+    "wx-server-sdk": "~2.6.3"
+  }
+}

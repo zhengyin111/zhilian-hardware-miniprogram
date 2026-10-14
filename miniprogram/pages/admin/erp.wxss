@@ -1,0 +1,589 @@
+/* pages/admin/erp.wxss */
+page {
+  background: #f5f6f8;
+  height: 100%;
+}
+
+.erp {
+  padding: 20rpx 24rpx 0;
+}
+
+.card {
+  background: #fff;
+  border-radius: 16rpx;
+  padding: 24rpx;
+  margin-bottom: 20rpx;
+}
+
+/* Tab */
+.tabs {
+  display: flex;
+  background: #fff;
+  border-radius: 16rpx;
+  padding: 8rpx;
+  margin-bottom: 20rpx;
+}
+.tab {
+  flex: 1;
+  text-align: center;
+  padding: 18rpx 0;
+  font-size: 28rpx;
+  color: #8A8A93;
+  border-radius: 12rpx;
+}
+.tab.on {
+  background: #EBF2FF;
+  color: #2563EB;
+  font-weight: 600;
+}
+
+/* 统计 */
+.stats {
+  display: flex;
+  justify-content: space-between;
+}
+.stat {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.stat-n {
+  font-size: 40rpx;
+  font-weight: 700;
+  color: #2563EB;
+}
+.stat-n.warn {
+  color: #F59E0B;
+}
+.stat-l {
+  font-size: 22rpx;
+  color: #8A8A93;
+  margin-top: 6rpx;
+}
+
+/* 引导 */
+.guide-t {
+  font-size: 28rpx;
+  font-weight: 600;
+  color: #18191C;
+  display: block;
+  margin-bottom: 10rpx;
+}
+.guide-l {
+  font-size: 24rpx;
+  color: #666;
+  line-height: 1.7;
+  display: block;
+}
+
+/* 配置 */
+.cfg-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 28rpx;
+  color: #18191C;
+}
+.cfg-arrow {
+  width: 20rpx;
+  height: 20rpx;
+  border-right: 4rpx solid #C4C6CC;
+  border-bottom: 4rpx solid #C4C6CC;
+  transform: rotate(45deg);
+  transition: transform 0.2s;
+}
+.cfg-arrow.up {
+  transform: rotate(-135deg);
+}
+.cfg-body {
+  padding-top: 8rpx;
+}
+
+.field {
+  display: flex;
+  align-items: center;
+  padding: 16rpx 0;
+  border-bottom: 1rpx solid #F0F1F3;
+}
+.f-k {
+  width: 200rpx;
+  font-size: 26rpx;
+  color: #666;
+  flex-shrink: 0;
+}
+.f-v {
+  flex: 1;
+  font-size: 26rpx;
+  color: #18191C;
+}
+
+.hintline {
+  margin-top: 20rpx;
+  font-size: 24rpx;
+  color: #2563EB;
+}
+
+/* 待同步 / 已同步 分段控件 */
+.seg {
+  display: flex;
+  background: #E9EBF0;
+  border-radius: 14rpx;
+  padding: 6rpx;
+  margin-bottom: 20rpx;
+}
+.seg-i {
+  flex: 1;
+  text-align: center;
+  padding: 16rpx 0;
+  font-size: 27rpx;
+  color: #6B6B73;
+  border-radius: 10rpx;
+}
+.seg-i.on {
+  background: #fff;
+  color: #2563EB;
+  font-weight: 600;
+  box-shadow: 0 2rpx 6rpx rgba(0, 0, 0, 0.06);
+}
+
+/* 列表头 */
+.list-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 8rpx 8rpx 16rpx;
+  font-size: 26rpx;
+  color: #666;
+}
+.lh-left {
+  display: flex;
+  align-items: center;
+}
+.lh-right {
+  color: #2563EB;
+}
+
+/* 勾选框 */
+.ck {
+  width: 36rpx;
+  height: 36rpx;
+  border: 2rpx solid #C4C6CC;
+  border-radius: 50%;
+  margin-right: 16rpx;
+  flex-shrink: 0;
+}
+.ck.on {
+  background: #2563EB;
+  border-color: #2563EB;
+  position: relative;
+}
+.ck.on::after {
+  content: '';
+  position: absolute;
+  left: 11rpx;
+  top: 6rpx;
+  width: 10rpx;
+  height: 18rpx;
+  border-right: 4rpx solid #fff;
+  border-bottom: 4rpx solid #fff;
+  transform: rotate(45deg);
+}
+
+/* 订单卡 */
+.ord {
+  padding: 24rpx;
+}
+.ord.picked {
+  border: 2rpx solid #2563EB;
+}
+.ord-top {
+  display: flex;
+  align-items: center;
+  margin-bottom: 14rpx;
+}
+.ord-no {
+  font-size: 30rpx;
+  font-weight: 600;
+  color: #18191C;
+  flex: 1;
+}
+.ord-st {
+  font-size: 22rpx;
+  padding: 4rpx 14rpx;
+  border-radius: 20rpx;
+}
+.ord-st.st-pending {
+  color: #F59E0B;
+  background: #FEF3C7;
+}
+.ord-st.st-shipped {
+  color: #16A34A;
+  background: #DCFCE7;
+}
+.ord-st.st-done {
+  color: #2563EB;
+  background: #EBF2FF;
+}
+.ord-line {
+  display: flex;
+  align-items: center;
+  font-size: 26rpx;
+  color: #666;
+  margin-bottom: 8rpx;
+}
+.ord-k {
+  color: #8A8A93;
+  margin-right: 12rpx;
+}
+.ord-v {
+  color: #333;
+  margin-right: 28rpx;
+}
+.ord-v.price {
+  color: #E11D48;
+  font-weight: 600;
+}
+
+.badge {
+  display: inline-block;
+  font-size: 22rpx;
+  padding: 6rpx 16rpx;
+  border-radius: 8rpx;
+  margin-top: 10rpx;
+}
+.badge.ok {
+  color: #16A34A;
+  background: #DCFCE7;
+}
+.badge.bad {
+  color: #E11D48;
+  background: #FFE4E6;
+}
+
+.synced-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 28rpx;
+}
+.ord.done {
+  opacity: 0.9;
+}
+.undo {
+  margin-top: 12rpx;
+  font-size: 24rpx;
+  color: #8A8A93;
+  text-decoration: underline;
+}
+
+/* 搜索 */
+.search {
+  display: flex;
+  align-items: center;
+}
+.s-input {
+  flex: 1;
+  font-size: 26rpx;
+}
+.s-btn {
+  color: #2563EB;
+  font-size: 26rpx;
+  padding: 0 16rpx;
+}
+.s-clr {
+  color: #8A8A93;
+  font-size: 26rpx;
+}
+
+.tip {
+  font-size: 24rpx;
+  color: #666;
+  line-height: 1.7;
+}
+.tip text {
+  display: block;
+}
+.tip .hl {
+  color: #B45309;
+  font-weight: 600;
+}
+.tip .tip-warn {
+  margin-top: 6rpx;
+  color: #B91C1C;
+  font-weight: 500;
+}
+.f-hint {
+  display: block;
+  margin-top: -6rpx;
+  margin-bottom: 12rpx;
+  font-size: 22rpx;
+  color: #999;
+  line-height: 1.6;
+}
+/* 固定经手人这类会影响业务口径的设置，提示要显眼，别让人随手改掉 */
+.f-hint-strong {
+  background: #FFFBEB;
+  color: #92400E;
+  padding: 16rpx;
+  border-radius: 10rpx;
+  margin-top: 0;
+  margin-bottom: 10rpx;
+  font-size: 23rpx;
+  line-height: 1.7;
+}
+.f-hint-strong b {
+  color: #B45309;
+}
+.empty.sm {
+  padding: 16rpx 0;
+  font-size: 23rpx;
+}
+.warncard {
+  font-size: 24rpx;
+  color: #B45309;
+  background: #FFFBEB;
+  line-height: 1.7;
+}
+
+.fillbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 4rpx 8rpx 16rpx;
+}
+.fill-t {
+  font-size: 24rpx;
+  color: #8A8A93;
+}
+.fill-b {
+  font-size: 26rpx;
+  color: #2563EB;
+}
+
+/* 映射卡 */
+.map {
+  padding: 24rpx;
+}
+.map-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.map-title {
+  font-size: 28rpx;
+  font-weight: 600;
+  color: #18191C;
+  flex: 1;
+}
+.map-sub {
+  font-size: 24rpx;
+  color: #8A8A93;
+  margin: 8rpx 0 4rpx;
+}
+.orphan {
+  color: #B45309;
+}
+
+.empty {
+  text-align: center;
+  color: #8A8A93;
+  font-size: 26rpx;
+  padding: 40rpx 0;
+}
+.noauth {
+  text-align: center;
+  color: #8A8A93;
+  font-size: 28rpx;
+}
+
+/* 列表底部占位。
+   ⚠️ 底部有position:fixed 的开单按钮栏时，必须撑出足够高度，
+   否则最后一张订单卡会被压在按钮下面（看得见一半、点不到），
+   而且「单独开单到ERP」「撤销标记」这些小字链接最容易漏掉。
+   底栏实际高度 ≈ 按钮(76) + 副链接(50) + 上下内边距(32) ≈ 158rpx，
+   再加一点余量，用 200rpx；安全区在 .footer 上另行处理。 */
+.tail {
+  height: 40rpx;
+}
+.tail-has-footer {
+  height: calc(200rpx + env(safe-area-inset-bottom));
+}
+
+/* 底部固定按钮 */
+.footer {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 16rpx 24rpx;
+  background: #fff;
+  box-shadow: 0 -2rpx 12rpx rgba(0, 0, 0, 0.06);
+}
+.safe-bottom {
+  padding-bottom: calc(16rpx + env(safe-area-inset-bottom));
+}
+
+.btn-primary {
+  background: #2563EB;
+  color: #fff;
+  font-size: 30rpx;
+  border-radius: 12rpx;
+  padding: 22rpx 0;
+  line-height: 1.2;
+}
+.btn-ghost {
+  background: #F0F2F5;
+  color: #333;
+  font-size: 28rpx;
+  border-radius: 12rpx;
+}
+/* 直连设置 */
+.switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 18rpx 0;
+  border-bottom: 1rpx solid #F0F1F3;
+}
+.sw-l {
+  display: flex;
+  flex-direction: column;
+}
+.sw-sub {
+  font-size: 22rpx;
+  color: #8A8A93;
+  margin-top: 4rpx;
+}
+/* 字段下方的补充说明（如「单号前缀」）：比 sw-sub 更弱一级，不抢输入框注意力 */
+.f-sub {
+  display: block;
+  font-size: 21rpx;
+  color: #9A9AA3;
+  line-height: 1.5;
+  margin-top: 6rpx;
+}
+.testlog {
+  margin-top: 16rpx;
+  padding: 16rpx;
+  background: #F7F8FA;
+  border-radius: 10rpx;
+  font-size: 23rpx;
+  color: #444;
+  line-height: 1.7;
+  white-space: pre-wrap;
+}
+.push-one {
+  margin-top: 14rpx;
+  font-size: 25rpx;
+  color: #2563EB;
+}
+.alt-link {
+  margin-top: 16rpx;
+  text-align: center;
+  font-size: 24rpx;
+  color: #8A8A93;
+  text-decoration: underline;
+}
+
+/* 探测删除接口结果块：常驻页面（弹窗会一闪而过，用户只记得"点了没反应"），
+   左侧色条随结果等级变化；white-space:pre-wrap 保证多行日志原样换行。 */
+.probe-result {
+  margin-top: 16rpx;
+  padding: 16rpx 20rpx;
+  background: #F7F8FA;
+  border-radius: 10rpx;
+  border-left: 6rpx solid #8A8A93;
+}
+.probe-result.lv-info { border-left-color: #2563EB; }
+.probe-result.lv-ok { border-left-color: #16A34A; }
+.probe-result.lv-warn { border-left-color: #F59E0B; }
+.probe-result.lv-err { border-left-color: #E11D48; }
+.probe-text {
+  display: block;
+  font-size: 24rpx;
+  color: #333;
+  line-height: 1.7;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+.probe-log {
+  margin-top: 12rpx;
+  padding-top: 12rpx;
+  border-top: 1rpx solid #E5E7EB;
+  font-size: 22rpx;
+  color: #666;
+  line-height: 1.7;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.btn-primary.sm,
+.btn-ghost.sm {
+  margin-top: 20rpx;
+  font-size: 28rpx;
+  padding: 16rpx 0;
+  line-height: 1.2;
+}
+
+/* 映射卡底部按钮行：【取消映射】在左、【保存映射】在右。
+   取消是次要且不可逆的操作，不占右侧主位；两个按钮同宽并排，避免误触。
+   ⚠️ 取消按钮只在已映射时渲染（wx:if），未映射的行不给点了必然报错的按钮。 */
+.map-btns {
+  display: flex;
+  align-items: center;
+  gap: 20rpx;
+  margin-top: 20rpx;
+}
+.map-btns .btn-ghost.sm {
+  flex: 1;
+  margin-top: 0;
+}
+.map-btns .btn-cancel {
+  color: #B91C1C;
+  background: #FEF2F2;
+}
+
+/* 一键导入结果：常驻在页面上（弹窗会一闪而过，用户只记得"点了没反应"），
+   并给一个显式「复制」按钮 —— 小程序 <text> 长按不一定能选中，靠长按拿日志不可靠。 */
+.importlog {
+  background: #F8FAFC;
+  border-left: 6rpx solid #2563EB;
+  padding: 20rpx 24rpx;
+}
+.importlog .il-t {
+  display: block;
+  font-size: 24rpx;
+  color: #2563EB;
+  font-weight: 600;
+  margin-bottom: 10rpx;
+}
+.importlog .il-b {
+  display: block;
+  font-size: 24rpx;
+  color: #333;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+.importlog .il-copy {
+  display: block;
+  margin-top: 12rpx;
+  font-size: 24rpx;
+  color: #2563EB;
+  text-decoration: underline;
+}
+
+/* 导入进行中：按钮变灰，避免连点把云函数打爆 */
+.fill-b-off {
+  color: #9CA3AF;
+  text-decoration: none;
+}
+
+/* 映射来源标记：这条映射是自己在 ERP 对接里配的，还是客户档案同步过来的 */
+.map-from {
+  display: block;
+  margin-top: 8rpx;
+  font-size: 22rpx;
+  color: #8A8A93;
+}

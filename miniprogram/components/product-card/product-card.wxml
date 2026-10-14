@@ -1,0 +1,68 @@
+<!-- 热区分治（修复「加号周围误触跳详情、同一位置有时跳有时不跳」）：
+     上区 .pc-top = 看商品详情的入口；底部操作条 .pc-bottom（价格+加减）永远不跳。
+     二者边界清晰、互不重叠，+号整块落在操作条内，手指瞄+不会再越过边界触发详情。
+     ⚠️ 不要把 bindtap="onTap" 挂回 .pc-card 根节点：那会让整卡任意空白都跳详情，
+        与底部操作条 catchtap 形成重叠热区，正是「有时跳有时不跳」的根因。 -->
+<view class="pc-card">
+  <!-- 上排：图片（左） + 型号 / 简介 / 参数（右）—— 点这里进商品详情 -->
+  <view class="pc-top" bindtap="onTap">
+    <view class="pc-thumb">
+      <image wx:if="{{product.images.length}}" class="pc-img" src="{{product.images[0]}}" mode="aspectFill" lazy-load />
+      <view wx:else class="pc-placeholder">{{product.model}}</view>
+    </view>
+    <view class="pc-info">
+      <!-- 型号行：型号 + 紧跟其后的库存标记（仅管理员可见，见 pc-stock） -->
+      <view class="pc-name-row">
+        <view class="pc-name">{{product.model}}</view>
+        <view wx:if="{{stockVisible}}" class="pc-stock pc-stock-{{stockLevel}}">
+          <text wx:if="{{stockLevel !== 'unmapped'}}" class="pc-stock-label">库存</text>
+          <text class="pc-stock-num">{{stockText}}</text>
+        </view>
+        <view wx:elif="{{stockLoading}}" class="pc-stock pc-stock-unknown">
+          <text class="pc-stock-label">库存</text>
+          <text class="pc-stock-num">···</text>
+        </view>
+      </view>
+      <!-- 只显示「参数」（一句话），但**不再只露一行**：右侧与缩略图同高的区域以前大半空着，
+           长参数被砍成一行省略号。现在最多铺 4 行，短的自然只占需要的高度（不会撑高卡片）。
+           详细参数仍不进商品卡：条目密、占地方，看完整规格进详情页。 -->
+      <view class="pc-summary">{{product.summary}}</view>
+    </view>
+  </view>
+  <!-- 下排：价格区（整卡下方）；行一=成本价+零售价，行二=经销商价(左)+加减(右) -->
+  <!-- 🚨 拦截必须挂在 .pc-bottom 这一整块上，不能只挂在两行 .pc-line 上：
+       .pc-bottom 有 padding、两行之间还有 gap，这些「缝」不属于任何一行，
+       只给 .pc-line 加 catchtap 时，点在缝上仍会冒泡到卡片 → 跳详情
+       （用户实测：价格行之间的空白处一点就跳）。
+       挂在 .pc-bottom 后，价格区红框内任意位置（含缝隙与内边距）都不再跳转。
+       步进器 / 加减按钮自带 catchtap 处理动作，内层先接住，互不影响。 -->
+  <view class="pc-bottom" catchtap="onPriceTap">
+    <view class="pc-line">
+      <view wx:if="{{cost}}" class="pc-price pc-b2b {{cost.active ? 'pc-active' : ''}}">
+        <text class="price-tag">{{cost.label}}</text>
+        <text class="pc-price-num">{{cost.value}}</text>
+        <text wx:if="{{cost.active}}" class="pc-default">默认</text>
+      </view>
+      <view wx:if="{{retail}}" class="pc-price pc-retail {{retail.active ? 'pc-active' : ''}}">
+        <text class="price-tag">{{retail.label}}</text>
+        <text class="pc-price-num">{{retail.value}}</text>
+        <text wx:if="{{retail.active}}" class="pc-default">默认</text>
+      </view>
+    </view>
+    <view class="pc-line pc-line2">
+      <view wx:if="{{dealer}}" class="pc-price pc-dealer {{dealer.active ? 'pc-active' : ''}}">
+        <text class="price-tag">{{dealer.label}}</text>
+        <text class="pc-price-num">{{dealer.value}}</text>
+        <text wx:if="{{dealer.active}}" class="pc-default">默认</text>
+      </view>
+      <view class="pc-action" catchtap="onPriceTap">
+        <view wx:if="{{cartQty === 0}}" class="pc-add" catchtap="onAdd">＋</view>
+        <view wx:else class="pc-stepper">
+          <view class="pc-step" catchtap="onMinus">−</view>
+          <input class="pc-qty-input" type="number" value="{{cartQty}}" bindblur="onQtyCommit" bindconfirm="onQtyCommit" />
+          <view class="pc-step" catchtap="onAdd">＋</view>
+        </view>
+      </view>
+    </view>
+  </view>
+</view>

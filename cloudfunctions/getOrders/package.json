@@ -1,0 +1,9 @@
+{
+  "name": "getOrders",
+  "version": "1.0.0",
+  "description": "订单列表（普通用户看自己，管理员看全部，可按状态筛选）",
+  "main": "index.js",
+  "dependencies": {
+    "wx-server-sdk": "~2.6.3"
+  }
+}

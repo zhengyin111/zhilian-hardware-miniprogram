@@ -1,0 +1,66 @@
+<view class="ship">
+  <view class="order-no card">
+    <text class="label">订单号</text>
+    <text class="value">{{orderNo}}</text>
+  </view>
+
+  <view wx:if="{{shipped}}" class="hint card">
+    该订单已发货，可重新选择照片或修改单号后再次发货。
+  </view>
+
+  <!-- 收货信息：发货前必须看到「发给谁、发到哪」，并支持一键复制去填物流单 -->
+  <view wx:if="{{shipTo}}" class="addr card">
+    <view class="addr-head">
+      <text class="label">收货信息</text>
+      <text class="addr-copy" bindtap="copyShipTo">复制地址</text>
+    </view>
+    <view class="addr-body">
+      <text class="ad-l1">{{shipTo.name}}{{shipTo.phone ? ' · ' + shipTo.phone : ''}}</text>
+      <text class="ad-l2" user-select="true">{{shipTo.address}}</text>
+      <text wx:if="{{shipTo.from}}" class="ad-src">来源：{{shipTo.from}}</text>
+    </view>
+  </view>
+  <view wx:else class="addr card">
+    <text class="label">收货信息</text>
+    <text class="ad-none">这张单下单时没有填地址，请向客户确认后发货。</text>
+  </view>
+
+  <view class="upload card">
+    <text class="label">发货单照片<text class="req">*</text></text>
+    <view class="upload-box" bindtap="onUploadTap">
+      <image wx:if="{{previewUrl}}" src="{{previewUrl}}" mode="widthFix" class="preview-img" />
+      <view wx:else class="upload-ph">
+        <text class="cam">📷</text>
+        <text class="up-tip">拍照 / 从相册上传发货单</text>
+      </view>
+    </view>
+    <view class="upload-actions">
+      <button class="btn-ghost ua-btn" bindtap="previewImage">查看详情</button>
+      <button class="btn-primary ua-btn" bindtap="chooseImage">拍照 / 选取照片</button>
+    </view>
+  </view>
+
+  <view class="form-item card">
+    <text class="label">物流单号（选填）</text>
+    <input class="input" value="{{shippingNo}}" bindinput="onShipNoInput" placeholder="如 SF1234567890" placeholder-class="ph" />
+  </view>
+
+  <button class="btn-primary submit safe-bottom" bindtap="onSubmit" disabled="{{submitting}}">
+    {{submitting ? '提交中…' : (shipped ? '重新发货' : '确认发货')}}
+  </button>
+</view>
+
+<!-- 复制兜底浮层：剪贴板彻底失败时才出现。文本区已**自动全选**，长按一下就能复制 -->
+<view wx:if="{{showCopy}}" class="copy-mask" bindtap="closeCopy">
+  <view class="copy-sheet" catchtap="noop">
+    <text class="cs-title">已自动全选 —— 长按下方文字，点「复制」</text>
+    <textarea class="cs-text" value="{{copyText}}" selection-start="0" selection-end="{{copyLen}}"
+      focus="{{copyFocus}}" show-confirm-bar="{{false}}" auto-height maxlength="-1" bindblur="restoreCopy" />
+    <text wx:if="{{copyFix}}" class="cs-fix" user-select="true">怎么办：{{copyFix}}</text>
+    <text wx:if="{{copyErr}}" class="cs-err" user-select="true">失败原因：{{copyErr}}</text>
+    <view class="cs-btns">
+      <view class="cs-btn ghost" bindtap="closeCopy">关闭</view>
+      <view class="cs-btn primary" bindtap="retryCopy">再试一次</view>
+    </view>
+  </view>
+</view>

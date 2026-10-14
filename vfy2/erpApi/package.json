@@ -1,0 +1,9 @@
+{
+  "name": "erpApi",
+  "version": "1.0.0",
+  "description": "直连管家婆云辉煌ERP：登录、档案查询、自动开销售订单",
+  "main": "index.js",
+  "dependencies": {
+    "wx-server-sdk": "latest"
+  }
+}

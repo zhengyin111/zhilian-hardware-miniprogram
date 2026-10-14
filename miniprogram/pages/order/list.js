@@ -1,0 +1,358 @@
+// pages/order/list.js
+// 订单列表：支持搜索（订单号 / 型号）、状态筛选、按日期分组折叠。
+// 管理员查看全部订单；普通用户仅本人订单。搜索 / 筛选 / 折叠均在已载入订单上本地完成，不再反复请求云函数。
+//
+//状态有两个**互相独立**的维度，管理员列表要同时看：
+//   开单状态：待开单 → 已开单（ERP 是否已生成单据）
+//   发货状态：待发货 → 已发货 → 已收货
+// 两者不是同一条流水：可以「已开单但待发货」，也可以「待开单但已发货」（先发货后补单）。
+// 所以不能合并成一个 status 字段，否则会丢掉"该开单了"或"该发货了"其中任一提醒。
+const { getOrders, deleteOrder } = require('./services/order');
+// 统一弹窗：wx.showModal 的 confirmText/cancelText 最多 4 个字，超限会静默失败（弹窗不出来也不报错）。
+const { confirm } = require('../../utils/modal');
+
+const STATUS_TEXT = {
+  pending: '待发货',
+  shipped: '已发货',
+  received: '已收货'
+};
+const WEEK = ['日', '一', '二', '三', '四', '五', '六'];
+
+function fmtDate(dt) {
+  const y = dt.getFullYear();
+  const m = ('0' + (dt.getMonth() + 1)).slice(-2);
+  const d = ('0' + dt.getDate()).slice(-2);
+  return y + '-' + m + '-' + d;
+}
+function fmtLabel(dt) {
+  if (!dt) return '未知日期';
+  return fmtDate(dt) + ' 周' + WEEK[dt.getDay()];
+}
+function r2(n) {
+  return Math.round((Number(n) || 0) * 100) / 100;
+}
+
+// 整单折扣归一化，与云函数 updateOrderItems / erpApi 同口径（0.95 = 95折）。
+// 1~10 之间的小数视为笔误 → 不打折，避免 1.5 被当成 1.5% 算出巨额折扣。
+function normDiscount(v) {
+  let d = Number(v);
+  if (!isFinite(d) || d <= 0) return 1;
+  if (d > 1) {
+    if (d >= 10 && d <= 100) d = d / 100;
+    else return 1;
+  }
+  if (d <= 0 || d >= 1) return 1;
+  return Math.round(d * 10000) / 10000;
+}
+
+// 折扣中文文案：0.95 → 「95折」。
+// ⚠️ 不要写成 d*100/10，那样 0.95 会变成「9.5折」——中文「N折」是按百分数说的，
+// 0.95 就是 95折（九五折），9.5折会被理解成只付 9.5%，比实际便宜 10 倍。
+function discountLabel(d) {
+  if (!(d < 1)) return '';
+  const pct = Math.round(d * 10000) / 100;
+  return pct + '折';
+}
+
+// 能否删除：**只有「待开单 + 待发货」的订单可删**。
+// 已开单 → ERP 里已有一张真实单据，删了小程序侧会造成两边对不上账（要删先去详情撤销 ERP 单据）；
+// 已发货 / 已收货 → 货已出库，删除等于把物流与收款凭证一起抹掉。
+// ⚠️ 这里只是**界面灰化与文案**，真正的拦截在云函数 deleteOrder，前端判断不可信也不可依赖。
+function deleteState(o) {
+  if (o.erpSynced || o.erpBillNo) return { canDelete: false, deleteReason: '已开单不能删除' };
+  const st = o.status || '';
+  if (st === 'shipped') return { canDelete: false, deleteReason: '已发货不能删除' };
+  if (st === 'received') return { canDelete: false, deleteReason: '已收货不能删除' };
+  return { canDelete: true, deleteReason: '' };
+}
+
+// 折叠策略：**默认全部折叠，只自动展开「最近有单的那一天」**。
+// 为什么要这么做：订单是按 createdAt 分组的，同一天的单往往挤在一起，
+// 而列表是全量渲染（不分页），一屏铺开几十张卡片，真正的「今天/昨天」被挤到很下面。
+// 默认只留最新一天展开，其余折叠成一行标题，扫一眼就知道最近有没有单。
+//
+// 白名单（expandedDates）天然「默认收起」，新增日期不写进去就是折叠的，符合预期，不用维护。
+const { shareCard, timelineCard } = require('../../utils/share');
+Page({
+  onShareAppMessage() {
+    return shareCard({ title: '数通&布线订单报价 · 订单', path: '/pages/order/list' });
+  },
+
+  onShareTimeline() {
+    return timelineCard({ title: '数通&布线订单报价 · 订单' });
+  },
+
+  data: {
+    admin: false,
+    allOrders: [],      // 已经载入的全部订单（搜索 / 筛选 / 折叠都基于它）
+    dayGroups: [],      // 按日期分组后的展示结构
+    loading: false,
+    keyword: '',
+    // all | pending | shipped | received | unpaid | paid
+    // unpaid/paid 是**开单**维度筛选（仅管理员），与发货维度分开，避免"筛不出来"
+    statusFilter: 'all',
+    // 已展开的日期 key 白名单。首次载入 / 下拉刷新时会重置成「仅最近一天」
+    expandedDates: [],
+    everExpanded: false,  // 用户是否手动操作过折叠。操作过之后就不再自动重置，避免和用户打架
+    allCollapsed: true,   // 当前是否处于「全部折叠」，决定一键按钮的文案
+    canToggleAll: false,  // 只有一组日期时一键按钮无意义，禁用掉
+    // 待办角标（仅管理员有意义）：待开单 / 待发货 各有多少张单等着处理。
+    // 数字为 0 时不渲染角标 —— 常驻一个「0」会让整个筛选栏全是红点，久了就成噪音。
+    countWaitBill: 0,
+    countWaitShip: 0,
+    // 正在删除的订单 id（按钮转圈，避免连点重复提交）
+    deletingId: ''
+  },
+
+  onLoad(options) {
+    const admin = options.admin === '1';
+    this.setData({ admin });
+    wx.setNavigationBarTitle({ title: admin ? '订单管理' : '我的订单' });
+  },
+
+  onShow() {
+    this.load();
+  },
+
+  async load() {
+    this.setData({ loading: true });
+    let orders = [];
+    try {
+      // 管理员返回全部订单（含已发货 / 已收货）；普通用户仅本人。limit 已在云函数调到 100。
+      orders = await getOrders('');
+    } catch (e) {
+      orders = [];
+    }
+    if (!orders.length) orders = wx.getStorageSync('localOrders') || [];
+    orders = orders.map(function (o) {
+      const items = o.items || [];
+      const subtotal = o.subtotal != null ? o.subtotal : (o.total || items.reduce(function (s, i) { return s + i.quantity * i.unitPrice; }, 0));
+      const discount = normDiscount(o.billDiscount);
+      const erpSynced = o.erpStatus === 'synced';
+      return Object.assign({}, o, {
+        statusText: STATUS_TEXT[o.status] || o.status || '待发货',
+        // subtotal 是未折扣小计，total 是折后应付（列表显示折后，与开单金额一致）
+        subtotal: r2(subtotal),
+        total: r2(o.total != null ? o.total : subtotal * discount),
+        billDiscount: discount,
+        hasDiscount: discount < 1,
+        // 折扣百分比文案：0.95 →「95折」
+        discountText: discountLabel(discount),
+        erpSynced: erpSynced,
+        erpStatusText: erpSynced ? '已开单' : '待开单',
+        erpBillNo: o.erpBillNo || '',
+        erpError: o.erpError || '',
+        // 客户名：云端已按「档案备注名 → 档案公司·姓名 → 代客单快照 → 下单人资料」解析好
+        customerText: o.customerText || (o.forCustomer && (o.forCustomer.company + ' · ' + o.forCustomer.name)) || '',
+        // 是否已关联客户档案（决定客户名显示绿色还是黄色）。
+        // 云端没给这个字段的老数据：退化为「有客户名就算已关联」，至少不会把已建档的单显示成黄色。
+        customerLinked: o.customerLinked != null ? !!o.customerLinked : !!(o.customerText || o.forCustomer),
+        // 对应的 ERP 客户名（档案绑定），管理员开单前核对用
+        customerErp: o.customerErp || (o.forCustomer && o.forCustomer.erpName) || '',
+        // ── 卡片主身份：ERP 映射成功的客户名优先 ──
+        // 只有映射成功的客户才能在 ERP 开单，所以列表里第一眼要看的是「这张单对应 ERP 里哪家客户」；
+        // 没映射的单直接把「未绑ERP」摆在名字旁边，不用点进详情就知道开不了单。
+        custMain: o.customerErp || o.customerText || (o.forCustomer && (o.forCustomer.company + ' · ' + o.forCustomer.name)) || '',
+        custMapped: !!o.customerErp,
+        // ERP 名与档案/下单名不一致时，把另一个也带出来，便于核对
+        custSub: (o.customerErp && o.customerText && o.customerText !== o.customerErp) ? o.customerText : '',
+        itemCount: items.length,
+        // 订单备注（需求①：管理员的订单管理里用红字显示，点进详情可一键复制）
+        remark: o.remark || ''
+      }, deleteState(o));
+    });
+    this.setData({ allOrders: orders });
+    // ⚠️ 这里必须传 resetCollapse（渲染完自动展开最近一天）。
+    // 曾经误写成 applyFilter(this.load)：渲染完又整体 load 一次 → 无限重载，
+    // 且 expandedDates 永远为空 = 所有日期都是折叠的，「最近一天默认展开」从来没生效过。
+    // bind 是必须的：setData 回调里是「裸调用」，不绑 this 会丢失页面实例。
+    this.applyFilter(this.resetCollapse.bind(this));
+    this.computeCounts();
+    this.setData({ loading: false });
+  },
+
+  // 待办数量角标：管理员最需要的是「有几张单等我开单 / 等我发货」。
+  // ⚠️ 必须在**全量订单**上算，不能在筛选后的列表上算 —— 筛选时角标会跟着变，
+  //   用户点「待开单」后角标归零、但其实还有别的待开单，反而更看不懂。
+  //   这两个计数是「待办」而不是「导航」，语义上就该永远反映全量。
+  computeCounts() {
+    const all = this.data.allOrders || [];
+    let waitBill = 0;    // 待开单：ERP 里还没单据
+    let waitShip = 0;    // 待发货：还没发货（不论是否已开单）
+    all.forEach(function (o) {
+      if (!o.erpSynced) waitBill++;
+      if (o.status === 'pending') waitShip++;
+    });
+    this.setData({
+      countWaitBill: waitBill,
+      countWaitShip: waitShip
+    });
+  },
+
+  // 搜索 / 筛选 / 折叠 全部在本地对 allOrders 处理
+  // onFirstRender 为函数时，在首次渲染后调用它（用来自动展开最近一天）——
+  // 必须等 dayGroups 算出来才知道「最近一天」是哪天，所以放在 setData 回调里。
+  applyFilter(onFirstRender) {
+    const kw = (this.data.keyword || '').trim().toLowerCase();
+    const sf = this.data.statusFilter;
+    let list = this.data.allOrders;
+    // 开单维度筛选：unpaid = 待开单，paid = 已开单
+    if (sf === 'unpaid') list = list.filter(function (o) { return !o.erpSynced; });
+    else if (sf === 'paid') list = list.filter(function (o) { return !!o.erpSynced; });
+    // 发货维度筛选
+    else if (sf !== 'all') list = list.filter(function (o) { return o.status === sf; });
+    if (kw) {
+      list = list.filter(function (o) {
+        const no = (o.orderNo || '').toLowerCase();
+        const items = (o.items || []).map(function (p) {
+          return ((p.model || '') + ' ' + (p.unit || '')).toLowerCase();
+        }).join(' ');
+        // 管理员还要能按客户名 / ERP 客户名搜（「张总的单在哪」）
+        const cust = ((o.customerText || '') + ' ' + (o.customerErp || '')).toLowerCase();
+        return no.indexOf(kw) >= 0 || items.indexOf(kw) >= 0 || cust.indexOf(kw) >= 0;
+      });
+    }
+    // 按 createdAt 的日期分组（ISO 日期串按字典序即时间序）
+    const map = {};
+    list.forEach(function (o) {
+      const dt = o.createdAt ? new Date(o.createdAt) : null;
+      const key = (dt && !isNaN(dt.getTime())) ? fmtDate(dt) : '未知日期';
+      if (!map[key]) map[key] = { date: key, label: fmtLabel(dt), orders: [] };
+      map[key].orders.push(o);
+    });
+    const sorted = Object.keys(map).map(function (k) { return map[k]; })
+      .sort(function (a, b) { return a.date < b.date ? 1 : (a.date > b.date ? -1 : 0); });
+
+    // 实际生效的展开集合 = 白名单 + 「兜底的最近一天」。
+    // 为什么在**这里**兜底而不是等渲染完再补：搜索/筛选会改变分组（最近一天可能被筛掉），
+    // 靠回调补一次只能覆盖首次载入，一搜就又变成全折叠了。
+    // 用户手动操作过折叠（everExpanded）之后完全尊重用户，不再自动展开 —— 否则跟用户打架。
+    const expanded = (this.data.expandedDates || []).slice();
+    if (!this.data.everExpanded && sorted.length) {
+      const hasOpen = sorted.some(function (g) { return expanded.indexOf(g.date) >= 0; });
+      if (!hasOpen) expanded.push(sorted[0].date);   // sorted[0] 就是最近一天（倒序）
+    }
+    const groups = sorted.map(function (g) {
+      return Object.assign({}, g, { collapsed: expanded.indexOf(g.date) < 0 });
+    });
+    // 是否存在折叠项 → 决定「一键展开 / 一键折叠」按钮的文案与可用状态
+    const allCollapsed = groups.length > 0 && groups.every(function (g) { return g.collapsed; });
+    this.setData({
+      dayGroups: groups,
+      allCollapsed: allCollapsed,
+      // 只有一组日期时一键按钮无意义，禁用掉
+      canToggleAll: groups.length > 1 || (groups.length === 1 && groups[0].collapsed)
+    }, onFirstRender ? function () { onFirstRender(groups); } : undefined);
+  },
+
+  // 首次载入 / 下拉刷新：只展开最近一天，其余全折叠。
+  // 用户手动操作过折叠之后就不再自动重置 —— 否则每刷新一次就把人家点开的日期全收起来，很烦。
+  resetCollapse(groups) {
+    if (this.data.everExpanded) return;
+    const latest = groups.length ? [groups[0].date] : [];
+    this.setData({ expandedDates: latest });
+    // ⚠️ 必须重算一次：dayGroups 里的 collapsed 是**改 expandedDates 之前**算出来的，
+    // 不重算的话「最近一天」在界面上仍然是折叠的（数据对、界面对不上，最难自查的一类 bug）。
+    this.applyFilter();
+  },
+
+  onSearch(e) {
+    this.setData({ keyword: e.detail.value });
+    this.applyFilter();
+  },
+  clearSearch() {
+    this.setData({ keyword: '' });
+    this.applyFilter();
+  },
+  setFilter(e) {
+    this.setData({ statusFilter: e.currentTarget.dataset.f });
+    this.applyFilter();
+  },
+  toggleDay(e) {
+    const date = e.currentTarget.dataset.date;
+    const expanded = this.data.expandedDates.slice();
+    const i = expanded.indexOf(date);
+    if (i >= 0) expanded.splice(i, 1); else expanded.push(date);
+    this.setData({ expandedDates: expanded, everExpanded: true });
+    this.applyFilter();
+  },
+
+  // 一键全展开 / 全折叠：切到「全展开」时把所有日期都放进白名单；
+  // 切到「全折叠」时清空白名单（不是把所有日期塞进折叠黑名单）。
+  toggleAllDays() {
+    const dates = this.data.dayGroups.map(function (g) { return g.date; });
+    // ⚠️ 判定必须跟按钮文案同源：文案由 allCollapsed 决定，所以动作也必须由 allCollapsed 决定。
+    // 之前按「白名单里是不是全都有」判断，但白名单只有最近一天、界面上却是「最近一天展开 + 其余折叠」，
+    // 两者对不上 → 按钮写着「全部折叠」，点下去却变成全部展开（v1.0.72 修）。
+    const shouldExpand = !!this.data.allCollapsed;   // 当前全折叠 → 一键展开；否则一键折叠
+    this.setData({
+      expandedDates: shouldExpand ? dates : [],
+      everExpanded: true
+    });
+    this.applyFilter();
+  },
+
+  // 删除订单：用户删自己的、管理员删任意人的；已开单 / 已发货的由云端拒绝。
+  // 只对「待开单 + 待发货」的订单开放，其余按钮灰化并直接写明原因 ——
+  // 宁可把「为什么不能删」写死在卡片上，也不要让用户点一下才发现不行。
+  //
+  // 交互铁律：点击瞬间必须留痕迹。确认框取消也要回一句「已取消，订单未删除」，
+  // 否则用户遇到任何静默失败都只能描述成「点了没反应」。
+  async onDeleteOrder(e) {
+    const id = e.currentTarget.dataset.id;
+    const no = e.currentTarget.dataset.no || '';
+    if (!id) { wx.showToast({ title: '订单数据未载入，下拉刷新后再试', icon: 'none' }); return; }
+    const o = (this.data.allOrders || []).filter(function (x) { return x.orderId === id; })[0];
+    if (!o) { wx.showToast({ title: '找不到这张订单，下拉刷新后再试', icon: 'none' }); return; }
+    if (!o.canDelete) { wx.showToast({ title: o.deleteReason || '该订单不能删除', icon: 'none' }); return; }
+    if (this.data.deletingId) { wx.showToast({ title: '正在删除中，请稍候', icon: 'none' }); return; }
+
+    const r = await confirm({
+      title: '删除订单',
+      content: '订单 ' + (o.orderNo || no) + ' 删除后不可恢复，确定删除？',
+      confirmText: '删除',
+      cancelText: '取消'
+    });
+    if (!r.ok) {
+      // r.raw 有值 = 弹窗压根没弹出来（多半是按钮文案超 4 字），必须说出来而不是静默
+      if (r.raw) wx.showToast({ title: '确认框弹出失败：' + r.raw, icon: 'none' });
+      else wx.showToast({ title: '已取消，订单未删除', icon: 'none' });
+      return;
+    }
+
+    this.setData({ deletingId: id });
+    try {
+      await deleteOrder({ orderId: id });
+    } catch (err) {
+      // 本地演示订单（云函数里没有这条记录）→ 从本地存储删掉，也算成功，
+      // 否则用户删自己的演示单永远失败，看着像功能坏了。
+      const msg = (err && err.message) || '删除失败';
+      const local = wx.getStorageSync('localOrders') || [];
+      const hit = local.filter(function (x) { return x.orderId === id; })[0];
+      if (!hit) {
+        this.setData({ deletingId: '' });
+        wx.showToast({ title: msg, icon: 'none', duration: 2500 });
+        return;
+      }
+      wx.setStorageSync('localOrders', local.filter(function (x) { return x.orderId !== id; }));
+    }
+    // 删完：本地全量里摘掉它再重算，不再整页 load —— 整页 load 会把用户手动展开的日期全收起来。
+    const rest = (this.data.allOrders || []).filter(function (x) { return x.orderId !== id; });
+    this.setData({ allOrders: rest, deletingId: '' });
+    this.applyFilter();
+    this.computeCounts();
+    wx.showToast({ title: '订单已删除' });
+  },
+
+  // 点击整张订单卡 = 进入订单详情（管理员与顾客同一口径）。
+  // ⚠️ 旧版「点卡片直接把商品退回购物车」已下线：管理员点单是要开单/发货，
+  //    被塞进购物车会打断动线；顾客也只是想先看一眼。要改数量走详情页的「退回购物车编辑」。
+  goDetail(e) {
+    const id = e.currentTarget.dataset.id;
+    const no = e.currentTarget.dataset.no;
+    if (!id) { wx.showToast({ title: '订单数据未载入，下拉刷新后再试', icon: 'none' }); return; }
+    wx.navigateTo({
+      url: '/pages/order/detail?orderId=' + id + '&orderNo=' + (no || '') + (this.data.admin ? '&admin=1' : '')
+    });
+  }
+});

@@ -1,0 +1,7 @@
+{
+  "usingComponents": {
+    "price-tag": "/components/price-tag/price-tag",
+    "image-viewer": "/pages/product/components/image-viewer/index"
+  },
+  "navigationBarTitleText": "产品详情"
+}

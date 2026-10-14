@@ -1,0 +1,9 @@
+{
+  "name": "applyPriceAuth",
+  "version": "1.0.0",
+  "description": "工程商认证申请",
+  "main": "index.js",
+  "dependencies": {
+    "wx-server-sdk": "~2.6.3"
+  }
+}

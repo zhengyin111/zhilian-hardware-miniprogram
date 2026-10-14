@@ -1,0 +1,9 @@
+{
+  "name": "deleteOrder",
+  "version": "1.0.0",
+  "description": "删除订单（已开单/已发货拒绝删除）",
+  "main": "index.js",
+  "dependencies": {
+    "wx-server-sdk": "~2.6.3"
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "name": "adminGetUsers",
+  "version": "1.0.0",
+  "description": "管理员列出用户与授权状态（含按品牌放通的经销商价）",
+  "main": "index.js",
+  "dependencies": {
+    "wx-server-sdk": "latest"
+  }
+}

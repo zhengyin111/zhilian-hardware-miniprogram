@@ -1,0 +1,9 @@
+{
+  "name": "categoryMeta",
+  "version": "1.0.0",
+  "description": "商品类别（左侧边栏）读写，支持新增/编辑/删除",
+  "main": "index.js",
+  "dependencies": {
+    "wx-server-sdk": "~2.6.3"
+  }
+}

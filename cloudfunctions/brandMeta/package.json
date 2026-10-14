@@ -1,0 +1,9 @@
+{
+  "name": "brandMeta",
+  "version": "1.0.0",
+  "description": "品牌横列展示信息（logo 颜色/简介）读写",
+  "main": "index.js",
+  "dependencies": {
+    "wx-server-sdk": "~2.6.3"
+  }
+}

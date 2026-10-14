@@ -1,0 +1,9 @@
+{
+  "name": "erpSync",
+  "version": "1.0.0",
+  "description": "小程序订单导出为管家婆ERP销售订单（客户/商品映射 + 待同步队列）",
+  "main": "index.js",
+  "dependencies": {
+    "wx-server-sdk": "latest"
+  }
+}

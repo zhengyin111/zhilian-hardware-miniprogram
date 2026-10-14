@@ -1,0 +1,33 @@
+.page { padding: 24rpx 24rpx 60rpx; }
+.empty { text-align: center; color: #9aa0ab; padding: 120rpx 0; font-size: 28rpx; }
+.empty-sub { font-size: 24rpx; color: #b8bcc4; margin-top: 12rpx; }
+.go-cart { margin: 40rpx auto 0; width: 320rpx; background: #2563eb; color: #fff; font-size: 28rpx; border-radius: 40rpx; }
+.all-switch { display: flex; justify-content: space-between; align-items: center; background: #fff; border-radius: 12rpx; padding: 18rpx 24rpx; margin-bottom: 20rpx; font-size: 26rpx; color: #444; }
+.switch-btn { color: #2563eb; font-size: 26rpx; }
+
+/* 搜索框 */
+.search { display: flex; align-items: center; gap: 12rpx; padding: 16rpx 24rpx; }
+.s-icon { font-size: 28rpx; flex-shrink: 0; }
+/* 微信 input 在 flex 里不会主动收缩（min-width:auto 占住固有宽度），
+   必须 min-width:0 + 显式高度，否则占位文字被裁、右侧被清空按钮挤出 */
+.s-input { flex: 1; min-width: 0; width: 100%; height: 64rpx; font-size: 28rpx; color: #1c1e24; }
+.s-clear { font-size: 40rpx; line-height: 1; color: #9aa0ab; padding: 0 8rpx; flex-shrink: 0; }
+
+.card { background: #fff; border-radius: 16rpx; margin-bottom: 20rpx; }
+/* 报价单卡片：加大内边距与字号，突出项目名称 + 型号摘要 */
+.q { padding: 30rpx 28rpx; }
+.q-head { display: flex; align-items: flex-start; gap: 16rpx; }
+/* 项目名称完整显示：不截断、可换行。长名称会让卡片自然变高，比「看不全」好 */
+.q-note { flex: 1; font-size: 32rpx; font-weight: 600; color: #1c1e24; line-height: 1.4; word-break: break-all; }
+.q-summary { font-size: 26rpx; color: #555; margin-top: 12rpx; line-height: 1.6;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.q-status { font-size: 20rpx; border-radius: 6rpx; padding: 4rpx 12rpx; flex-shrink: 0; }
+.st-draft { color: #b25e00; background: #fff7e8; }
+.st-done { color: #16a34a; background: #eefbf1; }
+.q-owner { font-size: 24rpx; color: #6b7078; margin-top: 10rpx; }
+.q-meta { font-size: 26rpx; color: #444; margin-top: 10rpx; }
+.q-order { font-size: 24rpx; color: #16a34a; margin-top: 10rpx; }
+.q-ops { display: flex; justify-content: flex-end; gap: 16rpx; margin-top: 20rpx; }
+.mini { font-size: 26rpx; padding: 0 32rpx; height: 60rpx; line-height: 60rpx; margin: 0; border-radius: 30rpx; }
+.mini-del { background: #fdecec; color: #d92b2b; }
+.mini-main { background: #2563eb; color: #fff; }

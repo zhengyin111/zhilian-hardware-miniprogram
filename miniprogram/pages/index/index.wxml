@@ -1,0 +1,123 @@
+<view class="container" style="{{rootH ? 'height:' + rootH + 'px' : ''}}">
+  <!-- 代客开单横幅：管理员从「客户管理 → 代客开单」跳进来时，必须立刻看到「现在在替谁下单」。
+       以前只在 storage 里记一笔、界面毫无提示，管理员看到的只有「跳到了产品列表」，
+       会以为点错了 / 报错了。这里常驻显示 + 可取消。 -->
+  <view wx:if="{{adminFor}}" class="admin-for">
+    <text class="af-tag">代客开单</text>
+    <view class="af-main">
+      <!-- ⚠️ 客户名走 title：ERP 客户名 → 公司 → 微信昵称 → 姓名 → 手机号。
+           以前直接拼「company · name」，注册客户只登录过没填公司名时两边都空 → 横幅只剩一个「·」。
+           ERP 名优先：单子是按 ERP 档案名开出去的，看公司名核对不出开给了谁。 -->
+      <view class="af-line1">
+        <text class="af-name">{{adminFor.title || adminFor.company || adminFor.name || '该客户'}}</text>
+        <text wx:if="{{adminFor.titleFromErp}}" class="af-erp">ERP</text>
+      </view>
+      <text class="af-tip">{{adminFor.sub ? '档案：' + adminFor.sub : '选好商品后到购物车结算'}}</text>
+    </view>
+    <text class="af-cancel" bindtap="cancelAdminFor">取消</text>
+  </view>
+
+  <!-- 品牌横列：上行 logo(小) + 名称，下行简介。点品牌 = 左侧类别只看该品牌下的类别（**可多选**，取并集）；点「全部品牌」清空。
+       品牌的新增 / 编辑 / 删除已并入「商品管理」页。 -->
+  <scroll-view class="brand-strip" scroll-x enhanced show-scrollbar="{{false}}">
+    <view class="bs-item {{brandSelCount === 0 ? 'bs-on' : ''}}" bindtap="onBrandTap" data-name="">
+      <view class="bs-top">
+        <view class="bs-logo bs-logo-all">全部</view>
+        <text class="bs-name">全部品牌</text>
+      </view>
+      <text class="bs-intro">{{brandAllIntro}}</text>
+    </view>
+    <view wx:for="{{brands}}" wx:key="name" class="bs-item {{item.on ? 'bs-on' : ''}}" bindtap="onBrandTap" data-name="{{item.name}}">
+      <view class="bs-top">
+        <view class="bs-logo" style="background:{{item.color}}">{{item.mark}}</view>
+        <text class="bs-name">{{item.name}}</text>
+      </view>
+      <text class="bs-intro">{{item.intro}}</text>
+    </view>
+  </scroll-view>
+
+  <view class="home">
+    <!-- 左侧：固定表头「产品类别」+ 可滚动的大类列表 + 权限卡 -->
+    <view class="cats-wrap">
+      <view class="cats-head">产品类别</view>
+      <scroll-view class="cats" scroll-y>
+        <view class="cat-item cat-all {{activeCat === '' ? 'cat-active' : ''}}" bindtap="onCatTap" data-id="">全部商品</view>
+        <view wx:if="{{!authorized}}" class="auth-card" bindtap="goApply">
+          <text class="auth-title">仅看零售价</text>
+          <text class="auth-link">去工程商认证 ›</text>
+        </view>
+        <view
+          wx:for="{{categories}}"
+          wx:key="id"
+          class="cat-item {{activeCat === item.id ? 'cat-active' : ''}}"
+          bindtap="onCatTap"
+          data-id="{{item.id}}"
+        >
+          <text>{{item.name}}</text>
+        </view>
+      </scroll-view>
+    </view>
+
+    <!-- 右侧：搜索 + 产品 -->
+    <view class="content">
+      <view class="search-bar">
+        <view class="search-box">
+          <text class="search-ico">🔍</text>
+          <input class="search-input" placeholder="搜索型号 / 类别 / 参数" value="{{keyword}}" bindinput="onSearch" confirm-type="search" />
+          <view wx:if="{{keyword}}" class="search-clear" catchtap="onClear">✕</view>
+        </view>
+      </view>
+      <!-- 库存状态条（仅管理员）：库存是判断能不能接单的关键信息。
+           读的是云端快照（不是实时），所以必须写明更新时间 —— 不然会被当成实时库存。
+           取不到时也要说出来，绝不能让列表看起来像「库存都很足」。 -->
+      <view wx:if="{{isAdmin}}" class="stock-bar {{stockRefreshing ? 'is-busy' : ''}}">
+        <view class="stock-bar-l">
+          <!-- 后台静默刷新中：进度写在状态条上，界面不遮罩、可继续浏览 -->
+          <block wx:if="{{stockRefreshing}}">
+            <text class="stock-bar-txt stock-bar-load">{{stockProgress || '正在从 ERP 同步库存…'}}</text>
+            <!-- 同步过程中也留「详情」入口：异步出问题时用户能当场看一眼进程，不用等它跑完 -->
+            <view class="stock-bar-subrow">
+              <text class="stock-bar-txt stock-bar-sub">后台进行中，可继续浏览，完成后会提示你</text>
+              <text wx:if="{{stockDetail}}" class="stock-bar-detail" catchtap="showStockLog">详情 ›</text>
+            </view>
+          </block>
+          <text wx:elif="{{stockLoading}}" class="stock-bar-txt stock-bar-load">库存读取中…</text>
+          <block wx:elif="{{stockOk}}">
+            <text class="stock-bar-txt stock-bar-ok">库存快照 {{stockAtText}}</text>
+            <text class="stock-bar-txt stock-bar-sub">点右侧「刷新」后台静默更新（一次点完，无需重复点）</text>
+          </block>
+          <view wx:else class="stock-bar-err-wrap">
+            <text class="stock-bar-txt stock-bar-err">{{stockNote || '还没有库存数据，点右侧「刷新」从 ERP 同步'}}</text>
+            <!-- 失败原因平时只显示一句，完整日志收在这里，需要排查时再点开（不再一失败就弹大窗） -->
+            <text wx:if="{{stockDetail}}" class="stock-bar-detail" catchtap="showStockLog">详情 ›</text>
+          </view>
+        </view>
+        <view class="stock-bar-btn" bindtap="refreshStock">{{stockRefreshing ? '同步中' : '刷新'}}</view>
+      </view>
+      <scroll-view class="list" scroll-y scroll-top="{{listTop}}">
+        <!-- 加载指示：仅冷启动无缓存时短暂出现，一个诚实的「加载中」而不是仿真商品卡 -->
+        <view wx:if="{{loading}}" class="list-loading">
+          <view class="spinner"></view>
+          <text class="list-loading-text">加载中…</text>
+        </view>
+        <view wx:for="{{products}}" wx:key="id" class="list-item">
+          <!-- ⚠️ 监听 open 而不是 tap：见 product-card.js onTap 的说明（tap 会被原生冒泡二次触发） -->
+          <product-card product="{{item}}" qty-nonce="{{qtyNonce}}" show-stock="{{isAdmin}}" stock-loading="{{stockLoading}}" bind:open="goDetail"></product-card>
+        </view>
+        <view wx:if="{{!loading && products.length === 0}}" class="empty">
+          <!-- 空态文案：仅在有搜索词、或库中已有商品（只是当前分类为空）时提示；库为空时不再弹导入引导 -->
+          <text wx:if="{{keyword || allCount > 0}}" class="empty-msg">{{keyword ? '未找到相关产品' : '该分类暂无商品'}}</text>
+          <!-- 空状态自诊断：把「代码版本 / 数据来源 / 载入条数」直接显示出来，
+               一眼分辨是「新代码没编译上」还是「库里没有数据」，不必再靠猜 -->
+          <view class="empty-diag">
+            <text>构建版本：{{build}}</text>
+            <text>已载入商品：{{allCount}} 款</text>
+            <text>数据来源：{{dataSrc === 'empty' ? '云端数据库（暂无商品）' : (dataSrc === 'error' ? '云端调用失败' : '云端数据库')}}</text>
+            <text wx:if="{{mismatch}}">⚠️ 库里的商品都不属于当前类别体系 → 数据是旧的，需重新生成。</text>
+          </view>
+          <view class="empty-btn" bindtap="reload">重新加载</view>
+        </view>
+      </scroll-view>
+    </view>
+  </view>
+</view>

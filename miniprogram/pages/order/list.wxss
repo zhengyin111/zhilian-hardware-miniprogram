@@ -1,0 +1,162 @@
+.olist { padding: 0 0 24rpx; background: #F5F6F8; min-height: 100vh; display: flex; flex-direction: column; }
+
+/* 搜索 + 筛选 吸顶 */
+.toolbar {
+  position: sticky; top: 0; z-index: 10;
+  background: #F5F6F8;
+  padding: 16rpx 24rpx 8rpx;
+  display: flex; flex-direction: column; gap: 12rpx;
+}
+.search-bar2 {
+  display: flex; align-items: center; gap: 12rpx;
+  height: 72rpx; padding: 0 24rpx;
+  background: #fff; border-radius: 999rpx;
+}
+.s-ico { font-size: 26rpx; color: #8A8A93; flex-shrink: 0; }
+.s-input { flex: 1; height: 72rpx; line-height: 72rpx; font-size: 28rpx; color: #18191C; }
+.s-clear {
+  width: 36rpx; height: 36rpx; border-radius: 50%;
+  background: #D1D5DB; color: #fff; font-size: 22rpx;
+  display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+}
+/* 筛选条：管理员有 6 个筛选项（全部/待开单/已开单/待发货/已发货），
+   6 个平分一行会被压到文字换行，所以改成横向滚动、每项按内容定宽不拉伸。 */
+.seg-bar {
+  display: flex; gap: 12rpx;
+  overflow-x: auto;
+  white-space: nowrap;
+  -webkit-overflow-scrolling: touch;
+}
+.seg-bar::-webkit-scrollbar { display: none; }
+.seg {
+  flex: 0 0 auto; font-size: 24rpx; color: #4B5563;
+  padding: 12rpx 28rpx; background: #fff; border-radius: 999rpx;
+  /* 改成 flex 居中：加了角标子元素后，纯 text-align 已无法让「文字+角标」整体居中 */
+  display: flex; align-items: center; justify-content: center; gap: 8rpx;
+}
+.seg-on { color: #fff; background: #2563EB; font-weight: 600; }
+
+/* 待办角标：红色数字 =「有几张单等我处理」。
+   选中态（蓝底）下仍保持红底 —— 角标表达的是紧迫度，不是选中状态，
+   跟着底色变白就失去了"要尽快处理"的提醒意义。
+   min-width 保证 1 位 / 2 位 / 3 位数字都是一个圆，不因位数变化导致筛选栏跳动。 */
+.seg-badge {
+  min-width: 32rpx;
+  height: 32rpx;
+  padding: 0 8rpx;
+  border-radius: 999rpx;
+  background: #DC2626;
+  color: #fff;
+  font-size: 20rpx;
+  font-weight: 600;
+  line-height: 32rpx;
+  text-align: center;
+  flex-shrink: 0;
+}
+
+/* 按日期分组 */
+.day-head {
+  display: flex; align-items: center; gap: 12rpx;
+  /* 圆钮放大到 72rpx 后，上下留白取均衡，避免贴住上一组最后一张卡片 */
+  padding: 16rpx 24rpx 12rpx;
+}
+.day-label { font-size: 26rpx; font-weight: 600; color: #18191C; }
+.day-count { font-size: 22rpx; color: #8A8A93; }
+/* 折叠箭头：浅蓝圆钮 + CSS 边框三角。
+   三角不用 ▸/▾ 字符——那是 Unicode 的 small 字形变体，字号放大仍显小且基线飘忽；
+   用 border 绘制可以精确控制尺寸，两个方向各自微调居中。 */
+.day-arrow {
+  margin-left: auto; flex-shrink: 0;
+  width: 72rpx; height: 72rpx; border-radius: 50%;
+  background: #EEF2FF;
+  display: flex; align-items: center; justify-content: center;
+}
+.day-arrow:active { background: #DCE6FF; }
+.day-arrow-tri { width: 0; height: 0; }
+/* 展开态：尖朝下 */
+.day-arrow-tri.down {
+  border-left: 16rpx solid transparent;
+  border-right: 16rpx solid transparent;
+  border-top: 24rpx solid #2563EB;
+}
+/* 折叠态：尖朝右。三角形视觉重心比几何中心偏左，补 4rpx 才看着居中 */
+.day-arrow-tri.right {
+  border-top: 16rpx solid transparent;
+  border-bottom: 16rpx solid transparent;
+  border-left: 24rpx solid #2563EB;
+  margin-left: 4rpx;
+}
+.day-body { padding: 8rpx 24rpx 0; display: flex; flex-direction: column; gap: 16rpx; }
+
+.o-card { display: flex; flex-direction: column; gap: 12rpx; }
+.o-clickable { border: 2rpx solid #2563EB; }
+.o-head { display: flex; align-items: center; justify-content: space-between; }
+.o-no { font-size: 26rpx; color: #4B5563; }
+
+/* 双状态徽标：待办=黄、完成=绿、已收货=灰。
+   用胶囊底色而不是纯文字颜色，扫一眼就能分清"还差哪一步"。 */
+.o-badges { display: flex; align-items: center; gap: 10rpx; flex-shrink: 0; }
+.o-badge {
+  font-size: 22rpx; padding: 4rpx 16rpx; border-radius: 999rpx; line-height: 1.6;
+}
+.bd-wait { color: #B45309; background: #FEF3C7; }
+.bd-done { color: #15803D; background: #DCFCE7; }
+.bd-gray { color: #6B7280; background: #F3F4F6; }
+/* 待开单 = 红（要立刻处理）；已发货 = 蓝（与「已开单」的绿区分开，两个维度不会看混） */
+.bd-red { color: #B91C1C; background: #FEE2E2; }
+.bd-ship { color: #1D4ED8; background: #DBEAFE; }
+
+/* 客户主行：ERP 映射名优先，字号比订单号大一级，扫列表时最先看到的就是它 */
+.o-cust { display: flex; align-items: center; gap: 12rpx; flex-wrap: wrap; }
+.o-cust-name { font-size: 30rpx; font-weight: 700; color: #15803D; }
+.o-cust-bad .o-cust-name { color: #B45309; }
+.o-cust-warn { font-size: 20rpx; color: #B91C1C; background: #FEE2E2; border-radius: 999rpx; padding: 3rpx 14rpx; }
+/* 订单备注（需求①）：管理员的订单管理里红字突出显示 */
+.o-remark { font-size: 24rpx; color: #B91C1C; line-height: 1.6; word-break: break-all; background: #FEF2F2; border-radius: 8rpx; padding: 8rpx 14rpx; }
+
+.o-erpno { font-size: 22rpx; color: #15803D; }
+/* 客户身份的两态配色（v1.0.72）：
+   绿色 = 已关联客户（命中客户档案 / 代客开单选过客户），名称可信、开单可直接用；
+   黄色 = 未关联客户（只靠下单人自己填的资料或微信昵称认人），提醒管理员去建档关联。
+   ⚠️ 依赖云端 customerLinked 标记，不要改回「有名字就绿色」——那会把微信昵称兜底误判成已关联。 */
+.o-erpno.o-linked { color: #15803D; }
+.o-erpno.o-unlinked { color: #D97706; }
+.o-erperr { font-size: 22rpx; color: #E11D48; }
+
+.o-prod { display: flex; align-items: center; justify-content: space-between; font-size: 26rpx; color: #18191C; }
+.o-pqty { color: #8A8A93; }
+.o-foot { display: flex; align-items: center; justify-content: space-between; border-top: 2rpx solid #F5F6F8; padding-top: 12rpx; }
+.o-amt { display: flex; align-items: baseline; gap: 12rpx; flex-wrap: wrap; }
+.o-total { font-size: 28rpx; font-weight: 700; color: #EF4444; }
+.o-sub { font-size: 22rpx; color: #8A8A93; }
+.o-action { font-size: 24rpx; color: #2563EB; flex-shrink: 0; }
+
+/* 删除区：与「合计/详情」那一行用一条细分隔线隔开，避免误触相邻的详情入口。
+   可删 = 红色描边胶囊（危险色但不填充，避免整卡最扎眼的是删除按钮）；
+   不可删 = 灰色说明文字，直接把原因写死在卡片上。 */
+.o-delfoot {
+  display: flex; align-items: center; justify-content: flex-end;
+  border-top: 2rpx solid #F5F6F8; padding-top: 12rpx;
+}
+.o-del {
+  font-size: 24rpx; color: #DC2626;
+  padding: 8rpx 28rpx; border-radius: 999rpx;
+  border: 2rpx solid #FCA5A5; background: #FEF2F2;
+}
+.o-del:active { background: #FEE2E2; }
+.o-del.is-busy { color: #9CA3AF; border-color: #E5E7EB; background: #F3F4F6; }
+.o-delnote { font-size: 22rpx; color: #9CA3AF; }
+.empty { text-align: center; color: #8A8A93; font-size: 26rpx; padding: 100rpx 0; }
+
+/* 折叠工具条：一键全展开 / 全折叠。
+   放在吸顶筛选条正下方，跟着内容滚动消失——它只在「有多个日期组」时才有意义。 */
+.fold-bar {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 0 4rpx 16rpx;
+}
+.fold-tip { font-size: 22rpx; color: #8A8A93; }
+.fold-btn {
+  font-size: 24rpx; color: #2563EB;
+  padding: 8rpx 24rpx; border-radius: 999rpx;
+  background: #EFF6FF; border: 2rpx solid #BFDBFE;
+}

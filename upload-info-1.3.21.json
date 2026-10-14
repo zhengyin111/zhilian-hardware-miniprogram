@@ -1,0 +1,39 @@
+{
+  "size": {
+    "total": 2291657,
+    "packages": [
+      {
+        "name": "TOTAL",
+        "size": 2291657
+      },
+      {
+        "name": "main",
+        "size": 177561
+      },
+      {
+        "name": "/pages/admin/",
+        "size": 1086734
+      },
+      {
+        "name": "/pages/auth/",
+        "size": 4122
+      },
+      {
+        "name": "/pages/notify/",
+        "size": 3906
+      },
+      {
+        "name": "/pages/order/",
+        "size": 112748
+      },
+      {
+        "name": "/pages/product/",
+        "size": 22473
+      },
+      {
+        "name": "/pages/quote/",
+        "size": 884113
+      }
+    ]
+  }
+}

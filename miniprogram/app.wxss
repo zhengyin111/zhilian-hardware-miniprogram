@@ -1,0 +1,129 @@
+/* app.wxss 全局样式 */
+page {
+  /* 锁横向：避免 flex/scroll-view 子项撑开导致整页左右可滑 */
+  width: 100%;
+  overflow-x: hidden;
+  /* 设计令牌（与设计稿一致） */
+  --color-primary: #2563EB;
+  --color-primary-bg: #EBF2FF;
+  --color-wecom: #2F6BE5;
+  --color-wechat: #07C160;
+  --color-warning: #F59E0B;
+  --color-success: #10B981;
+  --color-danger: #EF4444;
+  --color-text: #18191C;
+  --color-text-2: #4B5563;
+  --color-text-3: #8A8A93;
+  --color-bg: #F5F6F8;
+  --color-card: #FFFFFF;
+  --color-border: #E5E7EB;
+  --color-cost: #B7791F;        /* 成本价 文字（琥珀黄，保证可读性） */
+  --color-cost-bg: #FFF7E0;     /* 成本价 浅黄底 */
+  --color-retail: #0E9F6E;      /* 零售价 绿 */
+  --color-retail-bg: #E6F7F0;   /* 零售价 浅绿底 */
+  --color-dealer: #EF4444;      /* 经销商价 红 */
+  --color-dealer-bg: #FDECEC;   /* 经销商价 浅红底 */
+  --radius-card: 16rpx;
+  --radius-sm: 8rpx;
+
+  font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Helvetica Neue', sans-serif;
+  font-size: 28rpx;
+  color: var(--color-text);
+  background-color: var(--color-bg);
+  box-sizing: border-box;
+}
+
+view, text, image, button, input, textarea {
+  box-sizing: border-box;
+}
+
+/* 通用布局 */
+.flex { display: flex; }
+.flex-center { display: flex; align-items: center; justify-content: center; }
+.flex-between { display: flex; align-items: center; justify-content: space-between; }
+.flex-col { display: flex; flex-direction: column; }
+.flex-1 { flex: 1; min-width: 0; }
+
+/* 卡片 */
+.card {
+  background: var(--color-card);
+  border-radius: var(--radius-card);
+  padding: 24rpx;
+}
+
+/* 表单输入 —— 统一控件规范
+   要点：input 必须给「显式高度 + 等值行高」，纵向 padding 归零。
+   若只给 padding 不给高度，box-sizing: border-box 会让 padding 吃掉组件默认高度，
+   导致文字行盒被压扁、placeholder 下半截被裁切；flex: none 防止列布局下被压缩。 */
+.input, .textarea {
+  width: 100%;
+  font-size: 28rpx;
+  color: var(--color-text);
+  background: var(--color-bg);
+  border-radius: 10rpx;
+  padding: 0 24rpx;
+  flex-shrink: 0;
+  box-sizing: border-box;
+}
+.input { height: 88rpx; line-height: 88rpx; }
+.textarea { height: 180rpx; line-height: 44rpx; padding: 20rpx 24rpx; }
+
+/* 通用按钮 —— 用 flex 居中，规避 <button> 默认 line-height 在部分机型文字偏上的问题
+   line-height 必须显式覆盖：<button> 默认 2.55555556，行盒远大于字号时会破坏视觉居中 */
+.btn-primary, .btn-ghost {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 88rpx;
+  line-height: 1.2;
+  border-radius: 999rpx;
+  font-size: 30rpx;
+  font-weight: 500;
+  padding: 0;
+  box-sizing: border-box;
+}
+.btn-primary {
+  background: var(--color-primary);
+  color: #fff;
+}
+.btn-primary[disabled] { opacity: 0.5; }
+.btn-ghost {
+  background: #fff;
+  color: var(--color-primary);
+  border: 2rpx solid var(--color-primary);
+}
+/* 清除 <button> 默认 1px 边框伪元素，避免与自定义边框叠加 */
+.btn-primary::after, .btn-ghost::after { border: none; }
+
+/* 文本辅助 */
+.text-2 { color: var(--color-text-2); }
+.text-3 { color: var(--color-text-3); }
+.text-primary { color: var(--color-primary); }
+.bold { font-weight: 600; }
+
+/* 价格 */
+.price { color: var(--color-danger); font-weight: 600; }
+.price-symbol { font-size: 22rpx; }
+
+/* 成本价高亮（标黄，一眼区分成本档与零售档） */
+.cost { color: var(--color-cost); }
+.cost-bg { background: var(--color-cost-bg); }
+.cost-tag {
+  display: inline-flex; align-items: center;
+  background: var(--color-cost-bg); color: var(--color-cost);
+  font-size: 22rpx; font-weight: 600; padding: 4rpx 12rpx; border-radius: 6rpx;
+}
+
+/* 安全区：给容器（footer / 底部操作栏）加底部留白 */
+.safe-bottom {
+  padding-bottom: constant(safe-area-inset-bottom);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+/* 若 safe-bottom 加在 <button> 上，padding-bottom 会吃掉按钮高度、把文字顶到上半格，
+   看起来就是「文字不居中」。按钮一律改用 margin-bottom 留白。 */
+button.safe-bottom {
+  padding-bottom: 0;
+  margin-bottom: constant(safe-area-inset-bottom);
+  margin-bottom: env(safe-area-inset-bottom);
+}

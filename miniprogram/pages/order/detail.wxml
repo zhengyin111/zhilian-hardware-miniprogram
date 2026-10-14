@@ -1,0 +1,301 @@
+<view class="detail">
+  <view class="order-no card">
+    <text class="label">订单号</text>
+    <text class="value">{{orderNo}}</text>
+  </view>
+
+  <!-- 双状态：开单（ERP）与发货是两条独立流水。开单状态对所有角色展示（顾客也想知道老板开单了没），
+       发货状态对所有角色展示；管理员还需看 ERP 客户名 / 单号（下方另列）。 -->
+  <view class="status card">
+    <view class="st-col">
+      <text class="label">开单状态</text>
+      <text class="o-badge {{erpSynced ? 'bd-done' : 'bd-wait'}}">{{erpStatusText}}</text>
+    </view>
+    <view class="st-col">
+      <text class="label">发货状态</text>
+      <text class="o-badge {{status === 'pending' ? 'bd-wait' : (status === 'received' ? 'bd-gray' : 'bd-done')}}">{{statusText}}</text>
+    </view>
+  </view>
+
+  <!-- 订单备注：详情展示 + 一键复制（需求①）。有内容才显示 -->
+  <view wx:if="{{remark}}" class="remark card">
+    <text class="label">备注</text>
+    <view class="remark-body">
+      <text class="remark-txt" user-select="true">{{remark}}</text>
+      <text class="remark-copy" bindtap="copyRemark">复制</text>
+    </view>
+  </view>
+
+  <!-- 客户：管理员**始终**显示这一行。查不到也要明说「未关联」——
+       留白会让人分不清是「这张单没客户资料」还是「页面坏了」。 -->
+  <view wx:if="{{admin}}" class="erp card">
+    <text class="label">客户</text>
+    <text class="erp-no {{customerLinked ? 'erp-linked' : 'erp-unlinked'}}">{{customerText ? (customerText + (forCustomerFlag ? '（代客开单）' : '')) : '未获取身份（未建档，且未填公司/姓名与微信昵称）'}}</text>
+  </view>
+  <!-- 对应的 ERP 客户名：开单前核对这张单会落到管家婆里哪家客户 -->
+  <view wx:if="{{admin && customerErp}}" class="erp card">
+    <text class="label">ERP客户</text>
+    <text class="erp-no">{{customerErp}}</text>
+  </view>
+  <!-- 收货信息：管理员点「去发货」前要能一眼看到发到哪，并且一键复制去填物流单 -->
+  <view wx:if="{{shipTo}}" class="erp card shipto-card">
+    <text class="label">收货信息</text>
+    <view class="shipto">
+      <text class="st-l1">{{shipTo.name}}{{shipTo.phone ? ' · ' + shipTo.phone : ''}}</text>
+      <text class="st-l2">{{shipTo.address}}</text>
+      <text wx:if="{{shipTo.from}}" class="st-src">来源：{{shipTo.from}}</text>
+      <text class="st-copy" bindtap="copyShipTo">复制地址</text>
+    </view>
+  </view>
+  <view wx:elif="{{admin}}" class="erp card shipto-card">
+    <text class="label">收货信息</text>
+    <text class="st-none">这张单下单时没填地址（发货前请向客户确认）</text>
+  </view>
+  <view wx:if="{{admin && erpBillNo}}" class="erp card">
+    <text class="label">ERP 单号</text>
+    <text class="erp-no">{{erpBillNo}}</text>
+  </view>
+  <view wx:if="{{admin && erpError}}" class="erperr card">
+    <view class="erperr-head">
+      <text class="erperr-t">ERP 提示</text>
+      <text class="erperr-copy" bindtap="copyErpError">复制</text>
+    </view>
+    <text class="erperr-m" user-select="true">{{erpError}}</text>
+  </view>
+
+  <view class="prod card">
+    <view class="prod-head">
+      <text class="label">产品明细</text>
+      <text wx:if="{{canEdit && !editMode}}" class="edit-link" bindtap="enterEdit">{{editLinkLabel}}</text>
+    </view>
+
+    <view class="col-head">
+      <text class="c-name">型号 / 单位</text>
+      <text class="c-cat">类别</text>
+      <text wx:if="{{admin}}" class="c-stock">库存</text>
+      <text class="c-qty">数量</text>
+      <text class="c-amt">金额</text>
+    </view>
+
+    <!-- 查看态 -->
+    <block wx:if="{{!editMode}}">
+      <view wx:for="{{items}}" wx:key="productId" class="o-prod {{item.short ? 'is-short' : ''}}">
+        <view class="c-name">
+          <text class="o-pname">{{item.model}}<text wx:if="{{item.unit}}"> · {{item.unit}}</text></text>
+          <text class="o-unit">单价 ¥{{item.unitPrice}}<text wx:if="{{item.priceEdited}}" class="o-edited">已改价</text></text>
+        </view>
+        <text class="c-cat">{{item.categoryName || '—'}}</text>
+        <text wx:if="{{admin}}" class="c-stock {{item.short ? 'st-short' : ''}}">{{item.stockText}}</text>
+        <text class="c-qty">×{{item.quantity}}</text>
+        <text class="c-amt">¥{{item.amount}}</text>
+      </view>
+    </block>
+
+    <!-- 编辑态（管理员 · 待发货）：数量可调，单价可改 -->
+    <block wx:else>
+      <view wx:for="{{editItems}}" wx:key="productId" class="o-prod o-edit {{item.short ? 'is-short' : ''}}">
+        <view class="c-name">
+          <text class="o-pname">{{item.model}}<text wx:if="{{item.unit}}"> · {{item.unit}}</text></text>
+          <view class="p-price">
+            <text class="p-sym">¥</text>
+            <input class="p-input" type="digit" value="{{item.unitPrice}}" data-idx="{{index}}" bindblur="onPriceEdit" bindconfirm="onPriceEdit" />
+          </view>
+          <text wx:if="{{item.priceEdited}}" class="o-edited">权限价 ¥{{item.defaultUnitPrice}}</text>
+        </view>
+        <text class="c-cat">{{item.categoryName || '—'}}</text>
+        <text wx:if="{{admin}}" class="c-stock {{item.short ? 'st-short' : ''}}">{{item.stockText}}</text>
+        <view class="c-qty">
+          <text class="q-btn" data-idx="{{index}}" data-delta="{{-1}}" bindtap="stepQty">−</text>
+          <input class="q-num-input" type="number" value="{{item.quantity}}" data-idx="{{index}}" bindblur="onQtyEdit" bindconfirm="onQtyEdit" />
+          <text class="q-btn" data-idx="{{index}}" data-delta="{{1}}" bindtap="stepQty">+</text>
+        </view>
+        <text class="c-amt">¥{{item.amount}}</text>
+        <text class="c-del" data-idx="{{index}}" bindtap="removeItem">删除</text>
+      </view>
+      <view class="add-row" bindtap="addItem">+ 添加型号</view>
+
+      <!-- 整单折扣：0.95 = 95折。直接对应管家婆销售订单的「整单折扣」。 -->
+      <view class="disc-row">
+        <view class="disc-l">
+          <text class="label">整单折扣</text>
+          <text class="disc-hint">0.95 = 95折，留空不打折</text>
+        </view>
+        <view class="disc-r">
+          <input class="disc-input" type="digit" value="{{discountInput}}" bindinput="onDiscountInput" bindblur="onDiscountInput" />
+          <text wx:if="{{hasDiscount}}" class="disc-clear" bindtap="resetDiscount">清除</text>
+        </view>
+      </view>
+
+      <!-- 订单备注（需求①）：编辑态可改，保存时一并落库 -->
+      <view class="remark-edit">
+        <text class="label">订单备注</text>
+        <textarea class="remark-edit-input" value="{{editRemark}}" bindinput="onRemarkEdit"
+                  maxlength="200" placeholder="选填，如要货急、指定物流、开票信息等" placeholder-class="remark-ph" auto-height />
+        <text class="remark-count">{{editRemark.length || 0}}/200</text>
+      </view>
+    </block>
+
+    <!-- 金额三层：未折扣小计 → 整单折扣 → 折后应付。有折扣时把原价也显示出来，便于核对 -->
+    <view class="prod-total">
+      <view wx:if="{{editMode || hasDiscount}}" class="pt-row">
+        <text class="pt-k">未折扣小计</text>
+        <text class="pt-v">¥{{editMode ? editSubtotal : subtotal}}</text>
+      </view>
+      <view wx:if="{{editMode || hasDiscount}}" class="pt-row">
+        <text class="pt-k">整单折扣</text>
+        <text class="pt-v">{{hasDiscount ? discountText : '无'}}</text>
+      </view>
+      <view class="pt-row pt-main">
+        <text class="pt-k">{{editMode || hasDiscount ? '折后应付' : '合计'}}</text>
+        <text class="pt-num">¥{{editMode ? editTotal : total}}</text>
+      </view>
+    </view>
+  </view>
+
+  <block wx:if="{{shipImage}}">
+    <view class="ship-photo card">
+      <text class="label">发货单照片</text>
+      <image src="{{shipImage}}" mode="widthFix" class="ship-img" bindtap="previewImage" />
+    </view>
+    <view wx:if="{{shippingNo}}" class="track card">
+      <text class="label">物流单号</text>
+      <text class="value">{{shippingNo}}</text>
+    </view>
+  </block>
+
+  <!-- 库存告警区：开单前必须让管理员一眼看到「有没有货」。
+     三种状态互斥：查询中 / 查不到 / 确认缺货。查不到时明确说「未取到库存」，
+     不能让它看起来像"库存充足" —— 那等于让人在不知情下开出一张发不出的单。 -->
+  <view wx:if="{{admin}}" class="stock card">
+    <view class="stock-head">
+      <text class="label">库存</text>
+      <text class="stock-state">{{stockLoading ? '查询中…' : (stockReady ? '实时' : '未取到')}}</text>
+    </view>
+
+    <view wx:if="{{stockLoading}}" class="stock-line">正在从 ERP 拉实时库存…</view>
+
+    <block wx:elif="{{hasShortage}}">
+      <view wx:for="{{shortages}}" wx:key="model" class="short-row">
+        <text class="short-model">{{item.model}}</text>
+        <text class="short-num">需 {{item.need}}，库存 {{item.stock}}，缺 {{item.missing}}</text>
+      </view>
+      <view class="stock-warn">{{shortages.length}} 个型号库存不足。开单时会提醒你是否推送缺货信息到企业微信。</view>
+    </block>
+
+    <view wx:elif="{{stockReady}}" class="stock-ok">库存充足，可正常开单。</view>
+
+    <view wx:elif="{{warningText}}" class="stock-warn">{{warningText}}（不影响开单，仅供参考）</view>
+  </view>
+
+  <!-- 操作按钮（按角色 / 状态） -->
+  <!-- 管理员：编辑订单 → 开单到ERP → 去发货，三步各自独立可点。
+       已开单的订单「开单到ERP」变成查看单据状态，不再重复开单。 -->
+  <block wx:if="{{admin && !editMode}}">
+    <!-- 经手人（业绩算谁的）：帮同事代开单的关键开关。
+         读得到客户档案上的经手人 → 自动带出；读不到 → 留空 = 走「ERP 设置 → 默认经手人编号」；
+         连默认都没配 → 才是「不指定，业绩不归属任何人」。填了职员编号 → 算在那位名下。 -->
+    <view wx:if="{{!erpSynced}}" class="etype-row">
+      <view class="etype-l">
+        <text class="label">经手人 · 业绩算谁</text>
+        <text wx:if="{{etypeFromCustomer}}" class="etype-hint etype-auto">已自动带出「{{etypeFromCustomer}}」—— 该客户在 ERP 里指定的经手人</text>
+        <text wx:elif="{{defaultEtypeid}}" class="etype-hint">没读到该客户的经手人 —— 留空将使用默认经手人「{{defaultEtypeName || defaultEtypeid}}」</text>
+        <text wx:else class="etype-hint">没读到该客户的经手人：留空 = 不指定，不算在任何人头上</text>
+      </view>
+      <input class="etype-input" value="{{etypeInput}}" bindinput="onEtypeInput"
+             placeholder="{{defaultEtypeid ? '留空 = 用默认经手人' : '留空即可'}}" placeholder-class="etype-ph" />
+    </view>
+    <view wx:if="{{!erpSynced && etypeFromCustomer}}" class="etype-fix" bindtap="useCustomerEtype">改错了？点这里恢复客户档案上的经手人</view>
+    <view class="acts">
+      <button class="btn-primary act-main" disabled="{{pushingErp}}" loading="{{pushingErp}}" bindtap="pushToErp">
+        {{erpSynced ? '已开单 · ' + erpBillNo : (pushingErp ? '开单中…' : '开单到ERP')}}
+      </button>
+      <button wx:if="{{status === 'pending'}}" class="btn-ghost" bindtap="goShip">去发货</button>
+      <block wx:elif="{{status === 'shipped'}}">
+        <button class="btn-ghost" bindtap="reShip">重新发货</button>
+        <button class="btn-cancel" disabled="{{cancellingShip}}" loading="{{cancellingShip}}" bindtap="cancelShip">取消发货</button>
+      </block>
+      <button wx:if="{{canEdit}}" class="btn-ghost" bindtap="enterEdit">编辑订单 / 改价</button>
+    </view>
+    <view wx:if="{{erpSynced}}" class="lockhint">已在 ERP 开单，金额与折扣已锁定。请到管家婆修改单据。</view>
+
+    <!-- 撤销开单：删除 ERP 单据并把订单打回「待开单」。
+         刻意放在「次要操作」位置而不是主按钮 —— 它不可逆，且是纠错手段而非日常操作。
+         两个按钮**左右并列**：竖排时上下两个按钮贴太近，「删除ERP单据」这种
+         不可逆操作很容易被误触成旁边的「仅清标记」，反而制造两边状态不一致。 -->
+    <view class="undo-box">
+      <text class="undo-t">开错了？可撤销</text>
+      <text wx:if="{{erpSynced}}" class="undo-d">撤销会删除 ERP 里的单据 {{erpBillNo}}，订单回到「待开单」，删除不可撤销。</text>
+      <text wx:else class="undo-d">这张单当前没有开单标记。下面可探测 ERP 的删除接口是否可用（不动任何数据）。</text>
+      <view wx:if="{{erpSynced}}" class="undo-btns">
+        <button class="btn-danger" disabled="{{cancellingErp}}" loading="{{cancellingErp}}" bindtap="cancelErp">
+          {{cancellingErp ? '处理中…' : '撤销开单'}}
+        </button>
+        <button class="btn-outline" disabled="{{clearingMark}}" loading="{{clearingMark}}" bindtap="clearErpMarkOnly">
+          {{clearingMark ? '处理中…' : '仅清标记'}}
+        </button>
+      </view>
+      <view class="undo-hint">「仅清标记」用于你已在管家婆手工删掉单据的情况，只改小程序状态、不碰 ERP。</view>
+
+      <!-- 撤销结果与逐条诊断日志常驻显示。诊断铁律：失败原因不能只靠一闪而过的弹窗，
+           否则「点了没反应」就永远查不出原因。
+           user-select 让日志可以直接长按选中复制（小程序默认不可选，长按无菜单）。 -->
+      <view wx:if="{{opMsg}}" class="op op-{{opLevel}}">
+        <view class="op-head">
+          <text class="op-msg" user-select="true">{{opMsg}}</text>
+          <text class="op-copy" bindtap="copyOpLog">复制</text>
+        </view>
+        <view wx:if="{{opLog.length}}" class="op-log">
+          <text wx:for="{{opLog}}" wx:key="index" class="op-log-line" user-select="true">{{index + 1}}. {{item}}</text>
+        </view>
+      </view>
+      <!-- 🚩 探测按钮**不能只在未开单时显示**：真正需要它的时候正是「已开单但删不掉」。
+           另外它现在走只读任务（只问 ERP 有哪些方法），一次删除请求都不发，
+           所以任何时候点都是安全的 —— 不需要再用显示条件把人挡在外面。 -->
+      <button class="btn-probe" disabled="{{probing}}" loading="{{probing}}" bindtap="probeErpDelete">
+        {{probing ? '探测中…' : '探测删除接口（只读，不动任何数据）'}}
+      </button>
+      <view class="undo-hint">删不掉时先点这个：它去问管家婆「删除单据的方法到底叫什么」，查到后记进配置，再点「撤销开单」就会自动用。</view>
+      <!-- 🚩 第二个诊断入口：撤销提示「按单号也反查不到 ERP 单据ID」时用。
+           2026-10-14 线上实例：用户确认管家婆里单据还在、单号一致，反查却失败
+           ⇒ 查询形态不对。它去要 billWeb/passVchBill 的方法清单，并把按单号查询的
+           原始返回原样摊开。同样是只读，任何时候点都安全。 -->
+      <button class="btn-probe" disabled="{{probingBill}}" loading="{{probingBill}}" bindtap="probeBillQuery">
+        {{probingBill ? '诊断中…' : '诊断单据查询（只读）'}}
+      </button>
+      <view class="undo-hint">撤销时提示「没有 ERP 单据ID、按单号也查不到」就用它：问管家婆要方法清单，并把按单号查询的原始返回摊开，日志复制给开发即可。</view>
+    </view>
+  </block>
+
+  <button wx:if="{{owner && status === 'pending' && !editMode}}" class="btn-primary" bindtap="enterEdit">修改订单</button>
+
+  <!-- 顾客：想改数量 / 再下一单时，把这张单的商品放回购物车。
+       刻意做成独立按钮而不是卡片默认动作 —— 列表里点单是「看看」，不能一碰就塞一车货。 -->
+  <block wx:if="{{owner && !editMode}}">
+    <button class="btn-ghost safe-bottom" loading="{{backingToCart}}" disabled="{{backingToCart}}" bindtap="backToCart">
+      {{backingToCart ? '放回中…' : '退回购物车编辑'}}
+    </button>
+    <view class="reorder-tip">把这张单的商品放回购物车，可改数量后重新提交；原订单不受影响。</view>
+  </block>
+
+  <block wx:if="{{editMode}}">
+    <view class="acts">
+      <button class="btn-primary" bindtap="saveEdit">{{status === 'shipped' ? '保存并重新发货' : '保存修改'}}</button>
+      <button class="btn-ghost" bindtap="cancelEdit">取消</button>
+    </view>
+  </block>
+</view>
+
+<!-- 复制兜底浮层：剪贴板彻底失败时把内容摊开。文本区已**自动全选**，长按一下就能复制 -->
+<view wx:if="{{showCopy}}" class="copy-mask" bindtap="closeCopy">
+  <view class="copy-sheet" catchtap="noop">
+    <text class="cs-title">已自动全选 —— 长按下方文字，点「复制」</text>
+    <textarea class="cs-text" value="{{copyText}}" selection-start="0" selection-end="{{copyLen}}"
+      focus="{{copyFocus}}" show-confirm-bar="{{false}}" auto-height maxlength="-1" bindblur="restoreCopy" />
+    <text wx:if="{{copyFix}}" class="cs-fix" user-select="true">怎么办：{{copyFix}}</text>
+    <text wx:if="{{copyErr}}" class="cs-err" user-select="true">失败原因：{{copyErr}}</text>
+    <view class="cs-btns">
+      <view class="cs-btn ghost" bindtap="closeCopy">关闭</view>
+      <view class="cs-btn primary" bindtap="retryCopy">再试一次</view>
+    </view>
+  </view>
+</view>

@@ -1,0 +1,13 @@
+.apply { padding: 24rpx; display: flex; flex-direction: column; gap: 20rpx; }
+.notice { display: flex; flex-direction: column; gap: 10rpx; background: #EBF2FF; }
+.notice-title { font-size: 28rpx; font-weight: 600; color: #2563EB; }
+.notice-text { font-size: 24rpx; color: #4B5563; line-height: 36rpx; }
+.form { padding: 8rpx 24rpx; }
+.form-item { display: flex; flex-direction: column; gap: 10rpx; padding: 24rpx 0; border-bottom: 2rpx solid #F5F6F8; }
+.form-item:last-child { border-bottom: none; }
+.label { font-size: 28rpx; color: #18191C; }
+.req { color: #EF4444; }
+/* .input / .textarea 已在 app.wxss 统一定义，此处不再覆盖，避免样式冲突导致文字裁切 */
+.ph { color: #B0B3B8; }
+.contact { font-size: 24rpx; color: #8A8A93; }
+.submit { margin: 20rpx 0; }

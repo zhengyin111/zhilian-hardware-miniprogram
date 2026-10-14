@@ -1,0 +1,303 @@
+<view class="page">
+  <!-- 顶部：搜索 + 建档客户新增入口 -->
+  <view class="topbar">
+    <!-- ⚠️ 原生 input 不能直接当 flex 子项：部分基础库下它的 flex:1 不生效，搜索框会被压成几十像素，
+         两个按钮反而吃掉整行宽度。必须用一层 view 容器承载，输入框在容器内占满（同款写法见「产品管理」「地址簿」页）。 -->
+    <view class="csearch">
+      <input class="csearch-input" value="{{keyword}}" bindinput="onKeyword"
+             placeholder="搜公司 / 姓名 / 电话" placeholder-class="csearch-ph" />
+    </view>
+    <button wx:if="{{tab === 'archive'}}" class="add-btn" bindtap="openAdd">＋新增</button>
+    <button wx:if="{{tab === 'archive'}}" class="add-btn add-btn-2" bindtap="openImport">批量</button>
+  </view>
+
+  <!-- Tab 切换：注册客户 / 手动新增客户 两类分列 -->
+  <view class="tabs">
+    <view class="tab {{tab === 'reg' ? 'on' : ''}}" data-tab="reg" bindtap="switchTab">注册客户 {{counts.reg.all}}</view>
+    <view class="tab {{tab === 'archive' ? 'on' : ''}}" data-tab="archive" bindtap="switchTab">手动新增 {{counts.archive.all}}</view>
+  </view>
+
+  <view class="hint">注册客户 = 自己注册的账号；手动新增 = 你在后台建的档案。手动客户「合并」后从手动列表消失，信息转成注册客户的备注。</view>
+  <!-- 账号数对不上时说明「少的那几个是谁、为什么不在列表里」，点一下可看完整名单 -->
+  <view wx:if="{{diagText}}" class="diag {{diagWarn ? '' : 'diag-ok'}}" bindtap="showExcluded">{{diagText}}</view>
+
+  <!-- ERP 客户映射：从「ERP 对接」页合并而来。按公司名精确匹配管家婆客户档案 -->
+  <view class="erp-bar">
+    <view class="erp-bar-t">ERP 客户映射：只有映射成功的客户才能在 ERP 开单</view>
+    <view class="erp-bar-b {{custImporting ? 'off' : ''}}" bindtap="syncErpCust">{{custImporting ? '匹配中…' : '一键匹配 ERP 客户'}}</view>
+    <!-- 经手人（业绩归属）：帮同事代开单时，业绩要算在这位经手人头上、不算在开单人头上。
+         它跟着客户走，所以要先把每家客户在 ERP 里指定的经手人读回来存下。 -->
+    <view class="erp-bar-b erp-bar-b2 {{custImporting ? 'off' : ''}}" bindtap="syncHandlers">{{custImporting ? '处理中…' : '同步经手人（业绩归属）'}}</view>
+    <!-- 同步读不到经手人时用：把 ERP 客户档案实际返回的列名+值整行摊开（只读）。
+         单位信息列表页明明有「默认经手人」列，我们却读不到 ⇒ 问列的姿势不对，
+         让 ERP 自己把列交出来，按真实列名补代码，不再瞎猜。 -->
+    <view class="erp-bar-b erp-bar-b2 {{custImporting ? 'off' : ''}}" bindtap="probeCustQuery">{{custImporting ? '处理中…' : '诊断客户档案列名（只读）'}}</view>
+    <view class="erp-bar-n">给客户开单时自动带上该客户在 ERP 里指定的经手人，业绩不会被算到代开单的人头上。</view>
+  </view>
+  <view wx:if="{{custImportLog}}" class="card importlog">
+    <text class="il-t">匹配结果</text>
+    <text class="il-b" user-select="true">{{custImportLog}}</text>
+    <text class="il-copy" bindtap="copyCustLog">复制</text>
+  </view>
+
+  <!-- ============ 注册客户（自己注册的） ============ -->
+  <block wx:if="{{tab === 'reg'}}">
+    <scroll-view scroll-x class="filters" wx:if="{{!loading}}">
+      <view wx:for="{{regFilters}}" wx:key="key"
+            class="filter-chip {{regSegment === item.key ? 'on' : ''}}"
+            data-seg="{{item.key}}" bindtap="onRegSegment">
+        {{item.label}}<text class="chip-c">{{counts.reg[item.key]}}</text>
+      </view>
+    </scroll-view>
+
+    <view wx:if="{{loading}}" class="loading-line">加载中…</view>
+    <view wx:elif="{{!regFiltered.length}}" class="empty">该分栏下还没有注册客户</view>
+
+    <view wx:for="{{regFiltered}}" wx:for-index="idx" wx:key="docId" class="c card">
+      <view class="c-top">
+        <view class="c-id">
+          <text class="c-company">{{item.displayName || '（未填资料）'}}</text>
+          <text wx:if="{{item.name && item.name !== item.displayName}}" class="c-name">{{item.name}}</text>
+          <text wx:if="{{item.merged}}" class="c-tag tag-user">已合并</text>
+          <text wx:if="{{item.erpBound}}" class="c-tag tag-ok">ERP✓</text>
+          <text wx:if="{{item.noOpenid}}" class="c-tag tag-warn">记录不全</text>
+          <text wx:if="{{item.cloudOnly}}" class="c-tag tag-warn">云端补查</text>
+        </view>
+        <text class="c-perm {{item.perm.cls}}">{{item.perm.text}}</text>
+      </view>
+      <!-- 手机 / ERP 压成一行，不再各占一行把卡片撑高 -->
+      <view class="c-meta">
+        <text class="c-meta-t">手机 {{item.phone || '未填'}}</text>
+        <text class="c-meta-t {{item.erpBound ? 'ok' : 'bad'}}">ERP {{item.erpBound ? (item.erpShowName || '已映射') : '未映射 · 不可开单'}}</text>
+      </view>
+      <!-- 业绩归属：给这家客户开单时，业绩会算在谁头上。
+           不显示的话，管理员只能到开单那一步才从经手人框里发现，等于没有核对手段。 -->
+      <text wx:if="{{item.erpHandlerShow}}" class="c-handler">经手人 {{item.erpHandlerShow}}（开单自动带上，业绩归他）</text>
+      <!-- 备注默认收起（合并转过来的建档信息），点「备注 ▾」才展开 -->
+      <view wx:if="{{item.remarks}}" class="c-fold" data-idx="{{idx}}" data-tab="reg" bindtap="toggleNote">备注 {{item._open ? '收起 ▴' : '展开 ▾'}}</view>
+      <view wx:if="{{item.remarks && item._open}}" class="c-note">
+        <text class="c-note-h">客户备注（手动档案转入）</text>
+        <text class="c-note-l" user-select="true">{{item.remarks}}</text>
+      </view>
+      <!-- 缺 openid 的老记录：操作按钮一律不给（openid 是这些操作的唯一键，空着必然失败） -->
+      <view wx:if="{{item.noOpenid}}" class="c-fold c-fold-warn">该记录缺 openid，请让客户重新打开一次小程序补全，之后即可正常操作。</view>
+      <!-- 管理员账号：只给「改角色」。改回访客/工程商后他就回到客户列表；
+           注意若他在管理员白名单里，下次登录还会被自动改回管理员，需要同步清白名单。 -->
+      <view wx:elif="{{item.isAdminRow}}" class="c-ops">
+        <button class="mini" bindtap="startRegPerm" data-openid="{{item.openid}}">改角色</button>
+      </view>
+      <view wx:else class="c-ops">
+        <button class="mini" bindtap="startRegPerm" data-openid="{{item.openid}}">授权</button>
+        <button class="mini" bindtap="startMergeReg" data-openid="{{item.openid}}">{{item.merged ? '取消合并' : '合并'}}</button>
+        <button class="mini {{item.erpBound ? 'mini-main' : 'mini-disabled'}}" bindtap="startForReg" data-openid="{{item.openid}}">代客开单</button>
+        <button class="mini mini-danger" bindtap="removeReg" data-openid="{{item.openid}}">删除</button>
+      </view>
+    </view>
+  </block>
+
+  <!-- ============ 手动新增客户（管理员建档，未合并的） ============ -->
+  <block wx:else>
+    <scroll-view scroll-x class="filters" wx:if="{{!loading}}">
+      <view wx:for="{{archFilters}}" wx:key="key"
+            class="filter-chip {{archSegment === item.key ? 'on' : ''}}"
+            data-seg="{{item.key}}" bindtap="onArchSegment">
+        {{item.label}}<text class="chip-c">{{counts.archive[item.key]}}</text>
+      </view>
+    </scroll-view>
+
+    <view wx:if="{{loading}}" class="loading-line">加载中…</view>
+    <view wx:elif="{{!archiveFiltered.length}}" class="empty">该分栏下还没有手动新增客户</view>
+
+    <view wx:for="{{archiveFiltered}}" wx:for-index="idx" wx:key="_id" class="c card">
+      <view class="c-top">
+        <view class="c-id">
+          <text class="c-company">{{item.alias || item.company}}</text>
+          <text wx:if="{{item.name}}" class="c-name">{{item.name}}</text>
+          <text wx:if="{{item.erpBound}}" class="c-tag tag-ok">ERP✓</text>
+          <!-- 关联的那个注册账号已被删除：档案替他保留着关联，重新注册后自动接回 -->
+          <text wx:if="{{item.linkedMissing}}" class="c-tag tag-warn">账号已注销</text>
+        </view>
+        <text class="c-perm {{item.perm.cls}}">{{item.perm.text}}</text>
+      </view>
+      <view class="c-meta">
+        <text class="c-meta-t">手机 {{item.phone || '未填'}}</text>
+        <text class="c-meta-t {{item.erpBound ? 'ok' : 'bad'}}">ERP {{item.erpBound ? (item.erpShowName || '已映射') : '未映射 · 不可开单'}}</text>
+      </view>
+      <!-- 业绩归属：给这家客户开单时，业绩会算在谁头上。
+           不显示的话，管理员只能到开单那一步才从经手人框里发现，等于没有核对手段。 -->
+      <text wx:if="{{item.erpHandlerShow}}" class="c-handler">经手人 {{item.erpHandlerShow}}（开单自动带上，业绩归他）</text>
+      <view wx:if="{{item.address || item.note}}" class="c-fold" data-idx="{{idx}}" data-tab="arch" bindtap="toggleNote">档案信息 {{item._open ? '收起 ▴' : '展开 ▾'}}</view>
+      <view wx:if="{{item.linkedMissing}}" class="c-fold c-fold-warn">关联的注册账号已删除，档案与 ERP 绑定替他保留着。他重新打开小程序后会自动接回，只需重新授权价目；也可以直接「合并」给别的注册客户。</view>
+      <view wx:if="{{(item.address || item.note) && item._open}}" class="c-note">
+        <text class="c-note-h">合并后转入注册客户备注</text>
+        <text wx:if="{{item.address}}" class="c-note-l">地址：{{item.address}}</text>
+        <text wx:if="{{item.note}}" class="c-note-l">备注：{{item.note}}</text>
+      </view>
+      <view class="c-ops">
+        <button class="mini" bindtap="openEdit" data-id="{{item._id}}">编辑</button>
+        <button class="mini" bindtap="startPerm" data-id="{{item._id}}">授权</button>
+        <button class="mini" bindtap="openLink" data-id="{{item._id}}">合并</button>
+        <button class="mini {{item.erpBound ? 'mini-main' : 'mini-disabled'}}" bindtap="startFor" data-id="{{item._id}}">代客开单</button>
+        <button class="mini mini-danger" bindtap="remove" data-id="{{item._id}}">删除</button>
+      </view>
+    </view>
+  </block>
+
+  <!-- 批量上传客户：下载模板 → 选文件（真机）/ 粘贴录入 → 预览 → 追加 / 覆盖 → 导入。
+       导入只建客户档案，**不绑 ERP 客户**（ERP 是代客开单的红线，必须走匹配或逐条绑定）。 -->
+  <view wx:if="{{impOpen}}" class="mask" bindtap="closeImport">
+    <view class="sheet imp-sheet" catchtap="noop">
+      <view class="sheet-t">批量上传客户</view>
+
+      <!-- 模板入口放在最上面：第一次用的人第一件事就是拿模板 -->
+      <view class="imp-ops">
+        <view class="imp-op imp-op-main" bindtap="downloadCustTemplate">⬇ 下载模板</view>
+        <view class="imp-op" bindtap="pickCustFile">📄 选表格</view>
+        <view class="imp-op" bindtap="openCustPaste">📋 粘贴</view>
+      </view>
+      <view class="imp-tip">列头：公司名称 · 姓名 · 备注名 · 电话 · 地址 · 备注（公司名称必填，其余选填）。上传前删掉模板里的示例行。</view>
+
+      <view wx:if="{{impPaste}}" class="imp-paste">
+        <textarea class="imp-ta" value="{{impText}}" bindinput="onImpText" placeholder="从 Excel 复制（连表头一起），粘贴到这里" auto-height />
+        <view class="sheet-btns">
+          <button class="s-btn" bindtap="closeCustPaste">取消</button>
+          <button class="s-btn s-main" bindtap="confirmCustPaste">解析</button>
+        </view>
+      </view>
+
+      <block wx:if="{{impRows.length}}">
+        <view class="imp-stat">
+          {{impFileName ? impFileName + ' · ' : ''}}共 {{impRows.length}} 条
+          <text wx:if="{{impDup}}" class="imp-warn">重复 {{impDup}}</text>
+          <text wx:if="{{impBad}}" class="imp-bad">不完整 {{impBad}}</text>
+        </view>
+        <view class="imp-modes">
+          <view class="imp-mode {{impMode === 'add' ? 'on' : ''}}" data-m="add" bindtap="onImpMode">追加（跳过重复）</view>
+          <view class="imp-mode {{impMode === 'overwrite' ? 'on' : ''}}" data-m="overwrite" bindtap="onImpMode">覆盖（更新重复）</view>
+        </view>
+        <scroll-view scroll-y class="imp-list">
+          <view wx:for="{{impRows}}" wx:key="_k" class="imp-row {{item._bad ? 'row-bad' : ''}}">
+            <text class="imp-r1">{{item.company || '（缺公司名称）'}}<text wx:if="{{item.name}}"> · {{item.name}}</text></text>
+            <text class="imp-r2">
+              {{item.phone || '无电话'}}
+              <text wx:if="{{item.alias}}"> · 备注名 {{item.alias}}</text>
+              <text wx:if="{{item._dup}}" class="imp-warn"> · 已存在</text>
+              <text wx:if="{{item._bad}}" class="imp-bad"> · 公司名称缺失，将跳过</text>
+              <text wx:if="{{item._sample}}" class="imp-warn"> · 模板示例行</text>
+            </text>
+          </view>
+        </scroll-view>
+        <view class="sheet-btns">
+          <button class="s-btn" bindtap="closeImport">取消</button>
+          <button class="s-btn s-main" loading="{{impBusy}}" bindtap="startCustImport">导入 {{impRows.length}} 条</button>
+        </view>
+      </block>
+      <view wx:elif="{{!impPaste}}" class="imp-empty">还没有数据：先「下载模板」填好，再「选表格」或「粘贴」。</view>
+
+      <!-- 导入结果常驻可复制：只弹 toast 的话，管理员看不到「哪几行没导进去」 -->
+      <view wx:if="{{impResult}}" class="imp-result">
+        <text class="ir-t" user-select="true">{{impResult}}</text>
+        <text class="il-copy" catchtap="copyImpResult">复制</text>
+      </view>
+    </view>
+  </view>
+
+  <!-- 新增 / 编辑弹层 -->
+  <view wx:if="{{showForm}}" class="mask" bindtap="closeForm">
+    <view class="sheet" catchtap="noop">
+      <view class="sheet-t">{{form.id ? '编辑手动客户' : (form.linkOpenid ? '新建手动客户并合并' : '新增手动客户')}}</view>
+      <view wx:if="{{form.linkOpenid}}" class="form-hint">保存后会立刻合并到该注册客户：这条档案从「手动新增」列表消失，下面填的信息转成他的客户备注，并自动为他开通价目授权。</view>
+      <view class="f-row"><text class="f-label">公司名称</text><input class="f-input" value="{{form.company}}"  data-field="company" bindinput="onField" placeholder="必填，与 ERP 客户名对应" /></view>
+      <view class="f-row"><text class="f-label">姓名</text><input class="f-input" value="{{form.name}}"  data-field="name" bindinput="onField" placeholder="联系人姓名（选填）" /></view>
+      <view class="f-row"><text class="f-label">备注名</text><input class="f-input" value="{{form.alias}}" data-field="alias" bindinput="onField" placeholder="选填，订单列表优先显示" /></view>
+      <view class="f-row"><text class="f-label">电话</text><input class="f-input" type="number" value="{{form.phone}}"  data-field="phone" bindinput="onField" placeholder="选填" /></view>
+      <view class="f-row"><text class="f-label">地址</text><input class="f-input" value="{{form.address}}" data-field="address" bindinput="onField" placeholder="代客开单时默认使用" /></view>
+      <view class="f-row"><text class="f-label">备注</text><input class="f-input" value="{{form.note}}" data-field="note" bindinput="onField" placeholder="选填" /></view>
+      <view class="f-row erp-row" bindtap="pickErp">
+        <text class="f-label">ERP客户</text>
+        <view class="f-erp {{form.erpBtypeid ? 'f-erp-ok' : ''}}">{{form.erpBtypeid ? (form.erpName || form.erpBtypeid) : '点击搜索管家婆客户并绑定'}}</view>
+        <text class="f-arrow">›</text>
+      </view>
+      <view class="f-tip">公司名与 ERP 档案名不一致时，可手动输入关键词（简称 / 编号）搜索；不填默认按公司名称搜。</view>
+      <view class="sheet-btns">
+        <button class="s-btn" bindtap="closeForm">取消</button>
+        <button class="s-btn s-main" loading="{{saving}}" bindtap="save">保存</button>
+      </view>
+    </view>
+  </view>
+
+  <!-- 关联注册用户弹层（建档客户 → 选注册用户合并） -->
+  <view wx:if="{{showUsers}}" class="mask" bindtap="closeLink">
+    <view class="sheet" catchtap="noop">
+      <view class="sheet-t">合并到哪个注册客户</view>
+      <view class="f-row"><input class="f-input f-full" value="{{userKeyword}}" bindinput="onUserKeyword" placeholder="输入公司 / 姓名过滤" /></view>
+      <view wx:if="{{loadingUsers}}" class="u-empty">加载用户中…</view>
+      <scroll-view scroll-y class="u-list" wx:else>
+        <view wx:for="{{shownUsers}}" wx:key="openid" class="u-item" bindtap="doLink" data-openid="{{item.openid}}">{{item.label}}</view>
+        <view wx:if="{{!shownUsers.length}}" class="u-empty">没有匹配的注册用户</view>
+      </scroll-view>
+      <view class="sheet-btns"><button class="s-btn" bindtap="closeLink">取消</button></view>
+    </view>
+  </view>
+
+  <!-- 选建档客户弹层（注册用户 → 合并到已有建档客户） -->
+  <view wx:if="{{showArchives}}" class="mask" bindtap="closeArchivePick">
+    <view class="sheet" catchtap="noop">
+      <view class="sheet-t">合并到哪个手动客户</view>
+      <view class="f-row"><input class="f-input f-full" value="{{archPickKeyword}}" bindinput="onArchPickKeyword" placeholder="输入公司 / 姓名过滤" /></view>
+      <view wx:if="{{loadingArchives}}" class="u-empty">加载中…</view>
+      <scroll-view scroll-y class="u-list" wx:else>
+        <view wx:for="{{archPickShown}}" wx:key="_id" class="u-item" bindtap="doArchiveLink" data-id="{{item._id}}">
+          {{item.company}} · {{item.name}}<text wx:if="{{item.linked}}" class="u-item-sub">（已关联其他用户）</text>
+        </view>
+        <view wx:if="{{!archPickShown.length}}" class="u-empty">没有匹配的建档客户</view>
+      </scroll-view>
+      <view class="sheet-btns"><button class="s-btn" bindtap="closeArchivePick">取消</button></view>
+    </view>
+  </view>
+
+  <!-- 授权内联编辑面板（建档客户 / 注册客户 共用） -->
+  <view wx:if="{{editing}}" class="editor-mask" bindtap="cancelEdit">
+    <view class="editor card" catchtap="noop">
+      <text class="ed-title">编辑权限 · {{editing.company || editing.name || editing.openid}}</text>
+      <view wx:if="{{editHint}}" class="ed-hint">{{editHint}}</view>
+
+      <view class="ed-row">
+        <text class="ed-label">角色</text>
+        <picker mode="selector" range="{{roleLabels}}" value="{{roleIndex}}" bindchange="onRoleChange">
+          <view class="ed-picker">{{roleLabels[roleIndex]}}</view>
+        </picker>
+      </view>
+
+      <view class="ed-row" wx:if="{{editRole !== 'visitor' && editRole !== 'admin'}}">
+        <text class="ed-label">成本价（工程商可见）</text>
+        <switch checked="{{editWholesale}}" bindchange="onWholesale" color="#2563EB" />
+      </view>
+
+      <view class="ed-block" wx:if="{{editRole === 'dealer'}}">
+        <view class="ed-block-head">
+          <text class="ed-label">经销商价（按品牌放通）</text>
+          <view class="brand-ops">
+            <text class="brand-op" catchtap="selectAllBrands">全选</text>
+            <text class="brand-op" catchtap="clearBrands">清空</text>
+          </view>
+        </view>
+        <scroll-view wx:if="{{brandOptions.length > 0}}" class="brand-scroll" scroll-y>
+          <view class="brand-grid">
+            <view wx:for="{{brandOptions}}" wx:key="name"
+                  class="brand-chip {{item.on ? 'on' : ''}}"
+                  data-index="{{index}}" bindtap="onBrandToggle">{{item.name}}</view>
+          </view>
+        </scroll-view>
+        <view wx:else class="brand-empty">暂无可选品牌：请先到「商品管理」维护品牌</view>
+        <view class="brand-sel">已选 {{editBrands.length}} 个{{editBrandsText ? '：' + editBrandsText : ''}}</view>
+      </view>
+
+      <view class="ed-actions">
+        <button class="btn-ghost" bindtap="cancelEdit">取消</button>
+        <button class="btn-primary" bindtap="saveEdit">保存</button>
+      </view>
+    </view>
+  </view>
+
+</view>

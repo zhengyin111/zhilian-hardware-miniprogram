@@ -1,0 +1,16 @@
+<view class="notify">
+  <view class="msg">
+    <view class="msg-head">
+      <text class="badge">企业微信</text>
+      <text class="msg-time">刚刚</text>
+    </view>
+    <view class="msg-card">
+      <text class="mc-title">您有一笔新订单</text>
+      <text class="mc-line">订单号 {{orderId}}</text>
+      <text class="mc-line">客户：授权服务商</text>
+      <text class="mc-line">金额：待线下确认</text>
+      <text class="mc-action">查看并安排发货 ›</text>
+    </view>
+  </view>
+  <text class="tip">订单创建后，系统通过企业微信推送给专属销售（演示页）。正式环境需在企微后台配置接收应用。</text>
+</view>

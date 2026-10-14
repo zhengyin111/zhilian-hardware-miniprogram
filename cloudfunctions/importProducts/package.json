@@ -1,0 +1,9 @@
+{
+  "name": "importProducts",
+  "version": "1.0.0",
+  "description": "管理员批量导入产品（覆盖/增加）",
+  "main": "index.js",
+  "dependencies": {
+    "wx-server-sdk": "~2.6.3"
+  }
+}

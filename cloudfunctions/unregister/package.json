@@ -1,0 +1,9 @@
+{
+  "name": "unregister",
+  "version": "1.0.0",
+  "description": "用户自助注销账号：删除自己的 users 文档，效果与管理员删除注册用户一致（保留客户档案 linkedOpenid，订单不受影响）",
+  "main": "index.js",
+  "dependencies": {
+    "wx-server-sdk": "latest"
+  }
+}

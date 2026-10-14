@@ -1,0 +1,9 @@
+{
+  "name": "claimAdmin",
+  "version": "1.0.0",
+  "description": "自助开通管理员（开通码校验）",
+  "main": "index.js",
+  "dependencies": {
+    "wx-server-sdk": "~2.6.3"
+  }
+}

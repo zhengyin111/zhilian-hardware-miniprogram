@@ -1,0 +1,13 @@
+.share { padding: 24rpx; display: flex; flex-direction: column; gap: 24rpx; }
+.card-preview { display: flex; flex-direction: column; gap: 16rpx; }
+.cp-head { display: flex; align-items: center; gap: 16rpx; }
+.cp-logo {
+  width: 80rpx; height: 80rpx; border-radius: 16rpx; background: #2563EB;
+  color: #fff; font-size: 36rpx; display: flex; align-items: center; justify-content: center;
+}
+.cp-title { display: flex; flex-direction: column; gap: 4rpx; }
+.cp-name { font-size: 30rpx; font-weight: 600; color: #18191C; }
+.cp-sub { font-size: 22rpx; color: #8A8A93; }
+.cp-no { font-size: 22rpx; color: #8A8A93; }
+.share-note { font-size: 24rpx; color: #8A8A93; line-height: 36rpx; }
+.share-btn { margin-top: 20rpx; }

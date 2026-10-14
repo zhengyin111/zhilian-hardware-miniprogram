@@ -1,0 +1,6 @@
+<view class="pt-wrap">
+  <view wx:for="{{rows}}" wx:key="label" class="pt-row pt-{{item.tier}} {{item.active ? 'pt-active' : ''}}">
+    <text class="pt-label">{{item.label}}</text>
+    <text class="pt-value">{{item.value}}</text>
+  </view>
+</view>

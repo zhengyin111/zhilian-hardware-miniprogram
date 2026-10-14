@@ -1,0 +1,33 @@
+<view class="gen">
+  <!-- 项目名称（必填）：随报价单落库，预览 / 报价单列表 / 分享都显示 -->
+  <view class="note-card">
+    <text class="nc-label">项目名称</text>
+    <input class="nc-input" placeholder="必填，如：XX大厦综合布线" value="{{note}}" bindinput="onNote" maxlength="40" />
+  </view>
+
+  <!-- 产品清单：可上下滑动检查；底部合计与「生成报价单」固定在底部不动 -->
+  <scroll-view scroll-y class="list">
+    <view wx:for="{{items}}" wx:key="key" class="q-item card">
+      <view class="qi-name">{{item.model}} <text class="qi-unit">{{item.unit}}</text></view>
+      <view class="qi-grid">
+        <block wx:if="{{showCost}}">
+          <text class="qi-l cost">成本（成本价）</text><text class="qi-v cost">¥{{item.costPrice}}</text>
+        </block>
+        <text class="qi-l">单价（零售价）</text><text class="qi-v">¥{{item.unitPrice}}</text>
+        <text class="qi-l">数量</text><text class="qi-v">{{item.quantity}}</text>
+        <text class="qi-l">小计</text><text class="qi-v">¥{{item.qsub}}</text>
+      </view>
+    </view>
+    <view wx:if="{{items.length === 0}}" class="empty">购物车为空，请先加购</view>
+  </scroll-view>
+
+  <view class="total-bar safe-bottom">
+    <view class="totals">
+      <text wx:if="{{showCost}}" class="t-cost cost">成本合计 ¥{{costTotal}}</text>
+      <text class="qt">报价合计 ¥{{quoteTotal}}</text>
+    </view>
+    <button class="btn-primary g-btn" bindtap="onGenerate" disabled="{{submitting || !items.length}}">
+      {{submitting ? '生成中…' : '生成报价单'}}
+    </button>
+  </view>
+</view>

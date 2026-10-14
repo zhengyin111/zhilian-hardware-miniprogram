@@ -1,0 +1,84 @@
+<view class="preview">
+  <view class="doc-head">
+    <text class="doc-title">产品报价单</text>
+    <text class="doc-no">{{quoteId}}</text>
+  </view>
+  <text class="doc-customer">项目：{{note || '（未命名）'}}</text>
+  <text wx:if="{{quoteStatus}}" class="doc-status {{quoteStatus === 'ordered' ? 'st-done' : 'st-draft'}}">{{quoteStatus === 'ordered' ? '已转订单' : '待提交'}}</text>
+
+  <view wx:if="{{loading}}" class="doc-state">报价单读取中…</view>
+  <view wx:elif="{{error}}" class="doc-state">
+    <text class="doc-state-err">{{error}}</text>
+    <text class="doc-state-sub">请回到报价单列表重新打开，或联系分享人重发。</text>
+  </view>
+
+  <scroll-view wx:else class="doc-body" scroll-y>
+    <!-- 表格与导出的 Excel 完全同口径（品牌 → 类别 → 型号 → 参数 → 单位 → 数量 →
+         经销商价 → 成本价 → 零售价 → 小计）；列多，横向可滑。「参数」是一句话参数，
+         详细参数表按需求不进报价单。 -->
+    <scroll-view scroll-x class="table-scroll" enhanced show-scrollbar="{{false}}">
+      <view class="table">
+        <view class="tr th">
+          <text class="td td-brand">品牌</text>
+          <text class="td td-cat">产品类别</text>
+          <text class="td td-model">型号</text>
+          <text class="td td-params">参数</text>
+          <text class="td td-unit">单位</text>
+          <text class="td td-qty">数量</text>
+          <text wx:if="{{hasDealer}}" class="td td-price dealer">经销商价</text>
+          <text wx:if="{{hasCost}}" class="td td-price cost">成本价</text>
+          <text class="td td-price retail">零售价</text>
+          <text class="td td-price">小计</text>
+        </view>
+        <view wx:for="{{items}}" wx:key="_k" class="tr">
+          <text class="td td-brand">{{item.brand}}</text>
+          <text class="td td-cat">{{item.categoryName}}</text>
+          <text class="td td-model">{{item.model}}</text>
+          <text class="td td-params">{{item.paramsText}}</text>
+          <text class="td td-unit">{{item.unit}}</text>
+          <text class="td td-qty">{{item.quantity}}</text>
+          <text wx:if="{{hasDealer}}" class="td td-price dealer">¥{{item.dealerPrice}}</text>
+          <text wx:if="{{hasCost}}" class="td td-price cost">¥{{item.costPrice}}</text>
+          <text class="td td-price retail">¥{{item.retailPrice}}</text>
+          <text class="td td-price">¥{{item.qsub}}</text>
+        </view>
+        <view wx:if="{{items.length}}" class="tr tr-total">
+          <text class="td td-brand">合计</text>
+          <text class="td td-cat"></text>
+          <text class="td td-model"></text>
+          <text class="td td-params"></text>
+          <text class="td td-unit"></text>
+          <text class="td td-qty"></text>
+          <text wx:if="{{hasDealer}}" class="td td-price dealer">¥{{dealerTotal}}</text>
+          <text wx:if="{{hasCost}}" class="td td-price cost">¥{{costTotal}}</text>
+          <text class="td td-price retail"></text>
+          <text class="td td-price">¥{{retailTotal}}</text>
+        </view>
+      </view>
+    </scroll-view>
+
+    <view class="doc-total">
+      <text wx:if="{{hasDealer}}" class="dt-dealer">经销商合计 ¥{{dealerTotal}}</text>
+      <text wx:if="{{hasCost}}" class="cost">成本合计 ¥{{costTotal}}</text>
+      <text class="dt-q">零售合计 ¥{{retailTotal}}</text>
+    </view>
+
+    <view class="doc-note">
+      备注：报价仅为当前实时报价，时效有限；具体下单价格以实时波动为准。
+    </view>
+  </scroll-view>
+
+  <view class="actions safe-bottom">
+    <button class="btn-ghost act-btn" bindtap="onExport" disabled="{{loading || error}}">导出 Excel</button>
+    <!-- ⚠️ 这里刻意不挂 open-type="share"：转发必须先进中性的「分享页」（pages/quote/share），
+         否则微信分享卡片的默认配图是「当前页截图」——本页带着成本价/经销商价，
+         低权限的人不进小程序、光在聊天窗口就能看到发送者的价档。 -->
+    <button class="btn-primary act-btn" bindtap="onShare" disabled="{{loading || error}}">分享</button>
+  </view>
+  <!-- 本人且未转订单：详情页底部露出 修改报价单 / 退回到购物车 / 直接提交订单 -->
+  <view wx:if="{{canEdit}}" class="actions safe-bottom edit-actions">
+    <button class="btn-ghost act-btn" bindtap="goEdit">修改报价单</button>
+    <button class="btn-ghost act-btn" bindtap="goBackCart">退回到购物车</button>
+    <button class="btn-primary act-btn" loading="{{submitting}}" bindtap="submitOrder">直接提交订单</button>
+  </view>
+</view>

@@ -1,0 +1,405 @@
+// pages/cart/cart.js
+const { decorateCartItem, saveCart, syncCartBadge, getQuoteEdit, clearQuoteEdit } = require('../../utils/cart');
+const { getAllProducts } = require('../../services/product');
+const { waitReady, isCostAuthorized, isDealerAuthorized, isAdmin, canSeeDealerPrice } = require('../../utils/auth');
+
+const { shareCard, timelineCard } = require('../../utils/share');
+Page({
+  onShareAppMessage() {
+    return shareCard({ title: '数通&布线订单报价 · 购物车', path: '/pages/cart/cart' });
+  },
+
+  onShareTimeline() {
+    return timelineCard({ title: '数通&布线订单报价 · 购物车' });
+  },
+
+  data: {
+    items: [],
+    total: 0,
+    // 管理员代客开单上下文（客户管理页发起时写入 storage）
+    adminFor: null,
+    // 报价单编辑态：报价单列表点开一张单后，购物车即该单的编辑器（顶部挂项目名称）
+    quoteEdit: null,
+    savingEdit: false,
+    // 项目名称（顶部常驻输入框）：普通态填写后点「存为报价单」直接保存；
+    // 编辑态预填报价单名称，改名与改商品随「保存报价单」一并回写原单。
+    quoteNote: '',
+    // 拖拽排序
+    dragging: false,
+    dragKey: '',
+    transforms: [],      // 每项的位移（px），拖动时周围卡片让位、自身跟随手指
+    scrollTop: 0,        // 受控滚动位置，拖动到边缘时自动滚动
+    targetIndex: -1
+  },
+
+  onLoad() {
+    try {
+      const w = (wx.getWindowInfo ? wx.getWindowInfo().windowWidth : wx.getSystemInfoSync().windowWidth);
+      this._rpx = w / 750;
+    } catch (e) { this._rpx = 0.5; }
+    this._scrollTop = 0;
+  },
+
+  onShow() {
+    // 回到本页时清掉可能残留的拖拽态，避免列表被「锁」住无法滚动
+    this._stopAuto && this._stopAuto();
+    this.setData({ dragging: false, dragKey: '', transforms: [], targetIndex: -1 });
+    // 代客开单上下文：客户管理页「代客开单」时写入，提交订单后由 confirm 页清除
+    this.setData({ adminFor: wx.getStorageSync('adminFor') || null });
+    // 报价单编辑态：报价单列表点开时写入，保存/退出/下单成功后清除。
+    // 名称输入框随之预填：编辑态改名字 = 保存时一并回写这张报价单。
+    const qe = getQuoteEdit();
+    this.setData({ quoteEdit: qe, quoteNote: qe ? (qe.note || '') : this.data.quoteNote });
+    // 角标以 cart 为准重新同步一次：下单成功会在 confirm 页清空购物车，
+    // 那条路径不走本页的 saveCart，角标不会自动更新，必须在这里兜底。
+    syncCartBadge();
+    this.refresh();
+  },
+
+  // 价格区点击拦截：仅阻止冒泡（避免误触价格跳详情），不做任何操作
+  noop() {},
+
+  // 取消代客开单：清掉上下文，回到管理员自己下单
+  cancelAdminFor() {
+    wx.removeStorageSync('adminFor');
+    this.setData({ adminFor: null });
+    wx.showToast({ title: '已取消代客开单', icon: 'none' });
+  },
+
+  /* ===== 报价单编辑态 ===== */
+  // 退出编辑：只解除购物车与报价单的关联，车里的货保留（用户自己决定去留）
+  exitQuoteEdit() {
+    clearQuoteEdit();
+    this.setData({ quoteEdit: null });
+    wx.showToast({ title: '已退出编辑', icon: 'none' });
+  },
+
+  // 当前购物车内容 → 报价单快照负载（云端 snapItem 会按需保留字段）
+  _quoteEditPayload() {
+    return this.data.items.map(function (i) {
+      return {
+        productId: i.productId, model: i.model, brand: i.brand,
+        categoryId: i.categoryId, categoryName: i.categoryName, summary: i.summary,
+        unit: i.unit, quantity: i.quantity, unitPrice: i.unitPrice,
+        retailPrice: i.retailPrice, wholesalePrice: i.wholesalePrice, dealerPrice: i.dealerPrice,
+        params: i.params, image: i.image
+      };
+    });
+  },
+
+  // 保存修改：把购物车当前内容回写进正在编辑的这张报价单（本人 + 未提交订单才可改）。
+  // 项目名称取顶部输入框：改名与改商品一次保存，云端 update 只更新这一条，绝不新增。
+  async saveQuoteEdits() {
+    const ctx = this.data.quoteEdit;
+    if (!ctx || ctx.ordered || this.data.savingEdit) return;
+    if (!this.data.items.length) { wx.showToast({ title: '购物车是空的，无法保存', icon: 'none' }); return; }
+    const note = (this.data.quoteNote || '').trim() || ctx.note || '未命名项目';
+    this.setData({ savingEdit: true });
+    try {
+      const { callFunction } = require('../../utils/cloud');
+      const res = await callFunction('quotation', { action: 'update', id: ctx.id, note: note, items: this._quoteEditPayload() });
+      if (!res || res.success === false) throw new Error((res && res.errMsg) || '保存失败');
+      // 落定即清场（与「存为报价单」同口径）：内容已回写进报价单，购物车始终从下一单开始。
+      // 编辑态一并退出——要再改就从报价单列表重新放回，避免「保存了却还挂着旧商品」的错觉。
+      saveCart([]);
+      clearQuoteEdit();
+      this.setData({ quoteEdit: null, quoteNote: '' });
+      await this.refresh();
+      wx.showToast({ title: '已保存「' + note + '」', icon: 'none' });
+    } catch (e) {
+      const msg = String((e && e.message) || e);
+      // 报价单已被删除/无权时，别挂着僵尸编辑态：退出关联，用户从列表重新进入
+      if (/不存在|无权/.test(msg)) {
+        clearQuoteEdit();
+        this.setData({ quoteEdit: null });
+      }
+      wx.showModal({ title: '保存失败', content: msg, showCancel: false });
+    } finally {
+      this.setData({ savingEdit: false });
+    }
+  },
+
+  /* ===== 存为报价单：项目名称取顶部输入框，保存后清空购物车 ===== */
+  onQuoteNote(e) { this.setData({ quoteNote: e.detail.value }); },
+
+  async saveAsQuote() {
+    if (this.data.savingEdit || !this.data.items.length) return;
+    const note = (this.data.quoteNote || '').trim();
+    if (!note) { wx.showToast({ title: '请先在上方填写项目名称', icon: 'none' }); return; }
+    this.setData({ savingEdit: true });
+    try {
+      const { callFunction } = require('../../utils/cloud');
+      const res = await callFunction('quotation', { action: 'save', note: note, items: this._quoteEditPayload() });
+      if (!res || res.success === false) throw new Error((res && res.errMsg) || '保存失败');
+      // 落定即清场：商品已存进报价单（「我的 → 报价单」可查看、放回购物车编辑、直接提交订单）
+      saveCart([]);
+      this.setData({ quoteNote: '' });
+      await this.refresh();
+      wx.showToast({ title: '已存为报价单「' + note + '」', icon: 'none' });
+    } catch (e) {
+      wx.showModal({ title: '保存失败', content: String((e && e.message) || e), showCancel: false });
+    } finally {
+      this.setData({ savingEdit: false });
+    }
+  },
+
+  /* ===== 一键清空：移除全部商品；正在编辑报价单时一并退出编辑态（报价单本身不受影响） ===== */
+  async clearCart() {
+    if (!this.data.items.length || this.data.savingEdit) return;
+    const { confirm } = require('../../utils/modal');
+    const qe = this.data.quoteEdit;
+    const cr = await confirm({
+      title: '清空购物车',
+      content: '将移除购物车里的全部 ' + this.data.items.length + ' 项商品' +
+        (qe && !qe.ordered ? '，并退出正在编辑的报价单「' + qe.note + '」（报价单本身不会被删除）' : '') + '。确定清空？',
+      confirmText: '清空',
+      confirmColor: '#EF4444'
+    });
+    if (!cr.ok) return;
+    saveCart([]);
+    if (qe) { clearQuoteEdit(); }
+    this.setData({ quoteEdit: null, quoteNote: '' });
+    await this.refresh();
+    wx.showToast({ title: '已清空', icon: 'none' });
+  },
+
+  async refresh() {
+    // 等登录态落地：否则首帧按访客渲染，成本价 / 经销商价会缺档
+    await waitReady();
+    const raw = await this.fillPrices(wx.getStorageSync('cart') || []);
+    const items = raw.map(decorateCartItem);
+    const total = items.reduce((s, i) => s + i.quantity * i.unitPrice, 0);
+    this.setData({ items, total });
+  },
+
+  // 回源补齐：权限内的价档（成本价 / 经销商价）+ 产品类别（老数据可能缺 categoryId，
+  // 缺了型号后面就显示不出类别提示）。加购当时若是访客或本地示例数据，这里补一次并落盘。
+  async fillPrices(raw) {
+    const needCost = isCostAuthorized();
+    const needDealer = isDealerAuthorized() || isAdmin();
+    const needCat = raw.some(function (i) { return !i.categoryId; });
+    const needSummary = raw.some(function (i) { return i.summary == null; });
+    if (!needCost && !needDealer && !needCat && !needSummary) return raw;
+    const targets = raw.filter(function (i) {
+      return (needCost && i.wholesalePrice == null) || (needDealer && i.dealerPrice == null) || !i.categoryId || i.summary == null;
+    });
+    if (!targets.length) return raw;
+    // 一次取回当前身份可见的全量商品（命中首页缓存时零等待），本地建索引补齐；
+    // 原来是一个商品一次云函数请求，购物车件数一多就要等好几秒。
+    let index = null;
+    try {
+      const list = await getAllProducts();
+      index = {};
+      (list || []).forEach(function (p) { if (p && p.id) index[p.id] = p; });
+    } catch (e) {
+      index = null; // 云函数不可用时保持原样，不阻塞购物车展示
+    }
+    let changed = false;
+    targets.forEach(function (it) {
+      const p = index && index[it.productId];
+      if (!p) return;
+      if (it.wholesalePrice == null && p.wholesalePrice != null) { it.wholesalePrice = p.wholesalePrice; changed = true; }
+      if (it.dealerPrice == null && p.dealerPrice != null && (isAdmin() || canSeeDealerPrice(p))) { it.dealerPrice = p.dealerPrice; changed = true; }
+      if (p.brand && !it.brand) { it.brand = p.brand; changed = true; }
+      if (p.categoryId && !it.categoryId) { it.categoryId = p.categoryId; changed = true; }
+      if (p.summary != null && it.summary == null) { it.summary = p.summary; changed = true; }
+      if (p.retailPrice != null && it.retailPrice == null) { it.retailPrice = p.retailPrice; changed = true; }
+    });
+    if (changed) saveCart(raw);
+    return raw;
+  },
+
+  changeQty(e) {
+    const key = e.currentTarget.dataset.key;
+    const delta = Number(e.currentTarget.dataset.delta);
+    const items = wx.getStorageSync('cart') || [];
+    const it = items.find(i => i.key === key);
+    if (!it) return;
+    // 数量下限为 1：减到 1 后不再减，避免误触把商品直接清空；
+    // 真正移除请走每项的「删除」按钮（removeItem）。
+    it.quantity = Math.max(1, it.quantity + delta);
+    saveCart(items);
+    this.refresh();
+  },
+
+  // 中间数字点击/失焦直接编辑数量：输入即按填写值设定（最小 1，避免误删）
+  setQty(e) {
+    const key = e.currentTarget.dataset.key;
+    let n = parseInt(e.detail.value, 10);
+    if (isNaN(n) || n < 1) n = 1;
+    const items = wx.getStorageSync('cart') || [];
+    const it = items.find(i => i.key === key);
+    if (!it) return;
+    it.quantity = n;
+    saveCart(items);
+    this.refresh();
+  },
+
+  // 点击输入框时阻止冒泡（避免触发卡片其它手势）
+  onQtyTap() {},
+
+  removeItem(e) {
+    const key = e.currentTarget.dataset.key;
+    const items = (wx.getStorageSync('cart') || []).filter(i => i.key !== key);
+    saveCart(items);
+    this.refresh();
+  },
+
+  goQuote() {
+    if (!this.data.items.length) return;
+    // 转发报价单：购物车里已有项目名称（编辑态=报价单原名；普通态=顶部输入框已填的）
+    // 直接带到生成页自动带入，免得重复输入
+    const ctx = this.data.quoteEdit;
+    const note = ((this.data.quoteNote || '') || (ctx && ctx.note) || '').trim();
+    wx.navigateTo({ url: '/pages/quote/generate' + (note ? '?note=' + encodeURIComponent(note) : '') });
+  },
+
+  // 点击商品卡（图片 + 型号/简介/参数区域）进入产品详情页
+  goDetail(e) {
+    const id = e.currentTarget.dataset.id;
+    if (!id) return;
+    wx.navigateTo({ url: '/pages/product/detail?id=' + id });
+  },
+
+  goOrder() {
+    if (!this.data.items.length) return;
+    wx.navigateTo({ url: '/pages/order/confirm?mode=cart' });
+  },
+
+  /* ===== 拖拽排序：长按 grip 进入拖拽 =====
+     改进点：
+     1) 拖动到列表上/下边缘时列表自动滚动，可拖到可视区外的商品；
+     2) 拖动时自身跟随手指，周围卡片自动让出空位（行一/行二整体平移），
+        松手即落在留出的空位，落位后写回 Storage（报价单 / 导表均按数组顺序）。 */
+  onGripTouchStart(e) {
+    this._startY = e.touches[0].clientY;
+  },
+
+  onGripLongPress(e) {
+    if (this.data.dragging) return;
+    const key = e.currentTarget.dataset.key;
+    const index = this.data.items.findIndex(i => i.key === key);
+    if (index < 0) return;
+    const that = this;
+    this.createSelectorQuery()
+      .select('.cart-list').boundingClientRect()
+      .selectAll('.cart-item').boundingClientRect()
+      .exec(function (res) {
+        const listRect = res[0];
+        const rects = res[1] || [];
+        if (!listRect || !rects.length) return;
+        that._listTop = listRect.top;
+        that._listHeight = listRect.height;
+        // 各卡片在「内容坐标系」下的顶部位置（含当前滚动偏移），滚动后依然有效
+        that._scrollTop = that._scrollTop || 0;
+        that._startScrollTop = that._scrollTop;
+        that._heights = rects.map(function (r) { return r.height; });
+        that._tops = rects.map(function (r) { return r.top - listRect.top + that._scrollTop; });
+        that._pitch = [];
+        for (let i = 0; i < that._tops.length; i++) {
+          that._pitch[i] = (i < that._tops.length - 1)
+            ? (that._tops[i + 1] - that._tops[i])
+            : (that._heights[i] + 16 * that._rpx);
+        }
+        const last = that._tops.length - 1;
+        const contentH = that._tops[last] + that._heights[last] + 20 * that._rpx;
+        that._maxScroll = Math.max(0, contentH - that._listHeight);
+        that.setData({
+          dragging: true,
+          dragKey: key,
+          transforms: that.data.items.map(function () { return 0; }),
+          scrollTop: that._scrollTop,
+          targetIndex: index
+        });
+      });
+  },
+
+  onGripTouchMove(e) {
+    if (!this.data.dragging) return;
+    const y = e.touches[0].clientY;
+    this._lastClientY = y;
+    this._updateDrag(y);
+    // 贴近上/下边缘时触发列表自动滚动
+    const distTop = y - (this._listTop || 0);
+    const distBottom = (this._listHeight || 9999) - distTop;
+    const EDGE = 64;
+    if (distTop < EDGE) this._startAuto(-1);
+    else if (distBottom < EDGE) this._startAuto(1);
+    else this._stopAuto();
+  },
+
+  // 根据手指位置计算落点与各项位移（含自动滚动后的最新 scrollTop）
+  _updateDrag(y) {
+    const scrollTop = this._scrollTop || 0;
+    const deltaContent = (y - (this._startY || y)) + (scrollTop - (this._startScrollTop || 0));
+    const contentY = (y - (this._listTop || 0)) + scrollTop;
+    let target = this._tops.length - 1;
+    for (let i = 0; i < this._tops.length; i++) {
+      if (contentY < this._tops[i] + this._heights[i] / 2) { target = i; break; }
+    }
+    if (target < 0) target = 0;
+    const from = this.data.items.findIndex(function (i) { return i.key === this.data.dragKey; }.bind(this));
+    const n = this.data.items.length;
+    const t = new Array(n).fill(0);
+    if (from >= 0) {
+      t[from] = deltaContent;                 // 被拖卡片跟随手指
+      const pitch = this._pitch[from] || 0;
+      if (target > from) {
+        for (let i = from + 1; i <= target && i < n; i++) t[i] = -pitch;  // 下方卡片上移让位
+      } else if (target < from) {
+        for (let i = target; i < from; i++) t[i] = pitch;                 // 上方卡片下移让位
+      }
+    }
+    this.setData({ transforms: t, targetIndex: target });
+  },
+
+  // 自动滚动：按住边缘时按方向持续滚动，并随滚动重新计算落点
+  _startAuto(dir) {
+    if (this._autoDir === dir) return;
+    this._stopAuto();
+    this._autoDir = dir;
+    this._autoTick();
+  },
+  _stopAuto() {
+    this._autoDir = 0;
+    if (this._autoTimer) { clearTimeout(this._autoTimer); this._autoTimer = null; }
+  },
+  _autoTick() {
+    if (!this.data.dragging || !this._autoDir) return;
+    const step = 12;
+    let st = (this._scrollTop || 0) + this._autoDir * step;
+    st = Math.max(0, Math.min(this._maxScroll || 0, st));
+    this._scrollTop = st;
+    this.setData({ scrollTop: st });
+    if (this._lastClientY != null) this._updateDrag(this._lastClientY);
+    const self = this;
+    this._autoTimer = setTimeout(function () { self._autoTick(); }, 16);
+  },
+
+  // 滚动事件：只同步内部记录，不再回写 scroll-top。
+  // 受控 scroll-top 若每一帧都 setData，会打断原生惯性滚动，滑动变得「一顿一顿」不跟手；
+  // 只有拖拽到列表边缘需要自动滚动时，才用 setData 主动驱动视图（见 _autoTick）。
+  onScroll(e) {
+    this._scrollTop = e.detail.scrollTop;
+  },
+
+  onGripTouchEnd() {
+    if (!this.data.dragging) return;
+    this._stopAuto();
+    const { items, dragKey, targetIndex } = this.data;
+    const from = items.findIndex(i => i.key === dragKey);
+    const next = items.slice();
+    if (from !== -1 && from !== targetIndex && targetIndex >= 0 && targetIndex < next.length) {
+      const moved = next.splice(from, 1)[0];
+      next.splice(targetIndex, 0, moved);
+      saveCart(next);
+    }
+    this.setData({
+      items: next,
+      dragging: false,
+      dragKey: '',
+      transforms: [],
+      targetIndex: -1
+    });
+  }
+});
