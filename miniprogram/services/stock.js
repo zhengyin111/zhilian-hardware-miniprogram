@@ -36,6 +36,24 @@ function stockTimeText(ts) {
   return sameDay ? ('今天 ' + hm) : ((d.getMonth() + 1) + '/' + d.getDate() + ' ' + hm);
 }
 
+// 距今多久。绝对时间要心算（「现在几点来着？」），相对时间一眼就能判断数据新不新 ——
+// 「今天 15:08」在被问到「这是刚才刷的吗」时是答不上来的，「12 分钟前」可以。
+// 前端每分钟重算一次即可，纯本地计算、零请求。
+function stockAgeText(ts) {
+  if (!ts) return '';
+  const d = new Date(ts);
+  if (isNaN(d.getTime())) return '';
+  const ms = Date.now() - d.getTime();
+  // 服务端时钟比手机快一点点很正常：不要显示「-1 分钟前」这种怪话，统一算「刚刚」
+  if (ms < 0) return '刚刚';
+  const min = Math.floor(ms / 60000);
+  if (min < 1) return '刚刚';
+  if (min < 60) return min + ' 分钟前';
+  const h = Math.floor(min / 60);
+  if (h < 24) return h + ' 小时前';
+  return Math.floor(h / 24) + ' 天前';
+}
+
 // 型号归一化：与云函数 erpApi 的 normModelKey 完全同口径（改了要两边一起改）。
 // ERP 编码常带空格 / 下划线 / 大小写差异（rg s2910 vs RG-S2910），
 // 不归一化就大面积匹配不上，表现为「库存全是未知」——很难自查。
@@ -101,6 +119,7 @@ function stockView(p) {
 module.exports = {
   flattenStockMap,
   stockTimeText,
+  stockAgeText,
   normModel,
   fetchStockSnapshot,
   stockTextOf,

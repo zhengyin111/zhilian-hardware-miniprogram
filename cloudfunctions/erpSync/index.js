@@ -49,8 +49,10 @@ async function fetchAll(col, field) {
   const MAX_SKIP = 20000;
   let out = [];
   for (let skip = 0; skip <= MAX_SKIP; skip += LIMIT) {
-    const res = field ? await col.field(field).skip(skip).limit(LIMIT).get()
-                      : await col.skip(skip).limit(LIMIT).get();
+    // 🚨 skip/limit 必须配 orderBy('_id','asc')：不指定排序时云端不保证翻页顺序稳定，
+    //    集合一过 100 条就会出现「重复页 / 漏页」——表现为「新写入的映射怎么都查不到」。
+    const q = field ? col.field(field) : col;
+    const res = await q.orderBy('_id', 'asc').skip(skip).limit(LIMIT).get();
     out = out.concat(res.data);
     if (res.data.length < LIMIT) break;
   }
@@ -312,48 +314,73 @@ async function actionClearGoods(p) {
 }
 
 // 商品映射：型号 → ERP 商品编号。型号来源 = products 集合 + 订单里出现过但产品库没有的「孤儿型号」
-async function actionListGoods(keyword, mapped) {
+async function actionListGoods(keyword, mapped, opts) {
+  const o = opts || {};
   let products = [];
   try {
     products = await fetchAll(db.collection('products'), { model: true, unit: true, brand: true, categoryName: true });
   } catch (e) { products = []; }
 
   let maps = [];
-  try { maps = await fetchAll(db.collection('erpGoods'), {}); } catch (e) { maps = []; }
+  try { maps = await fetchAll(db.collection('erpGoods'), { model: true, erpCode: true, ptypeid: true, matchType: true, unit: true, erpMissing: true }); } catch (e) { maps = []; }
   const mapByModel = {};
-  maps.forEach((m) => { if (m.model) mapByModel[m.model] = m; });
+  // 映射表自身的统计：与下面「product 视角」的对不上数交叉核对用。
+  // 两个数不一致 = 映射表里存了 products 里已不存在的型号（删过商品）或 model 带空白。
+  let erpMappedTotal = 0;
+  maps.forEach((m) => {
+    const key = String((m && m.model) || '').trim();
+    if (!key) return;
+    mapByModel[key] = m;
+    if (m.erpCode || m.ptypeid) erpMappedTotal++;
+  });
+  const mapOf = function (model) {
+    return mapByModel[String(model || '').trim()] || mapByModel[model] || null;
+  };
 
   const byModel = {};
   products.forEach((p) => {
     const model = (p.model || '').trim();
     if (!model || byModel[model]) return;
+    const mp = mapOf(model) || {};
     byModel[model] = {
       model: model,
       unit: p.unit || '',
       brand: p.brand || '',
       categoryName: p.categoryName || '',
       orphan: false,
-      erpCode: (mapByModel[model] && mapByModel[model].erpCode) || '',
-      ptypeid: (mapByModel[model] && mapByModel[model].ptypeid) || ''
+      erpCode: mp.erpCode || '',
+      ptypeid: mp.ptypeid || '',
+      // 匹配方式：exact 完全一致 / code 编号包含 / name 名称包含 / manual 人工填写。
+      // 容差项（code/name）界面要标注出来供人工复核——映射错一次，以后每张单都开错货。
+      matchType: mp.matchType || '',
+      // 「ERP 无此商品」：同步时已确认管家婆商品档案里没有这个型号。
+      // 必须和「没查过」区分开 —— 否则用户永远分不清「还没跑」和「跑了但 ERP 真没有」。
+      erpMissing: !!mp.erpMissing
     };
   });
 
-  // 历史订单里出现过、但产品库里查不到的型号：不配映射就永远导不进去，必须显式暴露
+  // 历史订单里出现过、但产品库里查不到的型号：不配映射就永远导不进去，必须显式暴露。
+  // 🚨 这一路要扫全量 orders（含 items），是整条链路最重的一段；
+  //    商品列表页只要映射状态，不需要孤儿型号 —— 用 opts.noOrphans 跳过，避免撞 3 秒上限。
   let orphanCount = 0;
-  try {
-    const orders = await fetchAll(db.collection('orders'), { items: true });
-    orders.forEach((o) => {
-      (o.items || []).forEach((it) => {
-        const model = (it.model || '').trim();
-        if (!model || byModel[model]) return;
-        byModel[model] = {
-          model: model, unit: it.unit || '', brand: '', categoryName: '', orphan: true,
-          erpCode: (mapByModel[model] && mapByModel[model].erpCode) || '',
-          ptypeid: (mapByModel[model] && mapByModel[model].ptypeid) || ''
-        };
+  if (!o.noOrphans) {
+    try {
+      const orders = await fetchAll(db.collection('orders'), { items: true });
+      orders.forEach((o2) => {
+        (o2.items || []).forEach((it) => {
+          const model = (it.model || '').trim();
+          if (!model || byModel[model]) return;
+          const mp = mapOf(model) || {};
+          byModel[model] = {
+            model: model, unit: it.unit || '', brand: '', categoryName: '', orphan: true,
+            erpCode: mp.erpCode || '',
+            ptypeid: mp.ptypeid || '',
+            matchType: mp.matchType || ''
+          };
+        });
       });
-    });
-  } catch (e) { /* orders 不存在时忽略 */ }
+    } catch (e) { /* orders 不存在时忽略 */ }
+  }
 
   const kw = (keyword || '').trim();
   let list = Object.keys(byModel).map((k) => {
@@ -377,8 +404,51 @@ async function actionListGoods(keyword, mapped) {
     list: byMapped(list, mapped),
     orphanCount,
     unmapped: counts.unmapped,
-    mapped: counts.mapped
+    mapped: counts.mapped,
+    // 映射表自身的口径（不依赖 products join）：与 counts 交叉核对，
+    // 两者差得多 = 映射表里存了已删商品的型号，或 model 带了空白字符。
+    erpMappedTotal: erpMappedTotal,
+    erpGoodsTotal: Object.keys(mapByModel).length,
+    productsTotal: products.length
   };
+}
+
+// 🚨 轻量映射表（2026-10-19）：只读 erpGoods，一个投影字段集。
+// 为什么单独开一个 action：原来商品列表 / 商品编辑页都调 listGoods，而 listGoods 要
+// fetchAll(products) + fetchAll(erpGoods) + fetchAll(orders) 三段全表扫描——
+// products 2000+ 条要翻 20+ 页、orders 还在长，**实测超过 callFunction 约 3 秒的客户端硬上限**。
+// 前端 safe() 又把失败吞成 null → mapped 一律算 0 → 界面永远「全部未映射」，
+// 而且不报错：管理员点多少次批量映射，看到的未映射数都不动（这正是用户报的现象）。
+// 现在：映射状态只读映射表本身（100~2000 条、投影后几十字节/条），毫秒级；
+// 与 products 的 join 交给前端（它本来就持有全量商品列表）。
+async function actionListGoodsMap() {
+  let maps = [];
+  try {
+    maps = await fetchAll(db.collection('erpGoods'), {
+      model: true, erpCode: true, ptypeid: true, matchType: true, unit: true, erpMissing: true
+    });
+  } catch (e) {
+    // 读不出来必须显式失败：绝不能让前端把它当成「一条映射都没有」
+    return { success: false, errMsg: '读取商品映射表失败：' + ((e && e.message) || String(e)) };
+  }
+  const out = {};
+  let mapped = 0;
+  let missing = 0;
+  maps.forEach((m) => {
+    const model = String((m && m.model) || '').trim();
+    if (!model) return;
+    const hit = !!(m.erpCode || m.ptypeid);
+    if (hit) mapped++;
+    else if (m.erpMissing) missing++;
+    out[model] = {
+      erpCode: m.erpCode || '', ptypeid: m.ptypeid || '',
+      matchType: m.matchType || '', unit: m.unit || '', mapped: hit,
+      // 已确认「管家婆没有这个商品」：前端要能和「没查过」区分开
+      erpMissing: !hit && !!m.erpMissing
+    };
+  });
+  const total = Object.keys(out).length;
+  return { success: true, maps: out, total: total, mapped: mapped, missing: missing, unmapped: total - mapped - missing };
 }
 
 async function actionSaveGoods(p) {
@@ -389,6 +459,8 @@ async function actionSaveGoods(p) {
     erpCode: (p.erpCode || '').trim(),
     ptypeid: (p.ptypeid || '').trim(),
     unit: (p.unit || '').trim(),
+    // 人工保存的映射记为 manual：与批量同步的 exact/code/name 区分开，界面可分别复核
+    matchType: 'manual',
     updatedAt: db.serverDate()
   };
   await upsert(db.collection('erpGoods'), { model: model }, patch);
@@ -683,7 +755,8 @@ exports.main = async (event) => {
       case 'listCustomers': return await actionListCustomers(ev.keyword, ev.mapped);
       case 'saveCustomer': return await actionSaveCustomer(ev);
       case 'clearCustomer': return await actionClearCustomer(ev);
-      case 'listGoods': return await actionListGoods(ev.keyword, ev.mapped);
+      case 'listGoods': return { success: false, errMsg: 'listGoods 已下线：请改用 listGoodsMap（只读 erpGoods，毫秒级，避免全表扫描撞 3 秒上限）' };
+      case 'listGoodsMap': return await actionListGoodsMap();
       case 'saveGoods': return await actionSaveGoods(ev);
       case 'clearGoods': return await actionClearGoods(ev);
       // 商品映射一键导入已迁到 erpApi 的 syncGoods（只写完全一致的映射）。

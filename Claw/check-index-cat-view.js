@@ -57,7 +57,13 @@ Module._load = function (request, parent, isMain) {
   if (request.indexOf('services/product') >= 0) return {
     getAllProducts: async () => S.products, peekProducts: () => S.products,
     subscribeProducts: () => {}, invalidateProducts: () => {},
-    fetchByCategory: async () => [], getDataSource: () => 'cloud'
+    fetchByCategory: async () => [], getDataSource: () => 'cloud',
+    getLastErrorText: () => ''
+  };
+  // v1.3.53：首页引入 services/rank（排序数据层）。守门里不跑真实网络，统一给空实现。
+  if (request.indexOf('services/rank') >= 0) return {
+    getRank: async () => ({}), getLocal: () => ({}), subscribe: () => {},
+    mark: () => {}, bumpLocal: () => {}, flushNow: () => {}
   };
   return orig.apply(this, arguments);
 };

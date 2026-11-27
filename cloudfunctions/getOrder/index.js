@@ -30,8 +30,10 @@ function identityOf(u) {
 // 客户档案里的地址并一键复制 —— 否则发货页一片空白，只能翻回客户管理页手抄。
 // customerLinked（v1.0.72，与 getOrders 同口径）：命中客户档案或代客单选过客户 = 已关联；
 // 只有下单人资料/微信昵称兜底的 = 未关联。前端据此决定客户名显示绿色还是黄色。
-// 客户名以**档案**为准（管理员可能改过名，备注名 alias 优先），注册用户自己填的资料只作兜底；
-// customerErp 是档案里绑定的管家婆客户名，管理员开单前据此核对落到哪家客户。
+// 客户名口径**分角色**（v1.3.22 老板定）：
+//   管理员：档案备注名 → 档案「公司·姓名」→ 代客快照 → 下单人资料（要核对开单对象，档案优先）
+//   顾客端：本人注册身份（公司·姓名 → 微信昵称）→ 代客快照/档案名兜底（不抓管理侧匹配名）
+// customerErp 是档案里绑定的管家婆客户名，管理员开单前据此核对落到哪家客户；**仅管理员可见**。
 // ⚠️ 仅管理员需要，且读不到档案时必须静默退回快照，绝不能影响详情本身。
 async function resolveCustomer(order, isAdmin, viewerOpenid) {
   const fc = order.forCustomer || null;
@@ -44,21 +46,25 @@ async function resolveCustomer(order, isAdmin, viewerOpenid) {
   //    客户名/身份名全是空的，详情页显示「未获取身份…」（2026-10-14 河南易光事故：
   //    已合并建档，本应显示档案名）。代客单仍只给快照（fcText 本就来自订单自身）；
   //    普通单且下单人就是本人时，补「关联档案名 → 我的身份名」。
+  // 🚨 v1.3.22 顾客端客户名口径（老板定，与 getOrders 一致）：显示「本人注册身份」
+  //    （工程商认证名 → 微信昵称），**不抓取管理侧匹配的档案名/ERP名**；本人没填资料时
+  //    才回落到订单自身数据。ERP 客户名与经手人（业绩归属）是管理侧核对字段，一律不给顾客端。
   //    隐私红线：只按本人 openid 定向查，绝不扫全表、不带出别人数据。
   if (!isAdmin) {
+    let ownerText = '';
+    try {
+      const u = (await db.collection('users').where({ _openid: viewerOpenid }).get()).data[0];
+      ownerText = identityOf(u);
+    } catch (e) { ownerText = ''; }
     if (!fc && order._openid && order._openid === viewerOpenid) {
       let doc = null;
       try {
         const r = await db.collection('customers').where({ linkedOpenid: order._openid }).limit(1).get();
         doc = (r.data || [])[0] || null;
       } catch (e) { doc = null; }
-      let ownerText = '';
-      try {
-        const u = (await db.collection('users').where({ _openid: order._openid }).get()).data[0];
-        ownerText = identityOf(u);
-      } catch (e) { ownerText = ''; }
       return {
-        customerText: archiveTextOf(doc) || ownerText,
+        // 本人注册身份优先；没填资料才回落到关联档案名
+        customerText: ownerText || archiveTextOf(doc),
         customerErp: '',   // ERP 客户名仅管理员核对用，不给顾客端
         customerLinked: !!doc,
         customerAddress: (doc && doc.address) || '',
@@ -69,10 +75,15 @@ async function resolveCustomer(order, isAdmin, viewerOpenid) {
       };
     }
     return {
-      customerText: fcText, customerErp: (fc && fc.erpName) || '', customerLinked: !!fc,
-      customerAddress: (fc && fc.address) || '', customerPhone: (fc && fc.phone) || '', customerContact: (fc && fc.name) || '',
-      // 客户档案上的经手人（业绩算谁的）：仅管理员可见，供开单时自动带出
-      customerEtypeid: (fc && fc.erpEtypeid) || '', customerEtypeName: (fc && fc.erpEtypeName) || ''
+      // 代客单：快照公司·姓名是订单自身冻结数据；同样本人注册身份优先
+      customerText: ownerText || fcText,
+      customerErp: '',   // ERP 客户名仅管理员核对用，不给顾客端
+      customerLinked: !!fc,
+      customerAddress: (fc && fc.address) || '',
+      customerPhone: (fc && fc.phone) || '',
+      customerContact: (fc && fc.name) || '',
+      // 经手人（业绩归属）仅管理员可见
+      customerEtypeid: '', customerEtypeName: ''
     };
   }
   // ── 管理员：定向查档案 ──
@@ -157,20 +168,27 @@ async function resolveCustomer(order, isAdmin, viewerOpenid) {
 }
 
 async function resolveIsAdmin(openid) {
+  if (!openid) return false;
+  // ① 白名单：doc().get() 返回**对象**，老代码写 res.data[0] 恒 undefined —— 白名单从来没生效过。
+  //    这里的 openids 是「掉档自救」的兜底：role 被任何路径写乱，白名单仍把他认成管理员。
   try {
     const res = await db.collection('config').doc('adminWhitelist').get();
-    const doc = res.data && res.data[0];
+    const d = res && res.data;
+    const doc = Array.isArray(d) ? d[0] : d;
     const list = (doc && doc.openids) || [];
     if (Array.isArray(list) && list.indexOf(openid) >= 0) return true;
-  } catch (e) {
-    // config 集合或 adminWhitelist 文档尚未创建：忽略，继续按 users.role 判定
-  }
+  } catch (e) { /* 配置缺失：继续按 users.role 判 */ }
+  // ② users：_openid ∪ openid **双主键并集**。老档案只有业务字段 openid，
+  //    只查 _openid 会把老管理员判成访客（本项目反复踩过的坑）。
   try {
-    const u = await db.collection('users').where({ _openid: openid }).get();
-    return !!(u.data[0] && u.data[0].role === 'admin');
-  } catch (e) {
-    return false;
-  }
+    const [a, b] = await Promise.all([
+      db.collection('users').where({ _openid: openid }).field({ role: true }).get(),
+      db.collection('users').where({ openid: openid }).field({ role: true }).get()
+    ]);
+    const hit = (arr) => (arr || []).some((u) => u && u.role === 'admin');
+    return hit(a.data) || hit(b.data);
+  } catch (e) { return false; }
+
 }
 
 exports.main = async (event) => {
@@ -202,7 +220,9 @@ exports.main = async (event) => {
       else if (fc.customerId) {
         try {
           const c = await db.collection('customers').doc(String(fc.customerId)).get();
-          mine = !!(c && c.data && c.data.linkedOpenid === OPENID);
+          const cd = c && c.data;
+          // 🚨 多成员公司：本人是该公司成员（主账号或 members 包含）也算「我的单」
+          mine = !!(cd && (cd.linkedOpenid === OPENID || (cd.members || []).indexOf(OPENID) >= 0));
         } catch (e) { mine = false; }
       }
     }
@@ -265,6 +285,12 @@ exports.main = async (event) => {
     order: {
       ...order,
       orderId: order._id,
+      // 🚨 管理员身份由服务端判定后下发，前端不得用 URL 的 admin=1 当真
+      //    （URL 可篡改，伪造 &admin=1 就能看到「开单到ERP」按钮）。
+      //    详情页所有 admin 相关展示（开单按钮 / 编辑入口 / ERP 客户名）都以这个值为准。
+      isAdmin: isAdmin === true,
+      // 内部推送凭据不外发（同 getOrders 口径）
+      erpPushToken: '',
       shipImageUrl,
       ownerAuth,
       ownerRole,
@@ -292,6 +318,10 @@ exports.main = async (event) => {
       // 并对账时能看出这张单的业绩归属口径（ERP 侧也存了一份 erpEtypeid）。
       erpEtypeid: order.erpEtypeid || '',
       erpError: order.erpError || '',
+      // 开单分段耗时（erpApi 每完成一步就写一次，被 60 秒强杀也留得下）。
+      // 只给管理员看：它是内部排查信息，客户不需要知道「卡在哪一步」。
+      erpTrace: isAdmin ? (Array.isArray(order.erpTrace) ? order.erpTrace.slice(-16) : []) : [],
+      erpTraceMs: isAdmin ? (Number(order.erpTraceMs) || 0) : 0,
       subtotal: subtotal,
       billDiscount: billDiscount,
       // 已开单后禁止改价：前端据此把编辑/折扣输入置灰并给出原因

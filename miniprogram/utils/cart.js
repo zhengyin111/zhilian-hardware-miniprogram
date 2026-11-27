@@ -4,8 +4,12 @@
 //   { key, productId, model, brand, categoryId, unit, quantity, unitPrice, retailPrice, wholesalePrice, dealerPrice, params, image }
 // 其中 key = productId + '_' + unit，作为同款同单位的合并键（一个产品一个型号，unit 即产品单位如 台/个/条）；
 // unitPrice 取当前账号下单价（服务端最终重算）。
-const { priceForRole, isDealerAuthorized, isCostAuthorized, getDealerBrands, isAdmin } = require('./auth');
+const { priceForRole, isCostAuthorized, canSeeDealerPrice } = require('./auth');
 const { CATEGORIES } = require('./constants');
+// 「常用」热度：加购即常用（v1.3.53）。埋点收口在 saveCart ——
+// addToCart / changeCartQty / setCartQty / 报价单回填全都走它，一处埋点覆盖所有入口，
+// 漏掉某条路径只会让统计偏少，不会重复计数。
+const rank = require('../services/rank');
 
 // 分类 id → 名称（购物车里跟在型号后面的「产品类别」提示用）
 // v1.1.6 起内置类别常量已清空，类别名查找顺序：常量 → 本地缓存 catNameMap（页面加载类别时写入）
@@ -30,6 +34,15 @@ function saveCart(cart) {
   // 购物车任何一次写入都必须同步底部角标，否则「角标还在但购物车空了」这种不一致
   // 会让人以为东西没删掉，反复进来检查。角标是 cart 的派生状态，收敛到写入点最可靠。
   syncCartBadge();
+  // 「常用」热度：取本次车内全部 productId 上报。
+  // 🚨 减购（delta=-1）也会走到这里，若不区分会把「删掉」也算成常用 ——
+  //    数量真的变大了才算一次使用。比较写入前后的总件数即可，不必改每个调用点。
+  const total = cartCount();
+  if (total > (lastCartTotal || 0)) {
+    const ids = cart.map(function (i) { return i && i.productId; }).filter(Boolean);
+    if (ids.length) { rank.mark(ids, 'used'); rank.bumpLocal(ids, 'used'); }
+  }
+  lastCartTotal = total;
 }
 
 // 底部购物车 tab 的角标：显示车内商品总件数（不是行数——
@@ -64,6 +77,11 @@ function cartCount() {
   });
   return n;
 }
+
+// 上一次写入后的车内总件数（用于判断本次写入是「加」还是「减」）。
+// 首次进页面时按已有购物车初始化一次，避免把老数据当成"这次新加的"重复计数。
+let lastCartTotal = 0;
+try { lastCartTotal = cartCount(); } catch (e) { lastCartTotal = 0; }
 
 // 取产品的单位（台 / 个 / 条 …）；缺省回退空串
 function unitOf(product) {
@@ -154,21 +172,39 @@ function setCartQty(product, qty, unit) {
 // 给购物车项补充「可见价档 + 下单价（最低价）」。经销商价按品牌放通。
 // 返回新对象，不修改入参。购物车页与订单确认页共用，保证展示一致。
 function decorateCartItem(i) {
-  const isDealer = isDealerAuthorized();
+  // 🚨 赠品行（买赠活动，v1.5.51）：单价恒 0，不参与价档取低——
+  //    正常取价逻辑会把赠品行按零售价算回去，赠品就变正价了。
+  if (i && i.gift) {
+    const paramText0 = (i.params || []).slice(0, 5).map(function (x) {
+      return (x.label || '') + '：' + (x.value != null ? x.value : '');
+    }).join(' · ');
+    return Object.assign({}, i, {
+      showDealer: false, retail: i.retailPrice != null ? i.retailPrice : 0, cost: null, dealer: null,
+      orderPrice: 0, orderLabel: '赠品', unitPrice: 0,
+      summary: i.summary || '',
+      paramText: paramText0,
+      categoryName: i.categoryName || categoryName(i.categoryId || '')
+    });
+  }
   const isCost = isCostAuthorized();
-  const dealerBrands = getDealerBrands();
-  // 管理员直通全品牌经销商价；经销商须该商品品牌在放通列表内
-  const showDealer = isAdmin() || (isDealer && i.brand && dealerBrands.indexOf(i.brand) >= 0);
+  // 🚨 v1.3.55：这一行原来写的是 `isAdmin() || (...)`，代客期间 isAdmin() 仍为 true，
+  //    于是管理员代客时**每个品牌都直通经销商价** —— 与 canSeeDealerPrice 的新口径
+  //    （代客按客户放通品牌）直接矛盾，会出现「商品卡显示零售价、购物车变经销商价」。
+  //    统一走 canSeeDealerPrice：它内部已处理管理员直通 + 代客视角，两处口径永不打架。
+  const showDealer = canSeeDealerPrice({ brand: i.brand });
   // 报价单退回购物车的商品可能缺价目字段（老快照），缺失时用 unitPrice 兜底，
   // 否则 Math.min 对 undefined 的结果是 NaN，页面会显示「¥NaN」。
   const retail = i.retailPrice != null ? i.retailPrice : i.unitPrice;
   const cost = isCost ? (i.wholesalePrice != null ? i.wholesalePrice : i.unitPrice) : null;   // 成本价（黄色）
   const dealer = showDealer ? (i.dealerPrice != null ? i.dealerPrice : i.unitPrice) : null;   // 经销商价（按品牌放通）
-  const vals = [retail];
-  if (cost != null) vals.push(cost);
-  if (dealer != null) vals.push(dealer);
-  const orderPrice = Math.min.apply(null, vals);       // 下单默认最低价
-  const orderLabel = orderPrice === dealer ? '经销商价' : (orderPrice === cost ? '成本价' : '零售价');
+  // 🚨 Math.min 遇到 NaN 会整段变 NaN（显示成 ¥NaN），所以先滤掉非法值再取最小。
+  const nums = [retail, cost, dealer].map(Number).filter(function (n) { return isFinite(n); });
+  const orderPrice = nums.length ? Math.min.apply(null, nums) : 0;
+  // orderLabel 用「谁等于 orderPrice」判定；同价时优先报更低的档（经销商 > 成本 > 零售），
+  // 因为同价时管理员实际拿的就是那一档，标错会让对账以为算错了。
+  const orderLabel = (dealer != null && orderPrice === dealer)
+    ? '经销商价'
+    : ((cost != null && orderPrice === cost) ? '成本价' : '零售价');
   // 拼出前 5 个参数（端口：全千兆 · 组网：Mesh …），让购物车与产品列表展示一致
   const paramText = (i.params || []).slice(0, 5).map(function (x) {
     return (x.label || '') + '：' + (x.value != null ? x.value : '');
@@ -180,6 +216,47 @@ function decorateCartItem(i) {
     // 老数据可能没存 categoryName（或当时分类映射缺失），按 categoryId 回填
     categoryName: i.categoryName || categoryName(i.categoryId || '')
   });
+}
+
+// ── 赠品行（买赠活动，v1.5.51）──
+// 把某一行标记为赠品（0 元）或还原为正常行。仅管理员可调（云函数侧同样校验）。
+// 🚨 key 必须带 _gift 后缀：同一型号可能同时有「正常 10 件」与「赠品 1 件」两行，
+//    合并键撞车会让加购把赠品行累加成正常行（或反之），数量和价格全乱。
+function markGift(key, on) {
+  const cart = getCart();
+  const idx = cart.findIndex(function (i) { return i.key === key; });
+  if (idx < 0) return key;
+  const it = cart[idx];
+  if (on && !it.gift) {
+    const giftKey = it.key + '_gift';
+    const dup = cart.findIndex(function (x) { return x.key === giftKey && x !== it; });
+    if (dup >= 0) {
+      // 防御：同名赠品行已存在（理论不可能）→ 数量并入，删当前行
+      cart[dup].quantity += it.quantity;
+      cart.splice(idx, 1);
+      saveCart(cart);
+      return giftKey;
+    }
+    it.gift = true;
+    it.unitPrice = 0;
+    it.key = giftKey;
+  } else if (!on && it.gift) {
+    const baseKey = String(it.key).replace(/_gift$/, '');
+    const normal = cart.findIndex(function (x) { return x.key === baseKey && x !== it; });
+    if (normal >= 0) {
+      // 已有同型号正常行：数量并回去，赠品行移除
+      cart[normal].quantity += it.quantity;
+      cart.splice(idx, 1);
+      saveCart(cart);
+      return baseKey;
+    }
+    it.gift = false;
+    it.key = baseKey;
+    // 清掉单价，交给 decorateCartItem 按价档回源重算（页面刷新即恢复正确价）
+    it.unitPrice = null;
+  }
+  saveCart(cart);
+  return it.key;
 }
 
 /* ===== 报价单编辑态：购物车即编辑器 =====
@@ -199,8 +276,10 @@ function replaceCartWithQuoteItems(items) {
     .filter(function (it) { return it && it.productId && (Number(it.quantity) || 0) > 0; })
     .map(function (it) {
       const unit = it.unit || '';
-      return {
-        key: it.productId + '_' + unit,
+      // 🚨 赠品行 key 带 _gift 后缀（与 markGift 同口径）；单价保持 0，绝不按零售价重算
+      const gift = !!it.gift;
+      const row = {
+        key: it.productId + '_' + unit + (gift ? '_gift' : ''),
         productId: it.productId,
         model: it.model || '',
         brand: it.brand || '',
@@ -209,13 +288,15 @@ function replaceCartWithQuoteItems(items) {
         summary: it.summary || '',
         unit: unit,
         quantity: Number(it.quantity) || 0,
-        unitPrice: it.unitPrice,
+        unitPrice: gift ? 0 : it.unitPrice,
         retailPrice: it.retailPrice != null ? it.retailPrice : null,
         wholesalePrice: it.wholesalePrice != null ? it.wholesalePrice : null,
         dealerPrice: it.dealerPrice != null ? it.dealerPrice : null,
         params: it.params || [],
         image: it.image || ''
       };
+      if (gift) row.gift = true;
+      return row;
     });
   saveCart(cart);
   return cart.length;
@@ -229,6 +310,7 @@ module.exports = {
   changeCartQty,
   setCartQty,
   decorateCartItem,
+  markGift,
   getCart,
   saveCart,
   cartCount,

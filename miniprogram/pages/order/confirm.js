@@ -12,6 +12,8 @@ function genOrderNo() {
 }
 
 const { shareCard, timelineCard } = require('../../utils/share');
+// 统一交互反馈（v1.5.14）
+const fb = require('../../utils/feedback');
 Page({
   onShareAppMessage() {
     return shareCard({ title: '数通&布线订单报价 · 下单', path: '/pages/index/index' });
@@ -24,6 +26,7 @@ Page({
   data: {
     items: [],
     total: 0,
+    totalText: '0.00',
     mode: 'cart',
     submitting: false,
     // ── 收货地址 ──
@@ -31,7 +34,8 @@ Page({
     addrRows: [],        // 弹层里实际渲染的行（档案虚拟行 + 过滤后的地址簿）
     addrKw: '',          // 搜索关键词（联系人 / 手机号 / 地址）
     showAddr: false,     // 地址选择弹层
-    addrForm: false,     // 弹层内的新增表单
+    addrForm: false,     // 弹层内的新增/编辑表单
+    editingAddrId: '',   // 正在编辑的客户簿地址 _id（空=新增）
     addrDraft: { name: '', phone: '', address: '' },
     addrSaving: false,
     shipTo: null,        // 本次下单使用的地址（快照随订单提交）
@@ -42,6 +46,11 @@ Page({
   },
 
   onLoad(options) {
+    // 幂等键：本次「确认页会话」的唯一标识。
+    // 🚨 为什么放在 onLoad 而不是提交时生成：云函数可能已经建单、但客户端 3 秒超时先报失败，
+    //    用户重试必须带**同一个** key 才能被云端识别成同一单。提交时才生成 = 每次重试都是新单
+    //    （2026-11-03 审计 P1-5：超时重试就是两张单）。
+    this._reqId = 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
     const mode = options.mode || 'cart';
     let raw = [];
     if (mode === 'buynow') {
@@ -54,8 +63,10 @@ Page({
     const adminFor = wx.getStorageSync('adminFor') || null;
     // 装饰出三档价与下单价（最低价），展示与下单口径一致
     const items = raw.map(decorateCartItem);
-    const total = items.reduce((s, i) => s + i.quantity * i.unitPrice, 0);
-    this.setData({ items, total, mode, forCustomer: adminFor });
+    // 🚨 金额按「分」累加，避免 9.9×3 算出 29.700000000000003 这类浮点脏值
+    const totalCents = items.reduce(function (s, i) { return s + Math.round((i.quantity * i.unitPrice) * 100); }, 0);
+    const total = totalCents / 100;
+    this.setData({ items, total, totalText: total.toFixed(2), mode, forCustomer: adminFor });
   },
 
   onShow() { this.loadAddresses(); },
@@ -153,7 +164,7 @@ Page({
       shipTo: { name: row.name || '', phone: row.phone || '', address: row.address || '', from: row.src || '' },
       showAddr: false, addrForm: false
     });
-    wx.showToast({ title: '已选：' + (row.address || '').slice(0, 12), icon: 'none' });
+    fb.info('已选：' + (row.address || '').slice(0, 12));
   },
 
   openAddrForm() {
@@ -161,6 +172,7 @@ Page({
     const st = this.data.shipTo || {};
     this.setData({
       addrForm: true,
+      editingAddrId: '',
       addrDraft: {
         name: (st && st.name) || fc.name || fc.company || '',
         phone: (st && st.phone) || fc.phone || '',
@@ -180,8 +192,8 @@ Page({
     const name = String(d.name || '').trim();
     const address = String(d.address || '').trim();
     const phone = String(d.phone || '').trim();
-    if (!name) { wx.showToast({ title: '请填联系人', icon: 'none' }); return; }
-    if (!address) { wx.showToast({ title: '请填收货地址', icon: 'none' }); return; }
+    if (!name) { fb.info('请填联系人'); return; }
+    if (!address) { fb.info('请填收货地址'); return; }
     const fc = this.data.forCustomer;
     if (fc && !fc.openid) {
       // 手动客户（没注册账号）没有自己的地址簿，只能本次使用
@@ -189,26 +201,75 @@ Page({
         shipTo: { name: name, phone: phone, address: address, from: '本次手填' },
         showAddr: false, addrForm: false
       });
-      wx.showToast({ title: '该客户无账号，仅本单生效', icon: 'none' });
+      fb.info('该客户无账号，仅本单生效');
       return;
     }
     this.setData({ addrSaving: true });
     try {
-      const payload = { action: fc ? 'addFor' : 'add', name: name, phone: phone, address: address };
+      const editing = this.data.editingAddrId;
+      // 编辑已有条目走 update / updateFor；新增走 add / addFor。
+      const action = fc ? (editing ? 'updateFor' : 'addFor') : (editing ? 'update' : 'add');
+      const payload = { action: action, name: name, phone: phone, address: address };
+      if (editing) payload.id = editing;
       if (fc) payload.openid = fc.openid;
       const res = await callFunction('addresses', payload);
       if (!res || res.success === false) throw new Error((res && res.errMsg) || '保存失败');
       this.setData({
         shipTo: { name: name, phone: phone, address: address, from: fc ? '客户地址簿' : '我的地址簿' },
-        addrForm: false
+        addrForm: false,
+        editingAddrId: ''
       });
-      wx.showToast({ title: '已存入地址簿', icon: 'success' });
+      fb.success(editing ? '已修改地址' : '已存入地址簿');
       await this.loadAddresses();      // 重新拉列表，让新地址马上出现在常用位
       this.setData({ showAddr: false });
     } catch (e) {
       wx.showModal({ title: '保存失败', content: String((e && e.message) || e), showCancel: false });
     } finally {
-      this.setData({ addrSaving: false });
+      this.setData({ addrSaving: false, editingAddrId: '' });
+    }
+  },
+
+  // 代客开单：编辑客户已有的地址簿条目（预填进表单，保存走 updateFor）
+  editAddr(e) {
+    const row = this.data.addrRows[Number(e.currentTarget.dataset.idx)];
+    if (!row || !row.key || row.key === '__arch') return;
+    this.setData({
+      addrForm: true,
+      editingAddrId: row.key,
+      addrDraft: { name: row.name || '', phone: row.phone || '', address: row.address || '' }
+    });
+  },
+
+  // 代客开单：删除客户已有的地址簿条目（removeFor，管理员鉴权在云端）
+  async deleteAddr(e) {
+    const row = this.data.addrRows[Number(e.currentTarget.dataset.idx)];
+    if (!row || !row.key || row.key === '__arch') return;
+    const { confirm } = require('../../utils/modal');
+    const cr = await confirm({ title: '删除地址', content: '删除「' + (row.address || '').slice(0, 20) + '」？', confirmText: '删除' });
+    if (!cr.ok) return;
+    try {
+      const fc = this.data.forCustomer;
+      const res = await callFunction('addresses', { action: 'removeFor', id: row.key, openid: fc.openid });
+      if (!res || res.success === false) throw new Error(res && res.errMsg || '删除失败');
+      fb.success('已删除');
+      await this.loadAddresses();
+    } catch (err) {
+      wx.showModal({ title: '删除失败', content: String((err && err.message) || err), showCancel: false });
+    }
+  },
+
+  // 代客开单：把客户某条地址设为默认（setDefaultFor，云端清掉其他默认）
+  async setDefaultAddr(e) {
+    const row = this.data.addrRows[Number(e.currentTarget.dataset.idx)];
+    if (!row || !row.key || row.key === '__arch') return;
+    try {
+      const fc = this.data.forCustomer;
+      const res = await callFunction('addresses', { action: 'setDefaultFor', id: row.key, openid: fc.openid });
+      if (!res || res.success === false) throw new Error(res && res.errMsg || '操作失败');
+      fb.success('已设为默认');
+      await this.loadAddresses();
+    } catch (err) {
+      wx.showModal({ title: '操作失败', content: String((err && err.message) || err), showCancel: false });
     }
   },
 
@@ -216,7 +277,7 @@ Page({
   useDraftOnce() {
     const d = this.data.addrDraft || {};
     const address = String(d.address || '').trim();
-    if (!address) { wx.showToast({ title: '请填收货地址', icon: 'none' }); return; }
+    if (!address) { fb.info('请填收货地址'); return; }
     this.setData({
       shipTo: {
         name: String(d.name || '').trim(), phone: String(d.phone || '').trim(),
@@ -224,12 +285,12 @@ Page({
       },
       showAddr: false, addrForm: false
     });
-    wx.showToast({ title: '已用本次地址（不保存）', icon: 'none' });
+    fb.info('已用本次地址（不保存）');
   },
 
   clearShipTo() {
     this.setData({ shipTo: null, showAddr: false, addrForm: false });
-    wx.showToast({ title: '已清空地址，本单不带地址', icon: 'none' });
+    fb.info('已清空地址，本单不带地址');
   },
 
   // 备注输入（需求①）
@@ -248,6 +309,9 @@ Page({
   async rememberAddress(st) {
     try {
       if (!st || !st.address) return;
+      // 🚨 来源是「本次手填 / 仅本次使用」的地址明确不进簿，下单后不要再自动写进客户地址簿，
+      //    否则「仅本单生效」的承诺被自动记忆打破，错误的一次性地址又会污染客户簿、下次默认选中。
+      if (st.from === '本次手填') return;
       const fc = this.data.forCustomer;
       if (fc && !fc.openid) return;   // 手动客户无地址簿可存
       const payload = { action: 'remember', name: st.name || '', phone: st.phone || '', address: st.address };
@@ -275,7 +339,7 @@ Page({
         cancelText: '改地址'
       });
       if (!r.ok) {
-        wx.showToast({ title: r.raw ? ('弹窗失败：' + r.raw) : '已取消，请核对地址', icon: 'none' });
+        fb.info(r.raw ? ('弹窗失败：' + r.raw) : '已取消，请核对地址');
         return false;
       }
       return true;
@@ -288,7 +352,7 @@ Page({
       cancelText: '去填地址'
     });
     if (!r2.ok) {
-      wx.showToast({ title: r2.raw ? ('弹窗失败：' + r2.raw) : '已取消，请先补地址', icon: 'none' });
+      fb.info(r2.raw ? ('弹窗失败：' + r2.raw) : '已取消，请先补地址');
       return false;
     }
     return true;
@@ -308,7 +372,7 @@ Page({
       } catch (e) { /* 拉不到就按「没有」处理，交给下面的引导 */ }
     }
     if (nick) return true;
-    this.gotoProfile('未获取到微信昵称，暂时无法下单。请到「我的 → 编辑资料」填写微信昵称后再试。');
+    this.gotoProfile('未获取到昵称，暂时无法下单。请到「我的 → 编辑资料」填写昵称后再试。');
     return false;
   },
 
@@ -340,7 +404,9 @@ Page({
     const payload = {
       items: this.data.items,
       shipTo: st ? { name: st.name, phone: st.phone, address: st.address } : null,
-      remark: String(this.data.remark || '').slice(0, 200)
+      remark: String(this.data.remark || '').slice(0, 200),
+      // 幂等键：同一张确认页重复提交（超时重试 / 手抖连点）在云端只会生成一张单
+      requestId: this._reqId || ''
     };
     if (this.data.forCustomer) payload.forCustomer = this.data.forCustomer;
     let orderId = '';
@@ -393,7 +459,12 @@ Page({
       }
     }
     this.requestSubscribe();
-    wx.redirectTo({ url: '/pages/order/success?orderId=' + orderId + '&orderNo=' + orderNo });
+    // 代客开单：下单成功直接进「订单管理」，方便管理员立即核对 / 开单到 ERP
+    if (this.data.forCustomer) {
+      wx.redirectTo({ url: '/pages/order/list?admin=1' });
+    } else {
+      wx.redirectTo({ url: '/pages/order/success?orderId=' + orderId + '&orderNo=' + orderNo });
+    }
   },
 
   // 订阅消息：需在公众平台申请模板后，把模板 ID 填入 tmplIds

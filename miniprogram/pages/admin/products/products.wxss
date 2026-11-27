@@ -133,6 +133,9 @@
   line-height: 1.4; word-break: break-all; white-space: normal;
 }
 .card-catline { margin-top: 6rpx; }
+/* 型号行 + 置顶标记：flex 布局让标记跟在型号后面，长型号换行时标记不会掉到下一行末尾 */
+.card-modelrow { display: flex; align-items: flex-start; flex-wrap: wrap; }
+.card-modelrow .card-model { flex: 1; min-width: 0; }
 .card-cat {
   display: inline-block; font-size: 20rpx; color: #2563EB; background: #EBF2FF;
   border-radius: 6rpx; padding: 3rpx 12rpx;
@@ -182,12 +185,98 @@
 .cb-tick { color: #fff; font-size: 26rpx; line-height: 1; }
 .card-on { box-shadow: 0 0 0 2rpx #2563EB, 0 2rpx 8rpx rgba(37,99,235,0.18); }
 
-/* 多选态底部批量操作条 */
-.batch-bar { display: flex; align-items: center; gap: 20rpx; flex-shrink: 0; background: #fff; padding: 18rpx 24rpx; border-top: 2rpx solid #EDEFF2; box-shadow: 0 -4rpx 16rpx rgba(0,0,0,0.06); }
-.bb-all { font-size: 26rpx; color: #2563EB; padding: 14rpx 24rpx; border-radius: 999rpx; background: #EFF4FF; flex-shrink: 0; }
+/* 多选态底部批量操作条。
+   ⚠️ 元素已增至 5 个（全选/计数/置顶/取消置顶/删除），窄屏必然挤爆。
+   做法：计数器 flex-shrink:1 且不换行，四个按钮 flex-shrink:0，字号与内边距压到最小，
+        再给容器加 overflow-x:auto 兜底 —— 宁可横向可滑，也不能让「删除」被挤出屏幕看不见。 */
+.batch-bar {
+  display: flex; align-items: center; gap: 12rpx; flex-shrink: 0;
+  background: #fff; padding: 18rpx 24rpx; border-top: 2rpx solid #EDEFF2;
+  box-shadow: 0 -4rpx 16rpx rgba(0,0,0,0.06);
+  overflow-x: auto; white-space: nowrap;
+}
+.bb-all { font-size: 24rpx; color: #2563EB; padding: 14rpx 20rpx; border-radius: 999rpx; background: #EFF4FF; flex-shrink: 0; }
 .bb-on { background: #E5E9F0; color: #4B5563; }
-.bb-count { flex: 1; font-size: 26rpx; color: #4B5563; }
-.bb-del { font-size: 28rpx; color: #fff; background: #DC2626; padding: 16rpx 48rpx; border-radius: 999rpx; flex-shrink: 0; }
+.bb-count { flex: 1; min-width: 0; font-size: 24rpx; color: #4B5563; }
+/* 置顶用暖色（醒目但不惊吓）、取消置顶用中性灰，避免两枚按钮抢「删除」的注意力 */
+.bb-pin { font-size: 26rpx; color: #fff; background: #D97706; padding: 16rpx 30rpx; border-radius: 999rpx; flex-shrink: 0; }
+.bb-unpin { font-size: 24rpx; color: #4B5563; background: #F3F4F6; padding: 16rpx 24rpx; border-radius: 999rpx; flex-shrink: 0; }
+/* 隐藏用冷灰（别抢删除的红），显示用蓝 —— 两者成对出现，颜色必须能区分 */
+.bb-hide { font-size: 24rpx; color: #6B7280; background: #F3F4F6; padding: 16rpx 24rpx; border-radius: 999rpx; flex-shrink: 0; }
+.bb-show { font-size: 24rpx; color: #2563EB; background: #EFF4FF; padding: 16rpx 24rpx; border-radius: 999rpx; flex-shrink: 0; }
+.bb-del { font-size: 26rpx; color: #fff; background: #DC2626; padding: 16rpx 40rpx; border-radius: 999rpx; flex-shrink: 0; }
+/* 置顶标记：让管理员一眼看出哪些货被顶到首页最前 */
+.pin-badge {
+  flex-shrink: 0; font-size: 18rpx; color: #B45309; background: #FEF3C7;
+  border: 1rpx solid #FCD34D; border-radius: 6rpx; padding: 2rpx 8rpx; margin-left: 8rpx;
+}
+/* v1.3.54 隐藏标记：整卡降透明度 + 灰色角标。
+   降透明度而不只是挂个角标，是为了在长列表里一眼扫出「这批货用户端看不到」，
+   不必逐行读角标文字。 */
+.hide-badge {
+  flex-shrink: 0; font-size: 18rpx; color: #4B5563; background: #E5E7EB;
+  border: 1rpx solid #D1D5DB; border-radius: 6rpx; padding: 2rpx 8rpx; margin-left: 8rpx;
+}
+.card-hidden { opacity: 0.62; }
+
+/* v1.3.54 用户端可见性操作条：三枚跨商品批量动作 */
+.vis-bar {
+  display: flex; gap: 12rpx; padding: 12rpx 24rpx; flex-shrink: 0;
+  background: #fff; border-bottom: 2rpx solid #EDEFF2;
+}
+.vb-item {
+  flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center;
+  justify-content: center; padding: 12rpx 4rpx; border-radius: 12rpx; background: #F7F8FA;
+}
+.vb-t { font-size: 23rpx; color: #374151; font-weight: 500; }
+.vb-s { font-size: 19rpx; color: #9CA3AF; margin-top: 2rpx; }
+
+/* v1.3.54 按型号删除弹层 */
+.field-ta {
+  width: 100%; background: #F7F8FA; border: 2rpx solid #E5E7EB; border-radius: 12rpx;
+  padding: 0 20rpx; font-size: 26rpx; box-sizing: border-box;
+}
+.delm-ops { padding: 0 24rpx 12rpx; flex-shrink: 0; }
+.delm-btn {
+  text-align: center; font-size: 26rpx; color: #fff; background: #2563EB;
+  padding: 18rpx; border-radius: 999rpx;
+}
+.delm-sum { padding: 12rpx 24rpx; font-size: 24rpx; color: #374151; }
+
+/* v1.3.55 排序口径弹层 */
+.sort-src {
+  padding: 0 24rpx 12rpx; font-size: 22rpx; color: #6B7280; flex-shrink: 0; line-height: 34rpx;
+}
+.sort-src-b { color: #2563EB; }
+.sort-row {
+  display: flex; align-items: center; gap: 16rpx;
+  padding: 22rpx 24rpx; border-bottom: 2rpx solid #F3F4F6;
+}
+.sort-row-on { background: #EFF4FF; }
+.sort-row-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.sort-row-t { font-size: 28rpx; color: #1F2937; }
+.sort-row-on .sort-row-t { color: #1D4ED8; font-weight: 600; }
+.sort-row-d { font-size: 21rpx; color: #9CA3AF; margin-top: 6rpx; line-height: 32rpx; }
+.sort-row-ck { flex-shrink: 0; font-size: 30rpx; color: #2563EB; font-weight: 700; }
+.sort-warn {
+  padding: 18rpx 24rpx; font-size: 22rpx; color: #B45309;
+  background: #FEF3C7; line-height: 32rpx;
+}
+.sf-main { flex: 1; text-align: center; background: #2563EB; color: #fff; border-radius: 12rpx; font-size: 28rpx; }
+.delm-ok { color: #059669; font-weight: 600; }
+.delm-no { color: #DC2626; font-weight: 600; }
+.delm-sub { padding: 8rpx 24rpx 4rpx; font-size: 22rpx; color: #6B7280; }
+.delm-sub-no { color: #B91C1C; }
+.delm-row { display: flex; align-items: center; gap: 12rpx; padding: 10rpx 24rpx; }
+.delm-row-del { background: #FEF2F2; }
+.delm-m { font-size: 24rpx; color: #111827; flex-shrink: 0; }
+.delm-m-no { color: #9CA3AF; }
+.delm-n { font-size: 22rpx; color: #9CA3AF; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.delm-empty { padding: 40rpx 24rpx; text-align: center; font-size: 24rpx; color: #9CA3AF; }
+.delm-foot { display: flex; gap: 16rpx; padding: 16rpx 24rpx; flex-shrink: 0; border-top: 2rpx solid #EDEFF2; }
+.delm-cancel { flex: 1; text-align: center; font-size: 28rpx; color: #4B5563; background: #F3F4F6; padding: 20rpx; border-radius: 999rpx; }
+.delm-go { flex: 1; text-align: center; font-size: 28rpx; color: #fff; background: #DC2626; padding: 20rpx; border-radius: 999rpx; }
+.delm-go-off { background: #D1D5DB; }
 .safe-bottom { padding-bottom: calc(18rpx + env(safe-area-inset-bottom)); }
 
 /* ===== 管理弹层（品牌 / 类别共用）===== */
@@ -212,7 +301,9 @@
 .manage-row-on { background: #F5F8FF; }
 .cat-batch { display: flex; align-items: center; gap: 20rpx; padding-top: 18rpx; border-top: 2rpx solid #EDEFF2; }
 .manage-row { display: flex; align-items: center; padding: 20rpx 0; border-bottom: 2rpx solid #F3F4F6; }
-.mg-logo { width: 56rpx; height: 56rpx; border-radius: 12rpx; color: #fff; font-size: 26rpx; font-weight: 700; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.mg-logo { width: 56rpx; height: 56rpx; border-radius: 12rpx; color: #fff; font-size: 26rpx; font-weight: 700; display: flex; align-items: center; justify-content: center; flex-shrink: 0; overflow: hidden; }
+/* 列表里的 LOGO 缩略图：白底 + 内缩，避免深色 LOGO 糊在色块上看不清 */
+.mg-logo-img { width: 44rpx; height: 44rpx; }
 .mg-ico { width: 56rpx; text-align: center; font-size: 32rpx; flex-shrink: 0; }
 .mg-body { flex: 1; margin-left: 18rpx; min-width: 0; }
 .mg-name { display: block; font-size: 26rpx; color: #18191C; }
@@ -221,14 +312,66 @@
 .mg-op { font-size: 24rpx; color: #2563EB; }
 .mg-del { color: #EF4444; }
 
+/* ── 类别拖动排序（v1.3.53）──
+   拖动中的行用 transform 跟随手指（translateY 由 JS 按触点位移写入内联 style），
+   同时给一个抬升阴影，让「这行被拿起来了」一眼可见。
+   ⚠️ 行高必须固定：JS 用「位移 / 行高 = 移动几行」换算落位，行高一变跳位就错。
+     这里给 .cat-row 钉死 96rpx，与 measureCatRow 量到的值配套。 */
+.cat-row-sort { padding: 22rpx 0; }
+.cat-row-drag {
+  position: relative;
+  z-index: 20;
+  box-shadow: 0 8rpx 24rpx rgba(37, 99, 235, 0.22);
+  background: #EFF6FF;
+  border-radius: 12rpx;
+}
+.cat-sort-ops { flex-shrink: 0; display: flex; align-items: center; gap: 10rpx; }
+.cat-move {
+  width: 52rpx; height: 52rpx; line-height: 48rpx; text-align: center;
+  font-size: 28rpx; color: #2563EB; background: #EFF4FF;
+  border-radius: 12rpx; border: 2rpx solid #BFDBFE;
+}
+.cat-handle {
+  width: 56rpx; height: 56rpx; line-height: 52rpx; text-align: center;
+  font-size: 32rpx; color: #6B7280; background: #F3F4F6;
+  border-radius: 12rpx; border: 2rpx solid #E5E7EB;
+}
+.cat-src-sort { color: #2563EB; margin-top: -8rpx; }
+/* 首行 ↑ / 末行 ↓ 置灰：点了也不会动，就别让它看起来可点 */
+.cat-move-off { color: #C7D2E4; background: #F7F9FC; border-color: #E8EDF5; }
+
 .field { margin-bottom: 24rpx; }
 .field-l { display: block; font-size: 24rpx; color: #6B7280; margin-bottom: 12rpx; }
 .field-i { background: #F5F6F8; border-radius: 12rpx; height: 76rpx; padding: 0 20rpx; font-size: 26rpx; }
 .palette { display: flex; flex-wrap: wrap; gap: 16rpx; }
 .swatch { width: 56rpx; height: 56rpx; border-radius: 12rpx; }
+/* ── 品牌 LOGO 上传（v1.5.19）──
+   左边是上传/预览方块（白底 + 虚线，空态一句「＋ 上传」），右边是说明 + 操作。
+   图片用 aspectFit：LOGO 有横向长图也有方形标，铺满（aspectFill）会把字裁掉。 */
+.logo-row { display: flex; align-items: flex-start; gap: 20rpx; }
+.logo-box {
+  width: 180rpx; height: 120rpx;
+  border: 2rpx dashed #C7CDD6; border-radius: 12rpx;
+  background: #FFFFFF; flex-shrink: 0;
+  display: flex; align-items: center; justify-content: center;
+  overflow: hidden;
+}
+.logo-box-press { background: #F5F8FF; border-color: #2563EB; }
+.logo-img { width: 160rpx; height: 100rpx; }
+.logo-empty { font-size: 22rpx; color: #9CA3AF; }
+.logo-tips { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6rpx; }
+.logo-tip { font-size: 20rpx; color: #9CA3AF; line-height: 1.4; }
+.logo-tip-warn { color: #B45309; }
+.logo-ops { display: flex; gap: 22rpx; margin-top: 6rpx; }
+.logo-op { font-size: 22rpx; color: #2563EB; }
+.logo-op-del { color: #EF4444; }
 .sw-on { box-shadow: 0 0 0 4rpx #fff, 0 0 0 6rpx #2563EB; }
 .mg-picker { background: #F5F6F8; border-radius: 12rpx; height: 76rpx; padding: 0 20rpx; display: flex; align-items: center; font-size: 26rpx; }
 .sheet-foot { display: flex; gap: 20rpx; margin-top: 16rpx; }
 .btn-ghost { flex: 1; background: #F3F4F6; color: #4B5563; border-radius: 12rpx; font-size: 28rpx; }
 .btn-primary { flex: 1; background: #2563EB; color: #fff; border-radius: 12rpx; font-size: 28rpx; }
 .btn-del-sm { flex: 1; background: #FEE2E2; color: #DC2626; border-radius: 12rpx; font-size: 28rpx; }
+
+/* ── 类别管理弹层：品牌筛选条（v1.5.44）── */
+.cat-fbar { white-space: nowrap; flex-shrink: 0; padding: 4rpx 24rpx 12rpx; }
+.cat-fbar .bs-item { margin-right: 12rpx; }

@@ -13,6 +13,12 @@
   </view>
 
   <scroll-view wx:else class="doc-body" scroll-y>
+    <!-- 缺价 / 商品已删的行：照常保存与展示（不拦），在这里明确提示一次，
+         否则一行 ¥0.00 会跟着 Excel 一起发到客户手里还没人发现。 -->
+    <view wx:if="{{priceWarn}}" class="doc-warn">
+      <text class="doc-warn-t">价格提醒</text>
+      <text class="doc-warn-c">{{priceWarn}}</text>
+    </view>
     <!-- 表格与导出的 Excel 完全同口径（品牌 → 类别 → 型号 → 参数 → 单位 → 数量 →
          经销商价 → 成本价 → 零售价 → 小计）；列多，横向可滑。「参数」是一句话参数，
          详细参数表按需求不进报价单。 -->
@@ -33,13 +39,13 @@
         <view wx:for="{{items}}" wx:key="_k" class="tr">
           <text class="td td-brand">{{item.brand}}</text>
           <text class="td td-cat">{{item.categoryName}}</text>
-          <text class="td td-model">{{item.model}}</text>
+          <text class="td td-model">{{item.model}}{{item.gift ? '（赠品）' : ''}}</text>
           <text class="td td-params">{{item.paramsText}}</text>
           <text class="td td-unit">{{item.unit}}</text>
           <text class="td td-qty">{{item.quantity}}</text>
           <text wx:if="{{hasDealer}}" class="td td-price dealer">¥{{item.dealerPrice}}</text>
           <text wx:if="{{hasCost}}" class="td td-price cost">¥{{item.costPrice}}</text>
-          <text class="td td-price retail">¥{{item.retailPrice}}</text>
+          <text class="td td-price retail">{{item.gift ? '¥0（赠）' : (item.priceMissing ? '待补价' : '¥' + item.retailPrice)}}</text>
           <text class="td td-price">¥{{item.qsub}}</text>
         </view>
         <view wx:if="{{items.length}}" class="tr tr-total">
@@ -80,5 +86,35 @@
     <button class="btn-ghost act-btn" bindtap="goEdit">修改报价单</button>
     <button class="btn-ghost act-btn" bindtap="goBackCart">退回到购物车</button>
     <button class="btn-primary act-btn" loading="{{submitting}}" bindtap="submitOrder">直接提交订单</button>
+  </view>
+
+  <!-- 导出设置（底部弹层）：成本价/经销商价默认关闭，必须手动开启。
+       开关项按权限出现——经销商两个都有，工程商只有成本价；无权限者不弹这一层。 -->
+  <view wx:if="{{exportSheet}}" class="ex-mask" bindtap="closeExportSheet">
+    <view class="ex-sheet" catchtap="noop">
+      <view class="ex-head">
+        <text class="ex-title">导出设置</text>
+        <text class="ex-sub">默认只导出零售价，需要哪档价格请手动开启</text>
+      </view>
+      <view wx:if="{{canExportDealer}}" class="ex-row">
+        <view class="ex-row-l">
+          <text class="ex-row-t">包含经销商价</text>
+          <text class="ex-row-s">表中以红色字体标注</text>
+        </view>
+        <switch checked="{{expDealer}}" color="#2563EB" bindchange="toggleExpDealer" />
+      </view>
+      <view wx:if="{{canExportCost}}" class="ex-row">
+        <view class="ex-row-l">
+          <text class="ex-row-t">包含成本价</text>
+          <text class="ex-row-s">表中以黄色字体标注</text>
+        </view>
+        <switch checked="{{expCost}}" color="#2563EB" bindchange="toggleExpCost" />
+      </view>
+      <view wx:if="{{expDealer || expCost}}" class="ex-tip">导出文件含内部价档，转发前请确认接收方。</view>
+      <view class="ex-actions">
+        <button class="btn-ghost ex-btn" bindtap="closeExportSheet">取消</button>
+        <button class="btn-primary ex-btn" bindtap="confirmExport">导出</button>
+      </view>
+    </view>
   </view>
 </view>

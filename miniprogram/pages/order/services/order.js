@@ -2,20 +2,46 @@
 // 订单相关服务封装。仅被 pages/order 分包内页面使用，故随分包下沉，
 // 避免「主包内存在主包未使用的 JS 文件」导致代码质量校验不通过。
 const { callFunction } = require('../../../utils/cloud');
+// 「常用」热度：开单即常用。归并到 rank 服务统一上报，与购物车加购口径一致，
+// 不阻塞主流程、失败仅记日志。顾客自助下单与管理员代客开单都走这里，一处改全覆盖。
+const rank = require('../../../services/rank');
 
 // items: [{ productId, model, unit, quantity, unitPrice }]
 // payload 可扩展：shipTo（收货地址快照）、forCustomer（管理员代客开单的客户档案快照）
 async function createOrder(payload) {
   if (Array.isArray(payload)) payload = { items: payload }; // 兼容旧调用（只传 items 数组）
-  return callFunction('createOrder', payload);
+  const res = await callFunction('createOrder', payload);
+  // 下单成功才记「常用」：失败（含被 ERP / 库存拦截）不记，避免刷单污染榜单。
+  if (res && res.success !== false && Array.isArray(payload.items)) {
+    const ids = payload.items.map(function (it) { return it && it.productId; }).filter(Boolean);
+    if (ids.length) { rank.mark(ids, 'used'); rank.flushNow(); }
+  }
+  return res;
 }
 
-async function getOrders(status) {
+// 订单列表（分页）。返回**整个结果对象** { list, hasMore, total, counts }，
+// 不再只吐数组 —— 调用方需要 hasMore 才能触底加载（2026-11-03 修复「第 101 单看不到」）。
+// 老调用方如需纯数组：const list = (await getOrders()).list || []。
+// scope='mine'：即使身份是管理员也按顾客口径返回（本人单、无管理侧字段）——
+// 「我的订单」入口专用；「订单管理」入口不传，保持管理视角全量。
+async function getOrders(status, page, scope) {
   try {
-    const res = await callFunction('getOrders', { status: status || '' });
-    return res.list || [];
+    const res = await callFunction('getOrders', {
+      status: status || '',
+      page: Number(page) || 0,
+      pageSize: 50,
+      scope: scope === 'mine' ? 'mine' : ''
+    });
+    return {
+      list: (res && res.list) || [],
+      hasMore: !!(res && res.hasMore),
+      total: (res && res.total) >= 0 ? res.total : -1,
+      counts: (res && res.counts) || null,
+      isAdmin: !!(res && res.isAdmin),
+      errMsg: (res && res.errMsg) || ''
+    };
   } catch (e) {
-    return [];
+    return { list: [], hasMore: false, total: -1, counts: null, isAdmin: false, errMsg: String((e && e.message) || e) };
   }
 }
 
@@ -73,9 +99,12 @@ async function deleteOrder({ orderId }) {
 // 管理员发货前编辑订单：提交 productId+unit+quantity 列表，由服务端按授权重算单价与合计。
 // 管理员可额外传 unitPrice（手动改价）与 billDiscount（整单折扣，0.95 = 95折）；
 // 顾客本人只能改数量，传了价格/折扣服务端会拒绝。
-async function updateOrderItems({ orderId, items, billDiscount }) {
+async function updateOrderItems({ orderId, items, billDiscount, remark }) {
   const payload = { orderId, items };
   if (billDiscount != null && billDiscount !== '') payload.billDiscount = billDiscount;
+  // 透传备注：与云函数口径一致 —— 仅当显式传字符串时才覆盖，
+  // 否则会让 saveEdit 在没动备注框时把已有备注清空。
+  if (typeof remark === 'string') payload.remark = remark.slice(0, 200);
   return callFunction('updateOrderItems', payload);
 }
 
@@ -115,14 +144,13 @@ async function getErpStock(models) {
   return callFunction('erpApi', { action: 'stock', models: models });
 }
 
-// 缺货告警推送到企业微信群（管理员在开单前主动触发）
-async function pushShortage({ orderId, orderNo, customer, totalText, shortages }) {
+// 缺货告警推送到企业微信群（管理员在开单前主动触发）。不带金额——告警只关心货。
+async function pushShortage({ orderId, orderNo, customer, shortages }) {
   return callFunction('notifyAdmin', {
     action: 'pushShortage',
     orderId: orderId,
     orderNo: orderNo,
     customer: customer,
-    totalText: totalText,
     shortages: shortages
   });
 }

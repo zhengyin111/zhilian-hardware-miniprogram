@@ -27,6 +27,8 @@ page {
 /* 「ERP」小标：横幅上显示的名字来自 ERP 客户档案，可直接据此核对开单对象 */
 .af-erp { flex-shrink: 0; font-size: 18rpx; color: #fff; background: #C2410C; border-radius: 6rpx; padding: 2rpx 8rpx; }
 .af-tip { font-size: 20rpx; color: #a1702a; margin-top: 2rpx; }
+/* v1.3.55 价格口径提示：代客时按客户授权档算，必须明说，否则管理员无法判断该报多少 */
+.af-price { display: block; font-size: 20rpx; color: #2563eb; margin-top: 4rpx; }
 .af-cancel { font-size: 24rpx; color: #2563eb; flex-shrink: 0; }
 
 .home {
@@ -36,9 +38,13 @@ page {
   min-width: 0;
   overflow: hidden;
 }
-/* 左栏外框：固定表头 + 可滚动类别列表（尽量缩窄，仅放文字） */
+/* 左栏外框：固定表头 + 可滚动类别列表（尽量缩窄，仅放文字）
+   v1.5.18：160 → 176rpx。类目名会出现「光、网综合布线」这类 7 字名，
+   160rpx 减去左右内边距 + 左边框只剩 138rpx，7 字（22rpx/字 = 154rpx）必被截成
+   「光、网综合…」，而「光、网综合布线」与「网络综合布线」截断后看起来一模一样，
+   等于类别不可辨。宽度换成 176rpx 后 7 字整字放下，更长才折第二行（见 .cat-item）。 */
 .cats-wrap {
-  width: 160rpx;
+  width: 176rpx;
   flex-shrink: 0;
   height: 100%;
   box-sizing: border-box;
@@ -48,10 +54,13 @@ page {
   flex-direction: column;
   overflow: hidden;
 }
-/* 固定表头：高度与右侧搜索栏一致（104rpx 内容 + 2rpx 下边框），两列表头下沿对齐 */
+/* 固定表头：高度与右侧搜索栏**总高**一致（8+60+8 内边距/搜索框 + 2rpx 下边框 = 78rpx，
+   本元素 border-box 已含自己的下边框），两列表头下沿才能对齐成一条线。
+   v1.5.18：106 → 78rpx。搜索框降到 60rpx 后，表头若还留在 106rpx，
+   「产品类别」四个字会悬在一大块白底中间，看着像多出一个小方块。 */
 .cats-head {
   flex-shrink: 0;
-  height: 106rpx;
+  height: 78rpx;
   box-sizing: border-box;
   border-bottom: 2rpx solid #F0F2F5;
   background: #fff;
@@ -67,12 +76,15 @@ page {
 .cats {
   /* 高度由 CSS 链路给出：.cats-wrap(100%) → .home 定高 → page 定高，
      这里 flex:1 + min-height:0 撑满表头以下区域，成为独立滚动容器。
-     不再用 JS 写内联 px 高度——一旦测量失败会写成 height:0px，把兜底钉死导致整列不可见。 */
+     不再用 JS 写内联 px 高度——一旦测量失败会写成 height:0px，把兜底钉死导致整列不可见。
+     v1.5.18：上内边距 16rpx 归零。「产品类别」表头与「全部商品」之间原本叠了
+     16rpx 内边距 + 6rpx 外边距 + 2rpx 分隔线，表头自己还有一条下边框 —— 一层白条夹两条线，
+     看着就像中间多出一块空白图块。现在第一项直接贴着表头下边框。 */
   flex: 1;
   min-height: 0;
   width: 100%;
   box-sizing: border-box;
-  padding: 16rpx 0;
+  padding: 0 0 10rpx;
 }
 .auth-card {
   margin: 0 16rpx 16rpx;
@@ -85,15 +97,25 @@ page {
 }
 .auth-title { font-size: 22rpx; color: #B45309; }
 .auth-link { font-size: 22rpx; color: #2563EB; }
+/* 类别项（v1.5.18）：允许折到第二行，最多两行 + 省略号。
+   以前是 nowrap + ellipsis，宽 176rpx 能放 7 个字；再长的类别（如「网络设备及配件」）
+   折行显示比截断可辨——截断后「A 类」和「B 类」常常长得一模一样。
+   不做纯 CSS 例外处理：用 word-break 让短名自然留在一行，长名自行折行，
+   单行项高度仍一致（min-height 与单行等高）。 */
 .cat-item {
-  padding: 18rpx 8rpx;
-  font-size: 22rpx;
+  padding: 16rpx 8rpx;
+  font-size: 21rpx;
   color: #4B5563;
   text-align: center;
   border-left: 6rpx solid transparent;
-  white-space: nowrap;
+  line-height: 1.32;
+  word-break: break-all;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
   overflow: hidden;
-  text-overflow: ellipsis;
+  min-height: 60rpx;
+  box-sizing: border-box;
 }
 .cat-active {
   background: #F5F6F8;
@@ -114,11 +136,11 @@ page {
   background: #fff;
 }
 
-/* 「全部商品」虚拟项：与具体分类平级，但加粗 + 顶部细分隔线区分 */
+/* 「全部商品」虚拟项：与具体分类平级，只加粗。
+   v1.5.18：去掉自带的 border-top 与 margin-top —— 表头下边框已经隔开了，
+   再叠一条线 + 6rpx 空隙，就是「产品类别」和「全部商品」中间那块空白。 */
 .cat-all {
   font-weight: 600;
-  border-top: 2rpx solid #F0F2F5;
-  margin-top: 6rpx;
 }
 /* 左侧栏底部诊断行：一眼看出云端目录到底有几个类别、覆盖哪些品牌 */
 .cat-diag {
@@ -138,27 +160,29 @@ page {
   height: 100%;
   overflow: hidden;
 }
+/* 搜索栏（v1.5.18 压扁）：上下内边距 16 → 8rpx，搜索框 72 → 60rpx，整行 106 → 78rpx。
+   ⚠️ 改这里必须同步改 .cats-head 的高度，否则左右两列表头下沿会错开半行。 */
 .search-bar {
   flex-shrink: 0;
-  padding: 16rpx;
+  padding: 8rpx 16rpx;
   background: var(--color-card);
   border-bottom: 2rpx solid #F0F2F5;
 }
 .search-box {
   display: flex;
   align-items: center;
-  gap: 12rpx;
-  height: 72rpx;
-  padding: 0 24rpx;
+  gap: 10rpx;
+  height: 60rpx;
+  padding: 0 20rpx;
   background: var(--color-bg);
   border-radius: 999rpx;
 }
-.search-ico { font-size: 28rpx; color: var(--color-text-3); flex-shrink: 0; }
+.search-ico { font-size: 26rpx; color: var(--color-text-3); flex-shrink: 0; }
 .search-input {
   flex: 1;
-  height: 72rpx;
-  line-height: 72rpx;
-  font-size: 28rpx;
+  height: 60rpx;
+  line-height: 60rpx;
+  font-size: 26rpx;
   color: var(--color-text);
 }
 .search-clear {
@@ -174,20 +198,36 @@ page {
   flex-shrink: 0;
   display: flex;
   align-items: center;
-  gap: 12rpx;
-  padding: 10rpx 16rpx;
+  gap: 10rpx;
+  /* v1.5.18 压扁：上下 10 → 6rpx，正文 20 → 19rpx，副行 18 → 17rpx（整条 81 → 65rpx）。
+     这条只是在「库存新不新」，两行字足够，不该占掉小半屏商品位。 */
+  padding: 6rpx 16rpx;
   background: var(--color-card);
   border-bottom: 2rpx solid #F0F2F5;
 }
 .stock-bar-l { flex: 1; min-width: 0; }
-.stock-bar-txt { font-size: 20rpx; line-height: 1.5; }
+/* 主行：绝对时间 + 相对时间同一行（相对时间用弱一档的颜色，但仍比副行显眼） */
+.stock-bar-main { display: flex; align-items: baseline; gap: 10rpx; min-width: 0; }
+.stock-bar-main .stock-bar-txt { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 距今时长：判断「数据新不新」用的，不能和绝对时间混成一句（要能单独变黄） */
+.stock-bar-age {
+  flex-shrink: 0;
+  font-size: 17rpx;
+  color: #6B7280;
+  padding: 0 6rpx;
+  border-radius: 6rpx;
+  background: #F3F4F6;
+}
+/* 白天超过 90 分钟没更新：云端每小时该刷却没刷到，标黄提醒 —— 只变色，不加字，避免看着像报错 */
+.stock-bar-age.is-stale { color: #B45309; background: #FEF3C7; }
+.stock-bar-txt { font-size: 19rpx; line-height: 1.4; }
 .stock-bar-ok { color: #047857; }
 .stock-bar-load { color: var(--color-text-3); }
 .stock-bar-err { color: #DC2626; }
 /* 错误态：一行原因 + 右侧「详情」入口（完整日志按需展开，不自动糊一脸） */
 .stock-bar-err-wrap { display: flex; align-items: center; gap: 12rpx; min-width: 0; }
 .stock-bar-err-wrap .stock-bar-txt { flex: 1; min-width: 0; }
-.stock-bar-detail { flex-shrink: 0; font-size: 20rpx; color: #2563EB; }
+.stock-bar-detail { flex-shrink: 0; font-size: 19rpx; color: #2563EB; }
 /* 🚨 兜底钳位：状态条最多占两行。
    曾经有一版把云函数原始报错（含 errCode / callid / trace）直接绑到这里，
    一大片红字把商品列表整个顶出屏幕（真机截图里就是这个样子）。
@@ -204,7 +244,9 @@ page {
 .stock-bar-subrow { display: flex; align-items: center; gap: 12rpx; margin-top: 2rpx; }
 .stock-bar-subrow .stock-bar-sub { flex: 1; min-width: 0; margin-top: 0; }
 /* 副行：解释性文案（快照≠实时、刷新是后台进行的），比主文案更弱一档 */
-.stock-bar-sub { display: block; color: #9CA3AF; font-size: 18rpx; line-height: 1.5; margin-top: 2rpx; }
+.stock-bar-sub { display: block; color: #9CA3AF; font-size: 17rpx; line-height: 1.4; margin-top: 1rpx; }
+/* 定时任务确认没在跑：副行标琥珀色。这是「需要人去修」的状态，不能用灰字糊过去。 */
+.stock-bar-sub.is-warn { color: #B45309; }
 /* 同步中：左侧加一条细进度条，让"后台还在跑"这件事是可见的（不用遮罩也能感知） */
 .stock-bar.is-busy { border-color: #93C5FD; background: #EFF6FF; }
 .stock-bar.is-busy::before {
@@ -218,12 +260,53 @@ page {
 .stock-bar { position: relative; }
 .stock-bar-btn {
   flex-shrink: 0;
-  padding: 4rpx 18rpx;
+  padding: 2rpx 16rpx;
   border-radius: 999rpx;
   border: 2rpx solid var(--color-primary);
   color: var(--color-primary);
+  font-size: 19rpx;
+  line-height: 1.4;
+}
+/* ── 排序条：v1.3.55 已从用户端移除（口径改由管理员统一设定，用户端无入口）。
+   排序相关样式（.sort-strip / .sort-chip / .sort-lead / .sort-on）随之删除，
+   避免留下没人引用的死样式 —— 以后谁看到「排序」相关 class 就能确定它确实已下线。 */
+/* 品牌限定提示：让「搜索只在选中品牌内生效」变成可见事实，而不是让用户去猜 */
+.scope-tip {
+  flex-shrink: 0;
   font-size: 20rpx;
-  line-height: 1.6;
+  color: #1D4ED8;
+  background: #EFF6FF;
+  border-bottom: 2rpx solid #DBEAFE;
+  padding: 8rpx 16rpx;
+}
+/* 商品未拉全的提示条（v1.5.5）：琥珀色，比 scope-tip 更醒目但同样不遮挡内容；
+   整条可点 = 重新加载，右侧给了明确的动作文字，避免「点了没反应」的错觉。 */
+.inc-tip {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12rpx;
+  background: #FFFBEB;
+  border-bottom: 2rpx solid #FDE68A;
+  padding: 12rpx 16rpx;
+}
+.inc-tip-txt {
+  flex: 1;
+  min-width: 0;
+  font-size: 21rpx;
+  line-height: 1.4;
+  color: #92400E;
+}
+.inc-tip-btn {
+  flex-shrink: 0;
+  font-size: 21rpx;
+  font-weight: 600;
+  color: #B45309;
+  border: 2rpx solid #FCD34D;
+  background: #FFFFFF;
+  border-radius: 999rpx;
+  padding: 4rpx 16rpx;
 }
 .list {
   /* 同 .cats：高度由 CSS 链路（page 定高 → .home 定高 → .content 100%）给出，
@@ -237,6 +320,31 @@ page {
   box-sizing: border-box;
 }
 .list-item { margin-bottom: 16rpx; }
+/* ── 搜索结果里的「其他类别」分界条（v1.5.0）──
+   搜索时选定类别 → 该类别命中项置前，其余类别接在后面，分界处横线 + 说明。
+   作用是把「顺序变了」变成可解释的事实，而不是让用户以为搜索乱了。 */
+.list-sep {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  padding: 4rpx 4rpx 16rpx;
+}
+.list-sep-line {
+  flex: 1;
+  height: 2rpx;
+  background: #E5E7EB;
+}
+.list-sep-txt {
+  flex-shrink: 0;
+  font-size: 20rpx;
+  color: #9CA3AF;
+}
+/* 类别优先提示：与品牌提示同形，用琥珀色区分「这是排序说明、不是搜索范围」 */
+.scope-tip-cat {
+  color: #B45309;
+  background: #FFFBEB;
+  border-bottom-color: #FDE68A;
+}
 .empty {
   text-align: center;
   color: #8A8A93;
@@ -276,6 +384,50 @@ page {
 }
 
 /* 冷启动加载指示：诚实的「加载中」，不仿真商品卡，避免误导用户以为已有内容 */
+/* ── 首屏骨架（v1.5.41）──────────────────────────────────────────────
+   只在「本地一条缓存都没有」时出现。尺寸刻意对齐真实商品卡
+   （.pc-card 230rpx / 缩略图 104rpx / 价格区 84rpx）：
+   数据到了以后卡片高度不变，不会出现「骨架收起、列表整体跳一下」。
+   动效只改透明度（不改 background-position），低端安卓上不额外吃 GPU。 */
+.sk-list { padding: 0; }
+.sk-card {
+  display: flex;
+  flex-direction: column;
+  background: #fff;
+  border-radius: 16rpx;
+  padding: 12rpx;
+  gap: 6rpx;
+  height: 230rpx;
+  margin-bottom: 16rpx;
+  box-sizing: border-box;
+  overflow: hidden;
+}
+.sk-top { display: flex; align-items: flex-start; gap: 14rpx; flex: 1; min-height: 0; }
+.sk-thumb {
+  width: 104rpx; height: 104rpx; border-radius: 12rpx;
+  background: #EDF0F4; flex-shrink: 0;
+  animation: skPulse 1.4s ease-in-out infinite;
+}
+.sk-info { flex: 1; min-width: 0; padding-top: 4rpx; }
+.sk-line { background: #EDF0F4; border-radius: 6rpx; animation: skPulse 1.4s ease-in-out infinite; }
+.sk-l1 { width: 68%; height: 24rpx; }
+.sk-l2 { width: 94%; height: 18rpx; margin-top: 12rpx; animation-delay: .12s; }
+.sk-l3 { width: 76%; height: 18rpx; margin-top: 10rpx; animation-delay: .24s; }
+.sk-bottom {
+  flex-shrink: 0; height: 84rpx;
+  display: flex; align-items: flex-end; gap: 14rpx;
+}
+.sk-chip {
+  width: 132rpx; height: 26rpx; border-radius: 6rpx;
+  background: #EDF0F4; margin-bottom: 8rpx;
+  animation: skPulse 1.4s ease-in-out infinite; animation-delay: .08s;
+}
+.sk-chip2 { width: 104rpx; animation-delay: .2s; }
+@keyframes skPulse {
+  0% { opacity: .55; }
+  50% { opacity: 1; }
+  100% { opacity: .55; }
+}
 .list-loading {
   display: flex;
   flex-direction: column;
@@ -299,39 +451,184 @@ page {
   to { transform: rotate(360deg); }
 }
 
-/* ── 品牌横列（首页顶部）：上行小 logo + 品牌名，下行一句话简介，横向滚动 ── */
+/* ── 品牌横列（首页顶部）：上行小 logo + 品牌名，下行一句话简介，横向滚动 ──
+   v1.5.18 压扁：logo 48 → 40rpx、名称 26 → 24rpx、简介 20 → 19rpx、
+   内边距 14 → 10rpx、行间距 8 → 5rpx，单卡约 158 → 100rpx，整条 186 → 122rpx。
+   这一块只是「换个品牌的筛选入口」，占掉近两行商品位不值。 */
 .brand-strip {
   flex-shrink: 0;
   width: 100%;
   white-space: nowrap;
-  padding: 16rpx 20rpx 12rpx;
+  padding: 12rpx 20rpx 10rpx;
   background: var(--color-bg);
 }
 .bs-item {
   display: inline-flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 8rpx;
+  justify-content: center;
+  gap: 5rpx;
+  /* 钉住最小高：「全部品牌」没有简介行，不钉就会比别家矮一截，横列高矮不齐 */
+  min-height: 100rpx;
   background: #fff;
   border: 2rpx solid transparent;
-  border-radius: 16rpx;
-  padding: 14rpx 20rpx;
+  border-radius: 14rpx;
+  padding: 10rpx 16rpx;
   margin-right: 16rpx;
   vertical-align: top;
 }
 .bs-item.bs-on { border-color: var(--color-primary); background: var(--color-primary-bg); }
 .bs-top { display: flex; align-items: center; gap: 10rpx; }
 .bs-logo {
-  width: 48rpx; height: 48rpx; border-radius: 10rpx;
-  color: #fff; font-size: 24rpx; font-weight: 700;
+  width: 40rpx; height: 40rpx; border-radius: 9rpx;
+  color: #fff; font-size: 21rpx; font-weight: 700;
   display: flex; align-items: center; justify-content: center;
   flex-shrink: 0;
 }
-.bs-logo-all { background: #4B5563; font-size: 17rpx; font-weight: 600; }
-.bs-name { font-size: 26rpx; font-weight: 600; color: var(--color-text); line-height: 1.3; }
+.bs-logo-all { background: #4B5563; font-size: 15rpx; font-weight: 600; }
+/* 品牌 LOGO（v1.5.19 上传，v1.5.20 起与品牌名同现）：定高 40rpx + 按原图比例定宽。
+   宽度由 JS 算成内联 style（40~132rpx），这里的 80rpx 只是兜底值：
+   万一 JS 那层没算出宽度，也不会退化成 320×240 的默认大图把横列撑破。
+   为什么不用 widthFix / heightFix：两者依赖基础库版本，回退成 scaleToFill 会把
+   LOGO 直接拉变形；定框 + aspectFit 在任何版本下都只缩放、不裁切。 */
+.bs-logo-img {
+  width: 80rpx; height: 40rpx;
+  flex-shrink: 0;
+  display: block;
+}
+.bs-name { font-size: 24rpx; font-weight: 600; color: var(--color-text); line-height: 1.3; }
+.bs-name-2line { line-height: 1.15; white-space: pre-line; }
 .bs-intro {
-  font-size: 20rpx; color: var(--color-text-3);
+  font-size: 19rpx; color: var(--color-text-3);
   max-width: 320rpx; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .bs-manage { border-style: dashed; border-color: #D1D5DB; }
 .bs-logo-manage { background: #E5E7EB; color: #6B7280; font-size: 22rpx; }
+
+/* ══════════ 运营弹窗（v1.5.24）══════════
+   几何对齐 375 基准的设计稿（换算成 750 设计宽度 ×2）：
+   卡片 622rpx 宽（左右各留 64rpx）、圆角 48rpx、遮罩黑 55%。
+   留边距不是浪费 —— 有边距才看得出这是浮层，用户也才有地方点空退出；
+   遮罩低于 45% 背景文字会透上来干扰阅读，高于 65% 又像报错页。 */
+.pm-mask {
+  position: fixed;
+  left: 0; top: 0; right: 0; bottom: 0;
+  z-index: 900;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 64rpx;
+  box-sizing: border-box;
+  background: rgba(0, 0, 0, 0.55);
+  animation: pm-fade 180ms ease-out;
+}
+@keyframes pm-fade { from { opacity: 0; } to { opacity: 1; } }
+
+.pm-card {
+  position: relative;
+  width: 622rpx;
+  max-height: 88vh;
+  background: #fff;
+  border-radius: 48rpx;
+  overflow: hidden;
+  box-shadow: 0 24rpx 64rpx rgba(0, 0, 0, 0.24);
+  animation: pm-pop 220ms cubic-bezier(0.2, 0.9, 0.3, 1.1);
+  /* 正文可长到 120 字，必须让下半部分自己滚：
+     否则 88vh 的 max-height 会直接把按钮裁掉，用户连「去看看」都点不到。 */
+  display: flex;
+  flex-direction: column;
+}
+@keyframes pm-pop {
+  from { opacity: 0; transform: scale(0.92) translateY(16rpx); }
+  to   { opacity: 1; transform: scale(1) translateY(0); }
+}
+
+/* 图片高度由 JS 按原图比例算（夹在 320~780rpx），这里只兜宽度和占位底色 ——
+   图没解出来时是一块浅灰，不是刺眼的白洞 */
+.pm-img {
+  display: block;
+  width: 622rpx;
+  flex-shrink: 0;
+  background: #F3F4F6;
+}
+
+/* 关闭：压在图片右上内侧。既不用为它单独占一行，也不至于小到点不中 */
+.pm-close {
+  position: absolute;
+  top: 20rpx; right: 20rpx;
+  width: 56rpx; height: 56rpx;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.38);
+  color: #fff;
+  font-size: 26rpx;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.pm-body {
+  display: flex;
+  flex-direction: column;
+  padding: 32rpx 32rpx 8rpx;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+/* 没有「今天不再提示」时，底部 8rpx 会让按钮贴边 —— 补成和上边一致的呼吸感 */
+.pm-body-tight { padding-bottom: 32rpx; }
+.pm-title {
+  font-size: 36rpx;
+  font-weight: 700;
+  line-height: 1.35;
+  color: #18191C;
+}
+.pm-desc {
+  margin-top: 12rpx;
+  font-size: 24rpx;
+  line-height: 1.6;
+  color: #71717A;
+  /* 后台正文里敲的换行要原样显示：运营分段（活动时间 / 参与方式 / 名额）
+     是有效信息，压成一段会变成一坨字。 */
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.pm-btn {
+  margin-top: 28rpx;
+  height: 88rpx;
+  border-radius: 44rpx;
+  background: var(--color-primary);
+  color: #fff;
+  font-size: 30rpx;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+/* 次按钮做「弱化文字」而不是第二个按钮：两个等宽按钮会让用户先思考「区别是什么」，
+   而这里真正的次要动作只有「别再烦我」，弱化成一行小字最不占注意力 */
+.pm-sub {
+  margin-top: 8rpx;
+  padding: 20rpx 0 24rpx;
+  text-align: center;
+  font-size: 22rpx;
+  color: #A1A1AA;
+}
+
+/* ── 「只看有货」筛选按钮（v1.5.48）：贴在搜索框右侧，胶囊同高 ── */
+.search-bar { display: flex; align-items: center; gap: 12rpx; }
+.stock-filter {
+  flex-shrink: 0;
+  display: flex; align-items: center; gap: 8rpx;
+  height: 60rpx; padding: 0 22rpx;
+  background: var(--color-bg); border-radius: 999rpx;
+  border: 2rpx solid transparent;
+}
+.stock-filter-t { font-size: 24rpx; color: var(--color-text-2); line-height: 1; }
+.stock-filter.is-dim { opacity: 0.55; }   /* 还没有库存数据：按钮可见但弱化，点了会给提示 */
+/* v1.5.50：默认绿色「只看有货」，点选后黄色「查看全部」 */
+.stock-filter { background: #E9F9EF; border-color: #22B573; }
+.stock-filter .stock-filter-t { color: #1E9E63; font-weight: 600; }
+.stock-filter.is-on { background: #FDF3DC; border-color: #E8A312; }
+.stock-filter.is-on .stock-filter-t { color: #C07F00; }
+.search-bar .search-box { flex: 1; min-width: 0; }   /* 行内弹性占满，按钮在右 */

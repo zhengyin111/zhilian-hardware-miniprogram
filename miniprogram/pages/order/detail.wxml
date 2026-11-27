@@ -61,6 +61,17 @@
       <text class="erperr-copy" bindtap="copyErpError">复制</text>
     </view>
     <text class="erperr-m" user-select="true">{{erpError}}</text>
+    <view wx:if="{{erpTrace.length}}" class="erperr-trace">
+      <text class="erperr-trace-t">上次开单耗时 {{erpTraceMs}}ms</text>
+      <text class="erperr-trace-l" user-select="true">{{erpTrace}}</text>
+    </view>
+  </view>
+  <!-- 只有耗时、没有错误：也把「上次开单走了多久」亮出来，慢的时候一眼能看到卡在哪一步 -->
+  <view wx:elif="{{admin && erpTrace.length}}" class="erpperf card">
+    <view class="erperr-head">
+      <text class="erpperf-t">上次开单耗时 {{erpTraceMs}}ms</text>
+    </view>
+    <text class="erperr-trace-l" user-select="true">{{erpTrace}}</text>
   </view>
 
   <view class="prod card">
@@ -72,7 +83,7 @@
     <view class="col-head">
       <text class="c-name">型号 / 单位</text>
       <text class="c-cat">类别</text>
-      <text wx:if="{{admin}}" class="c-stock">库存</text>
+      <text wx:if="{{showStock}}" class="c-stock">库存</text>
       <text class="c-qty">数量</text>
       <text class="c-amt">金额</text>
     </view>
@@ -81,11 +92,14 @@
     <block wx:if="{{!editMode}}">
       <view wx:for="{{items}}" wx:key="productId" class="o-prod {{item.short ? 'is-short' : ''}}">
         <view class="c-name">
-          <text class="o-pname">{{item.model}}<text wx:if="{{item.unit}}"> · {{item.unit}}</text></text>
-          <text class="o-unit">单价 ¥{{item.unitPrice}}<text wx:if="{{item.priceEdited}}" class="o-edited">已改价</text></text>
+          <view class="o-pname-row">
+            <text class="o-pname">{{item.model}}<text wx:if="{{item.unit}}"> · {{item.unit}}</text></text>
+            <text wx:if="{{item.gift}}" class="o-gift-tag">赠品</text>
+          </view>
+          <text class="o-unit">{{item.gift ? '赠品 ¥0.00' : '单价 ¥' + item.unitPrice}}<text wx:if="{{item.priceEdited}}" class="o-edited">已改价</text></text>
         </view>
         <text class="c-cat">{{item.categoryName || '—'}}</text>
-        <text wx:if="{{admin}}" class="c-stock {{item.short ? 'st-short' : ''}}">{{item.stockText}}</text>
+        <text wx:if="{{showStock}}" class="c-stock {{item.short ? 'st-short' : ''}}">{{item.stockText}}</text>
         <text class="c-qty">×{{item.quantity}}</text>
         <text class="c-amt">¥{{item.amount}}</text>
       </view>
@@ -95,7 +109,10 @@
     <block wx:else>
       <view wx:for="{{editItems}}" wx:key="productId" class="o-prod o-edit {{item.short ? 'is-short' : ''}}">
         <view class="c-name">
-          <text class="o-pname">{{item.model}}<text wx:if="{{item.unit}}"> · {{item.unit}}</text></text>
+          <view class="o-pname-row">
+            <text class="o-pname">{{item.model}}<text wx:if="{{item.unit}}"> · {{item.unit}}</text></text>
+            <text wx:if="{{item.gift}}" class="o-gift-tag">赠品</text>
+          </view>
           <view class="p-price">
             <text class="p-sym">¥</text>
             <input class="p-input" type="digit" value="{{item.unitPrice}}" data-idx="{{index}}" bindblur="onPriceEdit" bindconfirm="onPriceEdit" />
@@ -103,7 +120,7 @@
           <text wx:if="{{item.priceEdited}}" class="o-edited">权限价 ¥{{item.defaultUnitPrice}}</text>
         </view>
         <text class="c-cat">{{item.categoryName || '—'}}</text>
-        <text wx:if="{{admin}}" class="c-stock {{item.short ? 'st-short' : ''}}">{{item.stockText}}</text>
+        <text wx:if="{{showStock}}" class="c-stock {{item.short ? 'st-short' : ''}}">{{item.stockText}}</text>
         <view class="c-qty">
           <text class="q-btn" data-idx="{{index}}" data-delta="{{-1}}" bindtap="stepQty">−</text>
           <input class="q-num-input" type="number" value="{{item.quantity}}" data-idx="{{index}}" bindblur="onQtyEdit" bindconfirm="onQtyEdit" />
@@ -166,7 +183,7 @@
   <!-- 库存告警区：开单前必须让管理员一眼看到「有没有货」。
      三种状态互斥：查询中 / 查不到 / 确认缺货。查不到时明确说「未取到库存」，
      不能让它看起来像"库存充足" —— 那等于让人在不知情下开出一张发不出的单。 -->
-  <view wx:if="{{admin}}" class="stock card">
+  <view wx:if="{{showStock}}" class="stock card">
     <view class="stock-head">
       <text class="label">库存</text>
       <text class="stock-state">{{stockLoading ? '查询中…' : (stockReady ? '实时' : '未取到')}}</text>
@@ -207,7 +224,7 @@
     <view wx:if="{{!erpSynced && etypeFromCustomer}}" class="etype-fix" bindtap="useCustomerEtype">改错了？点这里恢复客户档案上的经手人</view>
     <view class="acts">
       <button class="btn-primary act-main" disabled="{{pushingErp}}" loading="{{pushingErp}}" bindtap="pushToErp">
-        {{erpSynced ? '已开单 · ' + erpBillNo : (pushingErp ? '开单中…' : '开单到ERP')}}
+        {{erpSynced ? '已开单 · ' + erpBillNo : (pushingErp ? ('开单中 ' + erpPushSec + 's') : '开单到ERP')}}
       </button>
       <button wx:if="{{status === 'pending'}}" class="btn-ghost" bindtap="goShip">去发货</button>
       <block wx:elif="{{status === 'shipped'}}">

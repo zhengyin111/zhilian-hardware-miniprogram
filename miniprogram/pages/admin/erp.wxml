@@ -34,16 +34,19 @@
         <text class="f-k">仓库编号</text>
         <input class="f-v" placeholder="默认 00001" value="{{apiKtypeid}}" bindinput="onApiKtype" />
       </view>
-      <view class="field">
-        <text class="f-k">默认经手人编号</text>
-        <input class="f-v" placeholder="填了则形如 00002" value="{{apiEtypeid}}" bindinput="onApiEtype" />
+      <!-- 默认经手人：只能从管家婆职员表里选（编号是开单报文唯一凭据，手填错=每张单业绩算错人） -->
+      <view class="field field-tap" bindtap="openEtypePicker">
+        <text class="f-k">默认经手人</text>
+        <view class="f-v f-v-tap {{apiEtypeid ? 'f-v-ok' : ''}}">
+          {{apiEtypeid ? (apiEtypeName || apiEtypeid) + '（' + apiEtypeid + '）' : '从管家婆职员表选择（选填）'}}
+        </view>
       </view>
-      <text class="f-hint f-hint-strong">客户档案上的经手人读不到时（目前宽列也读不到），<b>所有单统一用这个编号</b>。填的是<b>职员编号</b>（不是姓名）：管家婆 →「基础资料 → 职员」里那一列编号。</text>
+      <text class="f-hint f-hint-strong">客户档案上的经手人读不到时，<b>所有单统一用这个编号</b>（包括帮同事开的代客单）—— 业绩也会记到这位头上。从职员表选择，编号姓名一起带出，不会配错。别选你自己，除非你接受这一点。</text>
       <text class="f-hint">⚠️ 它会对每一张单生效，<b>包括帮同事开的代客单</b> —— 那些单的业绩也会记到这个编号头上。别填你自己，除非你接受这一点。个别单要指定别人的，在订单详情页单独填，不必动这里。</text>
       <text class="f-hint">留空 = 单据不带经手人，业绩不归属任何人。</text>
-      <view class="field">
+      <view class="field field-tap" bindtap="openEtypePicker">
         <text class="f-k">经手人姓名</text>
-        <input class="f-v" placeholder="选填，只用于对账时看名字" value="{{apiEtypeName}}" bindinput="onApiEtypeName" />
+        <view class="f-v f-v-tap {{apiEtypeid ? 'f-v-ok' : ''}}">{{apiEtypeName || '选人后自动带出（也可点这里重选）'}}</view>
       </view>
       <view class="field">
         <text class="f-k">单号前缀</text>
@@ -83,7 +86,13 @@
     <view class="card">
       <text class="guide-t">同步商品编号</text>
       <text class="guide-l">把产品库里的型号逐个去 ERP 查内部商品 ID（ptypeid）写进映射表，开单会更快，也能提前发现对不上的型号。</text>
-      <button class="btn-ghost sm" loading="{{syncing}}" bindtap="syncGoods">开始同步</button>
+      <button class="btn-ghost sm" loading="{{syncRunning}}" disabled="{{syncRunning}}" bindtap="syncGoods">{{syncRunning ? '正在同步…' : '开始同步'}}</button>
+      <button wx:if="{{syncRunning}}" class="btn-ghost sm sync-stop" bindtap="stopSyncGoods">停止</button>
+      <!-- 进度和结果都留在这里，全程不弹阻塞框：可以离开本页去干别的，回来看结果 -->
+      <view wx:if="{{syncRunning || syncLog}}" class="testlog sync-log">
+        <text wx:if="{{syncRunning && syncCur}}" class="sync-cur">{{syncCur}}</text>
+        <text selectable>{{syncLog}}</text>
+      </view>
     </view>
 
     <view class="card">
@@ -103,4 +112,35 @@
     </view>
     <view class="tail"></view>
   </block>
+
+  <!-- 默认经手人选人弹层（管家婆职员表） -->
+  <view wx:if="{{showEtypePicker}}" class="mask" bindtap="closeEtypePicker">
+    <view class="sheet sheet-tall" catchtap="noop">
+      <view class="sheet-t">选择默认经手人（管家婆在职职员）</view>
+      <view class="etype-bar">
+        <input class="etype-search" value="{{etypeKeyword}}" bindinput="onEtypeKeyword" placeholder="搜姓名或编号" />
+        <button class="s-btn" size="mini" loading="{{etypeLoading}}" bindtap="onEtypeRefresh">刷新</button>
+      </view>
+      <!-- selectable：失败时这里会摊出 ERP 真实列名，用户要能长按复制发回来（不用截图抄） -->
+      <text wx:if="{{etypeErr}}" class="f-hint f-hint-strong" selectable>{{etypeErr}}</text>
+      <!-- 职员表读不到时的来源说明（候选来自客户档案上用过的经手人），必须让用户知道口径 -->
+      <text wx:if="{{etypeNote && !etypeErr}}" class="f-hint" selectable>{{etypeNote}}</text>
+      <scroll-view scroll-y class="etype-list">
+        <view wx:if="{{!etypeOptions.length && !etypeLoading && !etypeErr}}" class="f-hint">没有匹配的职员</view>
+        <view wx:for="{{etypeOptions}}" wx:key="etypeid"
+              class="etype-row {{item.stop ? 'etype-stop' : ''}}"
+              data-id="{{item.etypeid}}" data-name="{{item.etypeName}}" data-stop="{{item.stop}}"
+              bindtap="pickEtype">
+          <text class="etype-name">{{item.etypeName || '（无名）'}}</text>
+          <text class="etype-id">{{item.etypeid}}</text>
+          <text wx:if="{{item.stop}}" class="etype-stoptag">停用</text>
+        </view>
+      </scroll-view>
+      <view class="sheet-btns">
+        <button class="s-btn" bindtap="clearEtypePick">清空（不设默认经手人）</button>
+        <button class="s-btn s-main" bindtap="closeEtypePicker">关闭</button>
+      </view>
+    </view>
+  </view>
+
 </view>

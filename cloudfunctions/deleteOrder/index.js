@@ -84,8 +84,12 @@ exports.main = async (event) => {
   // ⚠️ 改为「不阻塞返回」：不 await，避免 notifyAdmin（含订阅消息一次性额度）慢时拖垮删除接口。
   // notifyAdmin 在自身实例独立跑完；订单已删，快照全部取自删除前的 order 变量。
   try {
+    // 客户名：ERP 客户名优先（需求②——推送统一抓 ERP 客户名，不用微信昵称），
+    // 其次代客快照公司名，最后才回落下单人资料。
     let custName = '未填写';
-    if (order.forCustomer && order.forCustomer.company) {
+    if (order.forCustomer && order.forCustomer.erpName) {
+      custName = order.forCustomer.erpName;
+    } else if (order.forCustomer && order.forCustomer.company) {
       custName = order.forCustomer.company;
     } else if (order._openid) {
       try {

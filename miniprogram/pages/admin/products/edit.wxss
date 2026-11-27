@@ -9,6 +9,9 @@
 .img { width: 150rpx; height: 150rpx; border-radius: 12rpx; overflow: hidden; background: #F3F4F6; position: relative; }
 .img-el { width: 100%; height: 100%; }
 .img-del { position: absolute; top: 4rpx; right: 4rpx; width: 36rpx; height: 36rpx; line-height: 36rpx; text-align: center; background: rgba(0,0,0,0.5); color: #fff; border-radius: 50%; font-size: 22rpx; }
+/* 封面标记 / 设为封面：压在图格底部（150rpx 宽，文字 18rpx 刚好放下） */
+.img-cover { position: absolute; left: 0; bottom: 0; padding: 2rpx 10rpx; background: rgba(37,99,235,0.9); color: #fff; font-size: 18rpx; border-radius: 0 8rpx 0 0; }
+.img-setcover { position: absolute; left: 0; bottom: 0; right: 0; text-align: center; padding: 4rpx 0; background: rgba(0,0,0,0.45); color: #fff; font-size: 18rpx; }
 .img-add { display: flex; flex-direction: column; align-items: center; justify-content: center; border: 1rpx dashed #C7CDD6; background: #FAFBFC; }
 .img-add-ico { font-size: 40rpx; color: #2563EB; line-height: 1; }
 .img-add-t { font-size: 20rpx; color: #6B7280; margin-top: 6rpx; }
@@ -48,6 +51,8 @@
 .erp-yes { background: #DCFCE7; color: #15803D; }
 .erp-no { background: #F3F4F6; color: #9CA3AF; }
 .erp-info { font-size: 22rpx; color: #6B7280; margin-top: 12rpx; }
+/* 容差匹配警示：编号/名称包含命中的映射，保存前需人工核对 */
+.erp-loose { color: #B45309; background: #FEF3C7; border-radius: 8rpx; padding: 12rpx; line-height: 1.5; }
 .erp-save { margin-top: 16rpx; background: #EFF4FF; color: #2563EB; border-radius: 12rpx; text-align: center; padding: 20rpx; font-size: 26rpx; }
 /* 取消映射：次要且不可逆，用弱一档的红色描边，不与主操作「保存映射」抢视觉 */
 .erp-clear { margin-top: 16rpx; background: #FEF2F2; color: #DC2626; border-radius: 12rpx; text-align: center; padding: 20rpx; font-size: 26rpx; }

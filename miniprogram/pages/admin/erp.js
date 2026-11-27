@@ -9,7 +9,8 @@
 const {
   erpOverview,
   erpApiGetConfig, erpApiSaveConfig, erpApiTest, erpApiDiag, erpApiAccounts,
-  erpApiSyncGoods, erpBackfillBindings, driveJob
+  erpApiSyncGoods, erpApiGoodsIndexBuild, erpBackfillBindings, driveJob,
+  erpApiEtypeList, erpApiEtypeRefresh
 } = require('../../services/erp');
 const { isAdmin } = require('../../utils/auth');
 
@@ -27,6 +28,12 @@ function withTimeout(p, ms, msg) {
 }
 
 const { shareCard, timelineCard } = require('../../utils/share');
+
+// 🚨 模块级互斥闸：页面可以被销毁重建，但上一次同步的循环可能还在跑
+//    （它只是不再更新界面）。重建后的新页面必须知道「已经有一个在跑」，
+//    否则会同时开两个 goodsSync 抢同一个 ERP 会话（有 -11003 锁定风险）。
+let goodsSyncBusy = false;
+
 Page({
   onShareAppMessage() {
     return shareCard({ title: '数通&布线订单报价 · 产品', path: '/pages/index/index' });
@@ -49,12 +56,25 @@ Page({
     apiEtypeid: '',
     apiEtypeName: '',
     apiBillPrefix: '',
+
+    // 默认经手人选人弹层（数据源 = 管家婆职员表，杜绝手填错编号）
+    showEtypePicker: false,
+    etypeOptions: [],
+    etypeKeyword: '',
+    etypeLoading: false,
+    etypeErr: '',
+    etypeNote: '',
     autoPush: false,
     apiEnabled: false,
     hasPassword: false,
     testing: false,
     testLog: '',
-    syncing: false,
+    syncing: false,           // 存量补写（backfillBindings）用，别再和商品同步混一个开关
+
+    // 同步商品编号：进度/结果常驻页面，不走任何阻塞弹窗
+    syncRunning: false,
+    syncCur: '',              // 当前这一步在干什么
+    syncLog: '',              // 滚动日志 + 最终结果
 
     // 探测删除接口（只读，不动任何单据）：结果常驻页面，不靠弹窗
     probing: false,
@@ -76,8 +96,22 @@ Page({
   },
 
   onShow() {
+    // 兜底：历史版本可能把 showLoading 漏在原地，那层 mask 盖在最上面，
+    // 整个页面点哪都没反应（用户报的「对话框无法消除」）。每次进本页先收一次。
+    wx.hideLoading();
     this.setData({ isAdmin: isAdmin() });
+    // 上次离开页面时启动的同步可能还在后台跑：如实告诉用户，别让他重复点。
+    if (goodsSyncBusy && !this.data.syncRunning) {
+      this.setData({ syncLog: '后台还有一次同步在跑（上次离开页面时启动的），跑完再点「开始同步」。' });
+    }
     if (isAdmin()) this.loadAll();
+  },
+
+  // 离开页面只让前端别再开新批，云端已启动的那一步会自己跑完：
+  // 任务状态在云端，回来还能接着跑，不会留下半条映射。
+  onUnload() {
+    this._syncAbort = true;
+    this._unloaded = true;
   },
 
   onPullDownRefresh() {
@@ -143,6 +177,92 @@ Page({
   onApiKtype(e) { this.setData({ apiKtypeid: e.detail.value }); },
   onApiEtype(e) { this.setData({ apiEtypeid: e.detail.value }); },
   onApiEtypeName(e) { this.setData({ apiEtypeName: e.detail.value }); },
+
+  // ===== 默认经手人选人（管家婆职员表） =====
+  // 编号是开单报文里对 ERP 职员的唯一凭据，手填错 = 每张单业绩算错人 —— 只能从列表选。
+  async loadEtypes(force) {
+    if (this._etypeAll && this._etypeAll.length && !force) return this._etypeAll;
+    this.setData({ etypeLoading: true, etypeErr: '', etypeNote: '' });
+    try {
+      let res = await erpApiEtypeList();
+      let list = (res && res.list) || [];
+      // 本地兜底（客户档案上用过的经手人）：能用就先给出候选，不再每次都去撞读不到的职员表
+      const noteOf = (r) => {
+        if (!r || !r.erpUnavailable) return '';
+        return String(r.note || '') ||
+          ('管家婆这个账号读不到「职员档案」，已改为列出客户档案上用过的经手人（编号来自 ERP 客户资料）。'
+            + '要选更多职员，请到管家婆「基本信息 → 职员」确认有在职职员，并给该账号开「职员档案」查看权限。');
+      };
+      if (!list.length || (res && res.stale)) {
+        const fresh = await erpApiEtypeRefresh();
+        // 🚨 刷新失败必须把云端那句人话透出来。原来无论失败原因是什么，
+        //    一律抛「职员表拉取为空：请检查 ERP 连接」—— 账号锁定 / 超时 / 没配账号
+        //    全被糊成同一句，等于把唯一的排查线索扔了。
+        if (fresh && fresh.success === false) {
+          throw new Error(String(fresh.errMsg || '同步职员列表失败，请稍后重试'));
+        }
+        list = (fresh && fresh.list) || [];
+        this._etypeRows = Number(fresh && fresh.rows) || 0;
+        this._etypeRawKeys = (fresh && fresh.rawKeys) || [];
+        const note = noteOf(fresh);
+        if (list.length) {
+          if (note) this.setData({ etypeNote: note });
+        } else {
+          // 查到行但认不出编号 → 摊列名（这是唯一能定位的证据）；一行都没有 → 说清查哪儿
+          const n = this._etypeRows;
+          const keys = (this._etypeRawKeys || []).join('、');
+          throw new Error(n
+            ? ('管家婆职员表查到 ' + n + ' 行，但认不出「职员编号」那一列。ERP 返回的列名：' + (keys || '（空）') + '。请把这行文字发给开发，按真实列名补上即可。')
+            : '管家婆职员表一行都没查到，客户档案上也没有经手人可参考。请确认：①「基本信息 → 职员」里已有在职职员；② 这个 ERP 账号有「职员档案」查看权限。');
+        }
+      } else {
+        this._etypeRows = Number(res && res.rows) || 0;
+        this._etypeRawKeys = (res && res.rawKeys) || [];
+        const note = noteOf(res);
+        if (note) this.setData({ etypeNote: note });
+      }
+      this._etypeAll = list;
+      return list;
+    } catch (err) {
+      this.setData({ etypeErr: String((err && err.message) || err) });
+      return [];
+    } finally { this.setData({ etypeLoading: false }); }
+  },
+  filterEtypeOptions() {
+    const kw = String(this.data.etypeKeyword || '').trim().toLowerCase();
+    const hit = (this._etypeAll || []).filter(function (x) {
+      if (!kw) return true;
+      return String(x.etypeName || '').toLowerCase().indexOf(kw) >= 0
+        || String(x.etypeid || '').toLowerCase().indexOf(kw) >= 0;
+    });
+    hit.sort(function (a, b) { return (a.stop || 0) - (b.stop || 0); });
+    this.setData({ etypeOptions: hit.slice(0, 100) });
+  },
+  async openEtypePicker() {
+    this.setData({ showEtypePicker: true, etypeKeyword: '', etypeOptions: [] });
+    const list = await this.loadEtypes(false);
+    if (list.length) this.filterEtypeOptions();
+  },
+  closeEtypePicker() { this.setData({ showEtypePicker: false, etypeKeyword: '', etypeOptions: [] }); },
+  noop() {},
+  onEtypeKeyword(e) { this.setData({ etypeKeyword: e.detail.value }); this.filterEtypeOptions(); },
+  async onEtypeRefresh() {
+    const list = await this.loadEtypes(true);
+    if (list.length) this.filterEtypeOptions();
+    else wx.showToast({ title: this.data.etypeErr || '刷新失败', icon: 'none' });
+  },
+  pickEtype(e) {
+    const { id, name, stop } = e.currentTarget.dataset;
+    // 没有编号的行绝不能选：存下去 = 开单报文里 etypeid 空/错，业绩算错人
+    if (!id) { wx.showToast({ title: '这一行没有职员编号，不能选', icon: 'none' }); return; }
+    if (stop) { wx.showToast({ title: '该职员已停用，请选在职职员', icon: 'none' }); return; }
+    this.setData({ apiEtypeid: String(id), apiEtypeName: name || String(id) });
+    this.closeEtypePicker();
+  },
+  clearEtypePick() {
+    this.setData({ apiEtypeid: '', apiEtypeName: '' });
+    this.closeEtypePicker();
+  },
   onApiPrefix(e) { this.setData({ apiBillPrefix: e.detail.value }); },
   onAutoPush(e) { this.setData({ autoPush: e.detail.value }); },
   onApiEnabled(e) { this.setData({ apiEnabled: e.detail.value }); },
@@ -319,33 +439,163 @@ Page({
     }
   },
 
-  // 一键把产品库型号换成 ERP 的真实 ptypeid
+  // 一键把产品库型号换成 ERP 的真实 ptypeid（商品编号）。
+  // 🚨 现在的做法（2026-10-19 起）：**先把 ERP 商品档案整份拉成索引，再本地比对**。
+  //    旧做法是「每个型号去 ERP 搜一次」：胜为清单 2615 个型号 = 2615 次出网，
+  //    接力任务一步只处理 1 个，跑一个多小时也跑不完 —— 用户看到的「一直有未映射」
+  //    本质是根本没跑完，而不是匹配规则不对。
+  //    改成索引后：拉档案 5 次出网，匹配零出网，每步能处理 25 个型号。
+  //
+  // 🚨🚨 这个流程**全程不弹任何阻塞框**（不用 showLoading + mask，也不弹结果窗）：
+  //    ① 同步是长任务，mask 会把整个小程序锁死，用户连返回都点不了；
+  //    ② 旧代码结尾调了本页根本不存在的 this.loadGoods() → 抛 TypeError →
+  //       被 catch 成「同步失败」又弹第二个 showModal，两个模态叠在一起，
+  //       前一个的回调被顶掉 → 界面上就卡着一个点不掉的框（用户报「对话框无法消除」）。
+  //    现在进度/结果都常驻在页面上，随时可以离开；任务状态在云端，回来还能接着跑。
   async syncGoods() {
-    const ok = await new Promise((resolve) => {
-      wx.showModal({
-        title: '同步商品编号',
-        content: '会逐个型号去 ERP 查询并写入内部商品 ID（ptypeid）。型号多时耗时较长（每次最多 60 个）。开始同步？',
-        success: (r) => resolve(!!r.confirm),
-        fail: () => resolve(false)
-      });
-    });
-    if (!ok) return;
-    this.setData({ syncing: true });
-    wx.showLoading({ title: '同步中…', mask: true });
-    try {
-      const res = await withTimeout(erpApiSyncGoods(60), 55000, '同步超时（55 秒）。请再点一次，会继续同步剩下的型号。');
-      wx.hideLoading();
-      if (!res || res.success === false) throw new Error((res && res.errMsg) || '同步失败');
-      const text = '成功 ' + (res.done || 0) + ' 个，失败 ' + (res.failed || 0) + ' 个'
-        + (res.fails && res.fails.length ? '\nERP 查不到：' + res.fails.join('、') : '');
-      wx.showModal({ title: '同步完成', content: text, showCancel: false });
-      this.loadGoods();
-    } catch (e) {
-      wx.hideLoading();
-      wx.showModal({ title: '同步失败', content: failMsg(e, '未知错误'), showCancel: false });
-    } finally {
-      this.setData({ syncing: false });
+    if (this.data.syncRunning) return;
+    if (goodsSyncBusy) {
+      wx.showToast({ title: '上一次同步还在跑，等它结束', icon: 'none' });
+      return;
     }
+    // 第二道闸：还有没清掉的 loading（历史遗留 / 别的流程漏 hide）先收掉，
+    // 否则它盖在最上层，什么按钮都点不动。
+    wx.hideLoading();
+    goodsSyncBusy = true;
+
+    const MAX_ROUNDS = 20;      // 安全阀：每轮 300 个，20 轮够 6000 个型号
+    const ROUND_LIMIT = 300;
+    const PER_STEP = 25;        // 与云端 jobStepGoodsSync 的 BATCH 一致
+    const stamp = () => {
+      const d = new Date();
+      const p2 = (n) => (n < 10 ? '0' + n : '' + n);
+      return p2(d.getHours()) + ':' + p2(d.getMinutes()) + ':' + p2(d.getSeconds());
+    };
+    let rounds = 0;
+    let accDone = 0, accFailed = 0, accExact = 0, accLoose = 0, accMissed = 0, accTodo = 0;
+    let idxTotal = 0;
+    let stopped = false;
+    const accLooseList = [];
+    const accMissList = [];
+
+    // 状态行只保留最近 8 条，避免 setData 越滚越大。
+    // 页面可能已被销毁（用户返回上一页）：此时不再 setData，否则控制台一片警告。
+    const setSafe = (o) => { if (!this._unloaded) this.setData(o); };
+    const put = (line) => {
+      const arr = (this._syncLog || []).concat([stamp() + '  ' + line]);
+      this._syncLog = arr.slice(-8);
+      setSafe({ syncLog: this._syncLog.join('\n') });
+    };
+
+    this._syncAbort = false;
+    this._syncLog = [];
+    setSafe({ syncRunning: true, syncLog: '', syncCur: '准备中…' });
+    put('开始同步（可离开本页，后台会继续）');
+
+    try {
+      // ① 拉档案索引（每片 400 条，正常 5 片）
+      let chunk = 0;
+      let done = false;
+      let got = 0;
+      for (let i = 0; i < 30 && !done; i++) {
+        if (this._syncAbort) { stopped = true; break; }
+        setSafe({ syncCur: '正在拉取 ERP 商品档案…' });
+        const r = await erpApiGoodsIndexBuild(chunk);
+        if (!r || r.success === false) throw new Error((r && r.errMsg) || '拉取 ERP 商品档案失败');
+        if (r.total) idxTotal = r.total;
+        if (r.rows) got += r.rows;
+        put('已拉取 ERP 商品档案 ' + (idxTotal || got) + ' 条');
+        done = !!r.done;
+        if (!done) chunk = r.next;
+      }
+      if (stopped) { put('已停止（索引没拉完，下次会重新拉）'); return; }
+      if (!done) throw new Error('ERP 商品档案条数异常，索引没拉完，请稍后重试');
+
+      // ② 跑映射
+      while (rounds < MAX_ROUNDS && !this._syncAbort) {
+        rounds += 1;
+        const round = rounds;
+        const out = await driveJob({
+          type: 'goodsSync',
+          payload: { limit: ROUND_LIMIT },
+          maxSteps: Math.ceil(ROUND_LIMIT / PER_STEP) + 10,
+          stepDelay: 60,
+          budgetMs: 240000,
+          onProgress: (p) => {
+            if (this._syncAbort) return;
+            const base = String((p && p.progress) || '比对中');
+            setSafe({ syncCur: (round > 1 ? ('第' + round + '批 · ') : '') + base });
+          }
+        });
+        if (this._syncAbort) { stopped = true; break; }
+        if (!out || !out.ok) {
+          if (out && out.soft) {
+            // 到时长上限：云端那一步还会自己跑完，这里不停下来也不要再开新批
+            put('本批较慢，云端仍在继续（已映射 ' + accDone + ' 个）');
+            break;
+          }
+          throw new Error((out && out.errMsg) || (((out && out.log) || []).join('\n')) || '同步失败');
+        }
+        const res = out.result || {};
+        accDone += res.done || 0;
+        accFailed += res.failed || 0;
+        accExact += res.doneExact || 0;
+        accLoose += res.doneLoose || 0;
+        accMissed += res.missed || 0;
+        (res.looseModels || []).forEach((m) => { if (accLooseList.indexOf(m) < 0) accLooseList.push(m); });
+        (res.missSamples || []).forEach((m) => { if (accMissList.indexOf(m) < 0) accMissList.push(m); });
+        if (!accTodo && (res.todo || res.unmapped)) accTodo = res.todo || res.unmapped;
+        put('第 ' + round + ' 批完成：映射 ' + accDone + '（一致 ' + accExact + ' / 容差 ' + accLoose + '）· ERP 无此商品 ' + accMissed);
+        if (!res.batch) break;                                  // 没有待映射的型号 → 跑完了
+        if (!res.done && !res.missed && !res.failed) break;      // 一整批都没进展 → 别死循环
+        await new Promise((r) => setTimeout(r, 300));            // 批间小间隔
+      }
+
+      // ③ 结果写进页面（不弹窗）
+      put('———— 结果 ————');
+      put('ERP 商品档案 ' + (idxTotal || '?') + ' 条');
+      put('映射成功 ' + accDone + ' 个（完全一致 ' + accExact + ' / 容差 ' + accLoose + '）');
+      if (accMissed) {
+        put('ERP 里没有 ' + accMissed + ' 个（管家婆档案查不到，不是匹配没对上）');
+        if (accMissList.length) put('例：' + accMissList.slice(0, 6).join('、'));
+      }
+      if (accLooseList.length) put('容差命中，建议抽查：' + accLooseList.slice(0, 6).join('、'));
+      if (stopped) {
+        put('已停止。再点「开始同步」会从剩下的型号继续。');
+      } else if (accTodo && (accDone + accMissed) < accTodo) {
+        put('还有 ' + (accTodo - accDone - accMissed) + ' 个没跑完，再点一次「开始同步」继续。');
+      } else {
+        put('全部跑完。');
+      }
+      this.refreshStats();
+    } catch (e) {
+      put('同步失败：' + failMsg(e, '未知错误'));
+    } finally {
+      goodsSyncBusy = false;
+      setSafe({ syncRunning: false, syncCur: '' });
+    }
+  },
+
+  // 用户主动停止：只让前端别再开新批，云端已启动的那一步会自己跑完（不会留下半条映射）。
+  stopSyncGoods() {
+    if (!this.data.syncRunning) return;
+    this._syncAbort = true;
+    this.setData({ syncCur: '正在停止（当前这批跑完就停）…' });
+  },
+
+  // 同步完只刷「映射条数」这一个数字。⚠️ 必须用真实存在的方法：
+  // 旧代码这里写的是 this.loadGoods()（本页没有这个方法）→ TypeError → 界面叠出第二个弹窗。
+  async refreshStats() {
+    try {
+      const ov = await erpOverview();
+      if (!ov || ov.success === false) return;
+      this.setData({
+        stats: {
+          custCount: ov.custCount != null ? ov.custCount : this.data.stats.custCount,
+          goodsCount: ov.goodsCount != null ? ov.goodsCount : this.data.stats.goodsCount
+        }
+      });
+    } catch (e) { /* 只是刷新数字，失败不打扰用户 */ }
   },
 
   // 存量补写：把「客户档案 ERP 绑定」与「erpCustomers 映射」两张表对齐。

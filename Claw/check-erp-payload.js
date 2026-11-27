@@ -101,8 +101,9 @@ ok(CLEAN.indexOf('🚨') < 0,
 const fnDefCount = function (s) { return (s.match(/(?:async\s+)?function\s+[A-Za-z_$][\w$]*\s*\(/g) || []).length; };
 const nSrcFn = fnDefCount(SRC);
 const nCleanFn = fnDefCount(CLEAN);
-const missingNamed = ['async function ensureSession(', 'function request(', 'function matchBillRow(',
-  'async function queryVchcodeByBillNo(', 'function extractIdentifiers(']
+const missingNamed = ['async function ensureSession(', 'function request(',
+  'async function queryVchcodeByBillNo(', 'async function deleteErpOrderForm(',
+  'async function erpCancelGate(', 'function extractIdentifiers(']
   .filter(function (k) { return CLEAN.indexOf(k) < 0; });
 ok(nSrcFn === nCleanFn && nSrcFn > 50 && !missingNamed.length,
   'X0b 剥注释没吃掉任何函数定义（SRC ' + nSrcFn + ' / CLEAN ' + nCleanFn + ' 个'
@@ -295,6 +296,15 @@ ok(/const HANDLER_ID_KEYS\s*=\s*\[/.test(CLEAN) && /const HANDLER_NAME_KEYS\s*=\
   && pickSrc.indexOf('.trim()') >= 0,
   'G1 pickHandler 按候选列名顺序取第一个非空的经手人，并 trim（列名不写死）');
 
+// G1z 🚨 ERP 的「没设经手人」返回 '0'（字符串）不是空串 —— 只判非空会把 '0' 当有效编号
+//    记下来：卡片显示「经手人 0」、编辑表单里姓名为空（2026-10-14 用户实测踩到）。
+//    pickHandler 源头必须把 '0' 视为「没读到」；resolveCustomerEtypeid 读侧同样要挡
+//    （存量脏 '0' 在重跑同步清掉之前，绝不能带进开单报文）。
+ok(/v\s*!==\s*''\s*&&\s*v\s*!==\s*'0'/.test(pickSrc),
+  'G1z pickHandler 把 \'0\'（ERP 没设）视为「没读到」，绝不落库成假经手人');
+ok(/realEtype/.test(CLEAN) && /s\s*!==\s*'0'/.test(sliceFn('resolveCustomerEtypeid')),
+  'G1z2 resolveCustomerEtypeid 读侧挡 \'0\'：存量脏值在重跑同步前也不得进开单报文');
+
 // G1b 候选名全落空时还要有一层「按命名习惯扫 *etype*id」的兜底 ——
 // 我们拿不到这份档案的真实返回，只靠一张候选表赌不中就会整条链路静默失效。
 ok(/if\s*\(\s*!id\s*\)\s*\{/.test(pickSrc) && /\/etype\/i\.test\(key\)/.test(pickSrc) && /\/id\$\/i\.test\(key\)/.test(pickSrc),
@@ -335,8 +345,8 @@ ok(/erpEtypeid:\s*''/.test(spfSrc) && /erpEtypeName:\s*''/.test(spfSrc),
 // G8 存量客户：本次改动之前绑好的客户库里只有 btypeid、没有经手人 → 必须有回填
 ok(/function handlerSyncTargets\(/.test(CLEAN) && /function jobStepHandlerSync\(/.test(CLEAN),
   'G8 存在 handlerSync 回填作业（给本次改动之前就绑好的客户补读经手人）');
-ok(/c\.erpEtypeid\)\s*return/.test(hsTargetsSrc) || /if\s*\(c\.erpEtypeid\)\s*return/.test(hsTargetsSrc),
-  'G8b 回填只处理「已绑 ERP 但还没记经手人」的客户，已有值的不覆盖');
+ok(/if\s*\(\s*c\.erpEtypeid\s*&&\s*String\(c\.erpEtypeid\)\.trim\(\)\s*!==\s*'0'\s*\)\s*return/.test(hsTargetsSrc),
+  'G8b 回填只处理「已绑 ERP 但还没记经手人」的客户，已有值的不覆盖；🚨 \'0\'（ERP 没设被旧版误记）视为未记、允许重读自愈');
 ok(/String\(h\.btypeid\s*\|\|\s*''\)\.trim\(\)\s*===\s*bt/.test(hsStepSrc),
   'G8c 回填只认 btypeid 完全一致的命中行（绝不按名字近似改映射，防把业绩写到别家）');
 ok(/acc\.noHandler\+\+/.test(hsStepSrc) && /没读到经手人/.test(hsStepSrc),
@@ -379,6 +389,109 @@ const nameKeysSrc = (CLEAN.match(/const HANDLER_NAME_KEYS\s*=\s*\[[\s\S]*?\];/) 
 ok(!!idKeysSrc && idKeysSrc.indexOf('btypeholder') < 0
   && !!nameKeysSrc && nameKeysSrc.indexOf('btypeholder') < 0,
   'G15d 经手人候选表（ID/NAME）里不得含 btypeholder（客户联系人 ≠ 经手人）');
+/* ---- G15e 🚨 实证列名必须在候选表里（2026-10-14 probeCust 日志坐实） ----
+ * 日志证据链：客户郑小印（ERP 编号 0000300288）档案 38 列中
+ *   btypeid_definput=00002（经手人编号） + btypeid_definputname=郑印（姓名）；
+ *   ERP 前端页面配置 "dataField":"btypeid_definputname","caption":"默认经手人" 佐证；
+ *   职员表 02=郑印，编号/姓名自洽。此前候选表没有这两列 → pickHandler 恒读到空
+ *   → 「同步经手人」永远同步不到（用户已在 ERP「基本信息→单位信息」亲眼看到默认经手人）。
+ * 顺序即优先级：实证列名必须排在猜测列（etypeid 等）之前。 */
+ok(!!idKeysSrc && idKeysSrc.indexOf("'btypeid_definput'") >= 0
+  && idKeysSrc.indexOf("'btypeid_definput'") < idKeysSrc.indexOf("'etypeid'"),
+  'G15e 候选表 ID 含实证列 btypeid_definput 且排在猜测列之前');
+ok(!!nameKeysSrc && nameKeysSrc.indexOf("'btypeid_definputname'") >= 0
+  && nameKeysSrc.indexOf("'btypeid_definputname'") < nameKeysSrc.indexOf("'efullname'"),
+  'G15e2 候选表 NAME 含实证列 btypeid_definputname 且排在猜测列之前');
+// 顶层 definput 与 btypeid_definput 同值但语义是「默认录入（人）」，不许当经手人加进来
+ok(!!idKeysSrc && idKeysSrc.indexOf("'definput'") < 0,
+  'G15e3 不得把裸列名 definput 加进候选表（默认录入人 ≠ 经手人，页面 dataField 不带此前缀）');
+// G15e4（2026-10-19 实测补）：本账套客户档案只回裸 definput（btypeid_definput 压根不返回），
+// 「看起来它就是了」——但该列语义是「默认录入（人）」，录单员未必是业绩归属人。
+// 业绩算错人是本项目最不可接受的错误，所以这里把边界钉死：**连运行时兜底都不许读它**。
+// 客户档案读不到经手人时的正确出口 = ERP 对接页的「默认经手人」（对每张单生效）。
+const pickHandlerSrc = (CLEAN.match(/function pickHandler\s*\(row\)\s*\{[\s\S]*?\n\}/) || [''])[0];
+ok(!!pickHandlerSrc && pickHandlerSrc.length > 200
+  && pickHandlerSrc.indexOf('row.definput') < 0
+  && pickHandlerSrc.indexOf("valid('definput')") < 0,
+  'G15e4 pickHandler 绝不读裸 definput（默认录入人 ≠ 经手人，运行时兜底也不许）');
+
+/* ---- G22 🚨 诊断「疑似经手人列」不许把客户自己的身份列报出来（2026-10-14 第二份日志） ----
+ * 第二份 probeCust 日志（客户长沙引航，ERP 编号 0000300029）里抓到一行噪音：
+ *   `疑似经手人列：btypeid=0000300029（长沙引航）`
+ * —— btypeid 是**客户自己的编号**、bfullname 是**客户自己的名称**，同根配对把它们凑成
+ * 「编号 + 人名」于是被误报成疑似经手人。日志指错方向，下一轮就会照着错方向改代码，
+ * 所以**诊断噪音也是 bug**，必须有防回归断言。
+ * 正解：guessHandlerColumns 扫 idLike 之前先按 ARCHIVE_IDENTITY_KEYS 排除客户身份/联系方式列
+ * + 0/1 标志位（bstatus），只保留真正可能是「业绩归属人」的列。 */
+const denySrc = (CLEAN.match(/const ARCHIVE_IDENTITY_KEYS\s*=\s*\[[\s\S]*?\];/) || [''])[0];
+ok(!!denySrc && denySrc.length > 100,
+  'G22a ARCHIVE_IDENTITY_KEYS 排除表存在（诊断不许把客户身份列当疑似经手人）');
+['btypeid', 'bfullname', 'btypeid_bfullname', 'btypeid_bname', 'btypeid_busercode',
+  'busercode', 'parid', 'btypeid_person', 'btypeid_personcode', 'definput', 'bstatus'].forEach(function (k, i) {
+  ok(!!denySrc && denySrc.indexOf("'" + k + "'") >= 0,
+    'G22a' + (i + 1) + ' 排除表含 ' + k + '（客户身份/联系人/标志位，绝非经手人）');
+});
+const guessSrc = (CLEAN.match(/function guessHandlerColumns\([\s\S]*?function archiveDumpLines\(/) || [''])[0];
+ok(!!guessSrc && guessSrc.indexOf('ARCHIVE_IDENTITY_KEYS.indexOf(k) >= 0') >= 0,
+  'G22b guessHandlerColumns 扫 idLike 之前真的做了排除（不然排除表是摆设）');
+ok(!!guessSrc && guessSrc.indexOf("return;") >= 0,
+  'G22b 排除命中后直接 return，不把这个键推进 idLike');
+ok(!!guessSrc && guessSrc.indexOf("'etypeid'") < 0 && guessSrc.indexOf('HANDLER_ID_KEYS') < 0,
+  'G22c guessHandlerColumns 仍纯启发式，不内联认证列（认证归pickHandler，职责不混）');
+
+/* ---- G23 🚨 诊断版本标记必须随 erpApi 代码一起升版（2026-10-14 踩到的假绿） ----
+ * 用户在 12:00 上传的 v1.3.21 前端跑出来的日志，首行写着【诊断版本 v1.3.21】，
+ * 但 erpApi 里认证列早就补进了 v1.3.23 —— 于是日志里「pickHandler 读到空」看着像
+ * 「ERP 真没设」，实际是**云函数版本不对**。版本标记只跟前端走、跟云函数脱节，
+ * 就会持续误导排查方向。DIAG_BUILD 必须在每次动经手人链路时同步升。
+ * ⚠️ 这里比**精确值**而不是 `v1.3.2\d` 通配 —— 通配会把打回 v1.3.21 这种「明显落后」
+ * 也放过，等于没守（第一版守门就是这么写的，反向注入 R5 没变红才发现）。 */
+const diagVer = (SRC.match(/const DIAG_BUILD\s*=\s*'([^']+)'/) || [])[1] || '';
+ok(diagVer === 'v1.3.49',
+  'G23 DIAG_BUILD 与当前迭代同步（诊断日志能自证云函数版本，不被前端版本冒充）；当前 ' + diagVer);
+ok(SRC.indexOf("DIAG_MARK('客户档案列名诊断") >= 0
+  && SRC.indexOf("DIAG_MARK('单据反查诊断") >= 0,
+  'G23 两个诊断各自带版本标记首行');
+/* 首行 + 末行**各一处**，缺一不可：
+ * 只查「有没有 DIAG_MARK 调用」是假的 —— 反向注入 R6 拆掉 probeCust 首行后，
+ * 末行标记还在，harness 那条 `/【诊断版本 v1\.3\.2\d】/` 照样匹配末行通过 ⇒ 掩盖了退化。
+ * 用户可能只截日志中间段（首行被裁），也可能只截到开头（末行被裁），两头都得认得出。 */
+ok(SRC.indexOf("DIAG_MARK(v.verdict === 'empty'") >= 0
+  && SRC.indexOf("DIAG_MARK(reverseHit") >= 0
+  && SRC.indexOf('把上面完整日志发给开发：反查验证未命中') >= 0,
+  'G23 两个诊断末行也各带一处版本标记（用户裁掉开头仍认得出版本）');
+// 首行标记必须出现在末行标记**之前**（诊断日志是顺序追加的，首行在前）。
+// 不用带跨度的正则：首末行在文件里能隔一千多行，`[\s\S]{0,400}` 量不到（踩过一次）。
+const custFirst = SRC.indexOf("DIAG_MARK('客户档案列名诊断");
+const custLast = SRC.indexOf("DIAG_MARK(v.verdict === 'empty'");
+const billFirst = SRC.indexOf("DIAG_MARK('单据反查诊断");
+const billLast = SRC.indexOf("DIAG_MARK(reverseHit");
+ok(custFirst > 0 && custLast > 0 && custFirst < custLast
+  && billFirst > 0 && billLast > 0 && billFirst < billLast,
+  'G23 首行与末行成对存在且顺序正确（只留一头 = 半套版本标记，等于没标）');
+
+/* ---- G24 🚨 harness 的版本断言不许硬编码版本号（2026-10-14 假红根因） ----
+ * 两个 harness 曾把 `【诊断版本 v1.3.21】` 写死在断言里，而云函数已升到 v1.3.24 ⇒
+ * 每次升版都得改 harness，漏改就**假红**。假红比假绿更坑：人会以为代码坏了去乱改。
+ * 正解：断言只验形态（v1.3.2x）+ 从源码动态读 DIAG_BUILD 校验一致性，永不失配。 */
+const hcSrc = fs.readFileSync('Claw/probe_cust_harness.js', 'utf8');
+const hbSrc = fs.readFileSync('Claw/probe_bill_harness.js', 'utf8');
+// 只抓**裸**版本号（正则里没反斜杠转义的那种），例如 `【诊断版本 v1.3.21】`。
+// ⚠️ 不能写 `/【诊断版本 v1\.3\.\d+】/` —— 它连合规的 `v1\.3\.2\d` 形态断言也一起命中，
+//    而那正是我们要允许的写法（只验形态不写死版本）。反向注入就是这么发现的。
+const HARDCODED_VER = /【诊断版本\s*v1\.3\.[0-9]{2}】/;
+ok(!HARDCODED_VER.test(hcSrc) && !HARDCODED_VER.test(hbSrc),
+  'G24 两个 harness 都不硬编码具体版本号（升版不会假红）');
+// 动态读取的标志：源码里有 `match(/const DIAG_BUILD` 这样一段「从 erpApi 源码里抠版本号」的代码。
+// 用纯文本包含判断（写多层转义正则只会自己坑自己，见 2026-10-14 两次返工）。
+const DYNAMIC_READ = [
+  "match(/const DIAG_BUILD",
+  "indexOf('【诊断版本 ' + DIAG_V + '】')",
+  "ck(DIAG_V >= 'v1.3.26',"     // 下限断言：源码+日志一起停旧版时，只有这条能拦住（v1.3.25 = 反查接实证方法名 + reverse 自证）
+];
+ok(DYNAMIC_READ.every(function (frag) { return hcSrc.indexOf(frag) >= 0; })
+  && DYNAMIC_READ.every(function (frag) { return hbSrc.indexOf(frag) >= 0; }),
+  'G24 两个 harness 都从源码动态读 DIAG_BUILD 并校验日志版本一致（升版永不失配）');
 
 /* ---- G16 🚨 ERP 单号必须恒等于小程序订单号（2026-10-13 线上事故的根因） ----
  * 事故还原：订单已开单 → 管理员误点「仅清理标记」→ ERP 里的单还在 → 再点开单
@@ -487,12 +600,18 @@ ok(/fetchServiceMethods/.test(probeBillSrc) && /GetPagerData/.test(probeBillSrc)
   'G18d 诊断确实去要方法清单并原样查询单据网格（否则诊断不出东西）');
 ok(/DEL_WORD\.test\(n\)/.test(probeBillSrc),
   'G18e 诊断汇总的「疑似方法」过滤掉删除语义（把删除方法列给人看会诱导误点，危险）');
-ok(/billGridBody/.test(CLEAN) && (CLEAN.match(/billGridBody\(/g) || []).length >= 3,
-  'G18f 反查与诊断共用同一个请求体构造（诊断必须复现反查真实发出的请求，否则诊断了个假请求）');
-ok(/function matchBillRow/.test(CLEAN) && /rowNo !== num/.test(CLEAN) && CLEAN.indexOf('/^\\d+$/') >= 0,
-  'G18g 命中判定仍是「行内单号全等 + vchcode 纯数字」双重校验（多认字段名不降低安全）');
-ok(/BILL_GRID_MODES/.test(CLEAN) && /si === 0 \? ''/.test(CLEAN),
-  'G18h 反查尝试多种 selectormode 形态（单一形态对一个确实存在的单号返回空 —— 2026-10-14 实测）');
+/* G18f/G18h 已随 2026-10-14 反查实证化重写：
+ * 旧形态（网格猜 modeName）对确实存在的单返回 0 行，已从反查主链路移除（诊断里保留作对照）。
+ * 新形态 = GetNextOrLastVchCode（调出指定单据）→ LoadBill 单号全等核对，
+ * 且诊断 reverse 阶段必须跑**同一个封装函数** queryVchcodeByBillNo（诊断自证，不复述）。 */
+ok((CLEAN.match(/queryVchcodeByBillNo\(/g) || []).length >= 2
+  && /queryVchcodeByBillNo\(/.test(probeBillSrc),
+  'G18f 反查与诊断共用同一个封装函数 queryVchcodeByBillNo（诊断必须复现撤销真实发出的调用）');
+ok(/lastornext:\s*2/.test(CLEAN) && /vchcode:\s*99999999/.test(CLEAN)
+  && /hHGrasp\/areas\/scheme\/bill\/billWeb\/GetNextOrLastVchCode/.test(CLEAN),
+  'G18f 反查主形态 = GetNextOrLastVchCode（vchcode:99999999 + lastornext:2 实证报文）');
+ok(/backNo === num/.test(CLEAN) && /hHGrasp\/areas\/scheme\/bill\/billWeb\/LoadBill/.test(CLEAN),
+  'G18h 反查命中必须过 LoadBill 单号全等核对（backNo === num，核对不过绝不返回 vchcode）');
 ok(/BILL_DIAG_SERVICES/.test(CLEAN) && /billWeb/.test(CLEAN) && /passVchBill/.test(CLEAN),
   'G18i 诊断只查确认存在的服务（billWeb / passVchBill），不碰猜名字的服务');
 ok(/async probeBillQuery\(\)/.test(pageDetailJs) && /bindtap="probeBillQuery"/.test(pageDetailWxml)
@@ -527,7 +646,8 @@ ok(/contentType/.test(probeBillSrc) && /字节/.test(probeBillSrc) && /snip\(r\.
 ok(/IsExistVchNumber/.test(probeBillSrc) && /findVchcodeFields\(/.test(probeBillSrc),
   'G19d 诊断原样摊开 IsExistVchNumber 响应并扫 vch 字段（已证实可通的按单号查询，响应可能直接带内部单据ID）');
 const bgStart = CLEAN.indexOf('function billGridBody(');
-const bgEnd = CLEAN.indexOf('function matchBillRow(');
+// 旧终点 matchBillRow 已删（网格行匹配随旧反查路线退役），改切到 pickVchcodeFromExist
+const bgEnd = CLEAN.indexOf('function pickVchcodeFromExist(');
 const bgSrc = (bgStart >= 0 && bgEnd > bgStart) ? CLEAN.slice(bgStart, bgEnd) : '';
 ok(/noFilter/.test(probeBillSrc) && /noFilter/.test(bgSrc) && /QueryNone/.test(bgSrc),
   'G19e 诊断不带过滤列一次网格（billGridBody 真有 QueryNone 分支 —— 第一版只试了带过滤那一种，0 行时分不清是 modeName 错还是过滤姿势错）');
@@ -607,11 +727,71 @@ ok(!!billOnlySrc, 'G21a0 billOnlySrc 切片成功（切空 = 后面所有 probeB
 ok(/const DIAG_BUILD = '/.test(CLEAN) && /DIAG_MARK\(/.test(CLEAN),
   'G21a 诊断带版本标记常量（DIAG_BUILD + DIAG_MARK；用户回传日志一眼可证跑的是哪版云函数）');
 ok(/DIAG_MARK\('单据反查诊断/.test(billOnlySrc)
-  && /DIAG_MARK\('把上面完整日志发给开发：按真实方法名接上反查后/.test(billOnlySrc),
-  'G21b probeBill 日志首行与末行都带版本标记（只带一头，用户裁掉开头就认不出了；文本精确到「按真实方法名接上反查后」，不吃 probeCust 的掩护）');
+  && /DIAG_MARK\(reverseHit/.test(billOnlySrc)
+  && /反查验证未命中/.test(billOnlySrc),
+  'G21b probeBill 日志首行与末行都带版本标记（只带一头，用户裁掉开头就认不出了；末行按反查是否命中分支，不吃 probeCust 的掩护）');
 ok(/DIAG_MARK\('客户档案列名诊断/.test(probeCustSrc)
-  && /DIAG_MARK\('把上面完整日志发给开发：按真实列名补进/.test(probeCustSrc),
-  'G21c probeCust 日志首行与末行都带版本标记（两个诊断同一套识别方式）');
+  && /DIAG_MARK\(v\.verdict === 'empty'/.test(probeCustSrc)
+  && /诊断结束：ERP 里这家没设默认经手人/.test(probeCustSrc),
+  'G21c probeCust 日志首行与末行都带版本标记，且末行按诊断结论分支（不再是一句固定的「把列名发给开发」）');
+/* ---- G25 🚨 诊断必须给「结论 + 下一步」，不能永远让人把日志发回来（2026-10-14 长沙引航日志）----
+ * 认证列已被两份独立日志坐实，可末行还写着「找到后把列名=值发给开发，补进候选表」——
+ * 用户白转一圈，第三次回传的还是同样的话。诊断的价值在于**回答问题**，不是复述问题。 */
+ok(/function handlerVerdictFromRow\(/.test(CLEAN) && /HANDLER_VERDICT_ADVICE/.test(CLEAN),
+  'G25a 诊断有结论判定助手（从原始行对象反查认证列，三档 has/empty/nocoll）');
+/* 🚨 判定必须发生在「还拿得到行对象」的地方，不能挪到 summary 回头解析日志文本。
+ * 日志每步只保留最后 30 行，等 summary 时「整行值」早被裁掉 ⇒ 长沙引航这种
+ * 「认证列在但值空」会被一律误判成 nocoll，让用户以为程序坏了。这坑踩过一次。
+ * ⚠️ 切片终点别用 'return await fail(' —— 那个串在文件更早处就有（别的函数里），
+ *    会把 summary 切成负区间。终点一律用紧邻的下一个阶段标记或函数名。 */
+const unitsASrc = (function () {
+  const a = CLEAN.indexOf("if (phase === 'unitsA')");
+  const b = CLEAN.indexOf("if (phase === 'unitsB')", a);
+  return (a > 0 && b > a) ? CLEAN.slice(a, b) : '';
+})();
+const unitsBSrc = (function () {
+  const a = CLEAN.indexOf("if (phase === 'unitsB')");
+  const b = CLEAN.indexOf("if (phase === 'pages')", a);
+  return (a > 0 && b > a) ? CLEAN.slice(a, b) : '';
+})();
+const summarySrc = (function () {
+  const a = CLEAN.indexOf("if (phase === 'summary')");
+  const b = CLEAN.indexOf('async function actionCancelOrder(', a);
+  return (a > 0 && b > a) ? CLEAN.slice(a, b) : '';
+})();
+ok(!!unitsASrc && !!unitsBSrc && !!summarySrc,
+  'G25f unitsA / unitsB / summary 三段切片都切到（切空 = 下面两条断言全部失效）');
+ok(unitsASrc.indexOf('handlerVerdictFromRow(hits') >= 0
+  && unitsBSrc.indexOf('handlerVerdictFromRow(hits') >= 0,
+  'G25f 两次查询各自在拿到 hits 的当刻判定并写进 payload（不能等 summary 回头翻日志）');
+ok(summarySrc.indexOf('handlerVerdictFromLog') < 0
+  && summarySrc.indexOf('p.verdict') >= 0,
+  '🚨 G25f summary 只读 payload 里的判定，不解析日志文本（每步只留 30 行，整行值早被裁掉）');
+ok(unitsBSrc.indexOf('verdict: verdict || p.verdict || null') >= 0,
+  'G25f 判定逐阶段往后传，且本阶段查不到行时保留上一阶段的结论（别被抹成 nocoll）');
+ok(/nocoll:/.test(CLEAN) && /empty:/.test(CLEAN) && /has:/.test(CLEAN),
+  'G25b 三档结论齐备：has（已读到）/ empty（ERP 里真没设）/ nocoll（列没返回，才需继续查）');
+// 三档必须是**真的三个分支**都从判定函数里返回过；只写「拿不到行也报已读到」＝假成功，
+// 而文案上三档齐全照样能骗过 G25b（ADVICE 里三个 key 都在）。
+const hvSrc = (function () {
+  const a = CLEAN.indexOf('function handlerVerdictFromRow(');
+  const b = CLEAN.indexOf('const HANDLER_VERDICT_ADVICE');
+  return (a > 0 && b > a) ? CLEAN.slice(a, b) : '';
+})();
+ok(!!hvSrc && (hvSrc.match(/verdict: 'nocoll'/g) || []).length >= 2
+  && hvSrc.indexOf("verdict: (id || name) ? 'has' : 'empty'") >= 0,
+  '🚨 G25b 判定函数真的分三支返回（拿不到行 / 列没返回 / 有值 or 空值），不是三档文案摆设');
+ok(/empty[\s\S]{0,400}基本信息 → 单位信息/.test(CLEAN),
+  'G25c 读到空时明确告诉用户去哪设（管家婆 基本信息→单位信息→默认经手人），而不是含糊说「没读到」');
+ok(CLEAN.indexOf('怎么读这份日志') < 0,
+  'G25d 旧的「找出值是职员编号或职员姓名的那一列」引导已移除（列名已坐实，不必再让人做这步）');
+// empty 必须与 has 明确区分：把 empty 误写成 has（或反过来）会让用户白折腾。
+// 文案单一来源在 HANDLER_VERDICT_ADVICE.empty，summary 那行由它派生（不重复写一遍，
+// 两份文案不一致时用户会看到互相矛盾的说法 —— 这个坑踩过）。
+ok(/empty:[\s\S]{0,200}属于正确读取，不是程序故障/.test(CLEAN),
+  'G25e empty 档明说是「正确读取，不是程序故障」——不能让用户以为程序坏了');
+ok(/HANDLER_VERDICT_ADVICE\.empty\.split/.test(CLEAN),
+  'G25e 结论行直接取 ADVICE 的文案，不另写一份（避免两处说法打架）');
 ok(/if \(phase === 'pager2'\)/.test(probeBillSrc) && /phase: 'pager2'/.test(probeBillSrc),
   'G21d pager 已拆成 pager / pager2 两步（一步 5+ 请求在 3 秒上限下会整步被杀，连失败日志都不留）');
 ok(!/timeout: (4000|6000)/.test(probeBillSrc) && !/timeout: (4000|6000)/.test(probeCustSrc),

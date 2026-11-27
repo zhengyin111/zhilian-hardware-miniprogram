@@ -1,0 +1,247 @@
+// pages/company/company.js
+// 「我的公司」：用户端公司管理。任何人可建公司，主账号管理成员（手机号邀请 / 邀请码），一人仅一家。
+const { callFunction } = require('../../utils/cloud');
+const { confirm } = require('../../utils/modal');
+
+// 邀请转发专用封面（避免转发时暴露小程序实时画面）
+const INVITE_COVER = '/images/invite-cover.png';
+
+function maskPhone(p) {
+  const s = String(p || '');
+  if (s.length < 7) return s;
+  return s.slice(0, 3) + '****' + s.slice(-4);
+}
+
+Page({
+  data: {
+    loading: true,
+    company: null,           // 我已加入的公司（含成员 / 邀请列表）
+    receivedInvites: [],      // 发给本人的待接受邀请（手机号邀请）
+    pendingCode: '',          // 通过分享码申请后的状态文案
+    form: { company: '', name: '', phone: '', address: '' },
+    invitePhone: '',
+    inviteCode: '',           // 本公司的邀请码（生成后展示）
+    busy: false
+  },
+
+  onLoad(options) {
+    // 通过分享卡进入：携带邀请码，自动申请加入
+    if (options && options.code) {
+      this.joinByCode(options.code);
+    }
+  },
+
+  onShow() {
+    this.load();
+  },
+
+  onPullDownRefresh() {
+    this.load().then(() => wx.stopPullDownRefresh());
+  },
+
+  async load() {
+    this.setData({ loading: true });
+    try {
+      const res = await callFunction('customers', { action: 'myCompany' });
+      if (res && res.success) {
+        const c = res.company;
+        if (c && c.members) {
+          c.members = c.members.map((m) => Object.assign({}, m, { phoneMask: maskPhone(m.phone) }));
+        }
+        this.setData({ company: c, receivedInvites: res.receivedInvites || [], loading: false });
+      } else {
+        this.setData({ loading: false });
+        wx.showToast({ title: (res && res.errMsg) || '加载失败', icon: 'none' });
+      }
+    } catch (e) {
+      this.setData({ loading: false });
+      wx.showToast({ title: e.message || '网络异常', icon: 'none' });
+    }
+  },
+
+  // ===== 创建公司 =====
+  onFormInput(e) {
+    const field = e.currentTarget.dataset.field;
+    this.setData({ ['form.' + field]: e.detail.value });
+  },
+  async doCreate() {
+    const f = this.data.form;
+    if (!f.company.trim()) { wx.showToast({ title: '请填写公司名称', icon: 'none' }); return; }
+    if (this.data.busy) return;
+    this.setData({ busy: true });
+    try {
+      const res = await callFunction('customers', {
+        action: 'createCompany',
+        company: f.company.trim(), name: f.name.trim(),
+        phone: f.phone.trim(), address: f.address.trim()
+      });
+      if (res && res.success) {
+        wx.showToast({ title: '公司已创建', icon: 'success' });
+        this.setData({ form: { company: '', name: '', phone: '', address: '' } });
+        await this.load();
+      } else {
+        wx.showModal({ title: '创建失败', content: (res && res.errMsg) || '请稍后重试', showCancel: false });
+      }
+    } catch (e) {
+      wx.showToast({ title: e.message || '网络异常', icon: 'none' });
+    } finally {
+      this.setData({ busy: false });
+    }
+  },
+
+  // ===== 手机号邀请（主账号）=====
+  onInvitePhoneInput(e) { this.setData({ invitePhone: e.detail.value }); },
+  async doInvite() {
+    const phone = (this.data.invitePhone || '').trim();
+    if (!/^1\d{10}$/.test(phone)) { wx.showToast({ title: '请输入有效的 11 位手机号', icon: 'none' }); return; }
+    if (this.data.busy) return;
+    this.setData({ busy: true });
+    try {
+      const res = await callFunction('customers', { action: 'inviteByPhone', phone: phone });
+      if (res && res.success) {
+        wx.showToast({ title: '已发送邀请', icon: 'success' });
+        this.setData({ invitePhone: '' });
+        await this.load();
+      } else {
+        wx.showModal({ title: '邀请失败', content: (res && res.errMsg) || '请稍后重试', showCancel: false });
+      }
+    } catch (e) {
+      wx.showToast({ title: e.message || '网络异常', icon: 'none' });
+    } finally {
+      this.setData({ busy: false });
+    }
+  },
+
+  // ===== 生成邀请码（主账号）=====
+  async doGenCode() {
+    if (this.data.busy) return;
+    this.setData({ busy: true });
+    try {
+      const res = await callFunction('customers', { action: 'genInviteCode' });
+      if (res && res.success) {
+        this.setData({ inviteCode: res.code || '' });
+        wx.showToast({ title: '邀请码已生成', icon: 'success' });
+      } else {
+        wx.showModal({ title: '生成失败', content: (res && res.errMsg) || '请稍后重试', showCancel: false });
+      }
+    } catch (e) {
+      wx.showToast({ title: e.message || '网络异常', icon: 'none' });
+    } finally {
+      this.setData({ busy: false });
+    }
+  },
+  copyCode() {
+    if (!this.data.inviteCode) return;
+    wx.setClipboardData({ data: this.data.inviteCode });
+  },
+
+  // ===== 审批加入申请（主账号）=====
+  async doApprove(e) {
+    const id = e.currentTarget.dataset.id;
+    const r = await confirm({ title: '批准加入', content: '批准后该成员即可下单并查看本公司单据。', confirmText: '批准' });
+    if (!r.ok) return;
+    try {
+      const res = await callFunction('customers', { action: 'approveJoin', id: id });
+      if (res && res.success) { wx.showToast({ title: '已批准', icon: 'success' }); await this.load(); }
+      else wx.showModal({ title: '操作失败', content: (res && res.errMsg) || '请稍后重试', showCancel: false });
+    } catch (err) { wx.showToast({ title: err.message || '网络异常', icon: 'none' }); }
+  },
+  async doReject(e) {
+    const id = e.currentTarget.dataset.id;
+    try {
+      const res = await callFunction('customers', { action: 'rejectJoin', id: id });
+      if (res && res.success) { wx.showToast({ title: '已拒绝', icon: 'none' }); await this.load(); }
+      else wx.showModal({ title: '操作失败', content: (res && res.errMsg) || '请稍后重试', showCancel: false });
+    } catch (err) { wx.showToast({ title: err.message || '网络异常', icon: 'none' }); }
+  },
+
+  // ===== 移除成员（主账号）=====
+  async doRemove(e) {
+    const openid = e.currentTarget.dataset.openid;
+    const r = await confirm({ title: '移除成员', content: '移除后该成员将无法查看本公司单据，需重新邀请才能加入。', confirmText: '移除' });
+    if (!r.ok) return;
+    try {
+      const res = await callFunction('customers', { action: 'removeMember', openid: openid });
+      if (res && res.success) { wx.showToast({ title: '已移除', icon: 'success' }); await this.load(); }
+      else wx.showModal({ title: '操作失败', content: (res && res.errMsg) || '请稍后重试', showCancel: false });
+    } catch (err) { wx.showToast({ title: err.message || '网络异常', icon: 'none' }); }
+  },
+
+  // ===== 退出公司 =====
+  async doLeave() {
+    const r = await confirm({ title: '退出公司', content: '退出后你将无法查看本公司单据，需重新加入。', confirmText: '退出' });
+    if (!r.ok) return;
+    try {
+      const res = await callFunction('customers', { action: 'leaveCompany' });
+      if (res && res.success) {
+        wx.showToast({ title: res.transferred ? '已移交并退出' : '已退出', icon: 'success' });
+        await this.load();
+      } else {
+        wx.showModal({ title: '操作失败', content: (res && res.errMsg) || '请稍后重试', showCancel: false });
+      }
+    } catch (err) { wx.showToast({ title: err.message || '网络异常', icon: 'none' }); }
+  },
+
+  // ===== 接受 / 拒绝发给本人的邀请 =====
+  async doAccept(e) {
+    const id = e.currentTarget.dataset.id;
+    try {
+      const res = await callFunction('customers', { action: 'acceptInvite', id: id });
+      if (res && res.success) { wx.showToast({ title: '已加入', icon: 'success' }); await this.load(); }
+      else wx.showModal({ title: '加入失败', content: (res && res.errMsg) || '请稍后重试', showCancel: false });
+    } catch (err) { wx.showToast({ title: err.message || '网络异常', icon: 'none' }); }
+  },
+  async doDecline(e) {
+    const id = e.currentTarget.dataset.id;
+    try {
+      const res = await callFunction('customers', { action: 'declineInvite', id: id });
+      if (res && res.success) { wx.showToast({ title: '已拒绝', icon: 'none' }); await this.load(); }
+      else wx.showModal({ title: '操作失败', content: (res && res.errMsg) || '请稍后重试', showCancel: false });
+    } catch (err) { wx.showToast({ title: err.message || '网络异常', icon: 'none' }); }
+  },
+
+  // ===== 通过分享码申请加入 =====
+  async joinByCode(code) {
+    this.setData({ busy: true });
+    try {
+      const res = await callFunction('customers', { action: 'joinByCode', code: code });
+      if (res && res.success) {
+        this.setData({ pendingCode: '已向「' + (res.companyName || '该公司') + '」发送加入申请，等待管理员批准' });
+        await this.load();
+      } else {
+        this.setData({ pendingCode: '' });
+        wx.showModal({ title: '申请失败', content: (res && res.errMsg) || '邀请码无效', showCancel: false });
+      }
+    } catch (e) {
+      this.setData({ pendingCode: '' });
+      wx.showToast({ title: e.message || '网络异常', icon: 'none' });
+    } finally {
+      this.setData({ busy: false });
+    }
+  },
+
+  // ===== 删除待处理邀请（主账号）=====
+  async doDeleteInvite(e) {
+    const id = e.currentTarget.dataset.id;
+    const r = await confirm({ title: '删除邀请', content: '删除后该邀请码 / 邀请失效，对方将无法再用它加入公司。', confirmText: '删除' });
+    if (!r.ok) return;
+    try {
+      const res = await callFunction('customers', { action: 'deleteInvite', id: id });
+      if (res && res.success) { wx.showToast({ title: '已删除', icon: 'success' }); await this.load(); }
+      else wx.showModal({ title: '删除失败', content: (res && res.errMsg) || '请稍后重试', showCancel: false });
+    } catch (err) { wx.showToast({ title: err.message || '网络异常', icon: 'none' }); }
+  },
+
+  // 分享：把本公司邀请码分享给微信好友，对方点开即申请加入
+  onShareAppMessage() {
+    const code = this.data.inviteCode;
+    if (code) {
+      return {
+        title: '邀请你加入「' + (this.data.company && this.data.company.company || '我们的公司') + '」',
+        path: '/pages/company/company?code=' + code,
+        imageUrl: INVITE_COVER
+      };
+    }
+    return { title: '数通&布线订单报价 · 公司协作', path: '/pages/index/index', imageUrl: INVITE_COVER };
+  }
+});

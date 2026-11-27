@@ -2,16 +2,17 @@
   <view wx:if="{{!isAdmin}}" class="noauth card">无权限：仅管理员可访问通知设置。</view>
 
   <block wx:else>
-    <view class="hint">客户下单后自动通知管理员。建议两条通道都配：企微「消息推送」稳定实时，微信订阅消息做兜底。</view>
+    <view class="hint">客户下单 / 缺货 / 认证后自动通知管理员。建议每条通知都配企微「消息推送」（可指向不同群），微信订阅消息做兜底。</view>
 
-    <!-- ① 企业微信群机器人 -->
+    <!-- ① 企业微信「消息推送」：按通知类型分别配置 Webhook -->
     <view class="card sec">
       <text class="sec-title">① 企业微信「消息推送」（原「群机器人」）</text>
+      <text class="sec-guide">每种通知可指向不同群 / 机器人：订单消息走订单群、缺货告警走仓储群、认证通知走审核群。留空即关闭该类型。</text>
 
       <view class="guide">
-        <text class="guide-line">1. 电脑端企业微信 → 进一个内部群 → 右上角「…」</text>
-        <text class="guide-line">2. 点「消息推送」（旧版本里叫「群机器人」）→ 添加 → 新创建一个机器人</text>
-        <text class="guide-line">3. 起名保存后会弹出 Webhook 地址，复制 → 粘贴到下面 → 保存</text>
+        <text class="guide-line">1. 电脑端企业微信 → 进目标内部群 → 右上角「…」</text>
+        <text class="guide-line">2. 点「消息推送」（旧版叫「群机器人」）→ 添加 → 新创建一个机器人</text>
+        <text class="guide-line">3. 复制弹出的 Webhook 地址 → 粘贴到对应类型下方 → 保存</text>
       </view>
 
       <view class="warn">
@@ -21,13 +22,50 @@
         <text class="guide-line">· 群里完全没有「消息推送」：外部群不支持（群内有微信/外公司的人）；群开了「仅群主管理」则只有群主能加</text>
         <text class="guide-line">· 管理员在「管理后台 → 应用管理 → 消息推送」可限定哪些成员能创建</text>
       </view>
-      <view class="saved-row">
-        <view class="saved-dot {{wecomSaved ? 'on' : ''}}"></view>
-        <text class="saved-text {{wecomSaved ? 'ok' : ''}}">{{wecomSaved ? '已保存（尾号 …' + webhookTail + '）' : '尚未保存，下单不会推送'}}</text>
+
+      <!-- 订单消息 -->
+      <view class="wh-row">
+        <view class="wh-head">
+          <text class="wh-name">📦 订单消息（新订单 / 取消订单）</text>
+          <view class="saved-dot {{wecomSavedMap.order ? 'on' : ''}}"></view>
+          <text class="saved-text {{wecomSavedMap.order ? 'ok' : ''}}">{{wecomSavedMap.order ? '已保存（…' + webhookTailMap.order + '）' : '未配置'}}</text>
+        </view>
+        <textarea class="cfg-input ta" value="{{wecomWebhooks.order}}" bindinput="onWhOrder" placeholder="订单消息 Webhook：https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=..." show-confirm-bar="{{false}}" />
       </view>
-      <textarea class="cfg-input ta" value="{{wecomWebhook}}" bindinput="onWebhook" placeholder="https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=..." show-confirm-bar="{{false}}" />
-      <button class="btn-primary" bindtap="saveWecom" loading="{{saving}}">{{wecomWebhook ? '更新并启用' : '保存并启用'}}</button>
-      <text class="sec-note">留空并保存即关闭该通道。消息走云函数直推，不需要任何用户授权。</text>
+
+      <!-- 客户自助下单提醒：与「订单消息」完全独立配置 -->
+      <view class="wh-row">
+        <view class="wh-head">
+          <text class="wh-name">🛒 客户下单提醒（客户自助下单即时通知）</text>
+          <view class="saved-dot {{wecomSavedMap.customer ? 'on' : ''}}"></view>
+          <text class="saved-text {{wecomSavedMap.customer ? 'ok' : ''}}">{{wecomSavedMap.customer ? '已保存（…' + webhookTailMap.customer + '）' : '未配置'}}</text>
+        </view>
+        <textarea class="cfg-input ta" value="{{wecomWebhooks.customer}}" bindinput="onWhCustomer" placeholder="客户下单提醒 Webhook：https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=..." show-confirm-bar="{{false}}" />
+        <text class="sec-note">客户在商城自助下单后即时推送「有客户下单了，请尽快开单到 ERP」；与上面的「订单消息（ERP 开单成功后）」是两条独立通知，可指向不同群。留空即不发送该提醒。</text>
+      </view>
+
+      <!-- 缺货告警 -->
+      <view class="wh-row">
+        <view class="wh-head">
+          <text class="wh-name">⚠️ 缺货告警</text>
+          <view class="saved-dot {{wecomSavedMap.shortage ? 'on' : ''}}"></view>
+          <text class="saved-text {{wecomSavedMap.shortage ? 'ok' : ''}}">{{wecomSavedMap.shortage ? '已保存（…' + webhookTailMap.shortage + '）' : '未配置'}}</text>
+        </view>
+        <textarea class="cfg-input ta" value="{{wecomWebhooks.shortage}}" bindinput="onWhShortage" placeholder="缺货告警 Webhook：https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=..." show-confirm-bar="{{false}}" />
+      </view>
+
+      <!-- 工程商认证 -->
+      <view class="wh-row">
+        <view class="wh-head">
+          <text class="wh-name">🔔 工程商认证待审核</text>
+          <view class="saved-dot {{wecomSavedMap.cert ? 'on' : ''}}"></view>
+          <text class="saved-text {{wecomSavedMap.cert ? 'ok' : ''}}">{{wecomSavedMap.cert ? '已保存（…' + webhookTailMap.cert + '）' : '未配置'}}</text>
+        </view>
+        <textarea class="cfg-input ta" value="{{wecomWebhooks.cert}}" bindinput="onWhCert" placeholder="工程商认证 Webhook：https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=..." show-confirm-bar="{{false}}" />
+      </view>
+
+      <button class="btn-primary" bindtap="saveWecoms" loading="{{saving}}">保存三类并设置</button>
+      <text class="sec-note">三类独立保存、互不覆盖；未单独配置的类型回落到旧全局 Webhook（若曾设置过），全部显式保存后即各自独立。消息走云函数直推，不需要任何用户授权。</text>
     </view>
 
     <!-- ② 微信订阅消息 -->
@@ -62,7 +100,7 @@
       <text class="sec-title">③ 验证是否真的能收到</text>
       <button class="btn-primary" bindtap="testPush" loading="{{testing}}">发送测试推送</button>
       <view wx:if="{{testResult}}" class="test-result">{{testResult}}</view>
-      <text class="sec-note">测试会按当前配置各发一条。企微群里应立即出现；微信通知在「服务通知」里看。</text>
+      <text class="sec-note">测试会按当前配置，对每类已填的 Webhook 各发一条对应内容（订单 / 缺货 / 认证）。企微群里应立即出现；微信通知在「服务通知」里看。</text>
     </view>
   </block>
 </view>

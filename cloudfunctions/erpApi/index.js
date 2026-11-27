@@ -279,7 +279,11 @@ async function apiPost(path, payload, cookie, timeout) {
     timeout: timeout || 12000
   });
   const j = parseJson(r.body);
-  if (!j) throw new Error('接口返回非 JSON（HTTP ' + r.status + '）：' + r.body.slice(0, 100));
+  // 🚨 不能写 `if (!j)`：删单接口 DeleteDlyOrderForm 成功时返回**裸 0**，
+  //    门禁接口（GetAuditState/CanChangeOrder/CanModiOrderBill）也回裸数值 ——
+  //    `!0` 为真会把「成功/正常状态」当成「非 JSON」抛异常，
+  //    表现就是撤销开单永远报「删除被拒」。只把真正的解析失败（null）当错误。
+  if (j === null || j === undefined) throw new Error('接口返回非 JSON（HTTP ' + r.status + '）：' + r.body.slice(0, 100));
   if (j.UnAuthorizedRequest) throw new Error('登录态失效，请重新保存 ERP 账号');
   // 把 HTTP 状态带出去：InternalServerError 这类错误光看 Message 分不清是 500 还是业务拒绝
   if (j && typeof j === 'object') j.__status = r.status;
@@ -377,7 +381,9 @@ async function queryArchive(cfg, basetype, keyword, opts) {
         findtype: '', notzerov: false, notzeroc: false, isrepalce: false, hashinsert: true,
         ftreelistmode: 0, baseparid: '00000', searchstring: keyword || '',
         issearch: !!keyword, isfirst: !keyword, remember: true,
-        __BaseInfoColumns: [isGoods ? 'ptype_ptypeid' : 'btype_btypeid'], ctrl: 'Grid'
+        // 主键列名跟着 basetype 走：职员(e) 的主键是 etype_etypeid ——
+        // 原来一律给 btype_btypeid，等于向 ERP 要「往来单位」的主键来渲染职员表。
+        __BaseInfoColumns: [isGoods ? 'ptype_ptypeid' : (basetype === 'e' ? 'etype_etypeid' : 'btype_btypeid')], ctrl: 'Grid'
       }, {}),
       queryFilter: { items: [], append: false },
       queryOrder: { orders: [] },
@@ -389,6 +395,14 @@ async function queryArchive(cfg, basetype, keyword, opts) {
   const j = await apiPost('vanGo/application/page/pageCommon/GetPagerData', body, s.cookie);
   if (!j.Success) throw new Error((j.Error && j.Error.Message) || '查询失败');
   const items = (j.Result && j.Result.itemList) || [];
+  // o.rawRows：职员表（basetype 'e'）要的是**原始行**（etypeid/efullname/isstop）——
+  // 下面的客户/商品两套加工映射都会把职员的列碾掉，pickEtypeRow 就读不到了
+  //（harness E1 场景实测抓到：fetchEtypeList 拉回 0 条）。
+  if (o.rawRows) {
+    try { items.itemCount = Number(j.Result && j.Result.itemCount) || 0; } catch (e) { items.itemCount = 0; }
+    try { items.rawKeys = items.length ? Object.keys(items[0]) : []; } catch (e) { items.rawKeys = []; }
+    return items;
+  }
   const out = items.map((i) => isGoods ? {
     ptypeid: i.ptypeid || '', code: i.pusercode || '', name: i.pfullname || '', unit: i.punitname || i.baseunit || '',
     price: i.recprice || 0,
@@ -453,6 +467,9 @@ function guessHandlerColumns(row) {
   const keys = Object.keys(row);
   const idLike = [];
   keys.forEach((k) => {
+    // 🚫 客户自己的身份/联系方式列直接跳过（btypeid、bfullname、联系人、电话…）。
+    //    不加这个排除，同根配对会把「btypeid + 长沙引航」当成经手人报出来（2026-10-14 实锤）。
+    if (ARCHIVE_IDENTITY_KEYS.indexOf(k) >= 0) return;
     const v = String(row[k] == null ? '' : row[k]).trim();
     // 职员编号实测两种形态：短码「01」~「11」与全码「0000000000」（职员选择弹窗里看到过）。
     // 这里只用于**诊断提示**（绝不自动写库），放宽到 1~12 位纯数字。
@@ -473,6 +490,41 @@ function guessHandlerColumns(row) {
   });
   return out;
 }
+
+// 🚨 诊断结论判定（2026-10-14 长沙引航日志逼出来的）：
+// 列名早就两次坐实了（btypeid_definput / btypeid_definputname），后面再让用户「把列名发给开发」
+// 就是白转一圈。这里在**还拿得到原始行对象的时候**就把结论定了，一路带进 summary。
+// 三档口径（务必区分，混为一谈会让用户以为程序坏了）：
+//   'has'  列在且有值 ⇒ 已读到，问题在写入/展示链路
+//   'empty' 列在但值是空 ⇒ ERP 里这家真没设默认经手人（正确读空，不是 bug）
+//   'nocoll' 列压根没返回（或两次查询都没拿到行）⇒ 才是需要继续查的情形
+//
+// ⚠️ 必须在拿到 hits 的当刻调用：**日志每步都被 slice(-30) 截断**，
+//    等 summary 阶段再回头解析日志文本，「整行值」早就被裁掉了 ⇒ 必然误判成 nocoll（踩过一次）。
+function handlerVerdictFromRow(hits, wantBtypeid) {
+  const rows = (hits && hits.rawItems) || [];
+  if (!rows.length) return { verdict: 'nocoll', id: null, name: null, noRow: true };
+  // 多行结果里只认靶子客户那行（wantBtypeid = 目标的 ERP 编号 btypeid）
+  let row = rows[0];
+  if (wantBtypeid) {
+    const hit = rows.filter((r) => String(r && r.btypeid || '').trim() === String(wantBtypeid).trim())[0];
+    if (hit) row = hit;
+  }
+  const has = (k) => Object.prototype.hasOwnProperty.call(row, k);
+  if (!has('btypeid_definput') && !has('btypeid_definputname')) {
+    return { verdict: 'nocoll', id: null, name: null, noRow: false };
+  }
+  const id = String(row.btypeid_definput == null ? '' : row.btypeid_definput).trim();
+  const name = String(row.btypeid_definputname == null ? '' : row.btypeid_definputname).trim();
+  return { verdict: (id || name) ? 'has' : 'empty', id: id, name: name, noRow: false };
+}
+
+const HANDLER_VERDICT_ADVICE = {
+  has: '已读到经手人（编号与姓名都拿到了）。若小程序里仍显示为空，问题在写入或展示链路，请把这份日志发给开发。',
+  empty: '这家客户在 ERP 里**确实没有设默认经手人**——认证列在、但值是空的，属于正确读取，不是程序故障。'
+    + '要让它有经手人，请到管家婆「基本信息 → 单位信息 → 默认经手人」里选一个人保存，之后再点一次「同步经手人」即可回填。',
+  nocoll: '认证列没出现在返回里，这才需要继续查——把日志发给开发即可。'
+};
 
 // 把一次客户档案查询的结果摊成「人能看懂」的日志行：列名清单 + **整行 key=value** +
 // pickHandler 读到了什么 + 疑似经手人列。诊断专用，绝不自动写库。
@@ -510,6 +562,29 @@ function archiveDumpLines(hits, label, wantBtypeid) {
   return lines;
 }
 
+// 🚫 档案里**永远不可能是经手人**的列—— 这些是「客户自己的身份/联系方式」，
+//    不是「这张单算谁的业绩」。2026-10-14 probeCust 日志实锤过误报：
+//    `疑似经手人列：btypeid=0000300029（长沙引航）`——btypeid 是客户编号、bfullname 是客户名，
+//    长得像「编号+人名」纯属巧合（根字都是 btype/b 开头被同根配对捞上了）。
+//    留着它们只会把排查视线引到「btypeid 是不是经手人」这种死胡同上。
+//    （诊断噪音也是 bug：日志里指错方向，下一轮就会照着错方向改代码。）
+const ARCHIVE_IDENTITY_KEYS = [
+  'btypeid', 'brec', 'parid',              // 客户编号 / 记录号 / 上级编号
+  'bfullname', 'btypeid_bfullname', 'btypeid_bname', 'btypeid_bnamepy', // 客户名 + 拼音
+  'btypeid_busercode', 'busercode',       // 客户自己的编号体系
+  'sonnum', 'btypeid_sonnum',              // 子级数
+  'btypeid_person', 'btypeid_personcode',  // 联系人 + 联系人编号（不是经手人）
+  'btypeid_fax', 'btypeid_postcode', 'btypeid_taxnumber',
+  'btypeid_bankandacount', 'btypeid_bankaccounts',
+  'btypeid_mophone', 'btypeid_landlineno', 'btypeid_email',
+  'btypeid_addrpcd', 'btypeid_detaileaddr',
+  'btypeid_areatypeid', 'btypeid_areatypeidname', 'btypeid_skqx',
+  'btypeid_changeday', 'btypeid_defufbtype',
+  'btypeid_xwflbbsf2', 'btypeid_xwflbbsf3', 'btypeid_bcomment',
+  'definput',                              // 顶层默认录入人（语义≠经手人，误报过一次）
+  'bstatus', 'btypeid_status', 'isenable', // 启用状态标志（0/1），纯标志位不是编号
+  'artotal', 'aptotal', 'yrtotal', 'yptotal' // 各类余额
+];
 // 在一段文本里找关键词，命中处前后各带一段上下文返回。
 // 诊断靠它定位前端网格配置：caption「默认经手人」旁边就是 dataField 真名。
 function grepContext(body, pattern, max) {
@@ -546,18 +621,61 @@ async function putConfig(patch) {
 }
 
 async function resolveIsAdmin(openid) {
+  if (!openid) return false;
+  // ① 白名单：doc().get() 返回**对象**，老代码写 res.data[0] 恒 undefined —— 白名单从来没生效过。
+  //    这里的 openids 是「掉档自救」的兜底：role 被任何路径写乱，白名单仍把他认成管理员。
   try {
-    const r = await db.collection('config').doc('adminWhitelist').get();
-    const list = (r.data && r.data.openids) || [];
+    const res = await db.collection('config').doc('adminWhitelist').get();
+    const d = res && res.data;
+    const doc = Array.isArray(d) ? d[0] : d;
+    const list = (doc && doc.openids) || [];
     if (Array.isArray(list) && list.indexOf(openid) >= 0) return true;
-  } catch (e) {}
+  } catch (e) { /* 配置缺失：继续按 users.role 判 */ }
+  // ② users：_openid ∪ openid **双主键并集**。老档案只有业务字段 openid，
+  //    只查 _openid 会把老管理员判成访客（本项目反复踩过的坑）。
   try {
-    const u = await db.collection('users').where({ _openid: openid }).get();
-    return !!(u.data[0] && u.data[0].role === 'admin');
+    const [a, b] = await Promise.all([
+      db.collection('users').where({ _openid: openid }).field({ role: true }).get(),
+      db.collection('users').where({ openid: openid }).field({ role: true }).get()
+    ]);
+    const hit = (arr) => (arr || []).some((u) => u && u.role === 'admin');
+    return hit(a.data) || hit(b.data);
   } catch (e) { return false; }
+
 }
 
 /* ---------------- 开单 ---------------- */
+
+// 开单分段耗时记录（2026-11-03 排查「一直转圈」）。
+//
+// 🚨 为什么必须**每步立即落库**，而不是最后统一写：
+//    函数被云开发 60 秒上限强杀时，catch/finally 都执行不到 —— 而那恰恰是最需要证据的时刻。
+//    只有「每完成一步就写一次小文档」，被杀之后库里才留着「最后走到哪一步」。
+//    代价是每步一次几十字节的 update（约几十毫秒），换来的是「不用猜」。
+function createTrace() {
+  const rows = [];
+  const t0 = Date.now();
+  let last = t0;
+  return {
+    mark: function (name) {
+      const now = Date.now();
+      const ms = now - last;
+      last = now;
+      rows.push(String(name).slice(0, 24) + ' ' + ms + 'ms');
+    },
+    rows: rows,
+    total: function () { return Date.now() - t0; }
+  };
+}
+async function traceMark(orderId, T, name) {
+  if (!T) return;
+  T.mark(name);
+  try {
+    await db.collection('orders').doc(orderId).update({ data: {
+      erpTrace: T.rows.slice(-16), erpTraceMs: T.total()
+    }});
+  } catch (e) { /* 埋点失败绝不能影响开单 */ }
+}
 
 // 真实报文基准字段表（2026-09-29 save.har 实证，ERP 自己 UI 发出的 SaveBillData 请求体）：
 //   · 顶层 63 个字段
@@ -694,7 +812,11 @@ function emptyVsfData() {
 async function fetchAll(col, field) {
   const LIMIT = 100; let out = [];
   for (let skip = 0; skip <= 20000; skip += LIMIT) {
-    const res = field ? await col.field(field).skip(skip).limit(LIMIT).get() : await col.skip(skip).limit(LIMIT).get();
+    // 🚨 skip/limit 必须配 orderBy('_id','asc')：不指定排序时翻页顺序不稳定，
+    //    集合过百条就会出现「重复页 / 漏页」。erpGoods 恰恰是「映射越写越多」的集合，
+    //    漏页的后果是「刚映射完的型号下一轮又被当成未映射」——看起来就是永远映射不完。
+    const q = field ? col.field(field) : col;
+    const res = await q.orderBy('_id', 'asc').skip(skip).limit(LIMIT).get();
     out = out.concat(res.data);
     if (res.data.length < LIMIT) break;
   }
@@ -749,6 +871,13 @@ function erpBoundOf(c) {
  *    业绩算到一个不相干的人头上。已从候选表删除，**不许再加回来**。
  */
 const HANDLER_ID_KEYS = [
+  // ✅ 实证列名（2026-10-14 probeCust 日志坐实，放在最前）：
+  //   客户郑小印（ERP 编号 0000300288）档案 38 列里，经手人编号 = `btypeid_definput=00002`，
+  //   与 ERP 前端页面配置 "dataField":"btypeid_definputname","caption":"默认经手人" 完全对上
+  //   （姓名列 btypeid_definputname=郑印，职员表 02=郑印，编号/姓名自洽可交叉验证）。
+  //   ⚠️ 顶层 `definput=00002` 与它同值但**不加**：字面是「默认录入（人）」，语义可能是
+  //     录单员而非经手人；只认与页面 dataField 一致、带 btypeid_ 前缀的这一列。
+  'btypeid_definput',
   'etypeid', 'etype', 'etype_id',          // ERP 单据里经手人就叫 etypeid，档案同名最可能
   'busereid', 'buserid', 'busere',          // 管家婆「业务员」一族
   'salerid', 'salemid', 'clerkid',
@@ -756,6 +885,8 @@ const HANDLER_ID_KEYS = [
   'handlerid', 'handleid', 'jobmancode'
 ];
 const HANDLER_NAME_KEYS = [
+  // ✅ 实证列名（同上）：经手人姓名列。页面配置里「默认经手人」显示的就是这一列。
+  'btypeid_definputname',
   'efullname', 'etypename', 'ename',
   'buserefullname', 'buserfullname', 'busername',
   'salerfullname', 'clerkfullname',
@@ -764,18 +895,24 @@ const HANDLER_NAME_KEYS = [
 
 // 从 ERP 档案行里挑出经手人（编号 + 姓名），挑不到就返回空
 function pickHandler(row) {
-  const nonEmpty = function (k) {
-    return row && Object.prototype.hasOwnProperty.call(row, k)
-      && String(row[k] == null ? '' : row[k]).trim() !== '';
+  // 🚨 ERP 的「没设经手人」返回的是 **'0'**（字符串），不是空串。
+  //    只判非空会把 '0' 当成有效编号记下来：卡片显示「经手人 0」、
+  //    编辑表单里姓名为空 —— 用户实测踩到（2026-10-14）。
+  //    职员编号是 '02' 这类短码，编号 '0' 不存在（与 pickVchcodeFromExist 的
+  //    「纯数字非 '0'」门禁同款口径），所以这里把 '0' 一律视为「没读到」。
+  const valid = function (k) {
+    if (!row || !Object.prototype.hasOwnProperty.call(row, k)) return false;
+    const v = String(row[k] == null ? '' : row[k]).trim();
+    return v !== '' && v !== '0';
   };
   let id = '';
   let name = '';
   // ① 先按候选名精确试（命中即止，顺序即优先级）
   for (let i = 0; i < HANDLER_ID_KEYS.length; i++) {
-    if (nonEmpty(HANDLER_ID_KEYS[i])) { id = String(row[HANDLER_ID_KEYS[i]]).trim(); break; }
+    if (valid(HANDLER_ID_KEYS[i])) { id = String(row[HANDLER_ID_KEYS[i]]).trim(); break; }
   }
   for (let j = 0; j < HANDLER_NAME_KEYS.length; j++) {
-    if (nonEmpty(HANDLER_NAME_KEYS[j])) { name = String(row[HANDLER_NAME_KEYS[j]]).trim(); break; }
+    if (valid(HANDLER_NAME_KEYS[j])) { name = String(row[HANDLER_NAME_KEYS[j]]).trim(); break; }
   }
   // ② 兜底：候选名一个都没中时，按管家婆的命名习惯扫一遍 —— 经手人在报表里一定落在
   //    「*etype*」这一族（etypeid / etype_id / btype_etypeid …），且值非空。
@@ -785,12 +922,264 @@ function pickHandler(row) {
     const keys = Object.keys(row || {});
     for (let k = 0; k < keys.length; k++) {
       const key = keys[k];
-      if (!/etype/i.test(key) || !/id$/i.test(key) || !nonEmpty(key)) continue;
+      if (!/etype/i.test(key) || !/id$/i.test(key) || !valid(key)) continue;
       id = String(row[key]).trim();
       break;
     }
   }
+  // ❌ 明确不做的事：**绝不**把裸 `definput` 当经手人兜底。
+  //    本账套客户档案实测只回 11 列、其中只有裸 definput（值 00002，与 btypeid_definput 同值），
+  //    看起来很诱人；但该列语义是「默认录入（人）」——录单员未必是业绩归属人，
+  //    认错就是把整张单的业绩算到别人头上（本项目最不可接受的错误）。
+  //    客户档案读不到经手人时的正确出口是：ERP 对接页的「默认经手人」统一兜底
+  //    （见 pages/admin/erp 的 apiEtypeid，对每一张单生效），而不是靠猜这一列。
   return { etypeid: id, etypeName: name };
+}
+
+/* ================= 职员表（经手人的唯一合法来源） =================
+ *
+ * 为什么必须有这一步（2026-10-15 用户实测）：编辑客户时经手人是**自由文本**，
+ * 填错编号也能保存 → 开单报文带一个 ERP 里不存在的 etypeid → 单保存失败，
+ * 管理员对着「对不上职员」的报错完全不知道哪儿填错了。
+ *
+ * 正确姿势：经手人只能从 ERP 职员表里**选**，不能手打。字段名三处源码实证
+ * （2026-10-15 抓包交叉印证，不是猜）：
+ *   · 客户档案缓存取默认经手人：`btypeCache.getValue("definput","")`
+ *     —— 与 probeCust 坐实的档案列 btypeid_definput（带 basetype 前缀）同源；
+ *   · 职员姓名：`etypeCache.getValue("efullname","")`（GoodsPage 2431 行）；
+ *   · 职员编号按 ERP 命名惯例：etypeid（SystemDefine.ETYPEID 家族）；
+ *   · 停用标记：isstop（选职员时应过滤 isstop != 0 的）。
+ */
+// 🚨 列名必须**两套形态都认**（2026-10-19 用户反馈「选择默认经手人带不出在职职员编号」）：
+//    ERP 的**档案列**一律带 basetype 前缀 —— 客户侧已实测出 `btypeid_definput` /
+//    `btypeid_definputname` 这种形态（见 pickHandler）。职员表（basetype=e）走的是同一个
+//    GetPagerData，前缀就应该是 `etype_*`，而原来的候选表只有裸 `etypeid`/`efullname`
+//    （源码 etypeCache 里是裸名）。两种都可能出现，**前缀形态优先**（更具体，不会误认同名列）。
+//    只靠裸名 = 一旦 ERP 回的是前缀列，整张表一行都认不出来 → 弹层永远空。
+const ETYPE_ID_KEYS = [
+  'etype_etypeid', 'etypeid', 'etype_eid', 'etype_id', 'empid', 'employeeid', 'euserid'
+];
+const ETYPE_NAME_KEYS = [
+  'etype_efullname', 'etype_ename', 'efullname', 'etypename', 'employeename', 'empname'
+];
+const ETYPE_STOP_KEYS = ['etype_isstop', 'isstop', 'etype_stop', 'stop'];
+// 实例级缓存：云函数实例会复用，职员档案变化少，10 分钟够（SESSION 同款思路）
+const ETYPE_MEM = { at: 0, list: [], ok: false };
+const ETYPE_TTL = 10 * 60 * 1000;
+const ETYPE_SNAPSHOT_ID = 'all';
+
+// allowZero=true：'0' 是**合法值**（停用标记 0 = 在职），不能当空值丢掉。
+function pickEtypeVal(row, keys, allowZero) {
+  for (let i = 0; i < keys.length; i++) {
+    const k = keys[i];
+    if (row && Object.prototype.hasOwnProperty.call(row, k)) {
+      const v = String(row[k] == null ? '' : row[k]).trim();
+      // '0' = ERP 空值口径（与 pickHandler 一致，见 G1z）
+      if (allowZero ? (v !== '') : (v && v !== '0')) return v;
+    }
+  }
+  return '';
+}
+
+function pickEtypeRow(row) {
+  const stopRaw = pickEtypeVal(row, ETYPE_STOP_KEYS, true);
+  return {
+    etypeid: pickEtypeVal(row, ETYPE_ID_KEYS, false),
+    etypeName: pickEtypeVal(row, ETYPE_NAME_KEYS, false),
+    // ERP 停用标记实测有 0/1、'0'/'1'、false/true 几种写法，统一归一成 0/1
+    stop: /^(1|true|y|yes)$/i.test(stopRaw) ? 1 : 0
+  };
+}
+
+// 诊断用：这一行到底命中了**哪几个列名**。列名对不上时，
+// 界面上直接摊出「命中的键」比让用户猜「为什么是空的」有用得多。
+function pickEtypeKeys(row) {
+  const hit = function (keys) {
+    for (let i = 0; i < keys.length; i++) {
+      if (row && Object.prototype.hasOwnProperty.call(row, keys[i])) return keys[i];
+    }
+    return '';
+  };
+  return { id: hit(ETYPE_ID_KEYS), name: hit(ETYPE_NAME_KEYS), stop: hit(ETYPE_STOP_KEYS) };
+}
+
+// 读「职员表」持久快照（erpEtypes 集合）。customers 云函数保存客户时也读它
+// —— 跨云函数读集合是毫秒级，比每次保存都调 erpApi 拉 ERP 靠谱（3 秒预算）。
+async function readEtypeSnapshot() {
+  try { await db.createCollection('erpEtypes'); } catch (e) { /* 已存在 */ }
+  try {
+    const d = (await db.collection('erpEtypes').doc(ETYPE_SNAPSHOT_ID).get()).data;
+    const list = (d && d.list) || [];
+    return {
+      list: list,
+      updatedAt: (d && d.updatedAt) || 0,
+      // 诊断信息随快照一起存：下次读快照也能回答「当时 ERP 回了多少行、列名叫什么」
+      rows: (d && d.rows) || 0,
+      rawKeys: (d && d.rawKeys) || []
+    };
+  } catch (e) {
+    return { list: [], updatedAt: 0, rows: 0, rawKeys: [] };
+  }
+}
+
+async function writeEtypeSnapshot(list, meta) {
+  // 🚨 空列表**绝不落快照**：写下去就等于把「updatedAt 是新的」和「一条都没有」绑在一起，
+  //    之后 etypeList 会认为快照新鲜（stale=false），界面就永远空着、也不再自动重拉。
+  //    宁可每次重试，也不留一个看起来新鲜的空快照。
+  if (!list || !list.length) return;
+  try { await db.createCollection('erpEtypes'); } catch (e) { /* 已存在 */ }
+  const m = meta || {};
+  await db.collection('erpEtypes').doc(ETYPE_SNAPSHOT_ID).set({
+    data: {
+      list: list, total: list.length,
+      rows: Number(m.rows) || 0, rawKeys: m.rawKeys || [],
+      updatedAt: db.serverDate()
+    }
+  });
+}
+
+// 拉 ERP 职员表全量（分页按 itemCount 取完，与 jobStepStock 同款口径）。
+// force=true 时跳过内存缓存（诊断/手动刷新用）。
+// 返回值带 rows / rawKeys：**查到几行**与**ERP 实际返回的列名**——
+// 这是「一条都认不出编号」时唯一能定位问题的证据（0 行=查询姿势/权限；>0 行=列名不对）。
+async function fetchEtypeList(cfg, force, opts) {
+  const o = opts || {};
+  if (!force && !o.noCache && ETYPE_MEM.ok && (Date.now() - ETYPE_MEM.at) < ETYPE_TTL) {
+    return { list: ETYPE_MEM.list, from: 'mem', rows: ETYPE_MEM.rows || 0, rawKeys: ETYPE_MEM.rawKeys || [], complete: true };
+  }
+  // 🚨 必须有硬预算（2026-11-03 排查「开单一直转圈」）：
+  //    原循环是 skip 0→5000、每页 200，即**最多 26 页**，而每页是 2 次 ERP 往返
+  //    （newPageGuid + 查询）。一旦职员表能返回满页、itemCount 又拿不到，就是 52 次请求，
+  //    实测足以吃掉 40 秒以上 —— 而它排在开单链路最前面，SaveBillData 根本没机会发出，
+  //    用户在 ERP 后台看到的就是「什么单据都没有」。
+  //    现在：页数 ≤ maxPages 且总耗时 ≤ budgetMs，超了就把已拿到的部分返回并标 complete:false。
+  const budgetMs = Number(o.budgetMs) > 0 ? Number(o.budgetMs) : 20000;
+  const maxPages = Number(o.maxPages) > 0 ? Number(o.maxPages) : 6;
+  const t0 = Date.now();
+  const out = [];
+  let seen = {};
+  let rows = 0;
+  let rawKeys = [];
+  let pages = 0;
+  let complete = true;
+  for (let skip = 0; skip <= 5000; skip += 200) {
+    if (pages >= maxPages || (Date.now() - t0) > budgetMs) { complete = false; break; }
+    const r = await queryArchive(cfg, 'e', '', { wide: true, count: 200, skip: skip, rawRows: true });
+    pages++;
+    const page = r || [];
+    if (skip === 0) {
+      rows = page.length;
+      rawKeys = (r && r.rawKeys) || [];
+    }
+    let added = 0;
+    page.forEach(function (row) {
+      const e = pickEtypeRow(row);
+      if (!e.etypeid || seen[e.etypeid]) return;
+      seen[e.etypeid] = 1;
+      out.push(e);
+      added++;
+    });
+    const total = Number(r.itemCount) || 0;
+    if (!added || (total && out.length >= total)) break;
+    if (page.length < 200) break;
+  }
+  // 🚨 complete=false（没扫完）时**绝不写内存缓存、也绝不写快照**：
+  //    写下去就等于向后面所有判断宣布「列表到这里为止」，没扫到的合法编号会被判成
+  //    「职员表里没有这个人」→ 直接拦掉开单。宁可这次慢一点，也不能给出错误的否定结论。
+  if (complete) {
+    ETYPE_MEM.at = Date.now();
+    if (out.length) {
+      ETYPE_MEM.list = out;
+      ETYPE_MEM.rows = rows;
+      ETYPE_MEM.rawKeys = rawKeys;
+      ETYPE_MEM.ok = true;
+    } else {
+      // 没拿到一条就**不算缓存命中**：下次调用直接重试，不用等 10 分钟。
+      ETYPE_MEM.list = [];
+      ETYPE_MEM.ok = false;
+    }
+    // 持久快照 best-effort：写失败不阻断（customers 校验会退回「放行+提示」）
+    try { await writeEtypeSnapshot(out, { rows: rows, rawKeys: rawKeys }); } catch (e) { /* 忽略 */ }
+  }
+  return { list: out, from: 'erp', rows: rows, rawKeys: rawKeys, complete: complete, pages: pages, ms: Date.now() - t0 };
+}
+
+// 经手人候选的**本地兜底源**：从已绑定的客户档案里聚合「用过的经手人」。
+// 🚨 背景（2026-10-19 直连 ERP 实测）：本 ERP 账套通过 GetPagerData 查 basetype='e' 恒 0 行
+//    （同接口下 a/b/c/d/k/m/p/s/v/w 十类档案全部正常返回，units 1..60、空 units、
+//      tree/displaystop、vchetype/ealltypemode 等 modeName 全试过）—— 不是列名问题，
+//    是**这个账号读不到职员档案**（无查看权限，或账套里就没建职员）。
+//    但客户档案的 `definput` 能读到（如 00002），说明 ERP 里确实有这些职员编号。
+//    所以弹层不再只靠职员表：读不到时退回「客户档案上用过的编号+姓名」，
+//    候选仍然全部来自真实 ERP 数据，不给人手填的机会（填错=业绩算错人）。
+async function listEtypesFromLocal() {
+  const out = [];
+  const seen = {};
+  let skip = 0;
+  for (let page = 0; page < 20; page++) {
+    let rows = [];
+    try {
+      const r = await db.collection('customers')
+        .orderBy('_id', 'asc').skip(skip).limit(100).get();
+      rows = (r && r.data) || [];
+    } catch (e) { break; }
+    if (!rows.length) break;
+    rows.forEach(function (c) {
+      const id = String((c && c.erpEtypeid) || '').trim();
+      if (!id || id === '0' || seen[id]) return;
+      seen[id] = 1;
+      out.push({
+        etypeid: id,
+        etypeName: String((c && c.erpEtypeName) || '').trim(),
+        stop: 0,
+        from: 'local'
+      });
+    });
+    skip += rows.length;
+    if (rows.length < 100) break;
+    if (out.length >= 200) break;   // 安全阀：经手人不会有几百个
+  }
+  out.sort(function (a, b) { return String(a.etypeid).localeCompare(String(b.etypeid)); });
+  return out;
+}
+
+// 经手人编号是否合法（存在于 ERP 职员表）。返回 { ok, reason }——
+// 调用方决定是「拒绝保存」还是「放行但警告」，这里只如实判。
+//
+// 🚨 opts.offline = true（2026-11-03 起开单链路一律用它）：**只读本地数据，不连 ERP**。
+//    原因见 fetchEtypeList 顶部：全表扫描在开单前面可能吃掉 40 秒以上，把整张单拖死。
+//    数据来源依次为：进程内缓存 → 持久快照（erpEtypes）。两者都没有时判 unverified（放行），
+//    与「ERP 不可达就放行」的既有口径一致 —— 宁可让 ERP 自己在保存时拒绝，也不在这里猜。
+//    ⚠️ 读到列表就仍然严格判：查不到编号 / 已停用，一律拦（这是它存在的意义）。
+async function checkEtypeValid(etypeid, cfg, opts) {
+  const o = opts || {};
+  const id = String(etypeid == null ? '' : etypeid).trim();
+  if (!id) return { ok: true, reason: '' };        // 不设经手人是合法状态
+  if (id === '0') return { ok: false, reason: '编号 0 无效（ERP 用 0 表示未设置）' };
+  let list = [];
+  if (o.offline) {
+    if (ETYPE_MEM.ok && (Date.now() - ETYPE_MEM.at) < ETYPE_TTL) list = ETYPE_MEM.list || [];
+    if (!list.length) {
+      try {
+        const snap = await readEtypeSnapshot();
+        const fresh = snap.updatedAt && (Date.now() - new Date(snap.updatedAt).getTime()) < 7 * 24 * 3600 * 1000;
+        if (fresh && snap.list.length) list = snap.list;
+      } catch (e) { /* 快照读不到：按 unverified 放行 */ }
+    }
+    if (!list.length) return { ok: true, reason: 'unverified' };
+    const h = list.find(function (e) { return e.etypeid === id; });
+    if (!h) return { ok: false, reason: '管家婆职员表里没有编号 ' + id + ' 的职员（请从职员列表选择，不要手填）' };
+    if (h.stop) return { ok: false, reason: '职员 ' + (h.etypeName || id) + '（' + id + '）在管家婆里已停用，请换一位在职职员' };
+    return { ok: true, reason: '', name: h.etypeName };
+  }
+  try {
+    list = (await fetchEtypeList(cfg, false)).list || [];
+  } catch (e) { /* ERP 不可达：由调用方兜底，这里判「未知」 */ }
+  if (!list.length) return { ok: true, reason: 'unverified' };
+  const hit = list.find(function (e) { return e.etypeid === id; });
+  if (!hit) return { ok: false, reason: '管家婆职员表里没有编号 ' + id + ' 的职员（请从职员列表选择，不要手填）' };
+  if (hit.stop) return { ok: false, reason: '职员 ' + (hit.etypeName || id) + '（' + id + '）在管家婆里已停用，请换一位在职职员' };
+  return { ok: true, reason: '', name: hit.etypeName };
 }
 
 // 「这张单该算谁的业绩」——按客户解析经手人编号。
@@ -800,24 +1189,27 @@ function pickHandler(row) {
 //   ③ 普通单（客户自己下单）：erpCustomers[下单人 openid].erpEtypeid
 // 值来自 ERP 客户档案，在**绑定 ERP 客户时**由 verifyCustomer / 一键匹配读回并存下。
 async function resolveCustomerEtypeid(o) {
+  // 🚨 '0' = ERP「没设经手人」：旧版同步可能已把 '0' 记进库里（2026-10-14 实测），
+  //    重跑同步清掉之前，读侧必须把它当「没有」——否则每张单都带一个假经手人 '0'。
+  const realEtype = (v) => { const s = String(v == null ? '' : v).trim(); return s && s !== '0' ? s : ''; };
   const fc = o.forCustomer || null;
-  if (fc && fc.erpEtypeid) {
-    return { value: String(fc.erpEtypeid).trim(), name: String(fc.erpEtypeName || '').trim(), from: 'order' };
+  if (fc && realEtype(fc.erpEtypeid)) {
+    return { value: realEtype(fc.erpEtypeid), name: String(fc.erpEtypeName || '').trim(), from: 'order' };
   }
   if (fc && fc.customerId) {
     try {
       const r = await db.collection('customers').doc(fc.customerId).get();
       const c = r && r.data;
-      if (c && c.erpEtypeid) {
-        return { value: String(c.erpEtypeid).trim(), name: String(c.erpEtypeName || '').trim(), from: 'customer' };
+      if (c && realEtype(c.erpEtypeid)) {
+        return { value: realEtype(c.erpEtypeid), name: String(c.erpEtypeName || '').trim(), from: 'customer' };
       }
     } catch (e) { /* 档案读不到就往下走 */ }
   }
   if (!fc && o._openid) {
     try {
       const m = (await db.collection('erpCustomers').where({ _openid: o._openid }).get()).data[0];
-      if (m && m.erpEtypeid) {
-        return { value: String(m.erpEtypeid).trim(), name: String(m.erpEtypeName || '').trim(), from: 'map' };
+      if (m && realEtype(m.erpEtypeid)) {
+        return { value: realEtype(m.erpEtypeid), name: String(m.erpEtypeName || '').trim(), from: 'map' };
       }
     } catch (e) { /* 映射表读不到就往下走 */ }
   }
@@ -1028,6 +1420,253 @@ function normModelKey(m) {
     .replace(/^-+|-+$/g, '');
 }
 
+// 容差归一化：在 normModelKey 基础上再放过「全角→半角」与「. * 当分隔符」。
+// ⚠️ 只用于**容差比对**（型号是 ERP 编号/名称的一部分），绝不参与库存键等精确口径——
+//    库存快照建键仍走 normModelKey，改口径会让已映射产品的库存全部错位。
+function normModelLoose(m) {
+  let s = String(m == null ? '' : m);
+  // 全角字符 → 半角（ERP 里 ACC4015J 有可能存成 ＡＣＣ4015J）
+  s = s.replace(/[\uff01-\uff5e]/g, function (ch) {
+    return String.fromCharCode(ch.charCodeAt(0) - 0xfee0);
+  });
+  return s.trim().toLowerCase()
+    .replace(/[\s_*.]+/g, '-')
+    .replace(/-{2,}/g, '-')
+    .replace(/^-+|-+$/g, '');
+}
+
+// 🚨 型号 ↔ ERP 商品 的容差匹配（2026-10-18 用户要求：「用小程序里的商品型号对应 ERP 内的商品编号」）。
+// 为什么需要：旧逻辑只认「归一化后完全相等」，而 ERP 商品编号常带品牌前缀（SW-ACC4015J）、
+// 商品名称常带描述（胜为 ACC4015J 六类网线）——型号是其中一个完整 token，人一眼就知道是同一个，
+// 旧逻辑却全部判「对不上」，用户看到的就是「非常多映射不成功」。
+// 三级优先：exact（完全相等，原行为）→ code（型号是 ERP **商品编号**的一部分）→ name（型号是 ERP 名称的一部分）。
+//   用户明确要「型号对应商品编号」，所以编号包含优先于名称包含。
+// 🚨 防误配四道闸（项目铁律：错配一次，以后每张单都开错货，而且错得很安静）：
+//   ① 型号实心长度 ≥4（挡 "RCB"→"RCB-1100" 这类过短候选）；
+//   ② 边界：型号前后必须是非字母数字（挡 "ABC-1"→"ABC-1234"、"LC-2250C"→"LC-2250CX" 续接误配）；
+//   ③ 同级多个命中取「最短」且必须唯一（同长不同值 = 有歧义，不猜）；
+//   ④ 结果带 matchType 落库（exact / code / name），界面可标注「容差」供人工复核——绝不悄悄映射。
+function matchErpHit(hits, model) {
+  const want = normModelKey(model);
+  const solid = String(model == null ? '' : model).replace(/[^0-9a-zA-Z\u4e00-\u9fff]/g, '');
+  if (!want || solid.length < 4) return null;
+  const list = (hits || []).filter(function (h) { return h && (h.code || h.name); });
+  if (!list.length) return null;
+  // ① 归一化完全相等（原行为，最安全）
+  const exact = list.find(function (h) {
+    return normModelKey(h.code) === want || normModelKey(h.name) === want;
+  });
+  if (exact) return { hit: exact, matchType: 'exact' };
+  // ② 编号包含：型号是 ERP 商品编号的一部分（品牌前缀/后缀等）
+  const byCode = pickContained(list, model, 'code');
+  if (byCode) return { hit: byCode, matchType: 'code' };
+  // ③ 名称包含：型号是 ERP 商品名称的一部分（"胜为 ACC4015J 六类网线" 这类）
+  const byName = pickContained(list, model, 'name');
+  if (byName) return { hit: byName, matchType: 'name' };
+  return null;
+}
+
+// 从 hits 里挑「字段值以边界包含型号」的那一个；同长并列不同值（有歧义）返回 null
+function pickContained(hits, model, field) {
+  const cand = normModelLoose(model);
+  if (!cand) return null;
+  // 🚨 名称容差只认「像型号」的字符串：型号超长（>40 字）说明这一列根本不是型号，
+  //    而是导入时错位进来的参数描述。实测有 7 条这种脏数据被「名称包含」全塞给了
+  //    同一个电源适配器（XS12-050100L）—— 这种映射一旦落库，以后每张单都开错货。
+  if (field === 'name' && cand.length > 40) return null;
+  const cont = /[0-9a-zA-Z]/;   // 仅字母数字算「续接」；中文/连字符/首尾都算边界
+  const passed = hits.filter(function (h) {
+    const v = normModelLoose(h[field] || '');
+    if (!v) return false;
+    const idx = v.indexOf(cand);
+    if (idx < 0) return false;
+    const before = idx > 0 ? v.charAt(idx - 1) : '';
+    const after = idx + cand.length < v.length ? v.charAt(idx + cand.length) : '';
+    if (before && cont.test(before)) return false;
+    if (after && cont.test(after)) return false;
+    return true;
+  });
+  if (!passed.length) return null;
+  const vals = passed.map(function (h) { return normModelLoose(h[field]); });
+  const minLen = Math.min.apply(null, vals.map(function (v) { return v.length; }));
+  const shortest = vals.filter(function (v) { return v.length === minLen; });
+  const uniq = {};
+  shortest.forEach(function (v) { uniq[v] = 1; });
+  if (Object.keys(uniq).length > 1) return null;   // 同长不同值 = 有歧义，不猜
+  for (let i = 0; i < passed.length; i++) {
+    if (normModelLoose(passed[i][field]) === shortest[0]) return passed[i];
+  }
+  return null;
+}
+
+// 「商品名称 ↔ ERP 商品编号」候选：products.model 存的可能是长商品名
+// （"胜为六类网线 ACC4015J 305米"），拿整串去 ERP 搜大概率搜不回来 —— 必须先从名称里
+// 抽出型号码段（ACC4015J）再搜、再比。返回最多 3 个候选：原文优先（纯型号场景一次命中，
+// 不多跑 ERP 往返），其次按型号码段实心长度降序。
+function modelCandidates(model) {
+  const raw = String(model == null ? '' : model).trim();
+  const out = [];
+  if (raw) out.push(raw);
+  const segs = raw.match(/[A-Za-z0-9][A-Za-z0-9\-_.]*/g) || [];
+  const scored = [];
+  segs.forEach(function (s) {
+    const t = String(s).replace(/^[._\-]+|[._\-]+$/g, '');
+    const solid = t.replace(/[^0-9a-zA-Z]/g, '');
+    if (solid.length >= 4) scored.push({ t: t, n: solid.length });   // 实心长度≥4：挡 RCB / A-1 这类
+  });
+  scored.sort(function (a, b) { return b.n - a.n; });               // 越完整的型号段越可信
+  for (let i = 0; i < scored.length; i++) {
+    if (out.indexOf(scored[i].t) < 0) out.push(scored[i].t);
+    if (out.length >= 2) break;      // 最多 2 个候选（原文 + 最长型号段）：控 ERP 往返次数
+  }
+  return out;
+}
+
+// 拿一个 model（可能是长商品名）去 ERP 查并做三级匹配。
+// 依次用候选搜：原文 → 型号码段；任一候选命中即返回，避免多余的 ERP 往返。
+// 返回 { hit, matchType, cand } 或 null；查询异常向上抛（由调用方计入失败）。
+async function findErpHit(cfg, model) {
+  const cands = modelCandidates(model);
+  let lastErr = null;
+  for (let i = 0; i < cands.length; i++) {
+    let hits = [];
+    try {
+      hits = await queryArchive(cfg, 'p', cands[i]);
+    } catch (e) {
+      lastErr = e;
+      continue;                      // 单个候选查询失败不致命，换下一个候选
+    }
+    const mm = matchErpHit(hits, cands[i]);
+    if (!mm || !mm.hit || !mm.hit.ptypeid) continue;
+    // 与 matchInIndex 同口径：抽出来的片段不认「名称包含」（太松，会配到不相干的商品上）
+    if (i > 0 && mm.matchType === 'name') continue;
+    return { hit: mm.hit, matchType: mm.matchType, cand: cands[i] };
+  }
+  if (lastErr) throw lastErr;
+  return null;
+}
+
+// =====================================================================
+// ERP 商品档案「全量索引」——把匹配从「逐个搜」改成「一次拉全、本地比」
+// =====================================================================
+// 🚨 为什么必须换（2026-10-19 实测）：
+//   ① 逐型号去 ERP 搜索 = 每个型号 1~3 次出网。胜为清单有 2615 个型号，
+//      接力任务一步只处理一个，跑一个多小时也跑不完 —— 用户看到的「改了很多遍
+//      还是一直有未映射」，本质是**根本没跑完**，不是匹配规则不对。
+//   ② 「搜不到」时无法区分两件完全不同的事：ERP 里真没这个商品 / 有但没匹配上。
+//      实测 ERP 商品档案总共只有 1890 条，其中名称带「胜为」的 649 条；
+//      而清单有 2615 个型号 —— 大批型号在 ERP 里**根本不存在**，再怎么改匹配都无解。
+//   ③ 反过来，先整份拉下来（1890 条 ≈ 5 页）存索引，匹配全在内存做：
+//      5 次出网解决全部，且能明确报出「ERP 里没有」的型号清单。
+// 🚨 索引是**只读缓存**：绝不写 ERP，只读商品档案。
+const GIDX_COL = 'erpGoodsIndex';
+const GIDX_CHUNK = 400;              // 每个分片文档 400 行（≈40KB，远低于单文档上限）
+const GIDX_TTL = 6 * 60 * 60 * 1000; // 6 小时内复用（商品档案不是高频变动）
+
+async function ensureGidxCol() { try { await db.createCollection(GIDX_COL); } catch (e) { /* 已存在 */ } }
+
+// 拉第 chunkNo 个分片并落库。分片按「行号」切，不按页切：
+// 每页最多 200 条（ERP 上限），400 行 = 2 页。
+async function goodsIndexStep(cfg, chunkNo) {
+  const PAGE = 200;
+  const start = chunkNo * GIDX_CHUNK;
+  const rows = [];
+  let total = 0;
+  for (let off = 0; off < GIDX_CHUNK; off += PAGE) {
+    const page = await queryArchive(cfg, 'p', '', { skip: start + off, count: PAGE });
+    total = Number(page.itemCount) || total;
+    page.forEach(function (g) {
+      if (!g || !g.ptypeid) return;
+      // 名称截 60 字：只用于容差比对，全名对匹配无增益，却会把索引撑大一倍
+      rows.push({ p: g.ptypeid, c: String(g.code || ''), n: String(g.name || '').slice(0, 60) });
+    });
+    // 越界页 ERP 返回 Success=true + 0 条（不能只看「本页满没满」）
+    if (page.length < PAGE) break;
+  }
+  await ensureGidxCol();
+  await db.collection(GIDX_COL).doc('c' + chunkNo).set({ data: { rows: rows, at: db.serverDate() } });
+  const done = rows.length < GIDX_CHUNK;
+  if (chunkNo === 0) {
+    // 重建第一片时先清掉旧 meta：中途中断不会留下「看起来完整、其实只有几片」的假索引
+    try { await db.collection(GIDX_COL).doc('meta').remove(); } catch (e) { /* 本来就没有 */ }
+  }
+  if (done) {
+    await db.collection(GIDX_COL).doc('meta').set({ data: { chunks: chunkNo + 1, total: total, at: db.serverDate() } });
+  }
+  return { done: done, chunk: chunkNo, next: done ? -1 : chunkNo + 1, rows: rows.length, total: total };
+}
+
+// 读回整份索引。meta 不存在 = 还没建过（返回 null，调用方退回逐型号搜索）
+async function loadGoodsIndex() {
+  let meta = null;
+  try { meta = (await db.collection(GIDX_COL).doc('meta').get()).data; } catch (e) { return null; }
+  if (!meta || !meta.chunks) return null;
+  const rows = [];
+  for (let i = 0; i < meta.chunks; i++) {
+    try {
+      const d = (await db.collection(GIDX_COL).doc('c' + i).get()).data;
+      (d && d.rows ? d.rows : []).forEach(function (r) { if (r && r.p) rows.push(r); });
+    } catch (e) { /* 单块缺失就少几行，不影响其它块 */ }
+  }
+  if (!rows.length) return null;
+  return { hits: rows.map(function (r) { return { ptypeid: r.p, code: r.c, name: r.n }; }), total: meta.total || rows.length, at: meta.at };
+}
+
+// 在整份索引里给一个型号找 ERP 商品（纯内存，零 ERP 往返）。
+// 复用 matchErpHit 的三级匹配与四道防误配闸，口径与逐型号搜索完全一致。
+function matchInIndex(hits, model) {
+  const cands = modelCandidates(model);
+  for (let i = 0; i < cands.length; i++) {
+    const mm = matchErpHit(hits, cands[i]);
+    if (!mm || !mm.hit || !mm.hit.ptypeid) continue;
+    // 从长文本里抽出来的型号段（i>0）只接受「完全一致 / 编号包含」。
+    // 🚨 名称包含对片段太松：抽出 "DC5.5" 这类片段会命中一堆电源适配器 ——
+    //    实测有 7 条脏数据（型号列其实是参数描述）被全部配到同一个电源型号上，这种错配会写进每张单。
+    if (i > 0 && mm.matchType === 'name') continue;
+    return { hit: mm.hit, matchType: mm.matchType, cand: cands[i] };
+  }
+  return null;
+}
+
+// 统一取命中：有索引走内存（快 60 倍），没有就退回逐型号搜 ERP（老行为，保证不断档）
+async function resolveGoodsHit(cfg, indexHits, model) {
+  if (indexHits && indexHits.length) return matchInIndex(indexHits, model);
+  return await findErpHit(cfg, model);
+}
+
+// 写映射：一次 where().update() 到位，updated=0 才 add（比 get+update 少一次往返）。
+// 🚨 patch 带 updatedAt（serverDate）→ 已存在的行必然产生更新，
+//    不会被误判成「不存在」而重复插入一条同 model 的映射（重复映射 = 开单取错 ptypeid）。
+async function upsertGoodsMap(m, mm) {
+  const patch = {
+    ptypeid: mm.hit.ptypeid, erpCode: mm.hit.code || m, matchType: mm.matchType,
+    matchCand: mm.cand || m,        // 实际命中所用的候选词，方便人工复核「容差」来源
+    erpMissing: false, erpMissingAt: null,
+    updatedAt: db.serverDate()
+  };
+  let n = 0;
+  try {
+    const st = await db.collection('erpGoods').where({ model: m }).update({ data: patch });
+    n = (st && st.stats && st.stats.updated) || 0;
+  } catch (e) { n = 0; }
+  if (!n) {
+    const added = await db.collection('erpGoods').add({ data: Object.assign({ model: m }, patch) });
+    if (!added || !added._id) throw new Error('写入映射表失败（未返回 _id）');
+  }
+}
+
+// 记「ERP 里没有这个商品」：不写这个标记，每次同步都会把这几千个型号重新查一遍，
+// 永远收敛不了（用户看到的就是「点了也没变化」）。标了之后可以跳过，
+// 并且商品映射页能把它显示成「ERP 无此商品」而不是含糊的「未映射」。
+async function markGoodsMissing(m) {
+  try {
+    const patch = { erpMissing: true, erpMissingAt: db.serverDate(), matchType: 'none' };
+    const st = await db.collection('erpGoods').where({ model: m }).update({ data: patch });
+    const n = (st && st.stats && st.stats.updated) || 0;
+    if (!n) await db.collection('erpGoods').add({ data: Object.assign({ model: m }, patch) });
+  } catch (e) { /* 标记失败不影响本次结果，下次会重试 */ }
+}
+
 // 构造「ERP 编号(pusercode) → 我们的 model」反查表，供库存快照按 model 建键。
 async function loadErpCodeToModel() {
   const out = {};
@@ -1062,12 +1701,15 @@ function buildStockMap(list, erpCodeToModel) {
   return map;
 }
 
-const DELETE_CANDIDATES = [
-  'hHGrasp/areas/scheme/bill/passVchBill/DeleteVchBill',
-  'hHGrasp/areas/scheme/bill/passVchBill/DeleteBill',
-  'hHGrasp/areas/scheme/bill/passVchBill/DelBill',
-  'hHGrasp/areas/scheme/bill/passVchBill/DeleteBillData'
-];
+// 🚨 2026-10-14 实证：删单链路全部取自 ERP 前端源码（不再是猜测）——
+//   控制器 Areas/DataQuery/Views/Buy/BuyAndSaleOrderDlyQuery.js 的 doBillDelete +
+//   服务代理 hHGrasp/areas/dataQuery/buy/buyAndSaleOrderDlyQuery（svc4 抓取件）。
+//   真实链路：GetAuditState → CanChangeOrder(dealtype:'del') → CanModiOrderBill
+//   → DeleteDlyOrderForm（删单本体，query 传参，返回 0 = 成功）。
+// ⛔ 最高级禁令（2026-10-14 用户明令）：**严禁红冲任何数据**。同一服务里有红冲方法，
+//   任何情况下不得调用；守门 Claw/check-erp-red-ban.js 剥注释后断言全文件零引用。
+const DQ_ORDER_SVC = 'hHGrasp/areas/dataQuery/buy/buyAndSaleOrderDlyQuery';
+const DELETE_CANDIDATES = [DQ_ORDER_SVC + '/DeleteDlyOrderForm'];
 
 /* ---------------- 接口清单探测（只读） ---------------- */
 // 🚨 为什么要有它：DELETE_CANDIDATES 是**猜**出来的（抓包只覆盖了开单链路），
@@ -1230,7 +1872,12 @@ function findVchcodeFields(node, path, out, depth) {
 // 诊断版本标记：日志**首行与末行**都带它。用户回传日志时一眼可证跑的是哪版云函数，
 // 不必再靠「日志格式像不像新版」倒推时间线（2026-10-14 教训：用户 10:12 跑的旧版诊断，
 // 回传日志格式与新版完全不同，排查先白花一轮对上传时间）。每次部署 erpApi 同步 +1。
-const DIAG_BUILD = 'v1.3.21';
+// 🚨 这个版本号跟的是**云函数代码**，不是小程序前端版本 —— 前端 v1.3.21 调到的云函数
+//    可能是 v1.3.24（日志里的 DIAG_BUILD 才作数）。2026-10-14 踩过：用户拿 v1.3.21 前端
+//    跑出来的日志写着「诊断版本 v1.3.21」，看着像权威、实际云函数早不是那版了，
+//    「pickHandler 读到空」被误当成「ERP 真没设」，白排查一轮。
+//    规则：**动了经手人链路 / 诊断逻辑就必须升它**，且部署后下份日志才可信。
+const DIAG_BUILD = 'v1.3.49';
 const DIAG_MARK = function (text) { return '【诊断版本 ' + DIAG_BUILD + '】' + text; };
 
 // 单据反查诊断要查的服务。只用这两个**确认存在**的（IsExistVchNumber 在 billWeb 下、
@@ -1332,43 +1979,86 @@ function fetchWithBudget(urlStr, cookie, maxBytes, maxMs) {
   });
 }
 
-// 删除请求体：管家婆按 vchtype + vchcode 定位单据。
-// 字段名与 PassVch 保持一致（那批是抓包实证的），多带几个别名提高命中概率——
-// 服务端一般按名字解构，多余字段会被忽略。
-// ⚠️ vchtype / vchcode 传**数字**而不是字符串：抓包里 PassVch 的实证值是
-// vchtype: 8、vchcode: 18929，都是 number。管家婆后端做类型比较时，
-// 传 "8" 可能匹配不上（踩过 CheckVchDataNew 结构不对直接 500 的坑，这类后端很敏感）。
-function deletePayload(vchcode, vchtype) {
-  const vc = Number(vchcode);
-  const vt = Number(vchtype);
-  return {
-    vchcode: isFinite(vc) ? vc : vchcode,
-    vchtype: isFinite(vt) ? vt : vchtype,
-    // 部分版本用这个字段名定位
-    VchCode: isFinite(vc) ? vc : vchcode,
-    VchType: isFinite(vt) ? vt : vchtype,
-    isdel: 1,
-    redword: 'T'
-  };
+// （旧 deletePayload 已删）旧实现按抓包猜的 body 报文 {vchcode, vchtype, isdel, redword}，
+// 对四个猜测接口全被 HTTP 500 拒绝。真实接口 DeleteDlyOrderForm 是 **query 传参 + 空 body**，
+// 且返回 0 = 成功（不是 Success===true）—— 见下方 deleteErpOrderForm。
+
+// 从 dataQuery 服务的响应里取数值：这类方法在 ERP 前端是直接拿来
+// `== 0` / `== -3` / `>= 0` 比较的，服务端可能回裸值，也可能包 {Result:x} / {d:x}，
+// 全部兼容；读不出数值统一回 NaN，由调用方按各自门禁口径处理。
+function unwrapErpValue(r) {
+  if (r == null) return NaN;
+  if (typeof r === 'number') return isFinite(r) ? r : NaN;
+  if (typeof r === 'string' && r.trim() !== '') { const n = Number(r); if (isFinite(n)) return n; }
+  if (typeof r === 'object') {
+    if (r.Result !== undefined) { const n = Number(r.Result); if (isFinite(n)) return n; }
+    if (r.d !== undefined) { const n = Number(r.d); if (isFinite(n)) return n; }
+  }
+  return NaN;
+}
+
+// 删单前置门禁（三道，全部只读）。idx：0=审核状态 1=执行状态 2=可删状态。
+// 逐条对应查询页控制器 doBillDelete 的源码判断，语义与管家婆网页完全一致：
+//   ① GetAuditState：网页只在 == 1（审核中）/ == 2（审核完成）时拦 → 其它值放行；
+//   ② CanChangeOrder（dealtype:'del'）：-1 已执行 / -2 已完成 / -3 被MRP运算调用 → 拦；
+//   ③ CanModiOrderBill（dealtype:'del'）：网页要求 resu >= 0 才继续 → 读不到（NaN）也拦。
+// 🚨 这是删生产单据前的门禁：宁可拦住让用户去管家婆手工处理，绝不放过任何读不懂的状态。
+// 每次调用只跑一道（1 次 HTTPS 往返），接力任务里每步一道，避开云函数 3 秒上限。
+async function erpCancelGate(idx, vchcode, vchtype, cookie) {
+  const vc = Number(vchcode), vt = Number(vchtype);
+  const fail = function (msg) { return { block: true, reason: msg }; };
+  try {
+    if (idx === 0) {
+      const au = await apiPost(DQ_ORDER_SVC + '/GetAuditState?vchtype=' + vt + '&vchcode=' + vc, {}, cookie);
+      const st = unwrapErpValue(au);
+      if (st === 1) return fail('订单已经开始审核，不能删除（如需删除请先在管家婆里弃审）。');
+      if (st === 2) return fail('订单已经审核完成，不能删除。');
+      return { block: false };
+    }
+    if (idx === 1) {
+      const cc = await apiPost(DQ_ORDER_SVC + '/CanChangeOrder', { vchcode: vc, vchtype: vt, dealtype: 'del' }, cookie);
+      const cv = unwrapErpValue(cc);
+      if (cv === -3) return fail('订单已经被MRP运算调用，不能删除。');
+      if (cv === -2) return fail('订单已经完成，不能被删除。');
+      if (cv === -1) return fail('订单已经被执行，不能删除。');
+      return { block: false };
+    }
+    // idx === 2
+    const cm = await apiPost(DQ_ORDER_SVC + '/CanModiOrderBill', { vchcode: vc, vchtype: vt, dealtype: 'del' }, cookie);
+    const mv = unwrapErpValue(cm);
+    if (!(mv >= 0)) return fail('订单当前状态不允许删除（CanModiOrderBill=' + (isFinite(mv) ? mv : '无有效返回值') + '）。');
+    return { block: false };
+  } catch (e) {
+    return fail('门禁校验请求失败（' + String((e && e.message) || e).split('\n')[0] + '），已停止删除。');
+  }
+}
+
+// 真删：DeleteDlyOrderForm?vchcode=&vchtype=（body {}），返回 0 = 删除成功。
+// 🚨 最高危动作，调用方必须满足全部前置：
+//   ① vchcode 已经 queryVchcodeByBillNo 双重核对（解析 + LoadBill 单号全等）；
+//   ② erpCancelGate 三道门禁全部放行；
+//   ③ 只允许未审核单据（门禁①已保证）。
+// ⛔ 红冲禁令：本函数是撤销开单删单的唯一出口，任何分支不得改调红冲方法。
+async function deleteErpOrderForm(vchcode, vchtype, cookie) {
+  const path = DQ_ORDER_SVC + '/DeleteDlyOrderForm?vchcode=' + encodeURIComponent(Number(vchcode))
+    + '&vchtype=' + encodeURIComponent(Number(vchtype));
+  const r = await apiPost(path, {}, cookie);
+  return unwrapErpValue(r) === 0;
 }
 
 // 按单号反查 ERP 内部单据ID（vchcode）。
 // ⚠️ 安全底线（删生产单的高危操作，绝不能有闪失）：
-//   只接受「返回行里的单号 === 我们的单号」的那条记录的 vchcode，且必须是纯数字；
+//   只接受「LoadBill 回读单号 === 我们的单号」的那条记录的 vchcode，且必须是纯数字；
 //   拿一个对不上的 vchcode 去删单 = 删错生产单据。查不到 / 任何异常都回 ''，绝不抛错。
-// 机制：复用 GetPagerData 分页器，逐个试「销售订单列表」的候选查询形态，命中即用。
-//   🚨 为什么是「多个形态」而不是一个：我们**没有**销售订单列表页的原始抓包
-//   （save.har 只覆盖开单链路），modeName / selectormode 全是推断。
-//   2026-10-14 实测：对一个**确实存在**的单号（用户已在管家婆里看到单据、单号一致），
-//   原形态返回空 —— 说明形态不对，不是单据不在。多试几个形态不降低安全性：
-//   命中后仍以「行内单号全等 + vchcode 纯数字」双重校验，认不出来的行一律跳过。
-//   同步调用路径有 3 秒客户端上限，整体反查最多给 1500ms，超时即视为查不到（安全退回人工）。
-const BILL_NO_KEYS = ['billnumber', 'number', 'billno', 'billNumber', 'vchnumber', 'vch_number'];
-const VCHCODE_KEYS = ['vchcode', 'Vchcode', 'VchCode', 'vch_code'];
+// 🚨 历史注记（2026-10-14）：反查主链路已改为实证形态（GetNextOrLastVchCode + LoadBill
+//   单号全等核对，见下方 queryVchcodeByBillNo）。旧的「网格猜形态」路线对确实存在的单
+//   返回 0 行（查询形态问题，不是单据不在），已从反查移除。BILL_GRID_MODES / billGridBody
+//   现在**只服务诊断**：probeBill 里保留网格对照查询，把 ERP 原样返回摊开给人看，
+//   不再做行匹配（matchBillRow/BILL_NO_KEYS/VCHCODE_KEYS 已删）。
 const BILL_GRID_MODES = ['vchsaleorder', 'vchgridsaleorder', 'vchordersale', 'saleorder', 'vchgridsale'];
 
-// 单据网格查询体（反查与诊断**共用**，保证诊断复现的就是反查真实发出去的请求）。
-// opts.noFilter：不带任何过滤条件列一遍（queryAction=QueryNone，与 queryArchive 拉全量同形态）。
+// 单据网格查询体（诊断对照用）。opts.noFilter：不带任何过滤条件列一遍
+// （queryAction=QueryNone，与 queryArchive 拉全量同形态）。
 //   诊断用它区分「modeName 本身错」还是「过滤姿势错」—— 2026-10-14 第一版诊断
 //   只试了带单号过滤那一种，返回 0 行时两种原因分不开，白跑一轮。
 function billGridBody(guid, num, modeName, selectormode, cfg, opts) {
@@ -1402,23 +2092,9 @@ function billGridBody(guid, num, modeName, selectormode, cfg, opts) {
   };
 }
 
-// 从一行里挑出「与 num 全等」的单号所对应的纯数字 vchcode；认不出回 null。
-// 多认几个字段名是安全的：必须**一字不差等于我们的单号**才往下走，
-// 除非另一列恰好完整等于我们的单号（实际上不可能），否则不会误配。
-function matchBillRow(it, num) {
-  if (!it) return null;
-  let rowNo = '';
-  for (let i = 0; i < BILL_NO_KEYS.length; i++) {
-    const v = String(it[BILL_NO_KEYS[i]] == null ? '' : it[BILL_NO_KEYS[i]]).trim();
-    if (v) { rowNo = v; break; }
-  }
-  if (!rowNo || rowNo !== num) return null;
-  for (let j = 0; j < VCHCODE_KEYS.length; j++) {
-    const vc = String(it[VCHCODE_KEYS[j]] == null ? '' : it[VCHCODE_KEYS[j]]).trim();
-    if (/^\d+$/.test(vc)) return vc; // 只接受纯数字 vchcode
-  }
-  return null;
-}
+// （旧 matchBillRow/BILL_NO_KEYS/VCHCODE_KEYS 已删）：网格行匹配只服务旧的
+// 「网格猜形态」反查，该路线 2026-10-14 已被实证反查（GetNextOrLastVchCode + LoadBill
+// 单号全等核对）取代；诊断里保留网格对照查询但只摊开原文，不再做行匹配。
 
 // 从「按单号查存在性」（IsExistVchNumber）的响应里挑内部单据ID。
 // 🚨 安全线（删生产单的高危操作，门禁必须逐条过硬）：
@@ -1443,43 +2119,57 @@ function pickVchcodeFromExist(resp) {
   return '';
 }
 
+// 按单号反查 ERP 内部单据ID（vchcode）。
+// 🚨 2026-10-14 实证（探针二十六，单号 BJ202610130005 实测通过）：
+//   旧的「网格查询猜形态」路线（GetPagerData + 多个 modeName）对**确实存在**的单
+//   返回 0 行 —— 是查询形态问题，不是单据不在。真实可通的形态来自单据页
+//   「调出指定单据」（doViewCodeBill → nextAndForWardBill(2)）链路：
+//     ① POST billWeb/GetNextOrLastVchCode
+//        {vchtype:8, vchcode:99999999, lastornext:2, right:0, number:单号}
+//        → Result = vchcode 数字（0 = 不存在）；
+//     ② POST billWeb/LoadBill（完整客户端形态，ReadOnly+isnextlast+lastOrNext:2）
+//        → Result.number 必须**全等**我们的单号，且 Result.vchcode 纯数字 > 0。
+//   两步都过才返回 vchcode —— 拿一个没核对过单号的 vchcode 去删单 = 删错生产单据。
+//   同步路径整体预算 2600ms（3 秒上限内留余量），超时回 ''（安全退回人工）。
 async function queryVchcodeByBillNo(billNo, cookie, cfg) {
   const num = String(billNo || '').trim();
   if (!num || !cookie) return '';
-  let guid;
-  try { guid = await newPageGuid(cookie); } catch (e) { return ''; }
-  // 形态 A：selectormode 留空（原样）
-  // 形态 B：selectormode 带上 modeName + units —— 与**已验证可用**的档案查询同构
-  //   （queryArchive 的 selectormode 里就带 modeName 和 units，那是唯一跑通的 GetPagerData 形态）
-  const OVERALL_MS = 1500;
   const started = Date.now();
+  const OVERALL_MS = 2600;
   const run = async function () {
-    for (let si = 0; si < 2; si++) {
-      for (let mi = 0; mi < BILL_GRID_MODES.length; mi++) {
-        if (Date.now() - started > OVERALL_MS) return '';
-        const modeName = BILL_GRID_MODES[mi];
-        const sel = si === 0 ? '' : JSON.stringify({
-          assistant7: '', assistant8: '', param: {},
-          modeName: modeName,
-          units: [4, 1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17],
-          ktypeId: (cfg && cfg.ktypeid) || '00001', btypeId: '', wtypeId: ''
-        });
-        try {
-          const j = await apiPost('vanGo/application/page/pageCommon/GetPagerData',
-            billGridBody(guid, num, modeName, sel, cfg), cookie);
-          const items = (j && j.Result && j.Result.itemList) || [];
-          for (let k = 0; k < items.length; k++) {
-            const vc = matchBillRow(items[k], num);
-            if (vc) return vc;
-          }
-        } catch (e) { /* 试下一个形态 */ }
-      }
-    }
-    return '';
+    // ① 按单号解析 vchcode（vchcode:99999999 是「调出指定单据」的固定起始值）
+    let vc = NaN;
+    try {
+      const j = await apiPost('hHGrasp/areas/scheme/bill/billWeb/GetNextOrLastVchCode', {
+        vchtype: Number(VCHTYPE_ORDER), vchcode: 99999999, lastornext: 2, right: 0, number: num
+      }, cookie, 2200);
+      vc = unwrapErpValue(j);
+    } catch (e) { return ''; }
+    if (!isFinite(vc) || vc <= 0) return '';
+    // ② LoadBill 回读核对（只读）：单号一字不差才算数
+    if (Date.now() - started > OVERALL_MS) return '';
+    try {
+      const j2 = await apiPost('hHGrasp/areas/scheme/bill/billWeb/LoadBill', {
+        pageParams: {
+          vchcode: 0, vchtype: Number(VCHTYPE_ORDER), ReadOnly: true, isnextlast: true,
+          billopenstate: 1, newvchcode: vc, number: num
+        },
+        objectType: {
+          details: 'BakDlyOrder', account: 'OrderBankCash', preferential: 'BakPref',
+          lastOrNext: 2, right: 0
+        }
+      }, cookie, 2200);
+      const res = j2 && j2.Result;
+      if (!res) return '';
+      const backNo = String(res.number == null ? '' : res.number).trim();
+      const backVc = Number(res.vchcode);
+      if (backNo === num && isFinite(backVc) && backVc > 0) return String(backVc);
+      return '';
+    } catch (e) { return ''; }
   };
   try {
     return await Promise.race([run(), new Promise(function (_, rej) {
-      setTimeout(function () { rej(new Error('timeout')); }, OVERALL_MS + 500);
+      setTimeout(function () { rej(new Error('timeout')); }, OVERALL_MS + 400);
     })]);
   } catch (e) { return ''; }
 }
@@ -1489,6 +2179,32 @@ async function queryVchcodeByBillNo(billNo, cookie, cfg) {
 // 这是绕开「同步调用 3 秒上限」的关键——慢的是 ERP，快的是数据库。
 const STOCK_SNAPSHOT_ID = 'snapshot';
 const STOCK_TTL = 30 * 60 * 1000;   // 30 分钟：库存不会按分钟变，过期只影响「新鲜度」提示
+
+// ── 定时任务的「执行痕迹」（v1.5.22）────────────────────────────
+// 🚨 为什么必须单独记一笔：快照的 updatedAt 只能证明「有东西写过库」，
+//    它无法区分「定时器跑的」和「有人点了刷新」。定时器坏掉时，界面上看到的
+//    就是「时间永远等于上次手动刷新」，用户只能反复反馈同一句话，而我们没有任何
+//    一手证据 —— 之前几轮修复都是靠猜。
+//    这里每次定时触发都留一行痕迹（成功/失败/被跳过都记），前端就能如实回答
+//    「后台最后一次自动同步是什么时候」。
+// ⚠️ 这是**独立的小文档**（几十字节的纯标量），与 snapshot 那个大对象完全不同：
+//    首页 stockAll 多读它一次是安全的；绝不能把痕迹合并进 snapshot。
+const CRON_DOC_ID = 'stockCron';
+
+async function readCronState() {
+  try {
+    const d = (await db.collection('config').doc(CRON_DOC_ID).get()).data;
+    return (d && typeof d === 'object') ? d : null;
+  } catch (e) { return null; }
+}
+
+async function writeCronState(patch) {
+  // 痕迹写不进去绝不能影响同步本身，也不许抛错给触发器（否则整轮同步白跑）
+  try {
+    await db.collection('config').doc(CRON_DOC_ID).set({ data: Object.assign({ at: Date.now() }, patch || {}) });
+  } catch (e) { /* 忽略 */ }
+}
+
 
 async function readStockSnapshot() {
   // 集合可能没建：没建就当作「还没有快照」，不能因此让整个调用失败
@@ -1704,6 +2420,117 @@ async function jobStepStock(id, job, cfg) {
     progress: patch.progress, log: patch.log, result: patch.result || null, total: mergedCount,
     erpTotal: erpTotal, fetched: fetched, partial: partial, partialPages: failedPages.length, capped: capped
   };
+}
+
+// 定时触发器自驱库存同步（8~19 点每小时，见 config.json 的 stockAutoSync）。
+// 复用 jobStepStock 的整页逻辑，在**单次触发内循环跑完**接力——定时触发没有前端来轮询驱动，
+// 而 erpApi 是唯一 60s 的函数，1867 款约 10 页共 5~8s 远在预算内。
+// 快照按页合并写入（writeStockSnapshot 已合并），单次没跑完下次触发接着跑，天然幂等。
+async function autoStockSync(cfg) {
+  const start = Date.now();
+  const BUDGET = 55000; // 留余量，避免撞 60s 硬上限
+  const JOB_ID = 'stock_auto';
+  // 防重入：微信可能重复推送同一条定时消息。若 2 分钟内有同步在跑，跳过本次重复触发；
+  // 超过 2 分钟仍 running 视为上一次被掐断的僵尸任务，则不放行、由本次接管重跑（合并写入安全）。
+  const running = await getJob(JOB_ID);
+  if (running && running.state === 'running' && running.updatedAt && (Date.now() - running.updatedAt) < 2 * 60 * 1000) {
+    return { success: true, source: 'timer', skipped: true, reason: '已有库存同步进行中（2 分钟内），跳过重复触发' };
+  }
+  await putJob({ id: JOB_ID, type: 'stock', payload: { page: 0 }, progress: '定时自动同步中…' });
+  let last = null;
+  while (Date.now() - start < BUDGET) {
+    const job = await getJob(JOB_ID);
+    if (!job || job.state === 'done' || job.state === 'failed') { last = job; break; }
+    const r = await jobStepStock(JOB_ID, job, cfg);
+    last = r;
+    if (r && r.done) break;
+  }
+  const snap = await readStockSnapshot();
+  return {
+    success: true, source: 'timer',
+    total: (snap && snap.map) ? Object.keys(snap.map).length : 0,
+    updatedAt: (snap && snap.updatedAt) || 0,
+    completed: !!(last && last.done),
+    partial: !!(last && (last.partial || (last.result && last.result.partial))),
+    note: (last && last.result && last.result.errMsg) || ''
+  };
+}
+
+// ── 按需自愈同步（v1.5.63）──────────────────────────────────────────
+// 为什么需要这一层：后台刷新原先**只有一个来源** —— config.json 里的 stockAutoSync
+// 定时触发器。触发器一旦没注册 / 被禁用 / 事件结构变了，库存就永远停在最后一次手动
+// 刷新，而修它必须去云开发控制台点几下，且失效时**不报错、只悄悄不干活**。
+//
+// 现在补一条不依赖触发器的路：管理员打开小程序 → 首页发现快照过期 → 直接让云端
+// 自己把这一轮跑完。与「前端接力」相比：用户切后台/退出小程序都不会中断（跑在云
+// 函数里），且带**租约**，多台设备同时打开也只有一轮在跑，不会把 ERP 打爆。
+const ENSURE_DOC_ID = 'stockEnsure';
+const STOCK_ENSURE_TTL = 20 * 60 * 1000;       // 快照 20 分钟内算新鲜，不重复跑
+const STOCK_ENSURE_LEASE_MS = 3 * 60 * 1000;   // 租约：一轮最长 60 秒，3 分钟足够
+const STOCK_ENSURE_RETRY_MS = 10 * 60 * 1000;  // 失败后 10 分钟内不重试（同一故障别反复打 ERP）
+
+// 🚨 云函数运行时区是 **UTC**：`new Date().getHours()` 拿到的是 UTC 小时。
+//    拿它直接和 8 / 19 比，对北京时间而言「白天」整体偏 8 小时 ——
+//    表现为凌晨 1 点也在跑、早上 9 点反而不跑。必须显式换算到 UTC+8。
+function bjHour(now) {
+  return new Date((Number(now) || Date.now()) + 8 * 3600 * 1000).getUTCHours();
+}
+
+async function readEnsureState() {
+  try {
+    const d = (await db.collection('config').doc(ENSURE_DOC_ID).get()).data;
+    return (d && typeof d === 'object') ? d : null;
+  } catch (e) { return null; }
+}
+
+async function writeEnsureState(data) {
+  // 痕迹写不进去绝不能影响同步本身（同 writeCronState 的口径）
+  try {
+    await db.collection('config').doc(ENSURE_DOC_ID).set({ data: data || {} });
+  } catch (e) { /* 忽略 */ }
+}
+
+// 返回结构里刻意带 skipped 原因：前端据此区分「本来就很新」「夜里不跑」
+// 「另一台设备正在跑」「上次失败冷却中」，而不是一律当成成功。
+async function ensureStockNow(cfg, caller) {
+  const now = Date.now();
+  const snap0 = await readStockSnapshot();
+  if (snap0.updatedAt && (now - snap0.updatedAt) < STOCK_ENSURE_TTL) {
+    return { success: true, skipped: 'fresh', updatedAt: snap0.updatedAt };
+  }
+  const h = bjHour(now);
+  if (h < 8 || h > 19) return { success: true, skipped: 'night' };
+
+  const st = await readEnsureState();
+  if (st) {
+    if (Number(st.until) > now) {
+      return { success: true, skipped: 'busy', until: Number(st.until), phase: String(st.phase || '') };
+    }
+    if (st.ok === false && Number(st.at) && (now - Number(st.at)) < STOCK_ENSURE_RETRY_MS) {
+      return { success: false, skipped: 'backoff', errMsg: String(st.note || '上一次按需同步失败，稍后重试') };
+    }
+  }
+
+  // 先占租约再干活：抢不到（上面 busy 分支）就立刻返回，不做任何 ERP 请求
+  await writeEnsureState({ until: now + STOCK_ENSURE_LEASE_MS, phase: 'running', holder: String(caller || ''), startedAt: now });
+  try {
+    const r = await autoStockSync(cfg);
+    const snap = await readStockSnapshot();
+    await writeEnsureState({
+      until: 0,
+      phase: 'done',
+      at: Date.now(),
+      ok: !!(r && r.success !== false && !r.errMsg),
+      updatedAt: (snap && snap.updatedAt) || 0,
+      total: (snap && snap.map) ? Object.keys(snap.map).length : 0,
+      note: String((r && (r.note || r.errMsg || r.reason)) || '')
+    });
+    return Object.assign({ ensured: true }, r);
+  } catch (e) {
+    const msg = (e && e.message) || String(e);
+    await writeEnsureState({ until: 0, phase: 'done', at: Date.now(), ok: false, note: msg });
+    return { success: false, ensured: true, errMsg: msg };
+  }
 }
 
 // 客户档案搜索：① 建会话（慢）→ ② 查一次档案（快）
@@ -1990,7 +2817,9 @@ async function handlerSyncTargets(limit) {
   archives.forEach((c) => {
     const bt = (c && c.erpBtypeid) ? String(c.erpBtypeid).trim() : '';
     if (!bt) return;                 // 没绑 ERP：那是「一键匹配」的活，不在这里兜
-    if (c.erpEtypeid) return;        // 已经记了经手人，不反复覆盖（管理员手工改过就要尊重）
+    // '0' = ERP「没设经手人」被旧版误记的脏数据：不算「已记」，允许重读自愈
+    //（否则 if (c.erpEtypeid) 会永远跳过它们，卡片上的「经手人 0」修不回来）
+    if (c.erpEtypeid && String(c.erpEtypeid).trim() !== '0') return;
     const op = (c.linkedOpenid || '').trim();
     if (op) openidSeen[op] = 1;      // 该 openid 的映射会被 writeCustomerMap 一起写，别在 ② 重复排
     targets.push({
@@ -2006,7 +2835,8 @@ async function handlerSyncTargets(limit) {
   maps.forEach((m) => {
     const bt = (m && m.btypeid) ? String(m.btypeid).trim() : '';
     if (!bt) return;
-    if (m.erpEtypeid) return;
+    // 同档案侧：'0' 是旧版误记的脏值，允许重读自愈
+    if (m.erpEtypeid && String(m.erpEtypeid).trim() !== '0') return;
     const op = (m._openid || '').trim();
     if (!op || openidSeen[op]) return;
     targets.push({
@@ -2114,10 +2944,12 @@ async function jobStepHandlerSync(id, job, cfg) {
     if (!hit) {
       acc.failed++; acc.fails.push(label);
       line = label + '：ERP 里找不到编号 ' + bt + ' 的客户（映射可能已过期，请重新绑定）';
-    } else if (!hit.etypeid) {
+    } else if (!hit.etypeid || hit.etypeid === '0') {
       // 没读到经手人。注意：**这不等于「客户在 ERP 里没设」** ——
       // 原始查询只向 ERP 要了 6 个列（units [4,1,2,12,13,17]），经手人那一列压根不在请求里，
       // ERP 就不会返回它。实测 50 个已绑客户全落在这里，就是这个原因。
+      // 🚨 etypeid='0' 也算没读到：ERP 用 '0' 表示「没设」（pickHandler 源头已滤，
+      //    这里再挡一道，防未来改动把 '0' 又放进来了）。
       acc.noHandler++;
       line = label + '：没读到经手人（尚未确认是客户没设，还是我们没问到那一列）';
       // 🚨 我们手里没有这份档案查询的原始返回（save.har 只录了单据保存），
@@ -2169,19 +3001,40 @@ async function jobStepHandlerSync(id, job, cfg) {
 
 // 商品批量映射的目标名单：所有「还没映射」的型号（已有 ptypeid/erpCode 的一律不动，
 // 避免覆盖管理员手工配好的映射）。
-async function goodsSyncTargets(limit) {  let products = [];
-  try { products = await fetchAll(db.collection('products'), { model: true, brand: true }); } catch (e) { products = []; }
+// 「ERP 里没有」标记的有效期：过了就再查一次。
+// 为什么要有：不跳过它们，每次同步都会把这几千个型号重查一遍，永远收敛不了；
+// 但标太久又会漏掉「后来在 ERP 里补录了」的商品，所以给个 7 天的窗口。
+const MISS_TTL = 7 * 24 * 60 * 60 * 1000;
+
+async function goodsSyncTargets(limit, opts) {
+  const o = opts || {};
+  let products = [];
+  try { products = await fetchAll(db.collection('products'), { model: true }); } catch (e) { products = []; }
   let maps = [];
-  try { maps = await fetchAll(db.collection('erpGoods'), {}); } catch (e) { maps = []; }
-  const already = {};
-  maps.forEach((m) => { if (m && m.model && (m.ptypeid || m.erpCode)) already[m.model] = 1; });
+  try { maps = await fetchAll(db.collection('erpGoods'), { model: true, erpCode: true, ptypeid: true, erpMissing: true, erpMissingAt: true }); } catch (e) { maps = []; }
+  const already = Object.create(null);
+  let missing = 0;
+  const now = Date.now();
+  maps.forEach((m) => {
+    const k = String((m && m.model) || '').trim();
+    if (!k) return;
+    if (m.ptypeid || m.erpCode) { already[k] = 1; return; }
+    if (m.erpMissing) {
+      const at = m.erpMissingAt ? new Date(m.erpMissingAt).getTime() : 0;
+      if (!o.retryMissing && at && (now - at) < MISS_TTL) { already[k] = 1; missing++; }
+    }
+  });
   const targets = [];
+  const seen = Object.create(null);
   products.forEach((p) => {
     const m = ((p && p.model) || '').trim();
-    if (m && !already[m] && targets.indexOf(m) < 0) targets.push(m);
+    if (m && !already[m] && !seen[m]) { seen[m] = 1; targets.push(m); }
   });
-  const n = Math.min(Number(limit) || 40, 200);
-  return { batch: targets.slice(0, n), todo: targets.length, total: products.length };
+  const n = Math.min(Number(limit) || 300, 600);
+  return {
+    batch: targets.slice(0, n), todo: targets.length, total: products.length,
+    missing: missing
+  };
 }
 
 // 商品批量映射：① 建会话 + 算名单 → ② 每个型号一步（每步 1 次 ERP 查询）
@@ -2189,7 +3042,9 @@ async function goodsSyncTargets(limit) {  let products = [];
 // 🚨 与同步 action `syncGoods` 的区别：那个在一个请求里循环查 60 个型号 = 60 次 ERP 往返，
 //    必撞 wx.cloud.callFunction 的 3 秒客户端硬上限（-504003）。这里沿用 custSync 的接力模式，
 //    每步只处理 1 个型号，界面还能实时看到进度。
-// 🚨 红线不变：只认「型号完全一致」，模糊命中绝不写映射（写错一次，以后每张单都开错货）。
+// 🚨 匹配红线（2026-10-18 起）：三级匹配——完全一致 > 编号包含 > 名称包含（见 matchErpHit），
+//    每级都有边界/长度/唯一性闸；容差命中的映射带 matchType 落库，界面标注「容差」供人工复核。
+//    绝不做「无条件模糊对应」：型号错一点就固化到别的商品上，以后每张单都开错货，而且错得很安静。
 async function jobStepGoodsSync(id, job, cfg) {
   const p = job.payload || {};
   const phase = p.phase || 'login';
@@ -2198,7 +3053,12 @@ async function jobStepGoodsSync(id, job, cfg) {
   const acc = {
     done: Number(p.done) || 0,
     failed: Number(p.failed) || 0,
+    missed: Number(p.missed) || 0,
+    doneExact: Number(p.doneExact) || 0,
+    doneLoose: Number(p.doneLoose) || 0,
+    looseModels: p.looseModels || [],
     fails: p.fails || [],
+    missSamples: p.missSamples || [],
     okModels: p.okModels || []
   };
 
@@ -2220,84 +3080,127 @@ async function jobStepGoodsSync(id, job, cfg) {
       await stepJob(id, { state: 'failed', log: l, progress: '连接 ERP 失败', result: r });
       return { success: false, state: 'failed', log: l, progress: '连接 ERP 失败', result: r };
     }
-    let tg = { batch: [], todo: 0, total: 0 };
-    try { tg = await goodsSyncTargets(p.limit || 40); } catch (e) {}
+    // 一次性把 ERP 商品档案整份载入（5 片 ≈ 5 次读库），之后匹配全在内存做。
+    // 索引没建过 / 读失败 → 退回逐型号搜 ERP（老行为，保证不断档，但会慢很多）。
+    let gidx = null;
+    try { gidx = await loadGoodsIndex(); } catch (e) { gidx = null; }
+
+    let tg = { batch: [], todo: 0, total: 0, missing: 0 };
+    try { tg = await goodsSyncTargets(p.limit || 300, { retryMissing: !!p.retryMissing }); } catch (e) {}
     if (!tg.batch.length) {
       const patch = {
-        log: tail(log.concat(['没有待映射的型号（都已映射）'])),
+        log: tail(log.concat(['没有待映射的型号（都已映射，或已标记「ERP 无此商品」）'])),
         progress: '没有待映射的型号', state: 'done',
-        result: { done: 0, failed: 0, todo: tg.todo, total: tg.total, batch: 0, fails: [], okModels: [] }
+        result: {
+          done: 0, failed: 0, doneExact: 0, doneLoose: 0, looseModels: [],
+          todo: 0, total: tg.total, batch: 0, fails: [], okModels: [],
+          missed: 0, missSamples: [], missingBefore: tg.missing,
+          usedIndex: !!gidx, indexTotal: gidx ? gidx.total : 0
+        }
       };
       const u = await stepJob(id, patch);
       return { success: true, done: true, state: u ? u.state : 'done', progress: patch.progress, log: patch.log, result: patch.result };
     }
     const patch = {
-      log: tail(log.concat(['待映射 ' + tg.batch.length + ' 个（剩余 ' + tg.todo + '）'])),
+      log: tail(log.concat([
+        gidx ? ('已载入 ERP 商品档案 ' + gidx.total + ' 条，本地比对') : '没取到档案索引，改为逐型号查询 ERP（会慢）',
+        '待映射 ' + tg.batch.length + ' 个（剩余 ' + tg.todo + '，已标记无此商品 ' + tg.missing + '）'
+      ])),
       progress: '开始映射，共 ' + tg.batch.length + ' 个…',
-      payload: Object.assign({}, acc, { phase: 'work', idx: 0, limit: p.limit || 40, targets: tg.batch, todo: tg.todo, total: tg.total })
+      payload: Object.assign({}, acc, {
+        phase: 'work', idx: 0, limit: p.limit || 300, targets: tg.batch,
+        todo: tg.todo, total: tg.total, usedIndex: !!gidx,
+        indexTotal: gidx ? gidx.total : 0, missingBefore: tg.missing
+      })
     };
     const u = await stepJob(id, patch);
     return { success: true, done: false, state: u ? u.state : 'running', progress: patch.progress, log: patch.log };
   }
 
   const targets = p.targets || [];
-  const idx = Number(p.idx) || 0;
-  const finish = function (extraLog) {
+  const cur = Number(p.idx) || 0;
+  // 每步处理多少个：每处理一个型号就是一次 DB 写，25 个 ≈ 1~2 秒，稳落在 3 秒窗口内。
+  // 🚨 旧实现一步只处理 **1 个**型号 —— 2615 个型号要 2615 步，
+  //    加上每步还要连一次 ERP，跑一个多小时也跑不完，这才是「改了很多遍一直有未映射」的真因。
+  //    有索引时每步 25 个（零 ERP 往返），没有索引时仍按 1 个（每次都要出网）。
+  // 统计映射表里当前条数：与本次成功数交叉核对「写入到底有没有落库」。
+  const countMappedInDb = async function () {
+    try { return (await db.collection('erpGoods').count()).total || 0; } catch (e) { return -1; }
+  };
+  const finish = function (extraLog, dbMapped) {
     return {
       log: tail(log.concat(extraLog ? [extraLog] : [])),
-      progress: '✅ 完成：成功 ' + acc.done + ' / 对不上 ' + acc.failed,
+      progress: '✅ 完成：映射 ' + acc.done + '（精确 ' + acc.doneExact + ' / 容差 ' + acc.doneLoose + '）/ ERP 无此商品 ' + acc.missed,
       state: 'done',
       result: {
-        done: acc.done, failed: acc.failed,
-        todo: p.todo || targets.length, total: p.total || 0, batch: targets.length,
-        fails: acc.fails.slice(0, 10), okModels: acc.okModels.slice(0, 10)
+        done: acc.done, failed: acc.failed, missed: acc.missed,
+        doneExact: acc.doneExact, doneLoose: acc.doneLoose, looseModels: acc.looseModels.slice(0, 10),
+        todo: p.todo, total: p.total || 0, batch: targets.length,
+        fails: acc.fails.slice(0, 10), okModels: acc.okModels.slice(0, 10),
+        missSamples: acc.missSamples.slice(0, 10),
+        missingBefore: p.missingBefore || 0,
+        usedIndex: !!p.usedIndex, indexTotal: p.indexTotal || 0,
+        dbMapped: (dbMapped == null ? -1 : dbMapped)
       }
     };
   };
-  if (idx >= targets.length) {
-    const patch = finish('✅ 全部比对完毕');
+  if (cur >= targets.length) {
+    const patch = finish('✅ 全部比对完毕', await countMappedInDb());
     const u = await stepJob(id, patch);
     return { success: true, done: true, state: u ? u.state : 'done', progress: patch.progress, log: patch.log, result: patch.result };
   }
 
-  const m = targets[idx];
-  let line = '';
-  try {
-    const hits = await queryArchive(cfg, 'p', m);
-    const want = normModelKey(m);
-    const exact = hits.find(function (h) {
-      return normModelKey(h.code) === want || normModelKey(h.name) === want;
-    });
-    if (!exact || !exact.ptypeid) {
-      acc.failed++; acc.fails.push(m);
-      line = m + '：ERP 里没有完全一致（保持未映射）';
-    } else {
-      try { await db.createCollection('erpGoods'); } catch (e) {}
-      const exist = await db.collection('erpGoods').where({ model: m }).get();
-      const patchData = { ptypeid: exact.ptypeid, erpCode: exact.code || m, updatedAt: db.serverDate() };
-      if (exist.data && exist.data.length) {
-        await db.collection('erpGoods').doc(exist.data[0]._id).update({ data: patchData });
-      } else {
-        await db.collection('erpGoods').add({ data: Object.assign({ model: m }, patchData) });
+  // 有索引 → 本步内的型号全在内存比对，零出网；没索引 → 一步一个（每次都要出网）
+  let idxHits = null;
+  if (p.usedIndex) {
+    try { const gi = await loadGoodsIndex(); if (gi) idxHits = gi.hits; } catch (e) { idxHits = null; }
+  }
+  const BATCH = idxHits ? 25 : 1;
+  const end = Math.min(cur + BATCH, targets.length);
+  const lines = [];
+  for (let i = cur; i < end; i++) {
+    const m = targets[i];
+    try {
+      const mm = await resolveGoodsHit(cfg, idxHits, m);
+      if (!mm || !mm.hit || !mm.hit.ptypeid) {
+        // ERP 里确实没有：打标记（否则下次同步又把这批重查一遍，永远收敛不了）
+        acc.failed++; acc.missed++;
+        if (acc.fails.length < 10) acc.fails.push(m);
+        if (acc.missSamples.length < 10) acc.missSamples.push(m);
+        try { await markGoodsMissing(m); } catch (e) { /* 标记失败下次再试 */ }
+        if (lines.length < 3) lines.push(m + '：ERP 里没有这个商品');
+        continue;
       }
+      await upsertGoodsMap(m, mm);
       acc.done++;
+      if (mm.matchType === 'exact') {
+        acc.doneExact++;
+      } else {
+        acc.doneLoose++;
+        if (acc.looseModels.length < 10) acc.looseModels.push(m + '→' + (mm.hit.code || ''));
+      }
       if (acc.okModels.length < 10) acc.okModels.push(m);
-      line = m + '：已映射';
+      if (lines.length < 3) lines.push(m + '：已映射' + (mm.matchType === 'exact' ? '' : '（容差，请复核）'));
+    } catch (e) {
+      acc.failed++;
+      if (acc.fails.length < 10) acc.fails.push(m);
+      if (lines.length < 3) lines.push(m + '：写入失败（' + ((e && e.message) || e) + '）');
     }
-  } catch (e) {
-    acc.failed++; acc.fails.push(m);
-    line = m + '：查询失败（' + ((e && e.message) || e) + '）';
   }
 
-  const nextIdx = idx + 1;
+  const nextIdx = end;
   const ended = nextIdx >= targets.length;
   const patch = {
-    log: tail(log.concat([line])),
-    progress: '已完成 ' + nextIdx + '/' + targets.length,
-    payload: Object.assign({}, acc, { phase: 'work', idx: nextIdx, limit: p.limit || 40, targets: targets, todo: p.todo || targets.length, total: p.total || 0 })
+    log: tail(log.concat(lines)),
+    progress: '已处理 ' + nextIdx + '/' + targets.length + '（映射 ' + acc.done + ' / 无此商品 ' + acc.missed + '）',
+    payload: Object.assign({}, acc, {
+      phase: 'work', idx: nextIdx, limit: p.limit || 300, targets: targets,
+      todo: p.todo, total: p.total || 0, usedIndex: !!p.usedIndex,
+      indexTotal: p.indexTotal || 0, missingBefore: p.missingBefore || 0
+    })
   };
   if (ended) {
-    const fin = finish(null);
+    const fin = finish(null, await countMappedInDb());
     patch.state = fin.state;
     patch.progress = fin.progress;
     patch.result = fin.result;
@@ -2309,8 +3212,13 @@ async function jobStepGoodsSync(id, job, cfg) {
 // 撤销任务：一步做「清标记 + 尝试删除 ERP 单据」。
 // 删除接口候选逐个推进，每步只试 1 个 —— 这样每步都只有 1 次 HTTPS 往返，不会撞 3 秒。
 async function jobStepCancel(id, job, cfg) {
-  const orderId = (job.payload && job.payload.orderId) || '';
-  const candIdx = (job.payload && Number(job.payload.candIdx)) || 0;
+  const p = job.payload || {};
+  const orderId = p.orderId || '';
+  const phase = p.phase || 'lookup';
+  const gateIdx = Number(p.gateIdx) || 0;
+  // 🚨 tail 是各 jobStep 函数的局部约定（日志只留最后 30 行）——重写本函数时漏定义
+  //    会让撤销第一步就抛 ReferenceError（harness 已抓到，勿删）。
+  const tail = function (arr) { return arr.slice(-30); };
   const log = (job.log || []).slice();
   if (!orderId) {
     await stepJob(id, { state: 'failed', result: { errMsg: '任务缺少 orderId' } });
@@ -2338,46 +3246,75 @@ async function jobStepCancel(id, job, cfg) {
     return { success: true, done: true, state: 'done', result: { noErpBill: true }, log: log };
   }
 
-  let vchcode = String(o.erpVchcode || '').trim();
-  if (!vchcode) {
-    // 保底：开单时若没存下 vchcode，按单号反查一次（任务式撤销无 3 秒压力，可放心查）。
-    // 只读、单号严格交叉校验；查不到才退回人工删除，绝不拿对不上的 vchcode 去删单。
+  // 🚨 dryRun 在这里是个陷阱：本任务的删除阶段会**真的调用删除接口**。
+  //    只读探测已由 type=probe / probeBill 任务承担（一次删除都不发）。
+  //    这里在任何连 ERP 的动作之前显式拒绝，避免有人传 dryRun 以为安全、结果真删了生产单据。
+  if (p.dryRun) {
+    const msg = 'dryRun 已废弃（它会真的调用删除接口）。请改用只读探测任务 type=probe。';
+    log.push(msg);
+    await stepJob(id, { state: 'failed', log: log.slice(-30), result: { errMsg: msg } });
+    return { success: false, done: true, state: 'failed', result: { errMsg: msg }, log: log };
+  }
+
+  // ============ 反查阶段（lookup → lookup2） ============
+  // lookup：订单上已有 vchcode 就直接进门禁；没有就按单号反查（GetNextOrLastVchCode
+  //         + LoadBill 单号全等核对，2026-10-14 实证，见 queryVchcodeByBillNo）。
+  // lookup2：兜底「存在性查询」（IsExistVchNumber + pickVchcodeFromExist 三门禁）。
+  if (phase === 'lookup') {
+    let vchcode = String(o.erpVchcode || '').trim();
+    if (vchcode) {
+      log.push('订单已记录 ERP 内部单据ID（vchcode=' + vchcode + '），进入删除门禁。');
+      const next = await stepJob(id, {
+        log: tail(log), progress: '校验订单状态（1/3）…',
+        payload: { orderId: orderId, phase: 'gates', gateIdx: 0 }
+      });
+      return { success: true, done: false, state: next ? next.state : 'running', progress: '校验订单状态（1/3）…', log: log };
+    }
     try {
       const s2 = await ensureSession(cfg, log);
       const looked = await queryVchcodeByBillNo(o.erpBillNo, s2.cookie, cfg);
       if (looked) {
-        vchcode = looked;
         try { await db.collection('orders').doc(orderId).update({ data: { erpVchcode: looked } }); } catch (e) {}
-        log.push('已按单号反查到 ERP 内部单据ID（vchcode=' + vchcode + '），继续删除。');
+        log.push('已按单号反查到 ERP 内部单据ID（vchcode=' + looked + '，已通过 LoadBill 单号核对），进入删除门禁。');
+        const next = await stepJob(id, {
+          log: tail(log), progress: '校验订单状态（1/3）…',
+          payload: { orderId: orderId, phase: 'gates', gateIdx: 0 }
+        });
+        return { success: true, done: false, state: next ? next.state : 'running', progress: '校验订单状态（1/3）…', log: log };
       }
+      log.push('按单号反查未命中（GetNextOrLastVchCode/LoadBill 核对未通过）。');
     } catch (e) { log.push('反查 vchcode 失败：' + ((e && e.message) || e)); }
-    // 兜底二：存在性查询（IsExistVchNumber，已证实可通的 billWeb 方法）。
-    // 它只回答「在/不在」，但响应里可能顺带带回已存在单据的内部ID —— 拿到就能直接删，
-    // 不必再猜网格查询形态。门禁极严（pickVchcodeFromExist）：Result 必须 === true、
-    // 键名必须像 ID、值必须纯数字且非 '0'，任一不满足就继续走人工分支。
-    if (!vchcode && o.erpBillNo) {
-      try {
-        const s3 = await ensureSession(cfg, log);
-        const ex = await apiPost('hHGrasp/areas/scheme/bill/billWeb/IsExistVchNumber', {
-          vchcode: '0', vchcodenew: '0', vchtype: Number(VCHTYPE_ORDER),
-          billdate: '', billnumber: o.erpBillNo, number: '', computer: '', nwork: 1
-        }, s3.cookie);
-        const picked = pickVchcodeFromExist(ex);
-        if (picked) {
-          vchcode = picked;
-          try { await db.collection('orders').doc(orderId).update({ data: { erpVchcode: picked } }); } catch (e) {}
-          log.push('已按单号查存在性拿到 ERP 内部单据ID（vchcode=' + picked + '），继续删除。');
-        } else {
-          log.push('存在性查询的响应里没有可用的内部单据ID（Result=' + (ex && ex.Result) + '）。');
-        }
-      } catch (e) { log.push('存在性查询失败：' + ((e && e.message) || e)); }
-    }
+    const next = await stepJob(id, {
+      log: tail(log), progress: '存在性查询…',
+      payload: { orderId: orderId, phase: 'lookup2' }
+    });
+    return { success: true, done: false, state: next ? next.state : 'running', progress: '存在性查询…', log: log };
   }
-  if (!vchcode) {
-    // 没有 vchcode 就无法程序化删除 —— 如实说明，并**不清标记**，
+
+  if (phase === 'lookup2') {
+    // 兜底二：存在性查询（IsExistVchNumber，已证实可通的 billWeb 方法）。
+    // 它只回答「在/不在」，响应里可能顺带带回已存在单据的内部ID。门禁极严
+    // （pickVchcodeFromExist）：Result 必须 === true、键名必须像 ID、值必须纯数字且非 '0'。
+    try {
+      const s3 = await ensureSession(cfg, log);
+      const ex = await apiPost('hHGrasp/areas/scheme/bill/billWeb/IsExistVchNumber', {
+        vchcode: '0', vchcodenew: '0', vchtype: Number(VCHTYPE_ORDER),
+        billdate: '', billnumber: o.erpBillNo, number: '', computer: '', nwork: 1
+      }, s3.cookie);
+      const picked = pickVchcodeFromExist(ex);
+      if (picked) {
+        try { await db.collection('orders').doc(orderId).update({ data: { erpVchcode: picked } }); } catch (e) {}
+        log.push('已按单号查存在性拿到 ERP 内部单据ID（vchcode=' + picked + '），进入删除门禁。');
+        const next = await stepJob(id, {
+          log: tail(log), progress: '校验订单状态（1/3）…',
+          payload: { orderId: orderId, phase: 'gates', gateIdx: 0 }
+        });
+        return { success: true, done: false, state: next ? next.state : 'running', progress: '校验订单状态（1/3）…', log: log };
+      }
+      log.push('存在性查询的响应里没有可用的内部单据ID（Result=' + (ex && ex.Result) + '）。');
+    } catch (e) { log.push('存在性查询失败：' + ((e && e.message) || e)); }
+    // 还是没有 vchcode 就无法程序化删除 —— 如实说明，并**不清标记**，
     // 否则会出现「小程序显示待开单、ERP 里单据还在」的两边不一致。
-    // 🚩 2026-10-14 实测：用户确认 ERP 里单据还在、单号一致，却反查不到 ⇒ 查询形态不对。
-    //   所以这里必须把「诊断」入口指出来 —— 否则用户只能手工删，问题永远查不清。
     const msg = '这张单没有记录 ERP 内部单号（vchcode），也无法按单号反查到，无法程序化删除。\n' +
       '请到管家婆手工删掉单据后，回到这里点「仅清标记」。\n' +
       '想查清为什么反查不到：点下方「诊断单据查询（只读）」，把日志发给开发。';
@@ -2393,56 +3330,6 @@ async function jobStepCancel(id, job, cfg) {
     return { success: false, done: true, state: 'failed', result: { errMsg: msg }, log: log };
   }
 
-  // 🚨 dryRun 在这里是个陷阱：本任务的每一步都会**真的调用删除接口**，
-  //    dryRun 只影响「最后清不清标记」。也就是说打上 dryRun 也会把 ERP 单据删掉。
-  //    只读探测已改由 type=probe 任务承担（只问 ERP 有哪些方法，一次删除都不发）。
-  //    这里显式拒绝，避免将来有人传 dryRun 以为安全、结果真删了生产单据。
-  if (job.payload && job.payload.dryRun) {
-    const msg = 'dryRun 已废弃（它会真的调用删除接口）。请改用只读探测任务 type=probe。';
-    log.push(msg);
-    await stepJob(id, { state: 'failed', log: log.slice(-30), result: { errMsg: msg } });
-    return { success: false, done: true, state: 'failed', result: { errMsg: msg }, log: log };
-  }
-
-  // 候选接口逐个试：每次只试一个候选。
-  // 顺序：已验证可用的(deleteApiPath) → 探测到的(deleteCandidates) → 兜底猜测(DELETE_CANDIDATES)
-  const known = cfg.deleteApiPath || '';
-  const probed = Array.isArray(cfg.deleteCandidates) ? cfg.deleteCandidates.filter(Boolean) : [];
-  let candidates = probed.concat(DELETE_CANDIDATES.filter(function (p) { return probed.indexOf(p) < 0; }));
-  if (known) candidates = [known].concat(candidates.filter(function (p) { return p !== known; }));
-  if (candIdx >= candidates.length) {
-    // 🚩 ERP 已手工删过单的典型表现：所有删除候选都被拒，且错误都指向「单据不存在」。
-    //   此时必须如实告诉用户「很可能已手工删除」并引导走「仅清标记」，
-    //   而不是让他以为单据还留在 ERP 里（旧文案「单据可能仍在 ERP 中」会误导人反复去 ERP 找）。
-    //   标记依然保持不变 —— 是否真的删干净了，以人在管家婆里看到的为准。
-    const rejects = log.filter(function (l) { return l.indexOf('被拒：') >= 0; });
-    const notFound = rejects.length > 0 && rejects.every(function (l) {
-      return /不存在|没有找到|未找到|找不到|无此|无效|not\s*exist|notfound/i.test(l);
-    });
-    // 🚩 必须把「HTTP 500」单独识别出来：500 在本项目的含义是
-    //    **接口路径或请求体结构不被 ERP 接受**（CheckVchDataNew 结构错就是裸 500），
-    //    和「单据不存在」是完全不同的两种故障。混成一句「单据可能仍在 ERP 中」会误导
-    //    用户反复去 ERP 里找单据，而真正的问题是程序没找对接口。
-    const all500 = rejects.length > 0 && rejects.every(function (l) { return /HTTP\s*5\d\d/.test(l); });
-    const msg = notFound
-      ? 'ERP 对所有删除请求都返回「单据不存在」——这张单很可能已经被手工删除了。\n' +
-        '如果确认管家婆里已没有单据 ' + o.erpBillNo + '，请点「仅清标记」收尾。'
-      : (all500
-        ? 'ERP 对所有删除请求都返回 HTTP 500 —— 这不是「单据不存在」，而是**程序没找对删除接口**' +
-          '（路径或参数格式不被接受）。程序暂时删不掉这张单。\n\n' +
-          '请这样收尾：\n' +
-          '① 到管家婆里手工删除单据 ' + o.erpBillNo + '；\n' +
-          '② 回到本页点「仅清标记」。\n\n' +
-          '想让程序以后能自动删：到「我的 → ERP对接」点「探测删除接口」，' +
-          '让程序去管家婆查真实接口名，查到后下次撤销就会自动用。'
-        : '所有候选删除接口都没被 ERP 接受，单据可能仍在 ERP 中。小程序侧标记保持不变。');
-    // needManual：两种情况都需要人去收尾 —— 已手工删过（清标记）/ 程序删不掉（手工删+清标记）
-    const manual = notFound || all500;
-    log.push(msg);
-    await stepJob(id, { state: 'failed', log: log, result: { errMsg: msg, billNo: o.erpBillNo, needManual: manual } });
-    return { success: false, done: true, state: 'failed', needManual: manual, result: { errMsg: msg, needManual: manual }, log: log };
-  }
-
   let s = null;
   try {
     s = await ensureSession(cfg, log);
@@ -2453,50 +3340,78 @@ async function jobStepCancel(id, job, cfg) {
     return { success: false, done: true, state: 'failed', result: { errMsg: msg }, log: log };
   }
 
-  const path = candidates[candIdx];
+  // ============ 门禁阶段（gates：三道只读校验，每步一道） ============
+  // 对应管家婆「销售订单查询」页删除按钮的前置判断，语义一致（见 erpCancelGate）。
+  if (phase === 'gates') {
+    const vchcode = String(o.erpVchcode || p.vchcode || '').trim();
+    if (!vchcode) {
+      const msg = '门禁阶段丢失 vchcode（异常，请重试撤销）';
+      log.push(msg);
+      await stepJob(id, { state: 'failed', log: log.slice(-30), result: { errMsg: msg } });
+      return { success: false, done: true, state: 'failed', result: { errMsg: msg }, log: log };
+    }
+    const g = await erpCancelGate(gateIdx, vchcode, VCHTYPE_ORDER, s.cookie);
+    if (g.block) {
+      // 🚩 门禁拦截：如实告知原因，**绝不清标记** —— 单据还在 ERP 里。
+      const msg = '无法删除：' + g.reason + '\n（单据 ' + o.erpBillNo + ' 仍在 ERP 中，小程序标记保持不变。）';
+      log.push('门禁 ' + (gateIdx + 1) + '/3 拦截：' + g.reason);
+      log.push(msg);
+      await stepJob(id, { state: 'failed', log: log.slice(-30), result: { errMsg: msg, billNo: o.erpBillNo, blocked: true } });
+      return { success: false, done: true, state: 'failed', result: { errMsg: msg, blocked: true }, log: log };
+    }
+    log.push('门禁 ' + (gateIdx + 1) + '/3 通过。');
+    if (gateIdx < 2) {
+      const progress = '校验订单状态（' + (gateIdx + 2) + '/3）…';
+      const next = await stepJob(id, {
+        log: tail(log), progress: progress,
+        payload: { orderId: orderId, phase: 'gates', gateIdx: gateIdx + 1 }
+      });
+      return { success: true, done: false, state: next ? next.state : 'running', progress: progress, log: log };
+    }
+    // 三道门禁全过 → 删除
+    const next = await stepJob(id, {
+      log: tail(log), progress: '正在删除 ERP 单据…',
+      payload: { orderId: orderId, phase: 'delete' }
+    });
+    return { success: true, done: false, state: next ? next.state : 'running', progress: '正在删除 ERP 单据…', log: log };
+  }
+
+  // ============ 删除阶段（delete：实证接口 DeleteDlyOrderForm） ============
+  // 前置已全部满足：vchcode 过了单号全等核对、三道门禁放行（未审核单）。
+  // ⛔ 红冲禁令：这里只能调 deleteErpOrderForm（真删未审核单），不得改走任何红冲方法。
+  const vchcode = String(o.erpVchcode || '').trim();
+  if (!vchcode) {
+    const msg = '删除阶段丢失 vchcode（异常，请重试撤销）';
+    log.push(msg);
+    await stepJob(id, { state: 'failed', log: log.slice(-30), result: { errMsg: msg } });
+    return { success: false, done: true, state: 'failed', result: { errMsg: msg }, log: log };
+  }
   let ok = false, lastErr = '';
   try {
-    const r = await apiPost(path, deletePayload(vchcode, VCHTYPE_ORDER), s.cookie);
-    // 🚨 必须显式 Success===true 才算成功。旧写法 r.Success !== false 在 ERP 返回
-    //   不带 Success 字段的异常 JSON（网关错误页等）时会**误判为删除成功**，
-    //   接着清掉小程序标记 → ERP 单据还在、小程序显示待开单，两边不一致。
-    //   宁可保守（删不掉 → 保持标记 → 引导人工），绝不把「未知」当「成功」。
-    ok = !!(r && r.Success === true);
-    lastErr = (r && r.Error && r.Error.Message) || ('HTTP ' + (r && r.__status));
+    ok = await deleteErpOrderForm(vchcode, VCHTYPE_ORDER, s.cookie);
+    if (!ok) lastErr = 'DeleteDlyOrderForm 返回值非 0（ERP 未接受删除）';
   } catch (e) {
     lastErr = String((e && e.message) || e).split('\n')[0];
   }
-  const shortName = path.split('/').pop();
-  log.push('试删除接口 ' + shortName + ' → ' + (ok ? 'ERP 已接受' : ('被拒：' + lastErr)));
+  log.push('删除接口 DeleteDlyOrderForm → ' + (ok ? 'ERP 已接受（返回 0）' : ('被拒：' + lastErr)));
 
   if (ok) {
     // 删除成功才清标记 —— 顺序不能反，否则中途失败会两边不一致
     await clearErpMark(orderId);
     log.push('ERP 单据已删除，小程序侧标记已清除，订单回到「待开单」。');
-    if (path !== known) {
-      try {
-        const cur = (await db.collection('config').doc(CONFIG_ID).get()).data || {};
-        const next = Object.assign({}, cur);
-        delete next._id;
-        next.deleteApiPath = path;
-        await db.collection('config').doc(CONFIG_ID).set({ data: next });
-        log.push('已记住该删除接口，下次撤销更快。');
-      } catch (e) { /* 记住失败不影响结果 */ }
-    }
     await stepJob(id, { state: 'done', log: log, result: { deleted: true, billNo: o.erpBillNo } });
     return { success: true, done: true, state: 'done', result: { deleted: true, billNo: o.erpBillNo }, log: log };
   }
 
-  // 换下一个候选，继续推进
-  const next = await stepJob(id, {
-    log: log.slice(-30),
-    progress: '正在试删除接口（' + (candIdx + 1) + '/' + candidates.length + '）',
-    payload: { orderId: orderId, candIdx: candIdx + 1 }
-  });
-  return {
-    success: true, done: false, state: next ? next.state : 'running',
-    progress: '正在试删除接口（' + (candIdx + 1) + '/' + candidates.length + '）', log: log
-  };
+  // 删除被拒：如实说明并保持标记。两种可能：① 单据还在（去管家婆手工删）；
+  // ② 已被手工删过（直接「仅清标记」）。是否真删干净，以人在管家婆里看到的为准。
+  const msg = '删除请求未被 ERP 接受' + (lastErr ? ('：' + lastErr) : '') + '。小程序侧标记保持不变。\n' +
+    '请到管家婆里确认单据 ' + o.erpBillNo + '：\n' +
+    '· 单据还在 → 手工删除后，回来点「撤销开单」重试或点「仅清标记」；\n' +
+    '· 单据已不在 → 直接点「仅清标记」。';
+  log.push(msg);
+  await stepJob(id, { state: 'failed', log: log.slice(-30), result: { errMsg: msg, billNo: o.erpBillNo, needManual: true } });
+  return { success: false, done: true, state: 'failed', needManual: true, result: { errMsg: msg, needManual: true }, log: log };
 }
 
 // 探测任务：每步只查一个「服务」的方法清单（1 次 GET），把命中结果攒在 payload 里。
@@ -2768,8 +3683,85 @@ async function jobStepProbeBill(id, job, cfg) {
     }
     const patch = {
       log: tail(log.concat(lines)),
+      progress: '正在验证按单号反查（实证链路，只读）…',
+      payload: Object.assign({}, p, { phase: 'reverse', exists: exists })
+    };
+    const u = await stepJob(id, patch);
+    return { success: true, done: false, state: u ? u.state : 'running', progress: patch.progress, log: patch.log };
+  }
+
+  // —— 第 4.5 步：按单号反查验证（实证链路，全程只读）——
+  // 🚨 2026-10-14 坐实的真实方法：GetNextOrLastVchCode（调出指定单据）+ LoadBill 单号全等核对。
+  //   诊断在这里跑一遍与撤销链路**完全相同**的调用（复用 queryVchcodeByBillNo），
+  //   日志直接给出「反查能不能命中」的结论 —— 用户重跑诊断即可自证修复，不用再来回传日志。
+  if (phase === 'reverse') {
+    const billNo = p.billNo || '';
+    const lines = [];
+    let hit = '';
+    if (!billNo) {
+      lines.push('没有目标单号，跳过反查验证');
+    } else {
+      let s = null;
+      try { s = await ensureSession(cfg, log); } catch (e) {
+        return await fail('建立 ERP 会话失败：' + ((e && e.message) || String(e)));
+      }
+      // 先单独跑解析步，把两步的原始响应都摊到日志里（撤销链路封装在函数里看不到）
+      let vc = NaN;
+      try {
+        const j = await apiPost('hHGrasp/areas/scheme/bill/billWeb/GetNextOrLastVchCode', {
+          vchtype: Number(VCHTYPE_ORDER), vchcode: 99999999, lastornext: 2, right: 0, number: billNo
+        }, s.cookie, 2200);
+        vc = unwrapErpValue(j);
+        lines.push('① GetNextOrLastVchCode(' + billNo + ') → ' + (isFinite(vc) ? ('vchcode=' + vc) : ('结果不确定；原始响应：' + snip(safeJson(j), 300))));
+      } catch (e) {
+        lines.push('① GetNextOrLastVchCode 失败：' + String((e && e.message) || e).split('\n')[0]);
+      }
+      if (isFinite(vc) && vc > 0) {
+        try {
+          const j2 = await apiPost('hHGrasp/areas/scheme/bill/billWeb/LoadBill', {
+            pageParams: {
+              vchcode: 0, vchtype: Number(VCHTYPE_ORDER), ReadOnly: true, isnextlast: true,
+              billopenstate: 1, newvchcode: vc, number: billNo
+            },
+            objectType: {
+              details: 'BakDlyOrder', account: 'OrderBankCash', preferential: 'BakPref',
+              lastOrNext: 2, right: 0
+            }
+          }, s.cookie, 2200);
+          const res = j2 && j2.Result;
+          if (res) {
+            const backNo = String(res.number == null ? '' : res.number).trim();
+            lines.push('② LoadBill → 单号=' + JSON.stringify(backNo) + '；vchcode=' + res.vchcode
+              + '；日期=' + (res.date || '') + '；客户=' + (res.bfullname || '') + '；金额=' + (res.total || '')
+              + '；审核状态=' + (res.auditstate === undefined ? '' : res.auditstate));
+            if (backNo === billNo) {
+              hit = String(res.vchcode);
+              lines.push('✅ 单号全等核对通过：vchcode ' + hit + ' 确是 ' + billNo + ' —— 撤销开单可以自动删除这张单。');
+            } else {
+              lines.push('❌ 单号核对不通过（回读单号 ≠ ' + billNo + '），撤销链路会安全放弃，绝不拿它删单。');
+            }
+          } else {
+            lines.push('② LoadBill 未返回单据（' + snip(safeJson(j2), 200) + '）');
+          }
+        } catch (e) {
+          lines.push('② LoadBill 失败：' + String((e && e.message) || e).split('\n')[0]);
+        }
+      }
+      // 再跑一遍与撤销链路完全相同的封装函数，确认「封装版」也命中
+      try {
+        const wrapped = await queryVchcodeByBillNo(billNo, s.cookie, cfg);
+        lines.push(wrapped
+          ? ('③ 撤销链路封装版反查 → vchcode=' + wrapped + '（一致，撤销开单可直接用）')
+          : '③ 撤销链路封装版反查 → 未命中（与上面两步的明细对照看原因）');
+        if (!hit && wrapped) hit = wrapped;
+      } catch (e) {
+        lines.push('③ 封装版反查异常：' + String((e && e.message) || e).split('\n')[0]);
+      }
+    }
+    const patch = {
+      log: tail(log.concat(lines)),
       progress: '正在找 ERP 前端页面与 JS 包…',
-      payload: Object.assign({}, p, { phase: 'pages', exists: exists })
+      payload: Object.assign({}, p, { phase: 'pages', reverseHit: hit })
     };
     const u = await stepJob(id, patch);
     return { success: true, done: false, state: u ? u.state : 'running', progress: patch.progress, log: patch.log };
@@ -2974,11 +3966,27 @@ async function jobStepProbeBill(id, job, cfg) {
       const q3 = await runGrid(pageGuid, billNo, modeName, selJson, s.cookie, false);
       if (q3) lines.push(dumpGrid('单据页 guid + 带单号过滤', modeName, q3));
     }
-    lines.push(DIAG_MARK('把上面完整日志发给开发：按真实方法名接上反查后，「撤销开单」才能自动删除 ERP 单据。'));
+    // 🚨 2026-10-14：按单号反查已按真实方法名接上（GetNextOrLastVchCode + LoadBill 单号核对，
+    //   第 4.5 步 reverse 就是撤销链路的同款调用）。汇总口径改为「自证」而不是「求开发」。
+    const reverseHit = p.reverseHit || '';
+    lines.push('———— 诊断结论 ————');
+    if (reverseHit) {
+      lines.push('✅ 实证反查链路已接通：' + billNo + ' ↔ vchcode ' + reverseHit
+        + '（GetNextOrLastVchCode 解析 + LoadBill 单号全等核对）。\n'
+        + '「撤销开单」现在会：反查 → 三道门禁（审核/执行/可删）→ DeleteDlyOrderForm 删单 → 清标记。\n'
+        + '对这张单点一次「撤销开单」即可验证全链路（未审核单才会被删，已审核单会被门禁拦下）。');
+    } else {
+      lines.push('⚠️ 本张单的反查验证未命中（明细见上方 ①②③ 步）。若单据在 ERP 里确实存在，'
+        + '把上面完整日志发给开发继续查。');
+    }
+    lines.push(DIAG_MARK(reverseHit
+      ? '诊断完成：反查链路已按真实方法名接通并自证通过。'
+      : '把上面完整日志发给开发：反查验证未命中，需要继续排查。'));
 
     const r = {
       billNo: billNo,
       exists: p.exists || '',
+      reverseHit: p.reverseHit || '',
       suspects: (p.suspects || []).slice(0, 20),
       services: (p.methods || []).map(function (m) { return m.service; }),
       bundleMethods: (p.bundleMethods || []).slice(0, 40),
@@ -3076,11 +4084,14 @@ async function jobStepProbeCust(id, job, cfg) {
       return await fail('建立 ERP 会话失败：' + ((e && e.message) || String(e)));
     }
     let lines = [];
+    let verdict = null;
     try {
       const hits = await queryArchive(cfg, 'b', p.keyword || '', {
         units: CUST_PROBE_UNITS, raw: true, count: 5
       });
       lines = archiveDumpLines(hits, '宽列查询（units 1..40）', p.wantBtypeid || '');
+      // 判定在此刻做（原始行还在手上）；默认列集那步会覆盖它，两次都没拿到行才算 nocoll
+      verdict = handlerVerdictFromRow(hits, p.wantBtypeid || '');
     } catch (e) {
       lines = ['宽列查询（units 1..40）失败：' + String((e && e.message) || e).split('\n')[0]
         + '（ERP 可能不接受 17 以外的 unit，下一步再看默认列集）'];
@@ -3088,7 +4099,7 @@ async function jobStepProbeCust(id, job, cfg) {
     const patch = {
       log: tail(log.concat(lines)),
       progress: '正在让 ERP 按默认列集再查一次…',
-      payload: Object.assign({}, p, { phase: 'unitsB' })
+      payload: Object.assign({}, p, { phase: 'unitsB', verdict: verdict || p.verdict || null })
     };
     const u = await stepJob(id, patch);
     return { success: true, done: false, state: u ? u.state : 'running', progress: patch.progress, log: patch.log };
@@ -3101,11 +4112,15 @@ async function jobStepProbeCust(id, job, cfg) {
       return await fail('建立 ERP 会话失败：' + ((e && e.message) || String(e)));
     }
     let lines = [];
+    let verdict = null;
     try {
       const hits = await queryArchive(cfg, 'b', p.keyword || '', {
         units: [], raw: true, count: 5
       });
       lines = archiveDumpLines(hits, '默认列集查询（units 不指定，由 ERP 自己决定）', p.wantBtypeid || '');
+      // 🚨 结论必须在这里（还拿得到原始行对象时）判定完，不能留到 summary 再去解析日志文本：
+      //    日志每步都被 slice(-30) 截断，等 summary 时「整行值」早被裁掉 ⇒ 只会误判成 nocoll。
+      verdict = handlerVerdictFromRow(hits, p.wantBtypeid || '');
     } catch (e) {
       lines = ['默认列集查询失败：' + String((e && e.message) || e).split('\n')[0]];
     }
@@ -3113,7 +4128,9 @@ async function jobStepProbeCust(id, job, cfg) {
       log: tail(log.concat(lines)),
       progress: '正在抓 ERP 前端页面，找这一列的真实配置…',
       payload: Object.assign({}, p, {
-        phase: 'pages', bundleSrcs: [], bundleTried: [], bundleRound: 0, pageUrls: []
+        phase: 'pages', bundleSrcs: [], bundleTried: [], bundleRound: 0, pageUrls: [],
+        // 默认列集查询拿不到行时，保留上一阶段（宽列）的判定，别让后面的阶段把它抹成 unknown
+        verdict: verdict || p.verdict || null
       })
     };
     const u = await stepJob(id, patch);
@@ -3221,14 +4238,33 @@ async function jobStepProbeCust(id, job, cfg) {
     return { success: true, done: false, state: u ? u.state : 'running', progress: patch.progress, log: patch.log };
   }
 
-  // —— 最后一步：汇总，告诉人怎么读这份日志 ——
+  // —— 最后一步：汇总，直接给结论 ——
+  // ⚠️ 不再让用户「找列名发给开发」——认证列已于两份独立日志坐实
+  //   （btypeid_definput / btypeid_definputname，ERP 页面 dataField/caption「默认经手人」佐证）。
+  //   再转一圈只是让用户白等；这里改成判定 + 指下一步该做什么。
   if (phase === 'summary') {
     const lines = [];
-    lines.push('怎么读这份日志：在上面任意一次查询的「整行值」里，找出**值是职员编号或职员姓名**的那一列。');
-    lines.push('职员表长这样：编号 01~11 与 0000000000；姓名 管理员/兰越/郑印/曹骞/商务/聂陈毅/罗红彬/凌郑/康江勇/康新欣/王秋改/张凯林。');
-    lines.push('找到后把「列名=值」发给开发，补进 pickHandler 候选表，再点一次「同步经手人」即可。');
-    lines.push('若两次查询都没有经手人列 ⇒ 看 JS 包里 vchbtype / 经手人 的上下文，那里有这一列真正的请求方式（units 编号或 dataField）。');
-    lines.push(DIAG_MARK('把上面完整日志发给开发：按真实列名补进 pickHandler 候选表，再点一次「同步经手人」即可闭环。'));
+    // 判定结果由 unitsA / unitsB 在拿到原始行时就定好，放在 payload 里带过来。
+    // 绝不能在这里回头解析日志文本 —— 每步只保留最后 30 行，整行值早被裁掉了。
+    const pv = p.verdict || null;
+    const v = (pv && pv.verdict)
+      ? pv
+      : { verdict: 'nocoll', id: null, name: null, noRow: true };
+    lines.push('———— 诊断结论 ————');
+    if (v.verdict === 'has') {
+      lines.push('✅ 已读到经手人：btypeid_definput=' + (v.id || '（空）')
+        + ' · btypeid_definputname=' + (v.name || '（空）'));
+    } else if (v.verdict === 'empty') {
+      lines.push('ℹ️ ' + HANDLER_VERDICT_ADVICE.empty.split('。')[0] + '。');
+    } else {
+      lines.push('⚠️ 认证列 btypeid_definput / btypeid_definputname 压根没返回，需要继续查。');
+    }
+    lines.push(HANDLER_VERDICT_ADVICE[v.verdict]);
+    lines.push('（对照职员表：编号 01~11 与 0000000000；姓名 管理员/兰越/郑印/曹骞/商务/聂陈毅/罗红彬/凌郑/康江勇/康新欣/王秋改/张凯林。'
+      + '若某列的值命中这份名单，它才是经手人列——上面已排除客户编号/联系人/标志位。）');
+    lines.push(DIAG_MARK(v.verdict === 'empty'
+      ? '诊断结束：ERP 里这家没设默认经手人，去管家婆「基本信息→单位信息→默认经手人」设一个，再点「同步经手人」回填。'
+      : '把上面完整日志发给开发即可。'));
     const r = {
       keyword: p.keyword || '',
       wantBtypeid: p.wantBtypeid || '',
@@ -3236,6 +4272,96 @@ async function jobStepProbeCust(id, job, cfg) {
       bundleHits: (p.bundleHits || []).slice(0, 20)
     };
     const l = tail(log.concat(lines));
+    await stepJob(id, { state: 'done', log: l, result: r, progress: '诊断完成' });
+    return { success: true, done: true, state: 'done', log: l, result: r };
+  }
+
+  return await fail('未知诊断阶段 ' + phase);
+}
+
+/* ================= 职员表诊断（probeEtype，全程只读） =================
+ * 场景：经手人选择器/校验依赖职员表。职员档案字段名（etypeid/efullname/isstop）
+ * 是从 ERP 前端源码实证的（definput ↔ efullname ↔ SystemDefine.ETYPEID 家族），
+ * 生产用之前仍要一次真实查询坐实——与 probeCust 同款打法：让 ERP 自己摊列名。
+ * 两步：登录 → 宽列查询（每步独立，避开冷启动撞 3 秒）。
+ */
+async function jobStepProbeEtype(id, job, cfg) {
+  const p = job.payload || {};
+  const phase = p.phase || 'login';
+  const log = (job.log || []).slice();
+  const tail = function (arr) { return arr.slice(-30); };
+  const fail = async function (msg, extra) {
+    const r = Object.assign({ errMsg: msg }, extra || {});
+    const l = tail(log.concat([msg]));
+    await stepJob(id, { state: 'failed', log: l, result: r });
+    return { success: false, done: true, state: 'failed', log: l, result: r };
+  };
+  if (!cfg.company || !cfg.user || !cfg.password || !cfg.dbName) {
+    return await fail('ERP 账号未配置完整，无法诊断。');
+  }
+
+  // —— 第 1 步：登录（单独一步，登录慢，避开冷启动撞 3 秒）——
+  if (phase === 'login') {
+    try {
+      const s = await ensureSession(cfg, log);
+      try { await newPageGuid(s.cookie); } catch (e) { /* 预热失败无所谓，查询步骤自带重取 */ }
+    } catch (e) {
+      return await fail('连接 ERP 失败：' + ((e && e.message) || String(e)), { locked: !!(e && e.locked) });
+    }
+    const patch = {
+      log: tail(log.concat([DIAG_MARK('职员表诊断 · 全程只读 · 阶段链 登录→宽列查询'), '会话已建立，开始查询职员档案（basetype e / units 1..17）…'])),
+      progress: '正在查询 ERP 职员档案…',
+      payload: Object.assign({}, p, { phase: 'query' })
+    };
+    const u = await stepJob(id, patch);
+    return { success: true, done: false, state: u ? u.state : 'running', progress: patch.progress, log: patch.log };
+  }
+
+  // —— 第 2 步：宽列查询 + 摊列名 + verdict ——
+  if (phase === 'query') {
+    let rows = [];
+    let lines = [];
+    let verdict = 'nocoll';
+    try {
+      const hits = await queryArchive(cfg, 'e', '', { wide: true, count: 50, rawRows: true });
+      rows = (hits || []).slice(0, 3).map(function (row) {
+        const cut = {};
+        Object.keys(row || {}).forEach(function (k) {
+          const v = row[k];
+          cut[k] = (v == null) ? v : (typeof v === 'object' ? JSON.stringify(v).slice(0, 40) : String(v).slice(0, 40));
+        });
+        return { _etype: pickEtypeRow(row), _keys: pickEtypeKeys(row), _fields: cut };
+      });
+      rows.forEach(function (r, i) {
+        lines.push('── 第 ' + (i + 1) + ' 行 ──');
+        Object.keys(r._fields).forEach(function (k) {
+          lines.push('  ' + k + ' = ' + r._fields[k]);
+        });
+        lines.push('  ⇒ 解析为：编号 ' + (r._etype.etypeid || '（空）') + '，姓名 ' + (r._etype.etypeName || '（空）') + (r._etype.stop ? '（已停用）' : ''));
+        lines.push('  ⇒ 命中列名：编号列 ' + (r._keys.id || '（无）') + ' / 姓名列 ' + (r._keys.name || '（无）') + ' / 停用列 ' + (r._keys.stop || '（无）'));
+      });
+      if (!rows.length) {
+        lines.push('查询成功但 0 行：职员表可能为空，或 basetype=e 的查询姿势不对');
+      }
+      // verdict 三档：has（解析出编号）/ nocoll（查到行但解析不出编号）/ empty（0 行）
+      const anyOk = rows.some(function (r) { return !!r._etype.etypeid; });
+      verdict = anyOk ? 'has' : (rows.length ? 'nocoll' : 'empty');
+    } catch (e) {
+      lines = ['职员档案查询失败：' + String((e && e.message) || e).split('\n')[0]];
+      verdict = 'error';
+    }
+    const advice = verdict === 'has'
+      ? '诊断完成：职员表可读，经手人选择与校验已按真实字段接通。'
+      : (verdict === 'empty'
+        ? '查询成功但返回 0 行：请确认管家婆里「职员」档案不为空（基础档案 → 职员）。'
+        : '把上面完整日志发给开发：职员表列名解析失败，需按真实列名补 pickEtypeRow 候选表。');
+    const etypes = verdict === 'has'
+      ? (await (async function () {
+        try { return (await fetchEtypeList(cfg, true)).list; } catch (e) { return []; }
+      })())
+      : [];
+    const r = { success: verdict === 'has' || verdict === 'empty', verdict: verdict, etypes: etypes, advice: advice };
+    const l = tail(log.concat(lines.concat([DIAG_MARK(advice)])));
     await stepJob(id, { state: 'done', log: l, result: r, progress: '诊断完成' });
     return { success: true, done: true, state: 'done', log: l, result: r };
   }
@@ -3312,7 +4438,7 @@ async function actionCancelOrder(orderId, cfg, ev) {
   const s = await ensureSession(cfg, log);
   log.push('会话已建立，开始删除 ERP 单据 ' + (o.erpBillNo || '') + '（vchcode=' + vchcode + '）');
 
-  let deleted = false, lastErr = '', hitPath = '';
+  let deleted = false, lastErr = '';
   const dryRun = ev.dryRun === true;
   // 🚨 dryRun 在旧实现里是致命误导：下面每个候选都会**真的调用删除接口**，
   //    只是在最后不清标记，日志却写「没有真的调用删除接口」——照它点下去就是真删生产单据。
@@ -3322,63 +4448,48 @@ async function actionCancelOrder(orderId, cfg, ev) {
     return { success: false, errMsg: 'dryRun 已废弃，探测请改用只读任务 type=probe。', log };
   }
   const t0 = Date.now();
-  // 🚩 探测阶段已经把「哪个接口被 ERP 接受」记下来了。真删时优先只调那一个，
-  //   而不是每次都把 4 个候选重试一遍 —— 4 次 HTTPS 往返必然撞 3 秒上限，
-  //   表现就是「点了没反应」（用户已遇到：探测能过，撤销却无响应）。
-  const KNOWN_KEY = 'deleteApiPath';
-  let known = '';
-  try { known = String((await db.collection('config').doc(CONFIG_ID).get()).data[KNOWN_KEY] || '').trim(); } catch (e) {}
-
-  // 候选顺序：已验证成功的 → 探测到的 → 兜底猜测（与 jobStepCancel 同口径）
-  const probed = Array.isArray(cfg.deleteCandidates) ? cfg.deleteCandidates.filter(Boolean) : [];
-  let candidates = probed.concat(DELETE_CANDIDATES.filter(function (p) { return probed.indexOf(p) < 0; }));
-  if (known) {
-    candidates = [known].concat(candidates.filter(function (p) { return p !== known; }));
-    log.push('优先使用上次验证成功的接口：' + known.split('/').pop());
+  // 🚨 2026-10-14 起改走实证接口（前端实际撤销走 jobStepCancel 接力，这里是同步兜底）：
+  //   三道只读门禁（审核/执行/可删）→ DeleteDlyOrderForm（query 传参，返回 0 = 成功）。
+  //   单次调用 3 秒上限：门禁逐道做，超时就刹车返回 partial，让用户再点一次继续。
+  const GATE_TOTAL = 3;
+  let gateIdx = 0;
+  for (; gateIdx < GATE_TOTAL; gateIdx++) {
+    if (gateIdx > 0 && Date.now() - t0 > 2400) {
+      log.push('已到单次调用时限，门禁只过了 ' + gateIdx + '/' + GATE_TOTAL + '（未删任何数据，可再点一次继续）。');
+      return { success: false, partial: true, tried: gateIdx, total: GATE_TOTAL, log,
+        errMsg: '时间不够，本次未过完删除门禁。请再点一次「撤销开单」继续。' };
+    }
+    const g = await erpCancelGate(gateIdx, vchcode, VCHTYPE_ORDER, s.cookie);
+    if (g.block) {
+      log.push('门禁 ' + (gateIdx + 1) + '/' + GATE_TOTAL + ' 拦截：' + g.reason);
+      return {
+        success: false, blocked: true, log,
+        errMsg: '无法删除：' + g.reason + '\n（单据 ' + (o.erpBillNo || '') + ' 仍在 ERP 中，小程序标记保持不变。）'
+      };
+    }
+    log.push('门禁 ' + (gateIdx + 1) + '/' + GATE_TOTAL + ' 通过。');
   }
-
-  for (let i = 0; i < candidates.length; i++) {
-    const path = candidates[i];
-    // 🚩 单次调用 3 秒上限：建会话已花掉大半，必须留出余量在这里刹车。
-    //   超时就返回已完成的日志，由前端显示「进度」并再次点击继续，绝不硬撞超时。
-    if (i > 0 && Date.now() - t0 > 2400) {
-      log.push('已到单次调用时限，本次只试了前 ' + i + ' 个候选（不会改动订单，可再点一次继续）。');
-      return { success: false, partial: true, tried: i, total: candidates.length, log,
-        errMsg: '时间不够，本次未试完所有候选接口。请再点一次「撤销开单」继续。' };
-    }
-    try {
-      const r = await apiPost(path, deletePayload(vchcode, VCHTYPE_ORDER), s.cookie);
-      // 与 jobStepCancel 同一条铁律：显式 Success===true 才算删除成功
-      const ok = !!(r && r.Success === true);
-      log.push('候选 ' + (i + 1) + '/' + candidates.length + ' ' + path.split('/').pop() +
-        ' → ' + (ok ? 'ERP 已接受' : ('被拒：' + ((r.Error && r.Error.Message) || '未知') + '（HTTP ' + r.__status + '）')));
-      if (ok) {
-        deleted = true;
-        hitPath = path;
-        // 把命中的接口记下来，下次撤销就只调它一次（省掉 3 次往返）
-        if (path !== known) {
-          try {
-            const cur = (await db.collection('config').doc(CONFIG_ID).get()).data || {};
-            const next = Object.assign({}, cur); delete next._id;
-            next[KNOWN_KEY] = path;
-            await db.collection('config').doc(CONFIG_ID).set({ data: next });
-            log.push('已记住这个删除接口，下次撤销只需一次请求。');
-          } catch (e) { log.push('（记住接口失败，不影响本次结果）'); }
-        }
-        break;
-      }
-      lastErr = (r.Error && r.Error.Message) || ('HTTP ' + r.__status);
-    } catch (e) {
-      lastErr = ((e && e.message) || String(e)).split('\n')[0];
-      log.push('候选 ' + (i + 1) + '/' + candidates.length + ' ' + path.split('/').pop() + ' → 异常：' + lastErr);
-    }
+  if (Date.now() - t0 > 2400) {
+    log.push('已到单次调用时限，门禁已全过但还没发删除请求（未删任何数据，可再点一次继续）。');
+    return { success: false, partial: true, tried: GATE_TOTAL, total: GATE_TOTAL, log,
+      errMsg: '时间不够，删除请求未发出。请再点一次「撤销开单」继续。' };
+  }
+  try {
+    // ⛔ 红冲禁令：这里只能调 deleteErpOrderForm，不得改走任何红冲方法。
+    deleted = await deleteErpOrderForm(vchcode, VCHTYPE_ORDER, s.cookie);
+    log.push('删除接口 DeleteDlyOrderForm → ' + (deleted ? 'ERP 已接受（返回 0）' : '被拒：返回值非 0'));
+    if (!deleted) lastErr = 'DeleteDlyOrderForm 返回值非 0（ERP 未接受删除）';
+  } catch (e) {
+    lastErr = ((e && e.message) || String(e)).split('\n')[0];
+    log.push('删除接口 DeleteDlyOrderForm → 异常：' + lastErr);
   }
 
   if (!deleted) {
-    log.push('所有候选接口都没被 ERP 接受，订单标记保持不变（不会两边不一致）。');
+    log.push('删除请求未被 ERP 接受，订单标记保持不变（不会两边不一致）。');
     return {
-      success: false, log, errMsg: '未能删除 ERP 单据：所有候选接口都被拒绝。\n最后一条错误：' + lastErr +
-        '\n请到管家婆里手动删除 ' + (o.erpBillNo || '') + '，再点「仅清理标记」。'
+      success: false, log, errMsg: '未能删除 ERP 单据：' + lastErr +
+        '\n请到管家婆里确认单据 ' + (o.erpBillNo || '') + '：还在就手工删除后点「仅清理标记」；' +
+        '已不在就直接点「仅清理标记」。'
     };
   }
 
@@ -3436,6 +4547,19 @@ async function actionPushOrder(orderId, cfg, ev) {
   ev = ev || {};
   const o = (await db.collection('orders').doc(orderId).get()).data;
   if (!o) return { success: false, errMsg: '订单不存在' };
+  // 🚨 一次性内部凭据（2026-11-03 加固）：createOrder 建单时写入 erpPushToken，
+  //    由它发起 pushOrder 时带回来。这里逐字比对，通过后**立即清空**（用一次即废）。
+  //    ⚠️ 只有带了凭据的调用才走到这里做校验；管理员手动推送没有凭据，走的是管理员校验，
+  //       绝不能因为「管理员没带凭据」就把管理员拦掉。
+  if (ev.erpPushToken) {
+    const got = String(ev.erpPushToken);
+    if (!o.erpPushToken || String(o.erpPushToken) !== got) {
+      return { success: false, errMsg: '推送凭据无效或已失效' };
+    }
+    try {
+      await db.collection('orders').doc(orderId).update({ data: { erpPushToken: '' } });
+    } catch (e) { /* 作废失败不阻断本次开单：凭据本来就只对这张单有效 */ }
+  }
   // 🚨 已开过单就不再开。判据用 erpBillNo **或** erpStatus==='synced'：
   //    只看 erpBillNo 时，「标记已 synced 但单号没落上」的中间态会被漏过，
   //    而那种单在 ERP 里往往已经存进去了 → 又开出一张，正是本次要堵的重复开单。
@@ -3447,6 +4571,22 @@ async function actionPushOrder(orderId, cfg, ev) {
       errMsg: '该订单已开过 ERP 单据' + (o.erpBillNo ? '（' + o.erpBillNo + '）' : '') + '，不会重复开单。'
     };
   }
+  // 🚨 开单是 5~20 秒的长任务，动手前必须先落一个「处理中」标记（2026-11-03 排查「一直转圈」）：
+  //    不写的话前端只能干等、订单始终显示「待开单」，而函数一旦被 60 秒超时掐断，
+  //    界面上「根本没开始」与「跑到一半被掐死」长得一模一样 —— 永远查不出真因。
+  //    有了 erpStartedAt，前端能算「已经跑了多少秒」，也能识别「跑了很久却没回来」。
+  try {
+    await db.collection('orders').doc(orderId).update({ data: {
+      erpStatus: 'pushing', erpError: '', erpStartedAt: db.serverDate(),
+      erpTrace: [], erpTraceMs: 0
+    }});
+  } catch (e) { /* 标记写失败不阻断开单 */ }
+
+  // 分段计时：挂在 ev 上透传给 Core，每完成一步就落库一次（被强杀也留得下痕迹）
+  const T = createTrace();
+  ev.__t = T;
+  T.mark('受理');
+
   // 🚨 失败必须把真实原因落库到 erpError，否则前端「ERP 提示」卡片永远是空的，
   // 管理员看不到为什么开不了单（之前各失败分支直接 throw，erpError 没写，刷新也查不到真因）。
   // 统一兜一层：任何 throw 都先写 erpStatus:'failed' + erpError，再原样抛出供调用方分支判断。
@@ -3456,7 +4596,9 @@ async function actionPushOrder(orderId, cfg, ev) {
     const msg = (e && e.message) || String(e);
     try {
       await db.collection('orders').doc(orderId).update({ data: {
-        erpStatus: 'failed', erpError: msg, erpSyncedAt: db.serverDate()
+        erpStatus: 'failed', erpError: msg, erpSyncedAt: db.serverDate(),
+        erpTrace: (T && T.rows) ? T.rows.slice(-16) : [],
+        erpTraceMs: (T && T.total) ? T.total() : 0
       }});
     } catch (_) { /* 写失败原因本身失败不影响 throw，同步调用方仍能从 errMsg 拿到 */ }
     throw e;
@@ -3465,6 +4607,8 @@ async function actionPushOrder(orderId, cfg, ev) {
 
 // 开单核心逻辑（与 actionPushOrder 同参，o 为已拉取的订单；失败由外层统一写 erpError）
 async function actionPushOrderCore(orderId, cfg, ev, o) {
+  const T = ev && ev.__t;
+  const mark = function (name) { return traceMark(orderId, T, name); };
 
   // ── 经手人（etypeid）：这笔业绩算谁的 ──────────────────────────
   // 取值优先级（**跟着客户走**，这是业务正解）：
@@ -3486,6 +4630,33 @@ async function actionPushOrderCore(orderId, cfg, ev, o) {
   const manualEtype = (ev && ev.etypeid != null) ? String(ev.etypeid).trim() : '';
   const custEtype = await resolveCustomerEtypeid(o);
   const etypeid = String(manualEtype || custEtype.value || (cfg.etypeid || '')).trim();
+  // 🚨 开单前最后一道经手人校验（2026-10-15 用户实测：手填错编号也能保存，
+  //    直到开单才在 ERP 报「对不上职员」）。这里对照 ERP 职员表拦一次：
+  //    宁可这张单开不出去，也不能把一张「业绩算到不存在的人头上」的单推进 ERP。
+  //    ERP 不可达（unverified）时放行——库存查询不可达也不该拦开单（货可能是真的），
+  //    但经手人是每单必带、错了 100% 失败的字段，态度要比库存严：
+  //    这里选择放行并记账，管理员可在「经手人总览」看到未经核验的编号。
+  if (etypeid) {
+    // 🚨 offline：开单路径上**只读本地快照，绝不扫 ERP 职员表全表**（见 fetchEtypeList 顶部）。
+    //    这一句曾经是整条链路里唯一的「不确定耗时」环节，慢起来能把 60 秒预算吃光。
+    const etypeChk = await checkEtypeValid(etypeid, cfg, { offline: true });
+    if (!etypeChk.ok) {
+      return { success: false, errMsg: '经手人（' + etypeid + '）无效：' + etypeChk.reason };
+    }
+    // 🚨 本地没有职员快照 ⇒ 放行，但**必须留痕**（2026-11-03）：
+    //    拦下来等于「本地没数据就永远开不了单」，把「偶尔超时」换成「100% 失败」；
+    //    可放行而不记账，等于这单业绩归到谁头上没人知道（ET8 那条守门就是防这个）。
+    //    折中：单照开，订单上留一条「未核验」，管理员点开就能看到、能人工复核。
+    if (etypeChk.reason === 'unverified') {
+      try {
+        await db.collection('orders').doc(orderId).update({ data: {
+          erpEtypeUnverified: true,
+          erpEtypeNote: '开单时本地没有 ERP 职员表快照，经手人 ' + etypeid + ' 未经核验（业绩归属请人工确认）'
+        }});
+      } catch (e) { /* 留痕失败不阻断开单 */ }
+    }
+  }
+  await mark('经手人');
   // 这个编号是怎么来的：失败时一并报给管理员，一眼知道该去哪儿改（而不是对着编号发呆）
   const etypeFrom = manualEtype ? 'manual'
     : (custEtype.value ? custEtype.from : (String(cfg.etypeid || '').trim() ? 'global' : 'none'));
@@ -3534,7 +4705,10 @@ async function actionPushOrderCore(orderId, cfg, ev, o) {
     // 的客户档案字段，与列表 erpBoundOf 同口径。
     if (!btypeid && o._openid) {
       try {
-        const arc = (await db.collection('customers').where({ linkedOpenid: o._openid }).get()).data[0];
+        // 🚨 多成员公司：下单人是某档案的成员（主账号或 members 包含）都能找回 btypeid
+        const arc = (await db.collection('customers').where(db.command.or([
+          { linkedOpenid: o._openid }, { members: o._openid }
+        ])).get()).data[0];
         if (arc) {
           btypeid = arc.erpBtypeid || '';
           if (!custName) custName = arc.erpName || '';
@@ -3564,6 +4738,7 @@ async function actionPushOrderCore(orderId, cfg, ev, o) {
       + '开单只认已确认绑定的 ERP 客户，不做模糊搜索（避免开到名字相近的其他客户头上）。\n'
       + '请到「客户与授权管理」为该客户绑定 ERP 客户后，再回来开单。');
   }
+  await mark('客户');
 
   // 商品：逐行取 ptypeid
   const details = [];
@@ -3625,15 +4800,20 @@ async function actionPushOrderCore(orderId, cfg, ev, o) {
       '\n\n开单只认已确认绑定的商品映射，不会临时去 ERP 模糊搜索（避免开到型号相近的另一种货）。\n请到「商品管理」逐个完成 ERP 商品映射后，再回来开单。');
   }
   if (!details.length) throw new Error('订单没有可用的商品行');
+  await mark('商品');
 
   // 单据总额 = 各行折后金额之和（ERP 界面口径：整单折扣已体现在行金额里，
   // 单据头 total 是行合计，不会再乘一次折扣，否则会重复打折）
   const total = round2(details.reduce((s, d) => s + (Number(d.discounttotal || d.total) || 0), 0));
   const guid = newGuid();
 
-  // 订单备注 → ERP 销售订单「摘要」与「附加说明」双字段（需求①）
+  // 订单备注 → ERP 销售订单「摘要」「附加说明」「单据备注(custom15)」（需求①）
   //   摘要(summary)：备注优先，无备注时回落「小程序订单+单号」来源上下文；
   //   附加说明(comment)：保留「小程序订单+单号」来源，再追加备注。
+  //   单据备注(custom15)：2026-10-15 需求——ERP 界面上的「单据备注」列对应自定义字段 15，
+  //     用户看到的备注要写进这里。三个字段都带同一份备注：summary/comment 是历史在用的
+  //     字段（已实证可保存），custom15 是界面「单据备注」的落点；任一落点被 ERP 忽略也不影响
+  //     另外两个。键无条件存在（值可为空串），与 etypeid 同一条教训：ERP 取值只认「键在不在」。
   const orderRemark = String(o.remark || '').trim();
   const orderTag = '小程序订单 ' + (o.orderNo || '');
 
@@ -3665,6 +4845,7 @@ async function actionPushOrderCore(orderId, cfg, ev, o) {
     hightauditstatus: '0', newnumberflag: '', nonecreatenumberflag: '',
     summary: orderRemark || orderTag,
     comment: orderTag + (orderRemark ? '｜' + orderRemark : ''),
+    custom15: orderRemark,
     btypeid: btypeid, btypeid2: '', zctypeid: '',
     // 经手人：**无条件写入**（可为空串），理由见 detailRow 顶部注释。
     //   空串 = 不指定经手人 ⇒ 业绩不归属任何业务员 —— 正是「帮同事开单」要的效果；
@@ -3702,6 +4883,7 @@ async function actionPushOrderCore(orderId, cfg, ev, o) {
   };
 
   const s = await ensureSession(cfg);
+  await mark('登录');
 
   // 🚨 单号重复防线：单号是我们主动传的（billPrefix + 订单号），同一订单再开还是同一个号。
   //   典型事故链：ERP 单没删 → 小程序点了「仅清标记」→ 再次开单 → 若 ERP 不查重，
@@ -3764,6 +4946,7 @@ async function actionPushOrderCore(orderId, cfg, ev, o) {
     dupWarn = '单号查重未完成：' + m.split('\n')[0] + '（本次继续开单）';
   }
   if (dupWarn) console.warn('[pushOrder] ' + dupWarn);
+  await mark('查重');
 
   // ⚠️ 两个接口的**请求结构完全不同**，不能共用同一个对象（踩过：只传 {billdata} → ERP 直接 500 InternalServerError）：
   //   SaveBillData    → 平铺的单据本体（63 个顶层字段，details 直接挂在顶层）
@@ -3781,7 +4964,9 @@ async function actionPushOrderCore(orderId, cfg, ev, o) {
       '\n（HTTP ' + (chk ? chk.__status : '?') + '，单号 ' + (bill.number || '-') + '）' +
       (chkRaw ? '\n原始响应：' + chkRaw.slice(0, 240) : ''));
   }
+  await mark('校验');
   const saved = await apiPost('hHGrasp/areas/scheme/bill/passVchBill/SaveBillData', bill, s.cookie);
+  await mark('保存');
   // 🚨 必须显式 Success===true：ERP 网关返回无 Success 字段的异常 JSON 时，
   //   旧写法（Success === false 才算失败）会把「未知」当成功 → 订单被标记 synced 但单据根本没存进去。
   if (!saved || saved.Success !== true) {
@@ -3902,7 +5087,10 @@ async function actionPushOrderCore(orderId, cfg, ev, o) {
       erpHandlerName: usedHandlerName,
       // 开单时的整单折扣落库，保证「ERP 单据」与「小程序订单」折扣口径一致可查
       billDiscount: billDiscount,
-      erpTotal: total
+      erpTotal: total,
+      // 分段耗时留档：以后「开单慢/超时」直接看这里，不用再猜卡在哪一步
+      erpTrace: (T && T.rows) ? T.rows.slice(-16) : [],
+      erpTraceMs: (T && T.total) ? T.total() : 0
       // ⚠️ erpReopenSeq 自「单号恒定 = 订单号」改版后**不再写入**。
       //    旧订单里可能还留着历史值，读取端也已不再使用，留着纯为兼容，别当有效字段。
     }
@@ -3931,13 +5119,102 @@ async function actionPushOrderCore(orderId, cfg, ev, o) {
 /* ---------------- 入口 ---------------- */
 
 exports.main = async (event) => {
-  const { OPENID } = cloud.getWXContext();
+  const ctx = cloud.getWXContext();
+  const OPENID = ctx.OPENID;
+  const SOURCE = ctx.SOURCE;
   const ev = event || {};
-  const internal = ev.__internal === true; // createOrder 云函数调用时放行
-  if (!OPENID && !internal) return { success: false, errMsg: '未获取到 openid' };
-  if (!internal) {
+  // 🚨 2026-11-03 安全修复（审计第 1 条）：`__internal` 原来是唯一的放行开关，
+  //    而它**就是 ev 里的一个字段，客户端随便传** —— 任何登录用户都能
+  //    `callFunction({name:'erpApi', data:{__internal:true, action:'saveConfig', ...}})`
+  //    跳过管理员校验，改 ERP 口令、开单、撤单。
+  //
+  //    现在 `__internal` 只是「我想走内部通道」的**声明**，不再是通行证：
+  //      · 内部通道只对 action='pushOrder' 开放，其它动作一律要管理员；
+  //      · pushOrder 走内部通道时**必须带上订单里的一次性凭据 erpPushToken**
+  //        （createOrder 建单时随机生成、随单写入，erpApi 校验通过后立即清空）。
+  //        凭据不可猜、只用一次，客户端能拿到的最多是「自己那张单」的凭据 ——
+  //        等于他只能触发自己订单开单，而这本来就是下单时必然发生的事。
+  const claimedInternal = ev.__internal === true;
+  // 🚨 定时触发的识别必须**两个信号都认**（v1.5.22 修复）：
+  //    微信定时触发器调用时 SOURCE='wx_trigger'，同时 event 里带 { Type:'Timer', TriggerName:'...' }。
+  //    之前只判 SOURCE：一旦运行时没给这个字段，定时触发就会落到下面「未获取到 openid」
+  //    被直接挡回去 —— 触发器每小时照常“成功”执行，实际什么都没做，
+  //    用户看到的现象就是「库存时间只对手动刷新有反应」。
+  //    ⚠️ 必须带 !OPENID：客户端伪造 Type:'Timer' 也不能绕过管理员校验。
+  const timerEvent = (ev.Type === 'Timer' || ev.type === 'timer' || !!ev.TriggerName);
+  const scheduled = !OPENID && (SOURCE === 'wx_trigger' || timerEvent);
+  if (!OPENID && !claimedInternal && !scheduled) {
+    // 🚨 没有 openid、又不长成任何已知的定时触发形状 —— 最可能就是「定时触发但事件结构变了」。
+    //    以前这里直接返回错误，什么痕迹都不留：触发器看着每小时都成功，库存却永远不更新。
+    //    现在把原始字段记下来，前端能如实说「后台触发来了但没被识别」，而不是一律喊「没在跑」。
+    await writeCronState({
+      ok: false,
+      phase: 'done',
+      source: String(SOURCE || ''),
+      type: String(ev.Type || ev.type || ''),
+      trigger: String(ev.TriggerName || ''),
+      note: '定时触发未被识别（无 openid），已拦下'
+    });
+    return { success: false, errMsg: '未获取到 openid' };
+  }
+  if (!scheduled) {
     const isAdmin = await resolveIsAdmin(OPENID);
-    if (!isAdmin) return { success: false, errMsg: '无权限（仅管理员）' };
+    if (!isAdmin) {
+      // 非管理员只剩一条合法通道：带一次性凭据的 pushOrder（createOrder 内部调用）。
+      // 没有凭据的 pushOrder = 客户/游客想直接推别人的单 → 拒。
+      const canTryToken = (ev.action === 'pushOrder') && !!ev.erpPushToken;
+      if (!canTryToken) {
+        // 🚨 被拒也必须留痕（2026-11-03）：直接 return 的话，前端只看到「一直转圈」，
+        //    刷新订单页也什么都没有 —— 这正是「开单一直转圈、ERP 后台无单据」的一种来路
+        //    （非管理员账号点「开单到 ERP」，2026-11-03 加鉴权后不再放行）。
+        //    只允许写**自己的**订单：用 _openid 条件锁住，避免拿别人 orderId 乱改状态。
+        if (ev.action === 'pushOrder' && ev.orderId) {
+          try {
+            await db.collection('orders')
+              .where({ _id: String(ev.orderId), _openid: OPENID })
+              .update({ data: {
+                erpStatus: 'failed',
+                erpError: '无权限：开单到 ERP 仅限管理员。\n当前账号不是管理员，也没有这张单的自动开单凭据，所以没有向 ERP 发送任何内容。\n请让管理员在「订单详情」里开单，或到「个人中心」确认自己的角色。'
+              }});
+          } catch (e) { /* 写不进去不影响拒绝本身 */ }
+        }
+        return { success: false, errMsg: '无权限（仅管理员）' };
+      }
+      // 凭据真伪在 actionPushOrder 里与订单文档比对（那里才拿得到订单）
+    }
+  }
+
+  // 定时触发：自动同步库存（8~19 点每小时，自驱接力跑完即返回，不依赖前端轮询）
+  if (scheduled) {
+    const mark = {
+      source: String(SOURCE || ''),
+      type: String(ev.Type || ev.type || ''),
+      trigger: String(ev.TriggerName || '')
+    };
+    // 🚨 先留一笔「开始了」再去干活（v1.5.28）：
+    //    函数若被超时强杀，catch 和收尾痕迹都执行不到，云端只会留下一条「调用超时」，
+    //    前端读到的是一片空白 —— 这和「触发器根本没跑」在界面上长得一模一样。
+    //    这一笔是唯一能区分两者的证据：有 start 没有 done = 跑了但被掐断（改超时）；
+    //    连 start 都没有 = 触发器没跑（去查触发器）。
+    //    代价是一次几十字节的小文档写，与拉 ERP 全量相比可以忽略。
+    await writeCronState(Object.assign({ ok: null, phase: 'start', note: '定时同步开始' }, mark));
+    try {
+      const cfg = await getConfig();
+      const r = await autoStockSync(cfg);
+      // 无论成功、失败、被防重入跳过，都留痕 —— 这一笔是「定时器到底有没有在跑」的唯一证据
+      await writeCronState(Object.assign({
+        ok: !!(r && r.success !== false && !r.errMsg),
+        phase: 'done',
+        total: (r && r.total) || 0,
+        completed: !!(r && r.completed),
+        skipped: !!(r && r.skipped),
+        note: String((r && (r.note || r.errMsg || r.reason)) || '')
+      }, mark));
+      return r;
+    } catch (e) {
+      await writeCronState(Object.assign({ ok: false, phase: 'done', note: '异常：' + ((e && e.message) || String(e)) }, mark));
+      return { success: false, source: 'timer', errMsg: (e && e.message) || String(e) };
+    }
   }
 
   try {
@@ -4059,6 +5336,13 @@ exports.main = async (event) => {
         const list = await queryArchive(cfg, 'b', ev.keyword || '');
         return { success: true, list };
       }
+      case 'ensureStock': {
+        // 【按需自愈】定时触发器一旦失效，这里是唯一的后台刷新来源。
+        // 调用方只发一次、不等结果（服务端要跑 10~50 秒，客户端 3 秒必然 -504003，
+        // 但云端会继续跑完并写库）；下次读 stockAll 就能看到新时间与 ensure 状态。
+        // 只有管理员能到这里 —— 全量同步要打 ERP 十几次，不能让普通账号反复触发。
+        return await ensureStockNow(cfg, OPENID);
+      }
       case 'stockAll': {
         // 【快路径】只读数据库里的库存快照，毫秒级返回。
         //
@@ -4075,7 +5359,9 @@ exports.main = async (event) => {
         let mapped = {};
         const erpCodeToModel = {};
         try {
-          const goods = await fetchAll(db.collection('erpGoods'), {});
+          // 只取 join 需要的三列：映射表可能上千条，整文档拉全量会把 stockAll
+          // 拖过 callFunction 约 3 秒的客户端上限（超时后前端拿不到 mapped，一片红「未映射」）。
+          const goods = await fetchAll(db.collection('erpGoods'), { model: true, erpCode: true, ptypeid: true });
           (goods || []).forEach(function (g) {
             const m = (g.model || '').trim();
             const code = (g.erpCode || g.ptypeid || '').toString().trim();
@@ -4097,10 +5383,35 @@ exports.main = async (event) => {
             if (!outMap[mk]) outMap[mk] = src[k];
           }
         });
+        const cron = await readCronState();
+        // 按需自愈的痕迹：让界面能说清「定时器没跑，但按需同步接住了」
+        // 还是「按需同步也失败了（原因 xxx）」，而不是一句笼统的「没在跑」。
+        const ens = await readEnsureState();
         return {
           success: true, fromCache: true,
           map: outMap, mapped: mapped, updatedAt: snapshot.updatedAt || 0,
           stale: !snapshot.updatedAt || (Date.now() - snapshot.updatedAt) > STOCK_TTL,
+          // 定时任务的执行痕迹（v1.5.22）：null = 从没跑过。
+          // 前端据此把「每小时自动更新」这句话换成真话，并在定时器失效时自己接手。
+          cron: cron ? {
+            at: Number(cron.at) || 0,
+            ok: !!cron.ok,
+            // start / done：只有 start 没有 done = 这一轮被掐断了（超时最可能）。
+            // 前端靠它区分「触发器没跑」和「跑了但没跑完」—— 两者要改的东西完全不同。
+            phase: String(cron.phase || ''),
+            total: Number(cron.total) || 0,
+            skipped: !!cron.skipped,
+            note: String(cron.note || '')
+          } : null,
+          // 按需同步痕迹（v1.5.63）：null = 从没跑过。
+          ensure: ens ? {
+            at: Number(ens.at) || 0,
+            ok: (typeof ens.ok === 'boolean') ? ens.ok : null,
+            phase: String(ens.phase || ''),
+            updatedAt: Number(ens.updatedAt) || 0,
+            total: Number(ens.total) || 0,
+            note: String(ens.note || '')
+          } : null,
           log: snapshot.updatedAt
             ? ['库存快照更新于 ' + new Date(snapshot.updatedAt).toLocaleString('zh-CN') + '（读取本地快照，未连ERP）']
             : ['还没有库存快照。点「刷新库存」从 ERP 拉一次。']
@@ -4193,6 +5504,14 @@ exports.main = async (event) => {
           });
           return { success: true, jobId: j.id, progress: j.progress };
         }
+        if (ev.type === 'probeEtype') {
+          // 职员表诊断（只读）：坐实 basetype=e 的档案字段（etypeid/efullname/isstop）。
+          const j = await putJob({
+            id: 'probeEtype', type: 'probeEtype',
+            payload: { phase: 'login' }, progress: '准备中…'
+          });
+          return { success: true, jobId: j.id, progress: j.progress };
+        }
         if (ev.type === 'custQuery') {
           // 客户档案搜索：用固定 id，每次覆盖上一次的结果（搜索是幂等的，留历史没意义）
           const kw = String(ev.keyword || '').trim();
@@ -4240,6 +5559,7 @@ exports.main = async (event) => {
         if (job.type === 'probe') return await jobStepProbe(id, job, cfg);
         if (job.type === 'probeBill') return await jobStepProbeBill(id, job, cfg);
         if (job.type === 'probeCust') return await jobStepProbeCust(id, job, cfg);
+        if (job.type === 'probeEtype') return await jobStepProbeEtype(id, job, cfg);
         if (job.type === 'custQuery') return await jobStepCustQuery(id, job, cfg);
         if (job.type === 'goodsSync') return await jobStepGoodsSync(id, job, cfg);
         if (job.type === 'custSync') return await jobStepCustSync(id, job, cfg);
@@ -4393,6 +5713,85 @@ exports.main = async (event) => {
           return { success: false, errMsg: netErr(e, '读取客户档案原始字段') };
         }
       }
+      case 'etypeList': {
+        // 经手人选择器的数据源：**读持久快照**（毫秒级，不连 ERP）。
+        // 快照空/过期时 stale:true，前端提示「正在同步职员列表」并调 etypeRefresh。
+        // 🚨 为什么不直接连 ERP：同步调用 3 秒上限，冷启动+登录+查询必超时（-504003），
+        //    与库存快照拆成「读快照 / 刷快照」两步是同一条经验（见 stockAll/stockRefresh）。
+        const snap = await readEtypeSnapshot();
+        // 空列表也算过期：不能因为「updatedAt 新」就让界面一直空着不再重拉
+        // （空快照只有历史版本才会留下 —— writeEtypeSnapshot 现在拒绝写空表）
+        const stale = !snap.list.length || !snap.updatedAt
+          || (Date.now() - new Date(snap.updatedAt).getTime()) > ETYPE_TTL;
+        let list = snap.list;
+        let from = 'snapshot';
+        if (ETYPE_MEM.ok && (Date.now() - ETYPE_MEM.at) < ETYPE_TTL) {
+          list = ETYPE_MEM.list; from = 'mem';
+        }
+        // 职员表读不到（本 ERP 实测恒 0 行）→ 退回客户档案上用过的经手人，
+        // 让「默认经手人」至少能选，而不是一个永远空着的弹层。
+        let erpUnavailable = false;
+        if (!list.length) {
+          const local = await listEtypesFromLocal();
+          if (local.length) {
+            list = local;
+            from = 'local';
+            erpUnavailable = true;
+          }
+        }
+        return {
+          success: true, list: list, updatedAt: snap.updatedAt || 0,
+          // 本地兜底不是「过期」：不要让前端每次都去撞一次读不到的 ERP 职员表
+          stale: erpUnavailable ? false : !!stale, from: from,
+          erpUnavailable: erpUnavailable,
+          // 诊断：上次同步时 ERP 回了几行、列名叫什么（界面在「空列表」时直接摊出来）
+          rows: (from === 'mem' ? ETYPE_MEM.rows : snap.rows) || 0,
+          rawKeys: (from === 'mem' ? ETYPE_MEM.rawKeys : snap.rawKeys) || []
+        };
+      }
+      case 'etypeRefresh': {
+        // 刷新职员表快照：连 ERP 拉全量并写 erpEtypes 集合。
+        // 职员表通常 10~50 条，一次分页（count 200）就够，仍可能撞 3 秒——
+        // 失败时把 errMsg 如实返回，前端提示重试，绝不在前端假装成功。
+        if (!cfg.company || !cfg.user || !cfg.password || !cfg.dbName) {
+          return { success: false, errMsg: 'ERP 账号未配置完整，无法同步职员列表' };
+        }
+        if (LOGIN_LOCK.until > Date.now()) {
+          const wait = Math.ceil((LOGIN_LOCK.until - Date.now()) / 1000);
+          return { success: false, locked: true, errMsg: '账号锁定中，暂不能同步（剩余 ' + Math.floor(wait / 60) + ' 分 ' + (wait % 60) + ' 秒）' };
+        }
+        try {
+          const r = await fetchEtypeList(cfg, true);
+          if (r.list && r.list.length) {
+            return {
+              success: true, list: r.list, total: r.list.length,
+              rows: r.rows || 0, rawKeys: r.rawKeys || []
+            };
+          }
+          // ERP 读不到职员（本账套实测恒 0 行）→ 刷新也照样给本地兜底候选，
+          // 但必须把「ERP 那边读不到」这件事如实带回去（success:false 会把候选一起吞掉）。
+          const local = await listEtypesFromLocal();
+          return {
+            success: true, list: local, total: local.length,
+            rows: r.rows || 0, rawKeys: r.rawKeys || [],
+            erpUnavailable: true,
+            // 一行都没回 = 查询姿势/权限；回了 N 行却没认出编号 = 列名对不上
+            note: (r.rows || 0)
+              ? ('ERP 回了 ' + r.rows + ' 行职员，但认不出「职员编号」列。列名：' + (r.rawKeys || []).join('、'))
+              : 'ERP 没有返回任何职员记录（该账号可能没有「职员档案」查看权限，或账套里没建职员）'
+          };
+        } catch (e) {
+          // 连不上 ERP 时同样给本地兜底：不然用户连一个能选的编号都没有
+          let local = [];
+          try { local = await listEtypesFromLocal(); } catch (e2) { local = []; }
+          return {
+            success: local.length ? true : false,
+            list: local, total: local.length,
+            erpUnavailable: true,
+            errMsg: netErr(e, '同步职员列表')
+          };
+        }
+      }
       case 'verifyGoods': {
         // 需求2：手动保存商品映射前，先到 ERP 验证「型号」是否真有对应商品。
         // 编号 / ptypeid 任一填写则需匹配；两项都填须都匹配（与客户同一条铁律）。
@@ -4408,52 +5807,100 @@ exports.main = async (event) => {
         const ptypeid = (ev.ptypeid || '').trim();
         if (!model) return { success: false, errMsg: '缺少商品型号（映射主键）' };
         try {
-          const hits = await queryArchive(cfg, 'p', model);
-          const want = normModelKey(model);
-          const hit = hits.find(function (h) {
-            return normModelKey(h.code) === want || normModelKey(h.name) === want;
-          });
-          if (!hit || !hit.ptypeid) {
-            return { success: false, reason: 'ERP 中找不到与型号「' + model + '」完全一致的商品' };
+          // 三级匹配 + 型号候选回退：model 是长商品名时自动抽型号码段再搜（见 findErpHit）。
+          // 管理员**手工填写**的编号/ID 仍走严格相等校验——容差只用于「没填、按型号查」这条路径。
+          const mm = await findErpHit(cfg, model);
+          if (!mm || !mm.hit.ptypeid) {
+            return { success: false, reason: 'ERP 中找不到与型号「' + model + '」对得上的商品' };
           }
+          const hit = mm.hit;
           if (code && hit.code && normModelKey(code) !== normModelKey(hit.code)) {
             return { success: false, reason: '填写的 ERP 商品编号「' + code + '」与 ERP 中该型号实际编号「' + (hit.code || '') + '」不一致' };
           }
           if (ptypeid && hit.ptypeid && ptypeid !== hit.ptypeid) {
             return { success: false, reason: '填写的商品ID「' + ptypeid + '」与 ERP 中该型号实际ID「' + (hit.ptypeid || '') + '」不一致' };
           }
-          return { success: true, matched: { ptypeid: hit.ptypeid, erpCode: hit.code || '', name: hit.name || '', unit: hit.unit || '', stock: Number(hit.stock) || 0 } };
+          return { success: true, matched: { ptypeid: hit.ptypeid, erpCode: hit.code || '', name: hit.name || '', unit: hit.unit || '', stock: Number(hit.stock) || 0, matchType: mm.matchType } };
         } catch (e) {
           return { success: false, errMsg: netErr(e, '验证商品映射') };
         }
       }
       case 'syncGoods': {
-        // 批量把未映射型号换成真实 ptypeid
+        // 批量把未映射型号换成真实 ptypeid（一次性版本，前端一般走 goodsSync 接力任务）
+        if (!cfg.enabled) return { success: false, errMsg: 'ERP 直连未启用' };
         let products = [];
         try { products = await fetchAll(db.collection('products'), { model: true }); } catch (e) {}
         const models = [];
         products.forEach((p) => { const m = (p.model || '').trim(); if (m && models.indexOf(m) < 0) models.push(m); });
         try { await db.createCollection('erpGoods'); } catch (e) {}
-        let done = 0, failed = 0;
+        // 🚨 必须跳过「已映射」和「已确认 ERP 无此商品」的型号：
+        //    旧逻辑直接 models.slice(0, limit) 取前 N 个，每次点的都是同一批 ——
+        //    前 60 个映射完了，第二次点还在重做这 60 个，后面的型号永远轮不到。
+        const mapped = {};
+        let missingBefore = 0;
+        try {
+          const rows = await fetchAll(db.collection('erpGoods'), { model: true, erpCode: true, ptypeid: true, erpMissing: true, erpMissingAt: true });
+          const now = Date.now();
+          rows.forEach((r) => {
+            const m = (r.model || '').trim();
+            if (!m) return;
+            if (r.ptypeid || r.erpCode) { mapped[m] = 1; return; }
+            if (r.erpMissing) {
+              const at = r.erpMissingAt ? new Date(r.erpMissingAt).getTime() : 0;
+              if (at && (now - at) < MISS_TTL) { mapped[m] = 1; missingBefore++; }
+            }
+          });
+        } catch (e) {}
+        const todo = models.filter((m) => !mapped[m]);
+        // 有全量索引就走内存匹配（快两个数量级），没有就退回逐型号搜 ERP
+        let gidx = null;
+        try { gidx = await loadGoodsIndex(); } catch (e) { gidx = null; }
+        const idxHits = gidx ? gidx.hits : null;
+        let done = 0, failed = 0, missed = 0, doneExact = 0, doneLoose = 0;
         const fails = [];
-        for (const m of models.slice(0, (ev.limit || 60))) {
+        const missSamples = [];
+        const looseModels = [];
+        for (const m of todo.slice(0, (ev.limit || 60))) {
           try {
-            const hits = await queryArchive(cfg, 'p', m);
-            // 与 pushOrder 同一条铁律：模糊搜索结果必须**精确匹配**才允许写映射，
-            // 否则型号错一点就把映射固化到别的商品上，以后每次开单都开错货。
-            const want = normModelKey(m);
-            const exact = hits.find(function (h) {
-              return normModelKey(h.code) === want || normModelKey(h.name) === want;
-            });
-            if (!exact) { failed++; fails.push(m); continue; }
-            const exist = await db.collection('erpGoods').where({ model: m }).get();
-            const patch = { ptypeid: exact.ptypeid, erpCode: exact.code || m, updatedAt: db.serverDate() };
-            if (exist.data && exist.data.length) await db.collection('erpGoods').doc(exist.data[0]._id).update({ data: patch });
-            else await db.collection('erpGoods').add({ data: Object.assign({ model: m }, patch) });
+            const mm = await resolveGoodsHit(cfg, idxHits, m);
+            if (!mm || !mm.hit || !mm.hit.ptypeid) {
+              failed++; missed++;
+              if (fails.length < 10) fails.push(m);
+              if (missSamples.length < 10) missSamples.push(m);
+              await markGoodsMissing(m);
+              continue;
+            }
+            await upsertGoodsMap(m, mm);
             done++;
-          } catch (e) { failed++; fails.push(m); }
+            if (mm.matchType === 'exact') doneExact++;
+            else {
+              doneLoose++;
+              if (looseModels.length < 10) looseModels.push(m + '→' + (mm.hit.code || ''));
+            }
+          } catch (e) { failed++; if (fails.length < 10) fails.push(m); }
         }
-        return { success: true, done, failed, fails: fails.slice(0, 10), total: models.length };
+        let dbMapped = -1;
+        try { dbMapped = (await db.collection('erpGoods').count()).total || 0; } catch (e) {}
+        return {
+          success: true, done, failed, missed, doneExact, doneLoose, looseModels,
+          fails, missSamples, total: models.length,
+          unmapped: todo.length,                      // 本次开始前的待映射数
+          remaining: Math.max(todo.length - done - missed, 0), // 还没处理的（前端据此决定是否继续）
+          missingBefore: missingBefore,
+          usedIndex: !!idxHits, indexTotal: gidx ? gidx.total : 0,
+          dbMapped: dbMapped
+        };
+      }
+      case 'goodsIndexBuild': {
+        // 把 ERP 商品档案整份拉成索引（前端按 chunk 循环，每片 400 行 ≈ 2 页）。
+        // 只读档案，不写 ERP；建好后商品映射全部走本地比对。
+        if (!cfg.enabled) return { success: false, errMsg: 'ERP 直连未启用' };
+        try {
+          const r = await goodsIndexStep(cfg, Number(ev.chunk) || 0);
+          return Object.assign({ success: true }, r);
+        } catch (e) {
+          return { success: false, errMsg: netErr(e, '拉取 ERP 商品档案') };
+        }
       }
       case 'syncCustomers': {
         // 客户映射「一键导入」：拿每个用户的公司名去 ERP 查客户档案，
@@ -4509,13 +5956,40 @@ exports.main = async (event) => {
         };
       }
       case 'pushOrder': {
-        if (!cfg.enabled) return { success: false, errMsg: 'ERP 直连未启用' };
+        // 🚨 2026-11-03 事故修复：这里原本写着 `internal`，而入口的变量已改名 `claimedInternal`
+        //    → ReferenceError: internal is not defined → 被 main 的 try/catch 兜成 errMsg，
+        //    用户只看到弹窗「开单失败 internal is not defined」，任何人的任何单都开不出去。
+        //    ⚠️ 判据刻意用「带了凭据」而不是 `__internal`：`__internal` 是客户端能随便传的字段，
+        //       用它判断「是不是下单流程自动触发」等于让客户端决定要不要受开关约束。
+        //       带 erpPushToken 的调用只可能来自 createOrder（凭据真伪在 actionPushOrder 里比对）。
+        const viaAuto = !!ev.erpPushToken;
+        // 🚨 下面三种是「配置状态」，不是「开单失败」，只回 errMsg、**不写 erpStatus:'failed'**：
+        //    前端手动点「开单到 ERP」会拿到 errMsg 立即弹窗（不再静默），
+        //    而写 failed 会让订单永久挂着红色错误，管理员以为是单据本身出了问题。
+        //    「留痕」的边界是「不能让用户以为没反应」，不是「把所有拒绝都记成失败」。
+        if (!cfg.enabled) {
+          return { success: false, errMsg: 'ERP 直连未启用：到「ERP 设置」把「启用 ERP 直连」打开后再开单。' };
+        }
         // 下单流程自动触发时必须显式开启「下单自动开单」；管理员手动点则不看这个开关
-        if (internal && !cfg.autoPush) return { success: false, errMsg: '未开启自动开单' };
+        if (viaAuto && !cfg.autoPush) {
+          return { success: false, errMsg: '未开启「下单自动开单」：下单不会自动推 ERP，需管理员在订单详情里手动开单。' };
+        }
         if (!cfg.company || !cfg.user || !cfg.password || !cfg.dbName) {
-          return { success: false, errMsg: 'ERP 账号未配置完整' };
+          return { success: false, errMsg: 'ERP 账号未配置完整（公司名 / 账号 / 口令 / 账套名）：到「ERP 设置」补全后再开单。' };
         }
         const r = await actionPushOrder(ev.orderId, cfg, ev);
+        // 🚨 早退的失败分支（经手人无效 / 客户没绑定 ERP / 商品型号查不到 / 缺货…）
+        //    都只是 return，不抛异常 —— 以前既不写 erpStatus 也不写 erpError，
+        //    前端 fire-and-forget 又把返回值吞了，结果就是按钮一直转、订单一直「待开单」，
+        //    刷新也看不到任何原因（2026-11-03「开单一直转圈」就是这样）。这里统一落库。
+        if (r && r.success === false && ev.orderId && !r.skipped) {
+          try {
+            await db.collection('orders').doc(ev.orderId).update({ data: {
+              erpStatus: 'failed',
+              erpError: String(r.errMsg || '开单失败（ERP 未给出原因）')
+            }});
+          } catch (e) { /* 落库失败不影响返回值 */ }
+        }
         return r;
       }
       case 'cancelOrder': {

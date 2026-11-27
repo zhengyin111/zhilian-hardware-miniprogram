@@ -1,0 +1,236 @@
+/* pages/admin/popup/popup.wxss */
+page { background: #F5F6F8; }
+.page { min-height: 100vh; padding: 20rpx 20rpx 180rpx; box-sizing: border-box; }
+
+.diag { background: #FFF7ED; border: 2rpx solid #FED7AA; border-radius: 16rpx; padding: 24rpx; }
+.diag-t { display: block; font-size: 26rpx; color: #9A3412; }
+.diag-b { display: inline-block; margin-top: 12rpx; font-size: 26rpx; color: #2563EB; }
+
+/* 规则说明：这四条决定了「弹不弹」，比任何设置项都重要，放在最上面 */
+.tip {
+  background: #EFF6FF; border: 2rpx solid #DBEAFE; border-radius: 16rpx;
+  padding: 22rpx 24rpx; margin-bottom: 20rpx;
+}
+.tip-t { display: block; font-size: 28rpx; font-weight: 700; color: #1E3A8A; margin-bottom: 10rpx; }
+.tip-l { display: block; font-size: 23rpx; line-height: 1.7; color: #3F5C8A; }
+.tip-warn { color: #B45309; }
+
+.err { background: #FEF2F2; border: 2rpx solid #FECACA; color: #B91C1C; font-size: 24rpx; border-radius: 12rpx; padding: 16rpx 20rpx; margin-bottom: 16rpx; }
+
+.card { background: #fff; border-radius: 16rpx; margin-bottom: 20rpx; overflow: hidden; }
+.row { display: flex; align-items: center; justify-content: space-between; padding: 24rpx; gap: 20rpx; }
+.row-main { flex: 1; min-width: 0; }
+.row-t { display: block; font-size: 28rpx; color: #18191C; font-weight: 600; }
+.row-s { display: block; margin-top: 6rpx; font-size: 22rpx; color: #9CA3AF; line-height: 1.5; }
+
+.list { display: flex; flex-direction: column; gap: 16rpx; }
+.empty { text-align: center; color: #9CA3AF; font-size: 24rpx; padding: 60rpx 0; line-height: 1.7; }
+
+.item {
+  display: flex; gap: 20rpx; background: #fff; border-radius: 16rpx; padding: 20rpx;
+  align-items: flex-start;
+}
+/* 已关闭的整条压暗：一眼看出哪条不生效，不用逐个读开关状态 */
+.item-off { opacity: 0.5; }
+.item-img { width: 116rpx; height: 148rpx; border-radius: 12rpx; background: #F3F4F6; flex-shrink: 0; }
+.item-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6rpx; }
+.item-t { font-size: 27rpx; font-weight: 600; color: #18191C; }
+.item-s { font-size: 21rpx; color: #9CA3AF; line-height: 1.5; }
+/* 条件摘要用强调色：这是「为什么某些人看不到」的答案，不能混在灰色小字里 */
+.item-cond { color: #B45309; }
+.item-ops { display: flex; flex-direction: column; align-items: flex-end; gap: 10rpx; flex-shrink: 0; }
+.op { font-size: 23rpx; color: #2563EB; padding: 4rpx 8rpx; }
+.op-danger { color: #DC2626; }
+
+/* 底部固定「新增」：列表可能很长，按钮不能跟着滚走 */
+.foot {
+  position: fixed; left: 0; right: 0; bottom: 0; padding: 16rpx 20rpx calc(16rpx + env(safe-area-inset-bottom));
+  background: #fff; border-top: 2rpx solid #F0F2F5;
+}
+.add {
+  height: 88rpx; border-radius: 44rpx; background: #2563EB; color: #fff;
+  font-size: 30rpx; font-weight: 600;
+  display: flex; align-items: center; justify-content: center;
+}
+
+/* ══════════ 编辑弹层 ══════════ */
+.sheet-mask {
+  position: fixed; left: 0; top: 0; right: 0; bottom: 0;
+  background: rgba(0, 0, 0, 0.45); z-index: 900;
+  display: flex; align-items: flex-end;
+}
+/* 头部/底部固定，只有中间滚动。
+   🚨 头部与底部必须 flex-shrink:0，否则表单一长，标题栏会被压扁。
+   🚨 这里必须是**确定的高度**（height），不能用 max-height：
+      scroll-view 不会自己算「父容器还剩多少」，max-height 下它按内容全高撑开，
+      超出的部分被 .sheet 裁掉，手指却滑不动 —— 表现得像「弹层不能上下滑」。 */
+.sheet {
+  width: 100%; height: 88vh;
+  background: #fff; border-radius: 28rpx 28rpx 0 0;
+  display: flex; flex-direction: column;
+  overflow: hidden;
+}
+.sheet-h {
+  flex-shrink: 0; padding: 28rpx 24rpx 16rpx;
+  font-size: 30rpx; font-weight: 700; color: #18191C; text-align: center;
+  border-bottom: 2rpx solid #F0F2F5;
+}
+/* height:0 + flex:1 是 scroll-view 在 flex 里的必要写法：
+   只写 flex:1 时部分基础库把高度算成 auto（= 内容全高），于是不产生滚动条。 */
+.sheet-body { flex: 1; height: 0; min-height: 0; padding: 8rpx 24rpx; box-sizing: border-box; }
+
+.field { padding: 20rpx 0; border-bottom: 2rpx solid #F5F6F8; }
+.field-last { border-bottom: none; }
+.field-l { display: block; font-size: 24rpx; color: #6B7280; margin-bottom: 12rpx; }
+/* input 只能设 height + 等值 line-height，纵向 padding 会裁字 */
+.field-i {
+  height: 72rpx; line-height: 72rpx;
+  background: #F5F6F8; border-radius: 12rpx; padding: 0 20rpx;
+  font-size: 27rpx; color: #18191C; box-sizing: border-box; width: 100%;
+}
+.field-h { display: block; margin-top: 10rpx; font-size: 21rpx; color: #9CA3AF; line-height: 1.5; }
+/* 字段被「展示内容」关掉时打这个标签 —— 直接把输入框藏起来，
+   运营会以为刚填的内容丢了；留着但标明不显示，能改也不误导。 */
+.off-tag {
+  margin-left: 10rpx; padding: 2rpx 10rpx; border-radius: 6rpx;
+  font-size: 19rpx; color: #9CA3AF; background: #F3F4F6;
+}
+/* 纯图片广告的口径说明：这不是警告，是把最终效果提前说清楚 */
+.bare-tip {
+  margin-top: 14rpx; padding: 14rpx 16rpx; border-radius: 12rpx;
+  background: #FFF7ED; font-size: 21rpx; line-height: 1.6; color: #9A3412;
+}
+.field-l-sub { margin-top: 20rpx; }
+/* 多行输入：**固定高度**，内容超了自己在里面滚。
+   🚨 不能用 auto-height：它会把自身撑到内容全高（型号最多 20 行 ≈ 800rpx），
+      用户在那一大片 textarea 上上下滑时手势被它吃掉，表现为「整个弹层滑不动」。
+      要在这块区域滚，手指落在它外面即可。 */
+.field-ta {
+  width: 100%; height: 200rpx; box-sizing: border-box;
+  background: #F5F6F8; border-radius: 12rpx; padding: 18rpx 20rpx;
+  font-size: 27rpx; line-height: 1.55; color: #18191C;
+}
+.row-tight { padding: 10rpx 0 4rpx; }
+.field-pick {
+  height: 72rpx; background: #F5F6F8; border-radius: 12rpx; padding: 0 20rpx;
+  display: flex; align-items: center; justify-content: space-between;
+}
+.pick-v { font-size: 26rpx; color: #18191C; }
+.pick-a { font-size: 30rpx; color: #C4C8D0; }
+
+/* 跳转商品：和上面「跳转页面」是同一件事的两步，视觉上贴着走，不单独起一张卡 */
+.prod-row {
+  margin-top: 12rpx; padding: 18rpx 20rpx;
+  background: #F8FAFF; border: 2rpx solid #DBEAFE; border-radius: 12rpx;
+  display: flex; align-items: center; gap: 16rpx;
+}
+.prod-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4rpx; }
+.prod-label { font-size: 20rpx; color: #6B7280; }
+.prod-v { font-size: 27rpx; font-weight: 600; color: #18191C; }
+/* 没选商品用警示色：这条弹窗现在等于不会弹（app 层直接按死链挡掉） */
+.prod-empty { font-size: 25rpx; color: #B45309; }
+.prod-sub { font-size: 21rpx; color: #9CA3AF; }
+.prod-act { font-size: 24rpx; color: #2563EB; flex-shrink: 0; }
+
+/* ══════════ 商品选择层 ══════════
+   🚨 z-index 必须高于 .sheet-mask(900)：它是编辑弹层的子层，
+      同级会被遮罩盖住 —— 表现为「点了选商品没反应」。 */
+.ps-mask {
+  position: fixed; left: 0; top: 0; right: 0; bottom: 0;
+  background: rgba(0, 0, 0, 0.5); z-index: 1000;
+  display: flex; align-items: flex-end;
+}
+.ps {
+  width: 100%; height: 80vh;
+  background: #fff; border-radius: 28rpx 28rpx 0 0;
+  display: flex; flex-direction: column; overflow: hidden;
+}
+.ps-h {
+  flex-shrink: 0; position: relative;
+  padding: 28rpx 24rpx 16rpx; border-bottom: 2rpx solid #F0F2F5;
+}
+.ps-t { display: block; text-align: center; font-size: 30rpx; font-weight: 700; color: #18191C; }
+.ps-x {
+  position: absolute; right: 24rpx; top: 24rpx;
+  width: 56rpx; height: 56rpx; line-height: 56rpx; text-align: center;
+  font-size: 28rpx; color: #9CA3AF;
+}
+.ps-search { flex-shrink: 0; display: flex; gap: 16rpx; padding: 20rpx 24rpx; }
+/* input 只能靠 height + 等值 line-height 定高，纵向 padding 会裁字 */
+.ps-i {
+  flex: 1; min-width: 0; height: 76rpx; line-height: 76rpx;
+  background: #F5F6F8; border-radius: 12rpx; padding: 0 20rpx;
+  font-size: 27rpx; color: #18191C; box-sizing: border-box;
+}
+.ps-go {
+  width: 140rpx; height: 76rpx; border-radius: 12rpx;
+  background: #2563EB; color: #fff; font-size: 27rpx; font-weight: 600;
+  display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+}
+.ps-err {
+  margin: 0 24rpx 12rpx; padding: 14rpx 18rpx; border-radius: 10rpx;
+  background: #FEF2F2; color: #B91C1C; font-size: 22rpx; line-height: 1.5;
+}
+/* height:0 + flex:1：scroll-view 在 flex 容器里必须这样给高度，否则不产生滚动 */
+.ps-list { flex: 1; height: 0; min-height: 0; padding: 0 24rpx; box-sizing: border-box; }
+.ps-empty {
+  text-align: center; color: #9CA3AF; font-size: 24rpx;
+  padding: 80rpx 0; line-height: 1.7;
+}
+.ps-item {
+  display: flex; align-items: center; gap: 16rpx;
+  padding: 22rpx 0; border-bottom: 2rpx solid #F5F6F8;
+}
+.ps-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6rpx; }
+.ps-line { display: flex; align-items: center; gap: 10rpx; }
+.ps-model { font-size: 27rpx; font-weight: 600; color: #18191C; }
+/* 已隐藏商品前台货架看不到：不拦，但必须标出来（否则运营以为自己配错了） */
+.ps-tag {
+  padding: 2rpx 10rpx; border-radius: 6rpx;
+  font-size: 19rpx; color: #B45309; background: #FFF7ED;
+}
+.ps-name { font-size: 22rpx; color: #9CA3AF; line-height: 1.4; }
+.ps-pick { font-size: 24rpx; color: #2563EB; flex-shrink: 0; }
+
+.up-row { display: flex; gap: 20rpx; }
+.up-box {
+  width: 180rpx; height: 240rpx; border-radius: 12rpx; background: #F5F6F8;
+  border: 2rpx dashed #D1D5DB;
+  display: flex; align-items: center; justify-content: center; overflow: hidden; flex-shrink: 0;
+}
+.up-img { width: 180rpx; height: 240rpx; display: block; }
+.up-empty { font-size: 24rpx; color: #9CA3AF; }
+.up-tips { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8rpx; padding-top: 4rpx; }
+.up-tip { font-size: 21rpx; color: #9CA3AF; line-height: 1.5; }
+.up-ops { display: flex; gap: 24rpx; margin-top: 8rpx; }
+.up-op { font-size: 24rpx; color: #2563EB; }
+.up-op-danger { color: #DC2626; }
+
+.date-row { display: flex; align-items: center; gap: 20rpx; }
+.date-pick {
+  height: 72rpx; line-height: 72rpx; background: #F5F6F8; border-radius: 12rpx;
+  padding: 0 20rpx; font-size: 26rpx; color: #18191C; min-width: 260rpx; box-sizing: border-box;
+}
+.date-clear { font-size: 24rpx; color: #9CA3AF; }
+
+.sheet-foot {
+  flex-shrink: 0; display: flex; gap: 20rpx;
+  padding: 16rpx 24rpx calc(16rpx + env(safe-area-inset-bottom));
+  border-top: 2rpx solid #F0F2F5;
+}
+.btn {
+  flex: 1; height: 88rpx; border-radius: 44rpx;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 29rpx; font-weight: 600;
+}
+.btn-ghost { background: #F5F6F8; color: #4B5563; }
+.btn-primary { background: #2563EB; color: #fff; }
+.btn-off { opacity: 0.6; }
+
+/* ── 投放人群多选勾选组（v1.5.43）── */
+.aud-grid { display: flex; flex-wrap: wrap; gap: 12rpx 20rpx; padding: 8rpx 0 4rpx; }
+.aud-item {
+  display: flex; align-items: center; gap: 8rpx;
+  background: #F5F6F8; border-radius: 12rpx; padding: 12rpx 20rpx 12rpx 12rpx;
+}
+.aud-t { font-size: 24rpx; color: #18191C; line-height: 1.3; }

@@ -1,0 +1,9 @@
+{
+  "name": "updatePrices",
+  "version": "1.0.0",
+  "description": "管理员按型号批量维护零售/成本/经销商三档价",
+  "main": "index.js",
+  "dependencies": {
+    "wx-server-sdk": "~2.6.3"
+  }
+}

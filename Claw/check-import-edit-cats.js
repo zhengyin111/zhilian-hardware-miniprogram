@@ -166,7 +166,8 @@ const CLOUD3 = [BUILTIN, BUILTIN2, CUSTOM];
   ok(r.catWarnNames.length === 2 && r.catWarnNames.indexOf(BUILTIN2.name) >= 0 && r.catWarnNames.indexOf('野生类别') >= 0,
     'catWarnNames 含已删类别名与陌生名');
   ok(r.rows[0].categoryId === BUILTIN.id && r.rows[1].categoryId === CUSTOM.id, '正常行的 categoryId 正确');
-  ok(r.rows[2].categoryId === '' && r.rows[3].categoryId === '', '问题行 categoryId 为空（不再存名字原文）');
+  ok(r.rows[2].categoryId === '__uncat__' && r.rows[3].categoryId === '__uncat__',
+    '问题行 categoryId=未分类桶（v1.5.46：不丢行，落 __uncat__ 待归类）');
   ok(r.rows.every((p) => !p.catWarn || p.model), 'catWarn 行带得上型号');
 
   // ══ T3 编辑页：缺 categoryName 的历史商品 → 回填显示 ══
@@ -219,7 +220,8 @@ const CLOUD3 = [BUILTIN, BUILTIN2, CUSTOM];
   console.log('T6 dbClean：脏数据判定 = 云端 ∪ 未分类桶；purgeRemovedCats 存在');
   const cleanSrc = fs.readFileSync(path.join(PROJ, 'cloudfunctions/dbClean/index.js'), 'utf8');
   ok(cleanSrc.indexOf('loadValidCatIds') >= 0, 'dbClean 有 loadValidCatIds（动态有效类别）');
-  ok(cleanSrc.indexOf('validCatIds.has(cid)') >= 0, '判定走 validCatIds（不再是写死白名单）');
+  ok(/validCatIds\s*=/.test(cleanSrc) && /_\.nin\(validArr\)/.test(cleanSrc),
+    '判定走动态有效类别（v1.4.4：validCatIds → validArr → _.nin 定向查脏，不再写死白名单）');
   ok(!/const\s+VALID_CAT_IDS\s*=/.test(cleanSrc), '🚨 不再有写死的 21 类白名单（v1.1.6 随常量清空移除）');
   ok(/UNCAT_ID = '__uncat__'/.test(cleanSrc), '未分类桶 id 视为合法归属');
   ok(cleanSrc.indexOf("action === 'purgeRemovedCats'") >= 0, 'dbClean 有 purgeRemovedCats 动作');

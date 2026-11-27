@@ -148,6 +148,13 @@
 .o-delnote { font-size: 22rpx; color: #9CA3AF; }
 .empty { text-align: center; color: #8A8A93; font-size: 26rpx; padding: 100rpx 0; }
 
+/* 分页底部提示（加载中 / 没有更多了）。
+   只在两种状态显示文字，其余状态保留高度 —— 否则滑到底时行高突变，列表会「跳一下」。 */
+.o-more {
+  text-align: center; color: #A9A9B2; font-size: 22rpx;
+  padding: 28rpx 0 40rpx; min-height: 20rpx;
+}
+
 /* 折叠工具条：一键全展开 / 全折叠。
    放在吸顶筛选条正下方，跟着内容滚动消失——它只在「有多个日期组」时才有意义。 */
 .fold-bar {

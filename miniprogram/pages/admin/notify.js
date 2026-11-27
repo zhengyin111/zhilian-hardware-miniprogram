@@ -33,9 +33,10 @@ Page({
 
   data: {
     isAdmin: false,
-    wecomWebhook: '',
-    wecomSaved: false,
-    webhookTail: '',
+    // 按通知类型分别配置企业微信 Webhook：order=订单消息(新订单/取消，ERP开单后推) shortage=缺货告警 cert=工程商认证 customer=客户自助下单即时提醒
+    wecomWebhooks: { order: '', shortage: '', cert: '', customer: '' },
+    wecomSavedMap: { order: false, shortage: false, cert: false, customer: false },
+    webhookTailMap: { order: '', shortage: '', cert: '', customer: '' },
     tmplId: '',
     tmplSaved: false,
     miniprogramState: 'trial',
@@ -55,10 +56,9 @@ Page({
       const res = await notifyGet();
       if (!res || res.success === false) throw new Error((res && res.errMsg) || '读取失败');
       this.setData({
-        wecomWebhook: res.wecomWebhook || '',
-        // 回读到的「已存库」状态：用于确认保存是否真的落库，避免以为存了其实没存
-        wecomSaved: !!res.wecomSaved,
-        webhookTail: res.webhookTail || '',
+        wecomWebhooks: res.wecomWebhooks || { order: '', shortage: '', cert: '', customer: '' },
+        wecomSavedMap: res.wecomSavedMap || { order: false, shortage: false, cert: false, customer: false },
+        webhookTailMap: res.webhookTailMap || { order: '', shortage: '', cert: '', customer: '' },
         tmplId: res.tmplId || '',
         tmplSaved: !!res.tmplSaved,
         miniprogramState: res.miniprogramState || 'trial',
@@ -69,7 +69,10 @@ Page({
     }
   },
 
-  onWebhook(e) { this.setData({ wecomWebhook: e.detail.value }); },
+  onWhOrder(e) { this.setData({ ['wecomWebhooks.order']: e.detail.value }); },
+  onWhShortage(e) { this.setData({ ['wecomWebhooks.shortage']: e.detail.value }); },
+  onWhCert(e) { this.setData({ ['wecomWebhooks.cert']: e.detail.value }); },
+  onWhCustomer(e) { this.setData({ ['wecomWebhooks.customer']: e.detail.value }); },
   onTmpl(e) { this.setData({ tmplId: e.detail.value }); },
 
   setState(e) {
@@ -85,32 +88,34 @@ Page({
     }
   },
 
-  async saveWecom() {
-    const hook = (this.data.wecomWebhook || '').trim();
-    if (hook && hook.indexOf('https://qyapi.weixin.qq.com') !== 0) {
-      wx.showModal({
-        title: '地址看起来不对',
-        content: '企微「消息推送」（原群机器人）的 Webhook 应以 https://qyapi.weixin.qq.com 开头。请回到群聊 → 右上角「…」→ 消息推送 → 对应机器人 → 重新复制完整地址。',
-        showCancel: false
-      });
-      return;
+  // 一次保存三类通知的 Webhook（各自独立，留空即关闭该类型）。
+  async saveWecoms() {
+    const wh = this.data.wecomWebhooks || {};
+    const hooks = {
+      order: (wh.order || '').trim(),
+      shortage: (wh.shortage || '').trim(),
+      cert: (wh.cert || '').trim(),
+      customer: (wh.customer || '').trim()
+    };
+    const labels = { order: '订单消息', shortage: '缺货告警', cert: '工程商认证', customer: '客户下单提醒' };
+    // 每个非空地址都必须是企微域名开头；留空表示关闭该类型
+    for (const k of ['order', 'shortage', 'cert', 'customer']) {
+      const h = hooks[k];
+      if (h && h.indexOf('https://qyapi.weixin.qq.com') !== 0) {
+        wx.showModal({
+          title: labels[k] + ' 地址看起来不对',
+          content: '企微「消息推送」（原群机器人）的 Webhook 应以 https://qyapi.weixin.qq.com 开头。请回到群聊 → 右上角「…」→ 消息推送 → 对应机器人 → 重新复制完整地址。',
+          showCancel: false
+        });
+        return;
+      }
     }
     this.setData({ saving: true });
     try {
-      const res = await notifySave({ wecomWebhook: hook });
+      const res = await notifySave({ wecomWebhooks: hooks });
       if (!res || res.success === false) throw new Error((res && res.errMsg) || '保存失败');
-      // 云函数写入后已立即回读并返回 saved，据此判定是否真的落库
-      const saved = !!(res.saved && res.saved.wecom);
-      if (saved) await this.load();
-      if (hook && !saved) {
-        wx.showModal({
-          title: '保存未生效',
-          content: '云函数已执行，但写入后回读仍为空。请退出本页面重进一次再试（本版已改用「先读后整体覆盖写」，不会再出现写了 0 行的情况）。若反复如此，请把云开发控制台 → config 集合里的 notify 文档截图发我。',
-          showCancel: false
-        });
-      } else {
-        wx.showToast({ title: hook ? '已保存并启用' : '已关闭', icon: 'success' });
-      }
+      await this.load();
+      wx.showToast({ title: '已保存', icon: 'success' });
     } catch (e) {
       wx.showModal({ title: '保存失败', content: failMsg(e, '未知错误'), showCancel: false });
     } finally {
@@ -188,9 +193,14 @@ Page({
       if (!res || res.success === false) throw new Error((res && res.errMsg) || '测试失败');
       // 结果在 JS 里拼好再绑定：WXML 不支持 join 这类方法调用
       const lines = [];
-      if (res.wecom) lines.push('企业微信：' + (res.wecom.ok ? '已送达 ✅' : res.wecom.msg));
+      const labels = { order: '订单消息', shortage: '缺货告警', cert: '工程商认证', customer: '客户下单提醒' };
+      if (res.wecomByType) {
+        ['order', 'shortage', 'cert', 'customer'].forEach((k) => {
+          const r = res.wecomByType[k];
+          if (r) lines.push(labels[k] + '：' + (r.ok ? '已送达 ✅' : r.msg));
+        });
+      }
       if (res.subscribe) lines.push('微信订阅：' + (res.subscribe.ok ? '已送达 ✅ ' + res.subscribe.msg : res.subscribe.msg));
-      if (res.usedWebhookTail) lines.push('本次使用的地址尾号：…' + res.usedWebhookTail);
       if (!lines.length) lines.push('没有可测试的通道，请先配置 Webhook 或模板 ID');
       const text = lines.join('\n');
       this.setData({ testResult: text });

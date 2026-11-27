@@ -25,6 +25,12 @@ page {
   --color-dealer-bg: #FDECEC;   /* 经销商价 浅红底 */
   --radius-card: 16rpx;
   --radius-sm: 8rpx;
+  /* 交互反馈令牌（v1.5.14）：按下缩放、动效时长、最小命中区、按下态背景 */
+  --press-scale: 0.97;
+  --fb-duration: 120ms;
+  --tap-min: 88rpx;
+  --press-bg: rgba(17, 24, 39, 0.05);
+  --press-bg-brand: var(--color-primary-bg);
 
   font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Helvetica Neue', sans-serif;
   font-size: 28rpx;
@@ -127,3 +133,48 @@ button.safe-bottom {
   margin-bottom: constant(safe-area-inset-bottom);
   margin-bottom: env(safe-area-inset-bottom);
 }
+
+/* ══ 统一交互反馈（v1.5.14）══
+   所有可点元素按下都有一致反馈：列表行 / 卡片 = 背景加深(.tap-bg)，
+   按钮 / 小块 = 整体缩 0.97(.tap-scale)。hover-class 是微信按下态的可靠通道，
+   故按下态拆成 *-pressed 类，WXML 用 hover-class="tap-bg-pressed" 挂上。 */
+.tap { cursor: pointer; -webkit-tap-highlight-color: transparent; }
+
+.tap-bg {
+  cursor: pointer;
+  transition: background-color var(--fb-duration) ease;
+  -webkit-tap-highlight-color: transparent;
+}
+.tap-bg-pressed { background-color: var(--press-bg); }
+
+.tap-scale {
+  cursor: pointer;
+  display: inline-block;  /* text 元素默认 inline，transform 对其无效，需转为 inline-block 才能看到按下缩放 */
+  transition: transform var(--fb-duration) ease;
+  -webkit-tap-highlight-color: transparent;
+}
+.tap-scale-pressed { transform: scale(var(--press-scale)); }
+
+/* 全局按钮按下反馈：button 默认 hover-class='button-hover'，零改动覆盖即可 */
+button {
+  transition: transform var(--fb-duration) ease, opacity var(--fb-duration) ease;
+}
+button.button-hover { transform: scale(var(--press-scale)); opacity: 0.9; }
+.btn-ghost.button-hover { background: #F1F5F9; }
+
+/* 骨架屏（首屏 / 加载占位，各页按需启用） */
+.skeleton {
+  position: relative;
+  overflow: hidden;
+  background-color: #E9EDF2;
+  border-radius: 8rpx;
+}
+.skeleton::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(90deg, rgba(255,255,255,0) 0%, rgba(255,255,255,0.6) 50%, rgba(255,255,255,0) 100%);
+  animation: skeleton-shine 1.2s infinite;
+}
+@keyframes skeleton-shine { 100% { transform: translateX(100%); } }

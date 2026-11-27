@@ -5,6 +5,21 @@ const { addToCart, buildCartItem } = require('../../utils/cart');
 const { copyOnPage, retryOnPage } = require('../../utils/clipboard');
 
 const { shareCard, timelineCard } = require('../../utils/share');
+
+// 🚨 把商品图片收敛成「非空字符串数组」再进页面数据。
+//    三条来源都可能给出脏值：内存缓存、云端回源、旧版本磁盘缓存（那时没有 images 字段）。
+//    脏值进来会连锁出两个症状：
+//      ① <image-viewer> 的 properties 类型校验失败 → 组件内部退化成空数组；
+//      ② wxml 里 {{product.images.length}} 取不到 → 主图区被判成「无图」。
+//    用户看到的就是「点图看大图毫无反应」，且一句提示都没有。
+function normalizeImages(p) {
+  if (!p) return p;
+  const raw = Array.isArray(p.images) ? p.images : [];
+  const list = raw
+    .map(function (x) { return String(x == null ? '' : x).trim(); })
+    .filter(function (x) { return !!x; });
+  return Object.assign({}, p, { images: list });
+}
 Page({
   onShareAppMessage() {
     return shareCard({ title: '数通&布线订单报价 · 产品', path: '/pages/product/detail?id=' + (this.data.shareId || '') });
@@ -31,7 +46,9 @@ Page({
     // 看大图：viewerShow 控制浮层显隐，viewerIndex 是打开时停在第几张
     // （翻页后的下标由组件自己管，不回传页面 —— 避免每翻一页整页重渲染）
     viewerShow: false,
-    viewerIndex: 0
+    viewerIndex: 0,
+    // 主图画廊当前下标：多图时随 swiper 滑动更新，用于「N/总数」角标与「查看大图」打开位置
+    galleryIndex: 0
   },
 
   async onLoad(options) {
@@ -42,9 +59,10 @@ Page({
       wx.showToast({ title: '商品不存在', icon: 'none' });
       return;
     }
-    const pr = priceForRole(p);
+    const p2 = normalizeImages(p);
+    const pr = priceForRole(p2);
     this.setData({
-      product: p,
+      product: p2,
       pr,
       shareId: options.id || (p && p.id) || '',
       isAdmin: isAdmin()
@@ -61,7 +79,7 @@ Page({
     if (!id) return;
     try {
       const p = await getProductDetail(id);
-      if (p) this.setData({ product: p, pr: priceForRole(p) });
+      if (p) this.setData({ product: normalizeImages(p), pr: priceForRole(p), galleryIndex: 0 });
     } catch (e) { /* 刷新失败保留旧数据，不打断浏览 */ }
   },
 
@@ -73,8 +91,14 @@ Page({
      为什么不用 wx.previewImage：原生大图是一整块无法干预的界面，放不了「下载」标识 ——
      而「大图右下角要能一眼看到下载」正是需求本身，所以自己画浮层（见 components/image-viewer）。 */
   openViewer(e) {
-    const imgs = (this.data.product && this.data.product.images) || [];
-    if (!imgs.length) return;
+    const cur = this.data.product;
+    const imgs = (cur && Array.isArray(cur.images)) ? cur.images : [];
+    // 🚨 绝不静默 return：用户点了图什么都没发生，只会被当成「小程序坏了」，
+    //    也不会有人来报「到底哪张图打不开」。
+    if (!imgs.length) {
+      wx.showToast({ title: '该商品暂无图片', icon: 'none' });
+      return;
+    }
     const raw = e && e.currentTarget && e.currentTarget.dataset ? e.currentTarget.dataset.i : 0;
     let i = Number(raw) || 0;
     if (i < 0 || i >= imgs.length) i = 0;
@@ -84,6 +108,12 @@ Page({
       wx.setNavigationBarColor({ frontColor: '#ffffff', backgroundColor: '#000000' });
     } catch (err) { /* 保持默认配色 */ }
     this.setData({ viewerShow: true, viewerIndex: i });
+  },
+
+  // 主图画廊滑动：仅更新下标（「N/总数」角标 + 查看大图起始位置），不触发整页重渲染
+  onGalleryChange(e) {
+    const i = Number(e && e.detail && e.detail.current) || 0;
+    if (i !== this.data.galleryIndex) this.setData({ galleryIndex: i });
   },
 
   closeViewer() {

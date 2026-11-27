@@ -105,15 +105,30 @@
     <!-- 步骤 3：结果 -->
     <block wx:if="{{step === 'done'}}">
       <view class="card done">
-        <text class="dn-title">导入完成</text>
+        <text class="dn-title">{{summary.added + summary.updated > 0 ? '导入完成' : '没有商品入库'}}</text>
         <view class="dn-row"><text>新增</text><text class="dn-num">{{summary.added}}</text></view>
         <view class="dn-row"><text>覆盖更新</text><text class="dn-num">{{summary.updated}}</text></view>
         <view class="dn-row"><text>跳过（已存在）</text><text class="dn-num">{{summary.skipped}}</text></view>
+        <view wx:if="{{summary.added + summary.updated === 0}}" class="dn-row dn-warn-row"><text>⚠ 以上行均未入库，原因见下方提示</text></view>
       </view>
       <view wx:if="{{warnings.length}}" class="card warn-box">
         <text class="wb-title">提示</text>
         <view wx:for="{{warnings}}" wx:key="*this" class="wb-row">{{item}}</view>
       </view>
+
+      <!-- 缩略图回填：导入时缩略图留空（批量生成会撞 3s 超时），导入完成后一键接力生成，
+           列表卡片只拉缩略图，反复浏览可大幅省云存储流量。 -->
+      <view class="card gen-box">
+        <text class="gen-title">商品缩略图</text>
+        <text class="gen-desc">导入时为省流量未生成缩略图。点下方按钮接力生成（400×300 WebP），生成后列表只加载小图，反复浏览省流量。</text>
+        <view wx:if="{{genBusy || genCount > 0}}" class="gen-prog">
+          <text class="gen-prog-t">已处理 {{genCount}} 张（成功 {{genDone}} / 复用或失败 {{genFailed}}）</text>
+          <view class="gen-bar"><view class="gen-bar-f" style="width:{{genFinished ? 100 : (genTotal ? (genCount / genTotal * 100) : 0)}}%"></view></view>
+        </view>
+        <button wx:if="{{!genFinished}}" class="btn-ghost safe-bottom" disabled="{{genBusy}}" bindtap="startGenThumbs">{{genBusy ? '生成中…' : '生成缩略图'}}</button>
+        <text wx:if="{{genFinished}}" class="gen-ok">✓ 已全部生成缩略图</text>
+      </view>
+
       <button class="btn-primary safe-bottom" bindtap="resetFile">再传一份</button>
     </block>
   </block>

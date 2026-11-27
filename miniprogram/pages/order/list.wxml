@@ -105,4 +105,11 @@
   </block>
 
   <view wx:if="{{!loading && dayGroups.length === 0}}" class="empty">暂无订单</view>
+
+  <!-- 分页底部提示：订单列表按 50 条一页，滚到底自动加载下一页。
+       🚨 必须有这一行：没有提示时用户滑到底以为「就这些」，其实是还没拉完。 -->
+  <view wx:if="{{dayGroups.length > 0}}" class="o-more">
+    <text wx:if="{{loadingMore}}">加载中…</text>
+    <text wx:elif="{{!hasMore}}">没有更多了</text>
+  </view>
 </view>

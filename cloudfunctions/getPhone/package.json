@@ -4,6 +4,6 @@
   "description": "微信手机号快速验证：换取真实手机号并落库 users.phone",
   "main": "index.js",
   "dependencies": {
-    "wx-server-sdk": "latest"
+    "wx-server-sdk": "~2.6.3"
   }
 }

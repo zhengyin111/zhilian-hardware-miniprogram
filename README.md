@@ -44,13 +44,23 @@ zhilian-hardware-miniprogram/        # ← 用开发者工具「导入项目」�
    > ⚠️ **铁律：每个云函数目录必须同时含 `index.js` 和 `package.json`，且 `package.json` 的 `dependencies` 里要有 `wx-server-sdk`。**
    > 只放 `index.js` 会导致两种故障：上传时提示「上传代码失败」；或侥幸传上去后运行时报 `Error: Cannot find module 'wx-server-sdk'`（errCode **-504002** functions execute fail）。
    > 自检：`cloudfunctions/` 下每个子目录的 `package.json` 都应为 `{"name":"<函数名>","version":"1.0.0","main":"index.js","dependencies":{"wx-server-sdk":"~2.6.3"}}`。
-4. **建集合**：云开发控制台 → 数据库，新建集合 `users / products / categories / orders / priceAuth / quoteSheets / config`。`products` 建议对 `id`、`categoryId` 建索引；`users` 建议对 `role` 建索引。
+4. **建集合**：云开发控制台 → 数据库，新建集合 `users / products / categories / orders / priceAuth / quoteSheets / config / productRank`。
+   - `products` 建议对 `id`、`categoryId` 建索引；`users` 建议对 `role` 建索引。
+   - ⚠️ **`productRank` 必须手动建**（代码里 `db.collection('productRank')` 不会自动建集合）：不建的话，`report` 上报计数会 `update`/`set` 双双失败、但外层仍 `return { success: true }` → **上报静默丢失**，首页「常搜/常用」排序也永远走内存兜底（`indexed:false`）。建好后给 `search`、`used` 两个字段各建一条「降序 / 非唯一」索引，等状态变「正常」；云端测试入参 `{"action":"get"}`，返回 `indexed` 应为 `true`。权限选「无权限 / ADMINONLY」（只被云函数读写）。
 5. **初始化数据（二选一）**：
    - `initData`：写入 4 款示例商品与分类（早期占位数据）。
    - `seedData`：**先清空再重建**为「锐捷 / 胜为」2 品牌、12 类别、30 款测试产品；传 `{"clearOnly": true}` 仅清空不生成。管理员也可在小程序首页空状态里点「生成测试数据（锐捷 / 胜为）」直接触发。
 6. **设初始管理员**：在云开发控制台手动把某个 `users` 记录 `role` 设为 `admin`（首次需手动，后续可在「授权管理」页互转）。管理员才能在「我的 → 授权管理」里给其他人按品牌放通价格权限。
 7. **隐私协议**：公众平台 → 设置 → 服务内容声明 → 配置《隐私保护指引》并发布；代码中已在授权申请页调用 `wx.requirePrivacyAuthorize`。
 8. **订阅消息（可选）**：申请「订单创建 / 发货」模板，把模板 ID 填入 `order/confirm.js` 的 `tmplIds`。
+9. **管理后台 admin-web（可选，但推荐）**：本地 `admin-web/` 是纯前端管理页，通过 HTTP 触发调 `adminApi` 云函数。
+   - ⚠️ **本环境（老版微信云开发）控制台 UI 不支持 HTTP 触发**：在「云函数触发器配置」编辑器里手动写 `{"triggers":[{"type":"http",...}]}` 会报「触发器类型，目前仅支持 timer」。不要在控制台配，直接改代码：`cloudfunctions/adminApi/config.json` 的 `triggers` 里加一条 `type:"http"`（与 `erpApi` 定时器同款字符串 `config` 写法，`path:"/admin-api"`、`method:"ANY"`），再用 CLI 部署：
+     ```bash
+     wechatidecli cloud functions deploy --names adminApi --project <工程根绝对路径> --env cloudbase-d9gsgg7pqde507163
+     ```
+     CLI 走的是后端部署接口，能绕过控制台 UI 的限制把 HTTP 触发真正建出来（已实测：`adminApi` 部署成功后端点 `https://cloudbase-d9gsgg7pqde507163.service.tcloudbase.com/admin-api` 可正常登录路由、CORS 头已内置）。
+   - **设初始化口令**：控制台 → `adminApi` → 配置 → 环境变量，新增 `ADMIN_WEB_INIT_PWD`（自定 ≥10 位强口令），**保存后必须重新部署 adminApi 才生效**。旧版本若数据库 `config/adminWeb` 已存旧口令 hash，环境变量不会生效、旧口令仍能登录 → 最干净的做法是删掉该文档并重启 adminApi，它会用新口令重建。
+   - **接前端**：把端点地址填进 `admin-web/config.js` 的 `window.ZL_API_BASE`（或临时用 `index.html?api=...` 先试）。双击打开 `admin-web/index.html`，用 `admin` + 你设的 `ADMIN_WEB_INIT_PWD` 登录，**登录后立刻点右上角「修改口令」换掉它**（环境变量只是初始化用，改完即与它无关）。
 
 ## 本地预览（未部署也能看界面）
 - `project.config.json` 的 `appid` 可先用 `touristappid`（游客模式），但云能力不可用。

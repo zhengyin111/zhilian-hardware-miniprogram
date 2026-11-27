@@ -1,9 +1,11 @@
 // pages/cart/cart.js
-const { decorateCartItem, saveCart, syncCartBadge, getQuoteEdit, clearQuoteEdit } = require('../../utils/cart');
+const { decorateCartItem, saveCart, syncCartBadge, getQuoteEdit, clearQuoteEdit, markGift } = require('../../utils/cart');
 const { getAllProducts } = require('../../services/product');
 const { waitReady, isCostAuthorized, isDealerAuthorized, isAdmin, canSeeDealerPrice } = require('../../utils/auth');
 
 const { shareCard, timelineCard } = require('../../utils/share');
+// 统一交互反馈（v1.5.14）
+const fb = require('../../utils/feedback');
 Page({
   onShareAppMessage() {
     return shareCard({ title: '数通&布线订单报价 · 购物车', path: '/pages/cart/cart' });
@@ -16,6 +18,8 @@ Page({
   data: {
     items: [],
     total: 0,
+    totalText: '0.00',
+    isAdmin: false,
     // 管理员代客开单上下文（客户管理页发起时写入 storage）
     adminFor: null,
     // 报价单编辑态：报价单列表点开一张单后，购物车即该单的编辑器（顶部挂项目名称）
@@ -46,6 +50,8 @@ Page({
     this.setData({ dragging: false, dragKey: '', transforms: [], targetIndex: -1 });
     // 代客开单上下文：客户管理页「代客开单」时写入，提交订单后由 confirm 页清除
     this.setData({ adminFor: wx.getStorageSync('adminFor') || null });
+    // 赠品切换按钮仅管理员可见（云函数侧同样校验，前端只管藏入口）
+    this.setData({ isAdmin: isAdmin() });
     // 报价单编辑态：报价单列表点开时写入，保存/退出/下单成功后清除。
     // 名称输入框随之预填：编辑态改名字 = 保存时一并回写这张报价单。
     const qe = getQuoteEdit();
@@ -63,7 +69,7 @@ Page({
   cancelAdminFor() {
     wx.removeStorageSync('adminFor');
     this.setData({ adminFor: null });
-    wx.showToast({ title: '已取消代客开单', icon: 'none' });
+    fb.info('已取消代客开单');
   },
 
   /* ===== 报价单编辑态 ===== */
@@ -71,10 +77,11 @@ Page({
   exitQuoteEdit() {
     clearQuoteEdit();
     this.setData({ quoteEdit: null });
-    wx.showToast({ title: '已退出编辑', icon: 'none' });
+    fb.info('已退出编辑');
   },
 
   // 当前购物车内容 → 报价单快照负载（云端 snapItem 会按需保留字段）
+  // 🚨 赠品行必须带 gift 标记：云端 repriceItems 对 gift 行单价恒 0、不按零售价重算
   _quoteEditPayload() {
     return this.data.items.map(function (i) {
       return {
@@ -82,7 +89,8 @@ Page({
         categoryId: i.categoryId, categoryName: i.categoryName, summary: i.summary,
         unit: i.unit, quantity: i.quantity, unitPrice: i.unitPrice,
         retailPrice: i.retailPrice, wholesalePrice: i.wholesalePrice, dealerPrice: i.dealerPrice,
-        params: i.params, image: i.image
+        params: i.params, image: i.image,
+        gift: i.gift || undefined
       };
     });
   },
@@ -92,7 +100,7 @@ Page({
   async saveQuoteEdits() {
     const ctx = this.data.quoteEdit;
     if (!ctx || ctx.ordered || this.data.savingEdit) return;
-    if (!this.data.items.length) { wx.showToast({ title: '购物车是空的，无法保存', icon: 'none' }); return; }
+    if (!this.data.items.length) { fb.info('购物车是空的，无法保存'); return; }
     const note = (this.data.quoteNote || '').trim() || ctx.note || '未命名项目';
     this.setData({ savingEdit: true });
     try {
@@ -105,7 +113,9 @@ Page({
       clearQuoteEdit();
       this.setData({ quoteEdit: null, quoteNote: '' });
       await this.refresh();
-      wx.showToast({ title: '已保存「' + note + '」', icon: 'none' });
+      fb.success('已保存「' + note + '」');
+      // 缺价 / 商品已删的行照常保存（不拦），云端带回型号清单，这里补一次提示
+      if (res.warn) wx.showModal({ title: '价格提醒', content: res.warn, showCancel: false, confirmText: '知道了' });
     } catch (e) {
       const msg = String((e && e.message) || e);
       // 报价单已被删除/无权时，别挂着僵尸编辑态：退出关联，用户从列表重新进入
@@ -125,7 +135,7 @@ Page({
   async saveAsQuote() {
     if (this.data.savingEdit || !this.data.items.length) return;
     const note = (this.data.quoteNote || '').trim();
-    if (!note) { wx.showToast({ title: '请先在上方填写项目名称', icon: 'none' }); return; }
+    if (!note) { fb.info('请先在上方填写项目名称'); return; }
     this.setData({ savingEdit: true });
     try {
       const { callFunction } = require('../../utils/cloud');
@@ -135,7 +145,8 @@ Page({
       saveCart([]);
       this.setData({ quoteNote: '' });
       await this.refresh();
-      wx.showToast({ title: '已存为报价单「' + note + '」', icon: 'none' });
+      fb.success('已存为报价单「' + note + '」');
+      if (res.warn) wx.showModal({ title: '价格提醒', content: res.warn, showCancel: false, confirmText: '知道了' });
     } catch (e) {
       wx.showModal({ title: '保存失败', content: String((e && e.message) || e), showCancel: false });
     } finally {
@@ -160,7 +171,7 @@ Page({
     if (qe) { clearQuoteEdit(); }
     this.setData({ quoteEdit: null, quoteNote: '' });
     await this.refresh();
-    wx.showToast({ title: '已清空', icon: 'none' });
+    fb.info('已清空');
   },
 
   async refresh() {
@@ -168,15 +179,21 @@ Page({
     await waitReady();
     const raw = await this.fillPrices(wx.getStorageSync('cart') || []);
     const items = raw.map(decorateCartItem);
-    const total = items.reduce((s, i) => s + i.quantity * i.unitPrice, 0);
-    this.setData({ items, total });
+    // 🚨 金额必须按「分」累加，杜绝浮点漂移：9.9×3 直接加会得到 29.700000000000003。
+    // 每行先 round 到分再求和（与 ERP 行金额口径一致），最后 /100 还原成元，落库的 total 也是干净值。
+    const totalCents = items.reduce(function (s, i) { return s + Math.round((i.quantity * i.unitPrice) * 100); }, 0);
+    const total = totalCents / 100;
+    this.setData({ items, total, totalText: total.toFixed(2) });
   },
 
   // 回源补齐：权限内的价档（成本价 / 经销商价）+ 产品类别（老数据可能缺 categoryId，
   // 缺了型号后面就显示不出类别提示）。加购当时若是访客或本地示例数据，这里补一次并落盘。
   async fillPrices(raw) {
     const needCost = isCostAuthorized();
-    const needDealer = isDealerAuthorized() || isAdmin();
+    // 🚨 v1.3.55：原来写 `isDealerAuthorized() || isAdmin()`。代客时 isAdmin() 恒为 true，
+    //    会去回填经销商价，但真正能不能看由 canSeeDealerPrice 说了算（代客按客户放通品牌）——
+    //    拉一堆用不上的字段，购物车多等一次。改为只看「是否真有经销商口径」。
+    const needDealer = isDealerAuthorized();
     const needCat = raw.some(function (i) { return !i.categoryId; });
     const needSummary = raw.some(function (i) { return i.summary == null; });
     if (!needCost && !needDealer && !needCat && !needSummary) return raw;
@@ -199,7 +216,9 @@ Page({
       const p = index && index[it.productId];
       if (!p) return;
       if (it.wholesalePrice == null && p.wholesalePrice != null) { it.wholesalePrice = p.wholesalePrice; changed = true; }
-      if (it.dealerPrice == null && p.dealerPrice != null && (isAdmin() || canSeeDealerPrice(p))) { it.dealerPrice = p.dealerPrice; changed = true; }
+      // 🚨 v1.3.55：去掉 `isAdmin() ||`。代客时管理员本人虽是真管理员，
+      //    但代客视角下能否看经销商价取决于**客户**的放通品牌，由 canSeeDealerPrice 统一判。
+      if (it.dealerPrice == null && p.dealerPrice != null && canSeeDealerPrice(p)) { it.dealerPrice = p.dealerPrice; changed = true; }
       if (p.brand && !it.brand) { it.brand = p.brand; changed = true; }
       if (p.categoryId && !it.categoryId) { it.categoryId = p.categoryId; changed = true; }
       if (p.summary != null && it.summary == null) { it.summary = p.summary; changed = true; }
@@ -237,6 +256,15 @@ Page({
 
   // 点击输入框时阻止冒泡（避免触发卡片其它手势）
   onQtyTap() {},
+
+  // 赠品行切换（买赠活动，仅管理员）：data.on = true 设为赠品 / false 还原正常行。
+  // markGift 返回的新 key（设赠/还原都会换 key），刷新后按新 key 渲染。
+  toggleGift(e) {
+    const key = e.currentTarget.dataset.key;
+    const on = !!e.currentTarget.dataset.on;
+    markGift(key, on);
+    this.refresh();
+  },
 
   removeItem(e) {
     const key = e.currentTarget.dataset.key;

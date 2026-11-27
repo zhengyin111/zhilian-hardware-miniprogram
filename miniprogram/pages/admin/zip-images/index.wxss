@@ -54,10 +54,11 @@
 .rep-copy { font-size: 24rpx; color: #2563EB; }
 .rep-sub { font-size: 22rpx; color: #9CA3AF; line-height: 1.5; margin-bottom: 12rpx; }
 .rep-list { display: flex; flex-direction: column; gap: 6rpx; max-height: 360rpx; overflow-y: auto; }
-.rep-item {
-  font-size: 24rpx; color: #374151; background: #F3F4F6;
+.rep-item {  font-size: 24rpx; color: #374151; background: #F3F4F6;
   border-radius: 8rpx; padding: 10rpx 14rpx; word-break: break-all;
 }
+.rep-name { display: block; }
+.rep-hint { display: block; font-size: 21rpx; color: #6B7280; margin-top: 4rpx; line-height: 1.4; }
 
 /* 错误 */
 .es-err { display: flex; flex-direction: column; gap: 12rpx; }
@@ -69,3 +70,47 @@
   padding: 12rpx 14rpx; line-height: 1.5; word-break: break-all;
 }
 .er-copy { font-size: 24rpx; color: #2563EB; }
+
+/* 匹配诊断面板 */
+.diag { display: flex; flex-direction: column; }
+.diag-h { display: flex; justify-content: space-between; align-items: center; }
+.diag-t { font-size: 28rpx; font-weight: 600; color: #18191C; }
+.diag-toggle { font-size: 22rpx; color: #2563EB; }
+.diag-sub { font-size: 22rpx; color: #9CA3AF; line-height: 1.5; margin: 10rpx 0 16rpx; }
+.diag-loading { font-size: 24rpx; color: #2563EB; margin-bottom: 12rpx; }
+.diag-kv { display: flex; align-items: baseline; gap: 10rpx; margin-bottom: 10rpx; }
+.diag-k { font-size: 24rpx; color: #6B7280; }
+.diag-v { font-size: 32rpx; font-weight: 700; color: #2563EB; }
+.diag-err { display: block; font-size: 21rpx; color: #EF4444; line-height: 1.4; margin: 4rpx 0; word-break: break-all; }
+.diag-sample-wrap { display: flex; flex-direction: column; margin-bottom: 12rpx; }
+.diag-sample {
+  max-height: 220rpx; background: #F3F4F6; border-radius: 8rpx;
+  padding: 12rpx 14rpx; margin-top: 8rpx;
+}
+.diag-sample-item { display: block; font-size: 22rpx; color: #374151; line-height: 1.6; word-break: break-all; }
+.diag-input-wrap { display: flex; flex-direction: column; margin-bottom: 12rpx; }
+.diag-ta {
+  width: 100%; height: 160rpx; margin-top: 8rpx; background: #F3F4F6; border-radius: 8rpx;
+  padding: 12rpx 14rpx; font-size: 24rpx; color: #18191C; line-height: 1.5; box-sizing: border-box;
+}
+.diag-ph { font-size: 24rpx; color: #9CA3AF; }
+.diag-btns { display: flex; gap: 16rpx; }
+.diag-btn {
+  flex: 1; background: #2563EB; color: #fff; font-size: 26rpx;
+  border-radius: 12rpx; padding: 18rpx 0; margin: 0;
+}
+.diag-btn.ghost { background: #F3F4F6; color: #374151; }
+.diag-btn::after { border: none; }
+.diag-res { display: flex; flex-direction: column; gap: 16rpx; margin-top: 16rpx; }
+.diag-item {
+  display: flex; flex-direction: column; gap: 4rpx; background: #F9FAFB;
+  border-radius: 12rpx; padding: 14rpx 16rpx;
+}
+.diag-name { font-size: 26rpx; font-weight: 600; color: #18191C; word-break: break-all; }
+.diag-cand { font-size: 21rpx; color: #6B7280; word-break: break-all; }
+.diag-lv { font-size: 21rpx; line-height: 1.5; word-break: break-all; }
+.diag-lv.hit { color: #059669; }
+.diag-lv.miss { color: #9CA3AF; }
+.diag-final { font-size: 22rpx; font-weight: 600; margin-top: 4rpx; }
+.diag-final.hit { color: #059669; }
+.diag-final.miss { color: #EF4444; }

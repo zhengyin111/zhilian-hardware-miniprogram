@@ -16,6 +16,13 @@ page { height: 100%; overflow: hidden; }
   position: relative;
 }
 .gallery-img { width: 100%; height: 100%; }
+.gallery-swiper { width: 100%; height: 100%; }
+/* 多图时在左上角标注「当前/总数」，让用户知道还有别的图可滑 */
+.gallery-count {
+  position: absolute; left: 16rpx; top: 16rpx;
+  padding: 4rpx 14rpx; border-radius: 999rpx;
+  background: rgba(0, 0, 0, .5); color: #fff; font-size: 20rpx; line-height: 1.2;
+}
 .gallery-ph { font-size: 40rpx; color: #8A8A93; }
 /* 主图右下角的「查看大图」角标：只是提示「这图能点开」。
    写成胶囊是为了在两件事上都不吃亏：浅色商品图上不用亮色也能看清，深色商品图上也不糊成一块。 */

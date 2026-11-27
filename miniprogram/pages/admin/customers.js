@@ -11,12 +11,15 @@ const { copySimple } = require('../../utils/clipboard');
 //  走 linkUser，后端会把建档客户的公司名写入注册用户的 remarks（需求：手动新增客户公司名 → 注册用户备注）。
 const { callFunction } = require('../../utils/cloud');
 const { isAdmin } = require('../../utils/auth');
-const { adminSetPerm } = require('../../services/user');
+// 搜索关键词匹配（纯函数）：认证申请里的公司/姓名/电话也参与匹配。
+// 🚨 待认证的人 company 常为空、资料只写在 certApply 里，只用注册资料匹配会出现
+//    「待认证 1，点进去空的，怎么都找不到他」（2026-11-26 实际事故）。
+const { customerMatchKeyword } = require('./services/customerMatch');
+const { adminSetPerm, reviewCert } = require('../../services/user');
 const { getAllProducts } = require('../../services/product');
-const { BRANDS } = require('../../utils/constants');
 // 从「ERP 对接」页合并过来的客户映射能力：批量按公司名精确匹配管家婆客户档案
 // 🚨 连 ERP 的动作一律走 driveJob（后台接力），不能同步直调 —— 见 services/erp.js 顶部注释
-const { driveJob } = require('../../services/erp');
+const { driveJob, erpApiEtypeList, erpApiEtypeRefresh } = require('../../services/erp');
 
 // XLSX 解析库与「上传商品」共用同一份（pages/admin/vendor/）。
 // 🚨 必须 try/catch：require 抛错会让本文件整个加载失败、Page() 不注册 → 页面纯白且不报错
@@ -37,7 +40,11 @@ const CUST_HEADER_MAP = {
   '备注名': 'alias', '简称': 'alias', '客户简称': 'alias',
   '电话': 'phone', '手机': 'phone', '手机号': 'phone', '联系电话': 'phone',
   '地址': 'address', '收货地址': 'address', '客户地址': 'address',
-  '备注': 'note', '客户备注': 'note'
+  '备注': 'note', '客户备注': 'note',
+  // 经手人（业绩归属）：2026-10-14 新增列。编号列选填 —— 只填姓名时解析会自动
+  // 用「已同步档案的姓名→编号」字典补（同步经手人成功过的客户都有这份对照）。
+  '经手人': 'handlerName', '经手人姓名': 'handlerName', '业务员': 'handlerName', '业务员姓名': 'handlerName',
+  '经手人编号': 'handlerId', '职员编号': 'handlerId'
 };
 // 模版自带的示例行（示例公司A…），导入前要删掉
 const CUST_SAMPLE = /^示例|^公司[A-Za-z]?$/;
@@ -94,16 +101,20 @@ const ROLE_LABEL = { visitor: '访客', wholesaler: '工程商', dealer: '经销
 //   手动填的信息转成该注册用户的备注（备注由云端 applyArchiveRemarks 写入）。
 //   所以：手动列表里永远只有「未合并」的档案；合并过的只看注册列表。
 //
-// 注册客户分栏：全部 / 已映射 / 未映射 / 已合并 / 已授权 / 未授权
+// 注册客户分栏：全部 / 待认证 / 已映射 / 未映射 / 已合并 / 已授权 / 未授权
 //   ⚠️「已合并」必然已授权：合并时云端 ensureAuthorizedOnMerge 会兜底授权，
 //      所以「已合并」是「已授权」的子集，两个分栏都要能筛出来。
+//   「待认证」= 提交了工程商认证、状态为 pending、待管理员审核的客户（认证是按注册账号申请的，只在注册客户分栏）。
 const REG_FILTERS = [
   { key: 'all', label: '全部' },
+  { key: 'pending', label: '待认证' },
   { key: 'mapped', label: '已映射' },
   { key: 'unmapped', label: '未映射' },
   { key: 'merged', label: '已合并' },
   { key: 'auth', label: '已授权' },
-  { key: 'unauth', label: '未授权' }
+  { key: 'unauth', label: '未授权' },
+  { key: 'hashandler', label: '有经手人' },
+  { key: 'nohandler', label: '无经手人' }
 ];
 // 手动客户分栏：全部 / 已映射 / 未映射 / 已授权 / 未授权
 //   没有「已合并」——合并过的已经挪到注册客户那边去了，这里不该再出现。
@@ -112,14 +123,60 @@ const ARCH_FILTERS = [
   { key: 'mapped', label: '已映射' },
   { key: 'unmapped', label: '未映射' },
   { key: 'auth', label: '已授权' },
-  { key: 'unauth', label: '未授权' }
+  { key: 'unauth', label: '未授权' },
+  { key: 'hashandler', label: '有经手人' },
+  { key: 'nohandler', label: '无经手人' }
 ];
+
+// 「有经手人」的判定（卡片显示与「无经手人」分栏同口径，别各写一套）
+// 🚨 '0' = ERP「没设经手人」被旧版同步误记的脏值：显示与判定都当「没有」，
+//    重跑「同步经手人」会自动重读修复（云端 handlerSyncTargets 已把 '0' 视为待补）。
+function isRealEtype(v) { const s = String(v == null ? '' : v).trim(); return !!s && s !== '0'; }
+function hasHandler(r) { return !!(r && (isRealEtype(r.erpEtypeName) || isRealEtype(r.erpEtypeid))); }
+// 卡片/表单展示用的经手人文本：'0' 显示为空，不再出现误导的「经手人 0」
+function handlerShowText(etid, etname) {
+  if (isRealEtype(etname)) return String(etname).trim();
+  if (isRealEtype(etid)) return String(etid).trim();
+  return '';
+}
+
+// 北京时间格式化（GMT+8，与云函数侧 fmtTime 同口径），用于认证提交时间等展示
+function fmtBeiingTime(ts) {
+  const d = (ts instanceof Date) ? ts : new Date(Number(ts) || 0);
+  if (isNaN(d.getTime())) return '';
+  const b = new Date(d.getTime() + 8 * 3600000);
+  const p2 = function (n) { return String(n).padStart(2, '0'); };
+  return b.getUTCFullYear() + '-' + p2(b.getUTCMonth() + 1) + '-' + p2(b.getUTCDate()) +
+    ' ' + p2(b.getUTCHours()) + ':' + p2(b.getUTCMinutes());
+}
 
 function isAuthorized(u) {
   if (!u) return false;
   const pa = u.pricesAuthorized || {};
   return u.role === 'wholesaler' || u.role === 'dealer' || u.role === 'admin' ||
     !!pa.wholesale || (pa.dealerBrands || []).length > 0;
+}
+
+// v1.3.55：代客开单横幅上的「按哪档价在算」。
+// 🚨 口径必须与 utils/auth.getPriceCtx 的判定**逐条对齐**：
+//    这里说「经销商价」而实际给的是零售价（或反过来），管理员就完全没法判断这张单该报多少。
+function priceNoteOf(info) {
+  const role = String((info && info.priceRole) || 'visitor');
+  const brands = (info && info.priceBrands) || [];
+  const wholesale = !!(info && info.priceWholesale);
+  const isDealer = role === 'dealer' || !!(info && info.priceDealer);
+  const hasCost = wholesale || isDealer || role === 'wholesaler' || role === 'admin';
+  // 🚨 必须与 auth.getPriceCtx 的 wholesale/dealer 判定完全一致。
+  //    经销商**兼有成本价**：已放通品牌按经销商价，没放通的按成本价 —— 两种都要说出来，
+  //    只说一种会让管理员以为所有货都按同一个价算。
+  if (isDealer && brands.length && hasCost) {
+    return '成本价；「' + brands.join('、') + '」按经销商价';
+  }
+  if (isDealer && !brands.length) return '成本价（经销商未放通品牌）';
+  if (hasCost) return '成本价';
+  // 客户没有任何授权 → 就是零售价。写清楚比写「按授权价」有用：
+  // 管理员看到「零售价」才知道该客户还没开通，不会以为是系统算错了。
+  return '零售价（该客户未开通价目授权）';
 }
 
 // 权限徽章文本 + 配色（按角色）
@@ -150,6 +207,7 @@ function regRowOf(u, extra) {
     cloudOnly: false,
     company: u.company || '', name: u.name || '', nick: u.nick || '', phone: u.phone || '',
     role: ri.role, wholesale: ri.wholesale, dealerBrands: ri.dealerBrands,
+    showStock: !!u.showStock,   // 需求③：查看库存开关（授权弹层回显）
     merged: !!u.merged,
     archiveId: u.archiveId || '',
     erpBtypeid: u.erpBtypeid || '', erpName: u.erpName || '', erpCode: u.erpCode || '',
@@ -159,14 +217,29 @@ function regRowOf(u, extra) {
     erpShowName: u.erpName || u.erpCode || '',
     // 卡片上要能直接看出「这张单开了，业绩算谁」——不显示的话，
     // 管理员只能到开单时才从经手人输入框里发现，等于没有核对手段。
-    erpHandlerShow: u.erpEtypeName || u.erpEtypeid || '',
+    erpHandlerShow: handlerShowText(u.erpEtypeid, u.erpEtypeName),
     remarks: u.remarks || '',
+    // 工程商认证（管理员「待认证」区审核）：pending 才需操作，approved/rejected 仅展示徽标。
+    certApply: u.certApply || null,
+    certPending: !!(u.certApply && u.certApply.status === 'pending'),
+    certStatus: (u.certApply && u.certApply.status) || '',
+    certCompany: (u.certApply && u.certApply.company) || '',
+    certName: (u.certApply && u.certApply.name) || '',
+    certPhone: (u.certApply && u.certApply.phone) || '',
+    certRemark: (u.certApply && u.certApply.remark) || '',
+    certAppliedAt: (u.certApply && u.certApply.appliedAt) || 0,
+    certAppliedText: ((u.certApply && u.certApply.appliedAt) ? fmtBeiingTime(u.certApply.appliedAt) : ''),
     authorized: !!u.authorized || isAuthorized({ role: ri.role, pricesAuthorized: { wholesale: ri.wholesale, dealerBrands: ri.dealerBrands } }),
     perm: permInfo(ri),
     // ⚠️ 兜底要一路退到手机号：不少注册用户只登录过、没填公司也没同步微信昵称
     //    （userInfo 要用户单独授权），卡片上会显示成「（未填公司）」，管理员根本认不出是谁
     //    —— 这也是「人明明注册了，在客户管理里就是找不到」的表现之一。
-    displayName: u.company || u.nick || u.name || (u.phone ? u.phone : ''),
+    // ⚠️ 认证申请里的公司/姓名要排在「未填」前面：待认证的人注册资料常常是空的，
+    //    他填的资料只在 certApply 里。不拿它兜底，卡片标题就是「（未填资料）」，
+    //    管理员看到一张没有名字的卡片，等于看不见这个人。
+    displayName: u.company || (u.certApply && u.certApply.company) ||
+      u.nick || u.name || (u.certApply && (u.certApply.name || u.certApply.phone)) ||
+      (u.phone ? u.phone : ''),
     meta: '手机 ' + (u.phone || '未填') + ' · ERP ' + (erpBound ? (u.erpName || u.erpCode || '已映射') : '未映射 · 不可开单'),
     _open: false
   };
@@ -221,7 +294,11 @@ Page({
     regRows: [],       // 注册登录客户（全部，含已关联 / 未建档）
     archiveFiltered: [],
     regFiltered: [],
+    // 被搜索词挡掉的条数（本分栏内）：空列表时用来区分「真没有」和「被搜索挡住」
+    archKwHidden: 0,
+    regKwHidden: 0,
     counts: { archive: {}, reg: {} },
+    pendingCertCount: 0, // 「待认证」红点：仍有 pending 状态的认证申请数
     diag: null, // 云端诊断：库里多少 / 列出多少 / 未列入的是谁
     diagText: '', diagWarn: false, excluded: [],
 
@@ -254,6 +331,26 @@ Page({
     archPickOpenid: '',
     loadingArchives: false,
 
+    /* ===== 经手人（业绩归属）设置弹层（注册客户卡片入口） ===== */
+    // 合并过的档案在手动列表里不可见，注册卡片是改他们经手人的唯一入口。
+    showHandler: false,
+    handlerForm: { openid: '', archiveId: '', label: '', erpEtypeName: '', erpEtypeid: '' },
+    handlerSaving: false,
+
+    /* ===== 经手人选人弹层（从 ERP 职员表选，杜绝手填错编号） ===== */
+    showEtypePicker: false,
+    etypeWarn: false,         // 编辑表单：已存编号不在职员表里 → 显示「编号无效，请重选」
+    etypeTarget: '',          // 'edit'=编辑表单 | 'handler'=注册卡片弹层
+    etypeOptions: [],         // 过滤后的职员 {etypeid, etypeName, stop}
+    etypeKeyword: '',
+    etypeLoading: false,
+    etypeErr: '',
+    etypeNote: '',
+
+    /* ===== 经手人总览（已映射 / 未映射两组名单） ===== */
+    showEtypeOverview: false,
+    etypeOverview: { used: [], unused: [], loading: false },
+
     /* ===== 批量上传客户（Excel） ===== */
     impOpen: false,      // 上传面板
     impPaste: false,     // 粘贴录入子面板（开发者工具里唯一能跑通的导入方式）
@@ -266,8 +363,30 @@ Page({
     impResult: '',       // 导入结果（常驻可复制，别只用 toast）
     impFileName: '',
 
+    /* ===== 认证通过面板（一次操作：定身份 + 合并） ===== */
+    // 旧流程要点三次（通过 → 授权 → 合并）且每一跳都要重新找到这个人。
+    // 现在点「通过」直接开面板：身份（含经销品牌）、库存、合并目标一次选完再提交。
+    certSheet: false,
+    certOpenid: '',
+    certRow: null,            // 待审核的注册客户行（面板顶部展示申请资料）
+    certRole: 'wholesaler',
+    certRoleIndex: 1,
+    certShowStock: true,
+    certBrands: [],
+    certBrandOptions: [],
+    certBrandsText: '',
+    certMergeMode: 'none',    // none = 只开权限 | archive = 合并到已有客户档案
+    certMergeId: '',
+    certMergeKeyword: '',
+    certArchList: [],
+    certArchHint: '',         // 「有 N 条同名档案，建议合并」这类提示
+    certSaving: false,
+    certRoleLabels: ['访客（零售价）', '工程商（成本价）', '经销商（成本价 + 按品牌经销价）'],
+    certRoles: ['visitor', 'wholesaler', 'dealer'],
+
     /* ===== 授权内联编辑（复用原授权管理面板） ===== */
-    brands: BRANDS,
+    // 首帧为空：品牌列表等 loadBrands 从云端 + 商品带回来（代码里没有品牌常量）
+    brands: [],
     brandOptions: [],
     editing: null,
     editRole: 'visitor',
@@ -356,14 +475,14 @@ Page({
   },
 
   buildCustWorkbook() {
-    const headers = ['公司名称', '姓名', '备注名', '电话', '地址', '备注'];
+    const headers = ['公司名称', '姓名', '备注名', '电话', '地址', '经手人', '备注'];
     const aoa = [
       ['客户上传模板（按第 2 行表头填写；上传前请删除下方示例行）'],
       headers,
-      ['示例科技有限公司', '张三', '示例科技', '13800000000', '示例市示例区示例路 1 号', '上传前请删除此行']
+      ['示例科技有限公司', '张三', '示例科技', '13800000000', '示例市示例区示例路 1 号', '王经理', '上传前请删除此行']
     ];
     const ws = XLSX.utils.aoa_to_sheet(aoa);
-    ws['!cols'] = [{ wch: 26 }, { wch: 12 }, { wch: 16 }, { wch: 16 }, { wch: 30 }, { wch: 24 }];
+    ws['!cols'] = [{ wch: 26 }, { wch: 12 }, { wch: 16 }, { wch: 16 }, { wch: 30 }, { wch: 14 }, { wch: 24 }];
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, '客户上传模板');
     const tips = [
@@ -371,9 +490,10 @@ Page({
       ['1. 公司名称必填（订单与 ERP 开单都要显示），姓名选填；公司名称为空的整行会被跳过'],
       ['2. 备注名选填：填了以后订单列表优先显示它'],
       ['3. 地址选填：填了以后代客开单默认带出这个地址'],
-      ['4. 导入只建客户档案，不绑 ERP 客户；ERP 绑定请用「一键匹配 ERP 客户」或逐条绑定'],
-      ['5. 重复判定按「公司名称 + 姓名」：追加模式跳过，覆盖模式更新整条'],
-      ['6. 不限条数：大表格一次选入即可，系统自动分批导入，无需拆表']
+      ['4. 经手人选填（业绩归属人）：填姓名即可，系统会自动配上已同步过的编号；开单自动带出，业绩归他'],
+      ['5. 导入只建客户档案，不绑 ERP 客户；ERP 绑定请用「一键匹配 ERP 客户」或逐条绑定'],
+      ['6. 重复判定按「公司名称 + 姓名」：追加模式跳过，覆盖模式更新整条'],
+      ['7. 不限条数：大表格一次选入即可，系统自动分批导入，无需拆表']
     ];
     const ws2 = XLSX.utils.aoa_to_sheet(tips);
     ws2['!cols'] = [{ wch: 70 }];
@@ -438,7 +558,9 @@ Page({
   },
 
   // ---------- 预览 ----------
-  buildCustPreview(located, fileName) {
+  // async：经手人「姓名→编号」字典优先用 ERP 职员表（全量、含还没客户在用的职员），
+  // 拉取失败静默回落到「已同步客户列表」字典 —— 导入不被 ERP 故障卡死。
+  async buildCustPreview(located, fileName) {
     const matrix = located.rows || [];
     const idx = located.idx || {};
     const start = (located.headerRow || 0) + 1;
@@ -449,6 +571,26 @@ Page({
     (this.data.archiveRows || []).forEach(function (c) {
       exist[String(c.company || '').trim() + '|' + String(c.name || '').trim()] = true;
     });
+
+    // 经手人「姓名 → 编号」字典：优先 ERP 职员表（权威、全量），
+    // 当前列表已同步过的档案/注册客户做兜底（职员表拉不到时导入不被卡死）。
+    // 🚨 编号是开单报文里对 ERP 职员的唯一凭据，配错 = 业绩算到别人头上 ——
+    //    所以云端 batchSave 还会对照职员表快照逐行校验，这里配不上就留空并标错。
+    let handlerDict = {};
+    try {
+      const etypes = await this.loadEtypes(false);
+      (etypes || []).forEach(function (e) {
+        const nm = String((e && e.etypeName) || '').trim().toLowerCase();
+        if (nm && !handlerDict[nm]) handlerDict[nm] = String(e.etypeid || '').trim();
+      });
+    } catch (e) { /* 职员表拉不到：回落客户列表字典 */ }
+    if (!Object.keys(handlerDict).length) {
+      (this.data.archiveRows || []).concat(this.data.regRows || []).forEach(function (c) {
+        const id = String((c && c.erpEtypeid) || '').trim();
+        const nm = String((c && c.erpEtypeName) || '').trim().toLowerCase();
+        if (id && nm && !handlerDict[nm]) handlerDict[nm] = id;
+      });
+    }
 
     const rows = [];
     const inFile = {};
@@ -469,6 +611,17 @@ Page({
         note: pick('note'),
         _bad: false, _dup: false, _sample: false
       };
+      // 经手人列：**表格里真的有这列才写键**（老模板没有 ⇒ 不传 ⇒ 云端不动库里的值）。
+      // 只填姓名没填编号时，用已同步档案的「姓名→编号」字典自动补。
+      if (idx.handlerName !== undefined || idx.handlerId !== undefined) {
+        row.handlerName = pick('handlerName');
+        row.handlerId = pick('handlerId');
+        if (row.handlerName && !row.handlerId) {
+          row.handlerId = handlerDict[row.handlerName.toLowerCase()] || '';
+          row.handlerAuto = !!row.handlerId;   // 编号是自动配的，预览里说一声
+          if (!row.handlerId) row._handlerBad = true;  // 职员表里没这个人 → 云端会拒，提前标出来
+        }
+      }
       if (CUST_SAMPLE.test(company)) { row._sample = true; sample++; }
       if (!company) { row._bad = true; bad++; }
       else {
@@ -524,7 +677,13 @@ Page({
       for (let i = 0; i < total; i += CHUNK) {
         const sliceRows = rows.slice(i, i + CHUNK);
         const items = sliceRows.map(function (r) {
-          return { company: r.company, name: r.name, alias: r.alias, phone: r.phone, address: r.address, note: r.note };
+          const it = { company: r.company, name: r.name, alias: r.alias, phone: r.phone, address: r.address, note: r.note };
+          // 经手人列：行里带键才传（云端「显式传才写」——老模板导入绝不抹掉已同步的经手人）
+          if (r.handlerName !== undefined || r.handlerId !== undefined) {
+            it.erpEtypeName = r.handlerName || '';
+            it.erpEtypeid = r.handlerId || '';
+          }
+          return it;
         });
         wx.showLoading({ title: '导入 ' + Math.min(i + CHUNK, total) + ' / ' + total });
         const res = await callFunction('customers', { action: 'batchSave', mode: mode, items: items });
@@ -572,12 +731,13 @@ Page({
           phone: c.phone || '', address: c.address || '', note: c.note || '',
           erpBtypeid: c.erpBtypeid || '', erpName: c.erpName || '', erpCode: c.erpCode || '',
           erpEtypeid: c.erpEtypeid || '', erpEtypeName: c.erpEtypeName || '',
-          erpHandlerShow: c.erpEtypeName || c.erpEtypeid || '',
+          erpHandlerShow: handlerShowText(c.erpEtypeid, c.erpEtypeName),
           erpShowName: c.erpShowName || '', erpBound: !!c.erpBound,
           // 档案自带的价目预设（客户还没注册时也能先给价，合并后落到用户身上）
           permRole: role,
           permWholesale: !!(pr && pr.wholesale),
           permBrands: (pr && pr.dealerBrands) || [],
+          permShowStock: !!(pr && pr.showStock),   // 需求③：档案预设的库存查看开关
           authorized: !!c.authorized,
           perm: permInfo({ role: role, wholesale: !!(pr && pr.wholesale), dealerBrands: (pr && pr.dealerBrands) || [] }),
           mapped: !!c.erpBound,
@@ -597,6 +757,9 @@ Page({
         .map(function (x) { return adminRowOf(x); });
       const allRegRows = regRows.concat(adminRows);
 
+      // 「待认证」红点：仍有 pending 状态的认证申请数（管理员进页面一眼可见要审核几单）
+      const pendingCertCount = allRegRows.filter(function (r) { return r.certPending; }).length;
+
       const archCounts = {};
       ARCH_FILTERS.forEach(function (f) { archCounts[f.key] = that.countArch(archives, f.key); });
       // 有管理员账号才显示「管理员」分栏，避免每次都多一个空筛选项
@@ -608,6 +771,7 @@ Page({
         archiveRows: archives, regRows: allRegRows, excluded: excluded,
         regFilters: regFilters,
         counts: { archive: archCounts, reg: regCounts }, loading: false,
+        pendingCertCount: pendingCertCount,
         // 诊断：库里多少 / 拉到多少 / 列出多少 / 未列入的是谁
         diag: diag,
         diagText: that.buildDiagText(diag, adminRows.length),
@@ -626,6 +790,8 @@ Page({
     if (key === 'unmapped') return rows.filter(r => !r.erpBound).length;
     if (key === 'auth') return rows.filter(r => r.authorized).length;
     if (key === 'unauth') return rows.filter(r => !r.authorized).length;
+    if (key === 'hashandler') return rows.filter(r => hasHandler(r)).length;
+    if (key === 'nohandler') return rows.filter(r => !hasHandler(r)).length;
     return 0;
   },
   countReg(rows, key) {
@@ -633,11 +799,14 @@ Page({
     // 管理员不是客户：其余分栏一律不含管理员行，否则 Tab 上的客户数会被算多
     const base = rows.filter(r => !r.isAdminRow);
     if (key === 'all') return base.length;
+    if (key === 'pending') return base.filter(r => r.certPending).length;
     if (key === 'mapped') return base.filter(r => r.erpBound).length;
     if (key === 'unmapped') return base.filter(r => !r.erpBound).length;
     if (key === 'merged') return base.filter(r => r.merged).length;
     if (key === 'auth') return base.filter(r => r.authorized).length;
     if (key === 'unauth') return base.filter(r => !r.authorized).length;
+    if (key === 'hashandler') return base.filter(r => hasHandler(r)).length;
+    if (key === 'nohandler') return base.filter(r => !hasHandler(r)).length;
     return 0;
   },
   // 诊断条文案：说清「少的那几个是谁、为什么不在列表里」，而不是只报一个数字差
@@ -770,13 +939,10 @@ Page({
     this.applyFilter();
   },
   applyFilter() {
-    const kw = (this.data.keyword || '').trim().toLowerCase();
-    const kwMatch = function (r) {
-      if (!kw) return true;
-      const hay = ((r.company || '') + (r.name || '') + (r.phone || '') + (r.nick || '') +
-        (r.erpName || '') + (r.remarks || '') + (r.displayName || '')).toLowerCase();
-      return hay.indexOf(kw) >= 0;
-    };
+    // 关键词匹配统一走 utils/customerMatch（含认证申请字段）。
+    // ⚠️ 别在这里另写一份 —— 两份字段清单一定会漂，漂了就是「搜不到人」。
+    const kw = (this.data.keyword || '').trim();
+    const kwMatch = function (r) { return customerMatchKeyword(r, kw); };
     if (this.data.tab === 'archive') {
       const seg = this.data.archSegment || 'all';
       const match = function (r) {
@@ -785,25 +951,51 @@ Page({
           case 'unmapped': return !r.erpBound;
           case 'auth': return r.authorized;
           case 'unauth': return !r.authorized;
+          case 'hashandler': return hasHandler(r);
+          case 'nohandler': return !hasHandler(r);
           default: return true;
         }
       };
-      this.setData({ archiveFiltered: this.data.archiveRows.filter(function (r) { return match(r) && kwMatch(r); }) });
+      const segRows = this.data.archiveRows.filter(match);
+      const shown = segRows.filter(kwMatch);
+      this.setData({
+        archiveFiltered: shown,
+        // 关键词挡掉了本分栏多少条：空列表时用它说清「不是没有，是被搜索挡住」
+        archKwHidden: kw ? (segRows.length - shown.length) : 0
+      });
     } else {
       const seg = this.data.regSegment || 'all';
       const match = function (r) {
         switch (seg) {
           case 'mapped': return r.erpBound;
           case 'unmapped': return !r.erpBound;
+          case 'pending': return r.certPending;
           case 'merged': return r.merged;
           case 'auth': return r.authorized;
           case 'unauth': return !r.authorized;
+          case 'hashandler': return hasHandler(r);
+          case 'nohandler': return !hasHandler(r);
           case 'admin': return !!r.isAdminRow;
           default: return !r.isAdminRow;
         }
       };
-      this.setData({ regFiltered: this.data.regRows.filter(function (r) { return match(r) && kwMatch(r); }) });
+      const segRows = this.data.regRows.filter(match);
+      const shown = segRows.filter(kwMatch);
+      this.setData({
+        regFiltered: shown,
+        regKwHidden: kw ? (segRows.length - shown.length) : 0
+      });
     }
+  },
+  // 清除搜索：空态里给的出口。搜索词是「上次留下的」时候，人会被挡在列表外面却看不出来。
+  clearKeyword() {
+    if (!this.data.keyword) return;
+    this.setData({ keyword: '' }, () => this.applyFilter());
+  },
+  // 点顶部「待认证 N」徽标：直接落到待认证分栏并清空搜索词。
+  // 🚨 必须清关键词：徽标数字是**全量口径**，带着搜索词进分栏会出现「有 1 条却空空如也」。
+  gotoPending() {
+    this.setData({ tab: 'reg', regSegment: 'pending', keyword: '' }, () => this.applyFilter());
   },
 
   /* ================= 手动新增客户：新增 / 编辑 ================= */
@@ -822,9 +1014,23 @@ Page({
       erpBtypeid: c.erpBtypeid || '', erpName: c.erpName || '', erpCode: c.erpCode || '',
       // 经手人一并带进表单：管理员**不改绑定**直接保存时，这份值会原样提交回去，
       // 不会被 customers.save 的「未传则不动」逻辑误清，也不会平白丢失业绩归属。
-      erpEtypeid: c.erpEtypeid || '', erpEtypeName: c.erpEtypeName || '',
+      // '0' 是旧版误记的脏值 → 表单里显示为空，保存即修复。
+      erpEtypeid: isRealEtype(c.erpEtypeid) ? c.erpEtypeid : '', erpEtypeName: isRealEtype(c.erpEtypeName) ? c.erpEtypeName : '',
       linkOpenid: ''
-    } });
+    }, etypeWarn: false });
+    // 已存编号对照职员表核一遍：不在表里（比如当时手填错了）→ 提示重选，
+    // 不拦保存（也许 ERP 网络不好），保存时云端还会再拦一次。
+    const that = this;
+    const savedId = this.data.form.erpEtypeid;
+    if (savedId) {
+      this.loadEtypes(false).then(function (list) {
+        if (!list.length) return; // 拉不到不误报
+        const hit = list.find(function (x) { return x.etypeid === savedId; });
+        if (!hit || hit.stop) {
+          that.setData({ etypeWarn: true, 'form.erpEtypeName': hit ? that.data.form.erpEtypeName : '' });
+        }
+      });
+    }
   },
   closeForm() { this.setData({ showForm: false }); },
   noop() {},
@@ -1066,6 +1272,180 @@ Page({
     } catch (err) { wx.showToast({ title: String((err && err.message) || err), icon: 'none' }); }
   },
 
+  /* ================= 经手人（业绩归属）：注册客户卡片入口 ================= */
+  // 合并过的档案在手动列表里不可见，注册卡片是查看/更改他们经手人的唯一入口。
+  // 云端 saveHandler 会同时写「客户档案 + erpCustomers 映射」两处（代客单读档案、
+  // 注册客户自己下单读映射，只改一处 = 管理端看着改了、实际开单归属没变）。
+  openHandler(e) {
+    const openid = e.currentTarget.dataset.openid;
+    const r = this.data.regRows.find(x => x.openid === openid);
+    if (!r) return;
+    if (r.noOpenid) { wx.showToast({ title: '该记录缺 openid，无法设置', icon: 'none' }); return; }
+    this.setData({ showHandler: true, handlerForm: {
+      openid: openid,
+      archiveId: r.archiveId || '',
+      label: r.displayName || r.company || r.name || openid,
+      erpEtypeName: isRealEtype(r.erpEtypeName) ? r.erpEtypeName : '',
+      erpEtypeid: isRealEtype(r.erpEtypeid) ? r.erpEtypeid : ''
+    } });
+  },
+  closeHandler() { this.setData({ showHandler: false, handlerForm: { openid: '', archiveId: '', label: '', erpEtypeName: '', erpEtypeid: '' } }); },
+  onHandlerField(e) {
+    const f = e.currentTarget.dataset.field;
+    this.setData({ ['handlerForm.' + f]: e.detail.value });
+  },
+  async saveHandlerSheet() {
+    if (this.data.handlerSaving) return;
+    const f = this.data.handlerForm;
+    if (!f.openid && !f.archiveId) { wx.showToast({ title: '该客户没有档案，无法保存', icon: 'none' }); return; }
+    this.setData({ handlerSaving: true });
+    try {
+      const res = await callFunction('customers', {
+        action: 'saveHandler',
+        openid: f.openid || '',
+        id: f.archiveId || '',
+        erpEtypeName: (f.erpEtypeName || '').trim(),
+        erpEtypeid: (f.erpEtypeid || '').trim()
+      });
+      if (!res || res.success === false) throw new Error((res && res.errMsg) || '保存失败');
+      this.closeHandler();
+      wx.showToast({
+        title: (f.erpEtypeName || f.erpEtypeid) ? '经手人已保存' : '已清空（开单不带经手人）',
+        icon: 'success'
+      });
+      this.refresh();
+    } catch (err) {
+      wx.showModal({ title: '保存失败', content: String((err && err.message) || err), showCancel: false });
+    } finally { this.setData({ handlerSaving: false }); }
+  },
+
+  /* ================= 经手人选人弹层（职员表数据源，杜绝手填错编号） ================= */
+  // 2026-10-15 用户实测：手填错编号也能保存，直到开单 ERP 才报「对不上职员」。
+  // 正解 = 只能从 ERP 职员表（etypeList）里选；编号姓名一起带出，想填错都难。
+  // 云端另有职员表快照校验兜底（save/saveHandler/batchSave 三处 + 开单前一处）。
+  async loadEtypes(force) {
+    if (this._etypeAll && this._etypeAll.length && !force) return this._etypeAll;
+    this.setData({ etypeLoading: true, etypeErr: '', etypeNote: '' });
+    try {
+      let res = await erpApiEtypeList();
+      let list = (res && res.list) || [];
+      const noteOf = (r) => {
+        if (!r || !r.erpUnavailable) return '';
+        return String(r.note || '') ||
+          ('管家婆这个账号读不到「职员档案」，已改为列出客户档案上用过的经手人（编号来自 ERP 客户资料）。'
+            + '要选更多职员，请到管家婆「基本信息 → 职员」确认有在职职员，并给该账号开「职员档案」查看权限。');
+      };
+      if (!list.length || (res && res.stale)) {
+        // 快照空/过期：现拉一次（分页，可能几秒）
+        const fresh = await erpApiEtypeRefresh();
+        // 云端 errMsg 必须透出来（账号锁定/超时/没配账号各是不同的事），
+        // 别再一律糊成「拉取为空」。见 admin/erp.js 同款注释。
+        if (fresh && fresh.success === false) {
+          throw new Error(String(fresh.errMsg || '同步职员列表失败，请稍后重试'));
+        }
+        list = (fresh && fresh.list) || [];
+        const note = noteOf(fresh);
+        if (list.length) {
+          if (note) this.setData({ etypeNote: note });
+        } else {
+          const n = Number(fresh && fresh.rows) || 0;
+          const keys = ((fresh && fresh.rawKeys) || []).join('、');
+          throw new Error(n
+            ? ('管家婆职员表查到 ' + n + ' 行，但认不出「职员编号」那一列。ERP 返回的列名：' + (keys || '（空）') + '。请把这行文字发给开发。')
+            : '管家婆职员表一行都没查到，客户档案上也没有经手人可参考。请确认「基本信息 → 职员」里已有在职职员，且该账号有「职员档案」查看权限。');
+        }
+      } else {
+        const note = noteOf(res);
+        if (note) this.setData({ etypeNote: note });
+      }
+      this._etypeAll = list;
+      return list;
+    } catch (err) {
+      this.setData({ etypeErr: String((err && err.message) || err) });
+      return [];
+    } finally { this.setData({ etypeLoading: false }); }
+  },
+  filterEtypeOptions() {
+    const kw = String(this.data.etypeKeyword || '').trim().toLowerCase();
+    const all = this._etypeAll || [];
+    const hit = all.filter(function (e) {
+      if (!kw) return true;
+      return String(e.etypeName || '').toLowerCase().indexOf(kw) >= 0
+        || String(e.etypeid || '').toLowerCase().indexOf(kw) >= 0;
+    });
+    // 在职的排前面，停用的排后面并标注（选人时就不该选停用的）
+    hit.sort(function (a, b) { return (a.stop || 0) - (b.stop || 0); });
+    this.setData({ etypeOptions: hit.slice(0, 100) }); // 最多渲染 100 行，防长列表卡顿
+  },
+  async openEtypePicker(e) {
+    const target = e.currentTarget.dataset.target || 'edit';
+    this.setData({ showEtypePicker: true, etypeTarget: target, etypeKeyword: '', etypeOptions: [] });
+    const list = await this.loadEtypes(false);
+    if (list.length) this.filterEtypeOptions();
+  },
+  closeEtypePicker() { this.setData({ showEtypePicker: false, etypeKeyword: '', etypeOptions: [] }); },
+  onEtypeKeyword(e) { this.setData({ etypeKeyword: e.detail.value }); this.filterEtypeOptions(); },
+  async onEtypeRefresh() {
+    const list = await this.loadEtypes(true);
+    if (list.length) this.filterEtypeOptions();
+    else wx.showToast({ title: this.data.etypeErr || '刷新失败', icon: 'none' });
+  },
+  pickEtype(e) {
+    const { id, name, stop } = e.currentTarget.dataset;
+    if (stop) { wx.showToast({ title: '该职员已停用，请选在职职员', icon: 'none' }); return; }
+    const t = this.data.etypeTarget;
+    if (t === 'handler') {
+      this.setData({ 'handlerForm.erpEtypeid': id, 'handlerForm.erpEtypeName': name || id });
+    } else {
+      this.setData({ 'form.erpEtypeid': id, 'form.erpEtypeName': name || id, etypeWarn: false });
+    }
+    this.closeEtypePicker();
+  },
+  clearEtypePick() {
+    const t = this.data.etypeTarget;
+    if (t === 'handler') {
+      this.setData({ 'handlerForm.erpEtypeid': '', 'handlerForm.erpEtypeName': '' });
+    } else {
+      this.setData({ 'form.erpEtypeid': '', 'form.erpEtypeName': '', etypeWarn: false });
+    }
+    this.closeEtypePicker();
+  },
+
+  /* ================= 经手人总览（已映射 / 未映射两组名单） ================= */
+  async openEtypeOverview() {
+    this.setData({ showEtypeOverview: true, etypeOverview: { used: [], unused: [], loading: true } });
+    const list = await this.loadEtypes(false);
+    if (!list.length) {
+      this.setData({ etypeOverview: { used: [], unused: [], loading: false } });
+      return;
+    }
+    // 客户侧「实际在用」的编号 → 名下客户清单（档案 + 注册客户都算，去重）
+    const byId = {};
+    const addCust = (eid, label) => {
+      const id = String(eid || '').trim();
+      if (!id || !isRealEtype(id)) return;
+      if (!byId[id]) byId[id] = [];
+      byId[id].push(label);
+    };
+    (this.data.archiveRows || []).forEach(function (c) { addCust(c.erpEtypeid, c.company || c.name || ''); });
+    (this.data.regRows || []).forEach(function (c) { if (!c.isAdminRow) addCust(c.erpEtypeid, c.displayName || c.company || c.name || ''); });
+    const used = []; const unused = [];
+    list.forEach(function (e) {
+      const custs = byId[e.etypeid] || [];
+      const row = {
+        etypeid: e.etypeid,
+        etypeName: e.etypeName || e.etypeid,
+        stop: !!e.stop,
+        count: custs.length,
+        customers: custs.slice(0, 8).join('、') + (custs.length > 8 ? ' 等' + custs.length + '家' : '')
+      };
+      (custs.length ? used : unused).push(row);
+    });
+    used.sort(function (a, b) { return b.count - a.count; });
+    this.setData({ etypeOverview: { used: used, unused: unused, loading: false } });
+  },
+  closeEtypeOverview() { this.setData({ showEtypeOverview: false }); },
+
   /* ================= 合并：注册用户 → 选已有建档客户 / 新建建档客户 ================= */
   startMergeReg(e) {
     const op = this.data.regRows.find(x => x.openid === e.currentTarget.dataset.openid);
@@ -1140,7 +1520,16 @@ Page({
       erpName: c.erpName || c.erpShowName || '', erpCode: c.erpCode || '',
       // 该档案若已关联注册用户，带上 openid：客户没在档案里填地址时，
       // 下单页可以回落到「他自己维护的地址簿」里的默认地址。
-      openid: c.linkedOpenid || ''
+      openid: c.linkedOpenid || '',
+      // v1.3.55 代客价目口径：**带上这个客户自己的授权档**。
+      // 不带的话价格会按管理员本人取（管理员直通三档→取最低=经销商价），
+      // 于是代客看到的价和客户自己进来看到的价不一样，同一张单两个价。
+      priceRole: c.permRole || 'visitor',
+      // 🚨 经销商/工程商本就兼有成本价权限（与云端 login 同口径），
+      //    不能只看档案上的 permWholesale 标记，否则代客会丢掉成本价。
+      priceWholesale: !!c.permWholesale || c.permRole === 'dealer' || c.permRole === 'wholesaler',
+      priceDealer: (c.permRole || '') === 'dealer',
+      priceBrands: (c.permBrands || []).slice()
     });
   },
   startForReg(e) {
@@ -1159,7 +1548,14 @@ Page({
       nick: op.nick || '', phone: op.phone || '', address: '', erpBtypeid: op.erpBtypeid || '',
       // ERP 名优先显示（同 startFor）：注册客户常常只有微信昵称，看昵称无法核对 ERP 开给谁
       erpName: op.erpName || op.erpShowName || '', erpCode: op.erpCode || '',
-      openid: op.openid || ''
+      openid: op.openid || '',
+      // v1.3.55 代客价目口径：同 startFor，必须带**这个注册客户**的授权档，
+      // 否则管理员代客下单会用自己（管理员→经销商价）的口径出价。
+      priceRole: op.role || 'visitor',
+      // 同上：经销商角色自带成本价权限
+      priceWholesale: !!op.wholesale || op.role === 'dealer' || op.role === 'wholesaler',
+      priceDealer: (op.role || '') === 'dealer',
+      priceBrands: (op.dealerBrands || []).slice()
     });
   },
   // 代客开单 = 记住「现在替谁下单」，然后去首页选货。
@@ -1176,7 +1572,10 @@ Page({
     const title = erpName || localName;
     const sub = (erpName && localName && localName !== erpName) ? localName : '';
     const payload = Object.assign({}, info, {
-      title: title, sub: sub, erpName: erpName, titleFromErp: !!erpName
+      title: title, sub: sub, erpName: erpName, titleFromErp: !!erpName,
+      // v1.3.55：把「按哪档价在算」写成一句人话挂到横幅上。
+      // 口径必须与 utils/auth.getPriceCtx 完全一致，否则横幅说一套、实际算另一套。
+      priceNote: priceNoteOf(info)
     });
     wx.setStorageSync('adminFor', payload);
     const who = title;
@@ -1193,7 +1592,8 @@ Page({
     const op = this.data.regRows.find(x => x.openid === e.currentTarget.dataset.openid);
     if (!op) return;
     this.setData({ showForm: true, editingLinked: false, form: Object.assign({}, EMPTY_FORM, {
-      company: op.company || op.nick || '', name: op.name || '', phone: op.phone || '', linkOpenid: op.openid
+      // 认证申请里的公司名通常比注册资料更准（申请人专门填过），优先用它建档
+      company: op.company || op.certCompany || op.nick || '', name: op.name || op.certName || '', phone: op.phone || op.certPhone || '', linkOpenid: op.openid
     }) });
   },
   // 取消合并：把档案从注册用户身上摘下来，档案重新回到「手动新增客户」列表。
@@ -1432,6 +1832,7 @@ Page({
       roleIndex: roleIndex < 0 ? 0 : roleIndex,
       editWholesale: !!c.permWholesale,
       editBrands: (c.permBrands || []).slice(),
+      editShowStock: !!c.permShowStock,
       editHint: '这是手动客户的**预设价目**：客户还没注册小程序，权限先存在档案上；等他注册后由你合并，这套权限会自动落到他的账号。'
     }, () => this.loadBrands());
   },
@@ -1446,6 +1847,7 @@ Page({
       roleIndex: roleIndex < 0 ? 0 : roleIndex,
       editWholesale: !!op.wholesale,
       editBrands: (op.dealerBrands || []).slice(),
+      editShowStock: !!op.showStock,
       editHint: op.merged ? '该注册客户已合并过手动档案，权限由你在这里直接调整。' : ''
     }, () => this.loadBrands());
   },
@@ -1453,16 +1855,17 @@ Page({
   cancelEdit() { this.setData({ editing: null }); },
 
   async loadBrands() {
-    // 🚨 品牌选项必须与「品牌管理」页同源：优先取云端 brandMeta（含尚未录入商品的品牌），
-    //    排除已删品牌（deleted），再以内置常量 + 商品实际用到的品牌兜底，最后保留当前已选。
-    //    此前只认 BRANDS 常量 + 商品品牌 → 新增的品牌（还没录商品）永远不出现在放通列表里。
+    // 🚨 品牌选项与「品牌管理」同源，**代码里没有品牌名单**：
+    //    云端 brandMeta（含尚未录入商品的品牌）∪ 商品实际用到的品牌，并排除已隐藏的品牌，
+    //    最后保留当前已选（被隐藏的品牌也要留着，否则编辑态会丢勾选）。
+    //    v1.5.35 之前这里还并了一份 BRANDS 常量，导致删掉的品牌又出现在放通列表里。
     let cloudNames = [];
-    let cloudDeleted = [];
+    let cloudHidden = [];
     try {
       const res = await callFunction('brandMeta', { action: 'get' });
       cloudNames = (res && res.items ? res.items : []).map((m) => m.name).filter(Boolean);
-      cloudDeleted = (res && res.deleted ? res.deleted : []).filter(Boolean);
-    } catch (e) { /* 云品牌读不到就退化为静态品牌 + 商品实际品牌，不阻断页面 */ }
+      cloudHidden = (res && res.deleted ? res.deleted : []).filter(Boolean);
+    } catch (e) { /* 云品牌读不到就退化为商品实际品牌，不阻断页面 */ }
 
     let dyn = [];
     try {
@@ -1472,19 +1875,17 @@ Page({
         const b = (p && p.brand) || '';
         if (b && !seen[b]) { seen[b] = true; dyn.push(b); }
       });
-    } catch (e) { /* 取不到就退化为静态品牌，不阻断页面 */ }
+    } catch (e) { /* 取不到就退化为空列表，不阻断页面 */ }
 
     const all = [];
     // 1) 云端品牌配置优先（与品牌管理页同源）
-    cloudNames.forEach((b) => { if (b && all.indexOf(b) < 0 && cloudDeleted.indexOf(b) < 0) all.push(b); });
-    // 2) 内置常量品牌（锐捷/胜为）兜底
-    BRANDS.forEach((b) => { if (b && all.indexOf(b) < 0 && cloudDeleted.indexOf(b) < 0) all.push(b); });
-    // 3) 商品实际用到的品牌（库里有但云端/常量没列的）
-    dyn.forEach((b) => { if (b && all.indexOf(b) < 0 && cloudDeleted.indexOf(b) < 0) all.push(b); });
-    // 4) 当前已选品牌（即便被排除也要保留，否则编辑态会丢勾选）
+    cloudNames.forEach((b) => { if (b && all.indexOf(b) < 0 && cloudHidden.indexOf(b) < 0) all.push(b); });
+    // 2) 商品实际用到的品牌（库里有但云端没列的）
+    dyn.forEach((b) => { if (b && all.indexOf(b) < 0 && cloudHidden.indexOf(b) < 0) all.push(b); });
+    // 3) 当前已选品牌（即便被隐藏也要保留，否则编辑态会丢勾选）
     (this.data.editBrands || []).forEach((b) => { if (b && all.indexOf(b) < 0) all.push(b); });
 
-    this.setData({ brands: all }, () => this.syncBrandOptions());
+    this.setData({ brands: all }, () => { this.syncBrandOptions(); this.syncCertBrandOptions(); });
   },
 
   applyBrandSelection(sel) {
@@ -1511,6 +1912,10 @@ Page({
   onWholesale(e) {
     this.setData({ editWholesale: e.detail.value });
   },
+  // 需求③：查看库存开关
+  onShowStock(e) {
+    this.setData({ editShowStock: e.detail.value });
+  },
   onBrandToggle(e) {
     const idx = Number(e.currentTarget.dataset.index);
     const opts = (this.data.brandOptions || []).slice();
@@ -1525,9 +1930,216 @@ Page({
     this.applyBrandSelection([]);
   },
 
+  // ── 工程商认证审核（通过 / 驳回）──────────────────────────────────────
+  // 通过 = 一个面板里定完三件事：身份（含经销品牌）、能否看库存、是否顺便合并到已有客户档案。
+  // 以前要「通过 → 授权 → 合并」三次，每次都得重新把这个人找出来，还不能确定合并的是同一个人。
+  //
+  // 🚨 提交顺序**必须**是「先合并、再写身份」：
+  //    linkUser 会按档案预设/默认口径兜底授权一次（ensureAuthorizedOnMerge），
+  //    先写身份再合并的话，刚设好的经销商会被这次兜底刷回工程商。
+  openCertSheet(e) {
+    const openid = e.currentTarget.dataset.openid;
+    const row = this.data.regRows.find(x => x.openid === openid);
+    if (!row) return;
+    // 默认身份取「不低于现有档位」：点一次通过不该把人从经销商降成工程商
+    const cur = (row.role === 'dealer' || row.role === 'wholesaler') ? row.role : 'wholesaler';
+    const idx = this.data.certRoles.indexOf(cur);
+    const kw = String(row.certCompany || '').trim();
+    const list = this.buildCertArchList(kw, '');
+    // 同名档案只做「提示」，绝不自动选中：合并错人会把别人的历史单据挂到他名下
+    const same = list.filter(function (a) { return a.sameCompany; });
+    this.setData({
+      certSheet: true,
+      certOpenid: openid,
+      certRow: row,
+      certRole: cur,
+      certRoleIndex: idx < 0 ? 1 : idx,
+      certShowStock: row.showStock !== false,
+      certBrands: cur === 'dealer' ? (row.dealerBrands || []).slice() : [],
+      certBrandsText: cur === 'dealer' ? (row.dealerBrands || []).join('、') : '',
+      certMergeMode: 'none',
+      certMergeId: '',
+      certMergeKeyword: kw,
+      certArchList: list,
+      certArchHint: same.length
+        ? ('档案里有 ' + same.length + ' 条与申请公司同名的客户，建议直接合并（少一个重复客户）。')
+        : ''
+    }, () => this.loadBrands());
+  },
+
+  closeCertSheet() {
+    if (this.data.certSaving) return;
+    this.setData({ certSheet: false });
+  },
+
+  // 合并候选：手动新增客户里**还没被合并**的档案（已合并的已在注册客户那边，不该再挂第二个人）
+  buildCertArchList(keyword, selectedId) {
+    const kw = String(keyword || '').trim().toLowerCase();
+    const rows = this.data.archiveRows || [];
+    const list = [];
+    rows.forEach(function (a) {
+      const text = (a.alias || a.company || '') + ' ' + (a.name || '') + ' ' + (a.phone || '');
+      if (kw && text.toLowerCase().indexOf(kw) < 0) return;
+      list.push({
+        _id: a._id,
+        label: (a.alias || a.company || '（未填公司）') + (a.name ? ' · ' + a.name : ''),
+        sub: a.erpBound ? 'ERP已映射' : 'ERP未映射',
+        linked: !!a.linkedOpenid && !a.linkedMissing,   // 已关联别的账号（合并会抢过来，要提示）
+        dead: !!a.linkedMissing,                        // 关联的账号已注销，可直接接回
+        sameCompany: !!kw && String(a.company || '').trim().toLowerCase() === kw,
+        on: a._id === selectedId
+      });
+    });
+    // 同名档案排最前（管理员开面板就是为了找它）
+    list.sort(function (x, y) {
+      if (x.sameCompany !== y.sameCompany) return x.sameCompany ? -1 : 1;
+      return 0;
+    });
+    return list;
+  },
+
+  onCertRoleChange(e) {
+    const idx = Number(e.detail.value);
+    const role = this.data.certRoles[idx] || 'wholesaler';
+    const patch = { certRole: role, certRoleIndex: idx };
+    // 切到经销商时把上一次选的品牌留着（同一人重开面板的情况），切走则清空品牌
+    if (role !== 'dealer') { patch.certBrands = []; patch.certBrandsText = ''; }
+    this.setData(patch, () => this.applyCertBrands(this.data.certBrands || []));
+  },
+
+  onCertShowStock(e) { this.setData({ certShowStock: e.detail.value }); },
+
+  applyCertBrands(list) {
+    const sel = list || [];
+    const all = this.data.brands || [];
+    this.setData({
+      certBrands: sel,
+      certBrandsText: sel.join('、'),
+      certBrandOptions: all.map(function (n) { return { name: n, on: sel.indexOf(n) >= 0 }; })
+    });
+  },
+  syncCertBrandOptions() { this.applyCertBrands(this.data.certBrands || []); },
+  onCertBrandToggle(e) {
+    const idx = Number(e.currentTarget.dataset.index);
+    const opts = (this.data.certBrandOptions || []).slice();
+    if (!opts[idx]) return;
+    opts[idx] = { name: opts[idx].name, on: !opts[idx].on };
+    this.applyCertBrands(opts.filter(function (o) { return o.on; }).map(function (o) { return o.name; }));
+  },
+  certSelectAllBrands() { this.applyCertBrands((this.data.brands || []).slice()); },
+  certClearBrands() { this.applyCertBrands([]); },
+
+  onCertMergeMode(e) {
+    const mode = e.currentTarget.dataset.m === 'archive' ? 'archive' : 'none';
+    this.setData({ certMergeMode: mode, certMergeId: mode === 'none' ? '' : this.data.certMergeId });
+  },
+  onCertMergeKeyword(e) {
+    const kw = e.detail.value || '';
+    this.setData({ certMergeKeyword: kw, certArchList: this.buildCertArchList(kw, this.data.certMergeId) });
+  },
+  pickCertArchive(e) {
+    const id = e.currentTarget.dataset.id;
+    if (!id) return;
+    this.setData({ certMergeId: id, certArchList: this.buildCertArchList(this.data.certMergeKeyword, id) });
+  },
+  // 没有匹配档案 → 用申请资料新建一份并合并（复用建档表单，保存后自动 linkUser）
+  certCreateArchive() {
+    const openid = this.data.certOpenid;
+    this.setData({ certSheet: false });
+    wx.showToast({ title: '已带入申请资料，保存后自动合并', icon: 'none', duration: 2600 });
+    this.openOrphan({ currentTarget: { dataset: { openid: openid } } });
+  },
+
+  async confirmCertApprove() {
+    const d = this.data;
+    const openid = d.certOpenid;
+    if (!openid || d.certSaving) return;
+    if (d.certRole === 'dealer' && (!d.certBrands || !d.certBrands.length)) {
+      wx.showModal({
+        title: '未选择品牌',
+        content: '经销商必须至少放通一个品牌，否则和「工程商」没有区别。请选品牌，或把身份改成「工程商」。',
+        showCancel: false
+      });
+      return;
+    }
+    const needMerge = !(d.certRow && d.certRow.merged) && d.certMergeMode === 'archive';
+    if (needMerge && !d.certMergeId) {
+      wx.showModal({
+        title: '还没选档案',
+        content: '请在上面选中要合并的客户档案；不想合并就把「合并到客户档案」改成「不合并」。',
+        showCancel: false
+      });
+      return;
+    }
+
+    this.setData({ certSaving: true });
+    let mergedNow = false;
+    try {
+      // ① 先合并：档案上的信息/ERP 映射/预设权限会一起落到这个账号上
+      if (needMerge) {
+        const lr = await callFunction('customers', { action: 'linkUser', id: d.certMergeId, openid: openid });
+        if (!lr || lr.success === false) throw new Error((lr && lr.errMsg) || '合并失败');
+        mergedNow = true;
+      }
+      // ② 再定身份：这一步最后写，确保面板里选的档位是最终值
+      const res = await reviewCert({
+        openid: openid,
+        decision: 'approve',
+        role: d.certRole,
+        dealerBrands: d.certBrands,
+        showStock: d.certShowStock
+      });
+      if (!res || res.success === false) throw new Error((res && res.errMsg) || '审核失败');
+      this.setData({ certSaving: false, certSheet: false });
+      wx.showToast({ title: mergedNow ? '已通过并合并' : '已通过', icon: 'success' });
+      this.refresh();
+      if (res.warn) {
+        wx.showModal({ title: '已通过 · 有一点要注意', content: res.warn, showCancel: false });
+      }
+    } catch (err) {
+      this.setData({ certSaving: false });
+      const msg = String((err && err.message) || err);
+      wx.showModal({
+        title: mergedNow ? '已合并，身份没写进去' : '审核失败',
+        content: mergedNow
+          ? ('客户档案已合并完成。\n但身份/认证写入失败：' + msg + '\n\n请再点一次「通过」，合并这一步会自动跳过，只补写身份。')
+          : msg,
+        showCancel: false
+      });
+      if (mergedNow) this.refresh();
+    }
+  },
+
+  async rejectCert(e) {
+    const openid = e.currentTarget.dataset.openid;
+    if (!openid) return;
+    const row = this.data.regRows.find(x => x.openid === openid);
+    wx.showModal({
+      title: '驳回认证',
+      content: '驳回【' + ((row && (row.certCompany || row.certName)) || '该用户') +
+        '】的认证申请？驳回后该用户仍为访客，可重新提交。',
+      showCancel: true,
+      confirmText: '驳回',
+      success: async (r) => {
+        if (!r.confirm) return;
+        wx.showLoading({ title: '审核中' });
+        try {
+          const res = await reviewCert({ openid: openid, decision: 'reject' });
+          if (!res || res.success === false) throw new Error((res && res.errMsg) || '审核失败');
+          wx.hideLoading();
+          wx.showToast({ title: '已驳回', icon: 'none' });
+          this.refresh();
+        } catch (err) {
+          wx.hideLoading();
+          wx.showModal({ title: '审核失败', content: String((err && err.message) || err), showCancel: false });
+        }
+      }
+    });
+  },
+
   async saveEdit() {
     if (!this.data.editing) return;
-    const { editing, editRole, editWholesale, editBrands } = this.data;
+    const { editing, editRole, editWholesale, editBrands, editShowStock } = this.data;
 
     if (editRole === 'dealer' && (!editBrands || editBrands.length === 0)) {
       wx.showModal({
@@ -1550,14 +2162,16 @@ Page({
           company: arch.company || '', name: arch.name || '',
           permRole: editRole,
           permWholesale: editWholesale,
-          permDealerBrands: editBrands
+          permDealerBrands: editBrands,
+          showStock: !!editShowStock
         });
       } else {
         res = await adminSetPerm({
           openid: editing.openid,
           role: editRole,
           wholesale: editWholesale,
-          dealerBrands: editBrands
+          dealerBrands: editBrands,
+          showStock: !!editShowStock
         });
       }
       if (!res || res.success === false) {

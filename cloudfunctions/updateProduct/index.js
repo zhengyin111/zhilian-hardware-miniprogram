@@ -18,7 +18,7 @@ exports.main = async (event) => {
   const { id, patch } = event;
   if (!id || !patch || typeof patch !== 'object') return { success: false, errMsg: '参数缺失' };
 
-  const data = { updatedAt: db.serverDate() };
+  const data = { updatedAt: db.serverDate(), deletedAt: _.remove() };   // 编辑即复活：清掉软删除标记
   ALLOWED.forEach(function (k) {
     if (patch[k] === undefined) return;
     if (k === 'params') {

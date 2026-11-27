@@ -9,6 +9,9 @@
         <view class="img" wx:for="{{product.images}}" wx:key="*this">
           <image class="img-el" src="{{item}}" mode="aspectFill" />
           <text class="img-del" catchtap="removeImage" data-i="{{index}}">✕</text>
+          <!-- 第 1 张即封面（列表卡片 / 首页货架都取 images[0]）：首图只做标记，其余可一键顶上去 -->
+          <text wx:if="{{index === 0}}" class="img-cover">封面</text>
+          <text wx:else class="img-setcover" catchtap="setCover" data-i="{{index}}">设为封面</text>
         </view>
         <view class="img img-add" bindtap="chooseImage">
           <text class="img-add-ico">＋</text>
@@ -97,6 +100,7 @@
         <view class="mini-btn" bindtap="verifyErp">校验</view>
       </view>
       <view class="row-hint">编号可不填：留空时直接拿型号到 ERP 里查找，匹配上会把真实编号自动回填。只有手动填了编号才会做编号比对。</view>
+      <view wx:if="{{erp.matchType && erp.matchType !== 'exact' && erp.matchType !== 'manual'}}" class="erp-info erp-loose">⚠ 容差匹配：该型号与 ERP 商品的{{erp.matchType === 'code' ? '编号' : '名称'}}对得上（非完全一致），保存前请人工核对是同一款商品。</view>
       <view wx:if="{{erp.name}}" class="erp-info">ERP名称：{{erp.name}}<text wx:if="{{erp.unit}}"> · 单位 {{erp.unit}}</text><text wx:if="{{erp.stock}}"> · 库存 {{erp.stock}}</text></view>
       <view class="erp-save" bindtap="saveErp">保存映射</view>
       <!-- 取消映射：只在已映射时出现。没映射可取消时给了按钮反而报错，索性不渲染 -->

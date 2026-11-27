@@ -76,6 +76,9 @@ function sizeText(size) {
 
 // 把上传失败翻成「人话 + 可复制的技术详情」。
 // 🚨 人话必须放在 message（界面经 humanError/bizError 取 message）；技术原文挂 raw，只进页面「技术详情」。
+// 🚨 权限判断必须放在 exceed 判断**之前**：STORAGE_EXCEED_AUTHORITY（安全规则拒绝读写）
+//    字面上也含 "EXCEED"，会被超限正则误命中 —— 2026-11-05 实锤：1.8MB 的 zip 被报成
+//    「超过云存储单文件上限」，误导用户去分批压缩，实际是云存储安全规则没放开。
 function uploadError(err, tempPath, name, size, cloudPath, copied) {
   const raw = rawMsg(err);
   const e = new Error(
@@ -83,9 +86,11 @@ function uploadError(err, tempPath, name, size, cloudPath, copied) {
       ? '读不到选中的压缩包：临时文件已失效或被系统回收。请重新选择后立即上传；若在开发者工具里，请改用真机微信或 PC 微信。'
       : (/timeout|超时/i.test(raw)
         ? '压缩包上传超时，请检查网络后重试'
-        : (/exceed|too large|too big|超出|超过/i.test(raw)
-          ? '压缩包超过云存储单文件上限，请分批压缩后再传'
-          : '压缩包上传失败，请重试（网络波动或云端拒绝了本次上传）'))
+        : (/EXCEED_AUTHORITY|no access right|ACCESS_DENIED|permission|权限/i.test(raw)
+          ? '云存储拒绝了本次上传（安全规则权限不足）。请到「云开发控制台 → 存储 → 权限设置」改为「所有用户可读，仅创建者可读写」后重试。'
+          : (/exceed|too large|too big|超出|超过/i.test(raw)
+            ? '压缩包超过云存储单文件上限，请分批压缩后再传'
+            : '压缩包上传失败，请重试（网络波动或云端拒绝了本次上传）')))
   );
   e.raw = 'cloud.uploadFile 失败：' + (raw || '无报错信息')
     + '｜文件=' + (name || '未命名') + '｜大小=' + sizeText(size) + '（' + Number(size || 0) + ' 字节）'
@@ -194,7 +199,7 @@ async function runZipImport(fileID, onProgress) {
         if (startFails >= MAX_START_FAIL) {
           return {
             ok: false, soft: false, total: 0, report: lastReport,
-            errMsg: '后台处理未能启动（压缩包下载/解压未完成）。请确认压缩包为 .zip 且体积不大，然后重试。'
+            errMsg: '后台处理未能启动：压缩包的下载/解压没在云函数限定时间内跑完。大包常因云函数超时（默认 3 秒）在「下载」那步被掐断——请到「云服务」控制台把 zipImages 的超时调到 60 秒，再把单卷控制在 90MB 左右重试。'
           };
         }
       }

@@ -14,12 +14,19 @@ const PRICE_LABEL = {
   dealer: '经销商价'
 };
 
-// 品牌（按品牌放通经销商价权限）
-const BRANDS = ['锐捷', '胜为'];
-
-// 品牌横列展示（产品页顶部）：color = logo 底色，intro = 一句话简介。
-// 商品里出现但不在表内的品牌（导入数据自带），前端用灰色 logo + 款数兜底展示。
-const BRAND_META = {
+// 品牌名单**不在代码里**（v1.5.35 清理，2026-11-03）。
+// 🚨 唯一来源 = 云端 config/brands（云函数 brandMeta 读写，管理员在「商品管理 → 品牌」增删改）。
+//    这里曾经有一份 `BRANDS = ['锐捷','胜为']` + `BRAND_META`，前端每次把它并进云端列表，
+//    后果是：管理员删掉「锐捷」→ 常量又把它加回来（表现为「删了又出现」）→
+//    为了压制它，项目被迫发明了一份 deleted 排除名单，四处 filter(deleted) 都是在替
+//    「代码里有一份删不掉的数据」擦屁股。现在名单只认云端配置 + 商品实际用到的品牌，
+//    代码再也无法把品牌加回来，那个闭环从根上断了。
+//
+// BRAND_STYLE 是**纯展示兜底**（配色 + 一句话简介），严格遵守两条：
+//   ① 只对「已经出现在列表里的品牌」生效 —— 它没有任何名单能力，删掉的品牌不会被它带回来；
+//   ② 云端 config/brands 填了 color/intro 就以云端为准，这里只在缺省时补一个不难看的默认。
+// 等管理员把品牌配色都配好了，这张表可以直接删掉（届时不影响任何功能）。
+const BRAND_STYLE = {
   '锐捷': { color: '#1D4ED8', intro: '网络设备 · 网关/交换机/无线/防火墙' },
   '胜为': { color: '#E8890C', intro: '综合布线 · 跳线/工具/水晶头/线材' }
 };
@@ -50,4 +57,4 @@ function writeCatNameMap(cats) {
 // 内置示例已废弃：首页/详情页不再兜底展示 17 款示例，真实商品以云函数 getProducts 下发为准（库空时前台显示空状态）。
 const MOCK_PRODUCTS = [];
 
-module.exports = { ROLE, PRICE_LABEL, BRANDS, BRAND_META, CATEGORIES, MOCK_PRODUCTS, writeCatNameMap };
+module.exports = { ROLE, PRICE_LABEL, BRAND_STYLE, CATEGORIES, MOCK_PRODUCTS, writeCatNameMap };

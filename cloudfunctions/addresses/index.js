@@ -161,6 +161,52 @@ exports.main = async (event) => {
         if (!r.success) return r; // 满了就不硬塞，下单本身不受影响
         return { success: true, id: r.id };
       }
+      // 代客改地址：管理员改**指定客户**已有的地址簿条目（与 update 对称，作用于 target）。
+      // 🚨 越权红线同 listFor：非管理员一律拒绝（地址含手机号，属用户隐私）。
+      case 'updateFor': {
+        const target = String(ev.openid || '').trim();
+        if (!target) return { success: false, errMsg: '缺少客户 openid' };
+        if (target !== OPENID && !(await resolveIsAdmin(OPENID))) {
+          return { success: false, errMsg: '无权为他人修改地址' };
+        }
+        if (!ev.id) return { success: false, errMsg: '缺少地址 id' };
+        const patch = { updatedAt: db.serverDate() };
+        if (ev.name != null) patch.name = clean(ev.name, 30);
+        if (ev.phone != null) patch.phone = clean(ev.phone, 20);
+        if (ev.address != null) patch.address = clean(ev.address, 200);
+        if (ev.isDefault != null) patch.isDefault = !!ev.isDefault;
+        if (patch.isDefault) await col.where({ _openid: target }).update({ data: { isDefault: false } });
+        const st = await col.where({ _id: ev.id, _openid: target }).update({ data: patch });
+        const updated = st.stats && st.stats.updated;
+        if (!updated) return { success: false, errMsg: '地址不存在或无权修改' };
+        return { success: true };
+      }
+      // 代客删地址：管理员删除指定客户的地址簿条目（与 remove 对称）。
+      case 'removeFor': {
+        const target = String(ev.openid || '').trim();
+        if (!target) return { success: false, errMsg: '缺少客户 openid' };
+        if (target !== OPENID && !(await resolveIsAdmin(OPENID))) {
+          return { success: false, errMsg: '无权为他人删除地址' };
+        }
+        if (!ev.id) return { success: false, errMsg: '缺少地址 id' };
+        const st = await col.where({ _id: ev.id, _openid: target }).remove();
+        const removed = st.stats && st.stats.removed;
+        if (!removed) return { success: false, errMsg: '地址不存在或无权删除' };
+        return { success: true };
+      }
+      // 代客设默认：管理员把指定客户的某条地址设为默认（清掉其他默认，与 setDefault 对称）。
+      case 'setDefaultFor': {
+        const target = String(ev.openid || '').trim();
+        if (!target) return { success: false, errMsg: '缺少客户 openid' };
+        if (target !== OPENID && !(await resolveIsAdmin(OPENID))) {
+          return { success: false, errMsg: '无权为他人设置默认地址' };
+        }
+        if (!ev.id) return { success: false, errMsg: '缺少地址 id' };
+        await col.where({ _openid: target }).update({ data: { isDefault: false } });
+        const st = await col.where({ _id: ev.id, _openid: target }).update({ data: { isDefault: true, updatedAt: db.serverDate() } });
+        if (!(st.stats && st.stats.updated)) return { success: false, errMsg: '地址不存在或无权操作' };
+        return { success: true };
+      }
       case 'update': {
         if (!ev.id) return { success: false, errMsg: '缺少地址 id' };
         const patch = { updatedAt: db.serverDate() };

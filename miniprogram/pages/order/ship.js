@@ -132,7 +132,11 @@ Page({
     try {
       // 重新选择则上传新图，否则沿用原有云文件 ID（再次发货保留照片）
       const fileID = newImagePath ? await uploadShipImage(newImagePath) : existingFileID;
-      await shipOrder({ orderId: this.data.orderId, imageFileID: fileID, shippingNo: this.data.shippingNo });
+      // 🚨 必须检查返回值：云函数现在会因「非管理员 / 订单不存在 / 写入未生效」返回
+      //    success:false 且**不抛错**（callFunction 只 resolve 结果）。
+      //    不判就会在真正失败时也弹「发货成功」，并把本地缓存改成已发货 —— 现场对不上账。
+      const r = await shipOrder({ orderId: this.data.orderId, imageFileID: fileID, shippingNo: this.data.shippingNo });
+      if (!r || r.success === false) throw new Error((r && r.errMsg) || '发货失败，请重试');
       // 同步本地演示订单状态
       const local = wx.getStorageSync('localOrders') || [];
       const idx = local.findIndex(o => o.orderId === this.data.orderId);
@@ -145,7 +149,9 @@ Page({
       wx.showToast({ title: this.data.shipped ? '已更新发货信息' : '发货成功', icon: 'success' });
       setTimeout(() => wx.navigateBack(), 1000);
     } catch (e) {
-      wx.showToast({ title: '操作失败，请重试', icon: 'none' });
+      // 把云函数给的人话原样带出来（如「无权限（仅管理员）」「订单不存在或未发生变更」），
+      // 统一糊成「操作失败」会让管理员完全不知道下一步该做什么
+      wx.showToast({ title: String((e && e.message) || '操作失败，请重试').slice(0, 40), icon: 'none' });
       this.setData({ submitting: false });
     }
   }

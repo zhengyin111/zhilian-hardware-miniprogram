@@ -7,11 +7,11 @@
   <!-- 上排：图片（左） + 型号 / 简介 / 参数（右）—— 点这里进商品详情 -->
   <view class="pc-top" bindtap="onTap">
     <view class="pc-thumb">
-      <image wx:if="{{product.images.length}}" class="pc-img" src="{{product.images[0]}}" mode="aspectFill" lazy-load />
+      <image wx:if="{{product.thumb || product.images.length}}" class="pc-img" src="{{product.thumb || product.images[0]}}" mode="aspectFill" lazy-load />
       <view wx:else class="pc-placeholder">{{product.model}}</view>
     </view>
     <view class="pc-info">
-      <!-- 型号行：型号 + 紧跟其后的库存标记（仅管理员可见，见 pc-stock） -->
+      <!-- 型号行：型号 + 单位（若有）+ 紧跟其后的库存标记（仅管理员可见） -->
       <view class="pc-name-row">
         <view class="pc-name">{{product.model}}</view>
         <view wx:if="{{stockVisible}}" class="pc-stock pc-stock-{{stockLevel}}">
@@ -22,22 +22,32 @@
           <text class="pc-stock-label">库存</text>
           <text class="pc-stock-num">···</text>
         </view>
+        <!-- 需求③：授权客户的「有货(绿)/无货(黄)」标识。stockStatus 由 getProducts 对
+             showStock 授权用户下发（in/out）；管理员走上面的数字库存展示，两者不并存。 -->
+        <view wx:if="{{product.stockStatus && !stockVisible}}" class="pc-flag pc-flag-{{product.stockStatus}}">
+          <text class="pc-flag-text">{{product.stockStatus === 'in' ? '有货' : '无货'}}</text>
+        </view>
+        <!-- 置顶标记（v1.3.53）：管理员把它顶到首页最前。给用户一个可见信号，
+             否则「推荐排序」看起来和默认顺序没区别，等于白排。 -->
+        <view wx:if="{{product.pinned === 1}}" class="pc-flag pc-flag-pin">
+          <text class="pc-flag-text">推荐</text>
+        </view>
       </view>
-      <!-- 只显示「参数」（一句话），但**不再只露一行**：右侧与缩略图同高的区域以前大半空着，
-           长参数被砍成一行省略号。现在最多铺 4 行，短的自然只占需要的高度（不会撑高卡片）。
-           详细参数仍不进商品卡：条目密、占地方，看完整规格进详情页。 -->
-      <view class="pc-summary">{{product.summary}}</view>
+      <!-- 参数区：这些商品数据里大多只有 summary（一句话描述）、没有结构化 params，
+           上一轮只留 params 小标签导致参数整块消失。这里 summary 优先（最多 8 行），
+           没有 summary 才退回到 params 小标签，保证参数一定看得到。 -->
+      <view wx:if="{{product.summary}}" class="pc-summary">{{product.summary}}</view>
+      <view wx:elif="{{product.params.length}}" class="pc-specs">
+        <text wx:for="{{product.params}}" wx:key="label" class="pc-spec">{{item.label}}{{item.value}}</text>
+      </view>
     </view>
   </view>
-  <!-- 下排：价格区（整卡下方）；行一=成本价+零售价，行二=经销商价(左)+加减(右) -->
-  <!-- 🚨 拦截必须挂在 .pc-bottom 这一整块上，不能只挂在两行 .pc-line 上：
-       .pc-bottom 有 padding、两行之间还有 gap，这些「缝」不属于任何一行，
-       只给 .pc-line 加 catchtap 时，点在缝上仍会冒泡到卡片 → 跳详情
-       （用户实测：价格行之间的空白处一点就跳）。
-       挂在 .pc-bottom 后，价格区红框内任意位置（含缝隙与内边距）都不再跳转。
-       步进器 / 加减按钮自带 catchtap 处理动作，内层先接住，互不影响。 -->
+  <!-- 下排：价格区（整卡底部，固定两行、永不换行）。
+       行1 = 成本 + 零售（左对齐）；行2 = 经销价（左）+ 加号（右下，与经销价底部齐平）。
+       🚨 拦截必须挂在 .pc-bottom 这一整块上：价格区红框内任意位置（含缝隙与内边距）
+           都不再跳转；步进器/加减按钮自带 catchtap 先接住，互不干扰。 -->
   <view class="pc-bottom" catchtap="onPriceTap">
-    <view class="pc-line">
+    <view class="pc-line pc-line1">
       <view wx:if="{{cost}}" class="pc-price pc-b2b {{cost.active ? 'pc-active' : ''}}">
         <text class="price-tag">{{cost.label}}</text>
         <text class="pc-price-num">{{cost.value}}</text>
@@ -48,6 +58,7 @@
         <text class="pc-price-num">{{retail.value}}</text>
         <text wx:if="{{retail.active}}" class="pc-default">默认</text>
       </view>
+      <view wx:if="{{unit}}" class="pc-unit">{{unit}}</view>
     </view>
     <view class="pc-line pc-line2">
       <view wx:if="{{dealer}}" class="pc-price pc-dealer {{dealer.active ? 'pc-active' : ''}}">

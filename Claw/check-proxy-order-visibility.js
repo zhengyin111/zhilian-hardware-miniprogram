@@ -13,6 +13,9 @@
 //   T5 getOrder（无关用户）仍被拒（红线不放松）
 //   T6 createOrder 快照写入 forCustomer.linkedOpenid（新单走 ①，不依赖反查）
 //   T7 云函数查询确实用了 forCustomer 两条线索（防回归：被改回只按 _openid）
+//   T8~T13 客户解析守门（2026-10-14 河南易光事故：显示链路三分支缺陷）
+//   T14 顾客端客户名口径（2026-10-14 v1.3.22 老板定）：顾客端只显示「本人注册身份」，
+//       绝不抓取管理侧匹配的档案名/ERP名；ERP 客户名与经手人仅管理员可见；管理端口径不变。
 //
 // 运行：node Claw/check-proxy-order-visibility.js
 const Module = require('module');
@@ -49,21 +52,24 @@ const OTHER = 'openid-other';
 
 const store = {
   // 客户档案：c1 关联 CUST（注册客户）；c2 关联别人
+  // ⚠️ v1.3.22：CUST 的**注册公司名**（河南易光）与关联**档案名**（易光网络）故意做成不一样 ——
+  //    复刻真实事故（河南易光合并进易光网络档案）。顾客端必须显示本人注册名，不是档案/ERP名。
   customers: [
     { _id: 'c1', company: '易光网络', name: '张三', linkedOpenid: CUST, erpBtypeid: 'BT001', erpName: '易光网络' },
     { _id: 'c2', company: '别的公司', name: '李四', linkedOpenid: OTHER }
   ],
   users: [
     { _openid: ADMIN, role: 'admin' },
-    { _openid: CUST, company: '易光网络', realName: '张三' },
+    { _openid: CUST, company: '河南易光', realName: '张三' },
     { _openid: OTHER, company: '别的公司', realName: '李四' }
   ],
   erpCustomers: [],
   config: [],
   orders: [
-    // ① 代客单（新）：快照带 linkedOpenid
+    // ① 代客单（新）：快照带 linkedOpenid。erpEtypeid/erpName 故意带上 ——
+    //    v1.3.22 要验证「快照里的 ERP 名/经手人不透给顾客端」，没带字段断言就是哑的。
     { _id: 'o1', orderNo: 'BJ001', _openid: ADMIN, status: 'pending', total: 100,
-      forCustomer: { customerId: 'c1', company: '易光网络', name: '张三', linkedOpenid: CUST, erpBtypeid: 'BT001', erpName: '易光网络' } },
+      forCustomer: { customerId: 'c1', company: '易光网络', name: '张三', linkedOpenid: CUST, erpBtypeid: 'BT001', erpName: '易光网络', erpEtypeid: 'ET009', erpEtypeName: '王秋改' } },
     // ② 代客单（老）：快照没有 linkedOpenid，只能靠 customerId 反查档案
     { _id: 'o2', orderNo: 'BJ002', _openid: ADMIN, status: 'pending', total: 200,
       forCustomer: { customerId: 'c1', company: '易光网络', name: '张三', erpBtypeid: 'BT001' } },
@@ -91,6 +97,15 @@ store.orders.push({ _id: 'o5', orderNo: 'BJ005', _openid: 'openid-late', status:
 store.customers.push({ _id: 'cBt', company: '只编了号', name: '客户甲', linkedOpenid: 'openid-bt', erpBtypeid: 'BT777' });
 store.users.push({ _openid: 'openid-bt', company: '只编了号', realName: '客户甲' });
 store.orders.push({ _id: 'o6', orderNo: 'BJ006', _openid: 'openid-bt', status: 'pending', total: 600 });
+
+// v1.3.22 顾客端口径的两条兜底路径：
+//   ① 本人注册了但什么都没填 → 回落到订单自身数据（档案名），不能留空「未获取客户名」
+//   ② 本人只填了微信昵称 → 显示昵称（identityOf 最后一档）
+store.customers.push({ _id: 'cNp', company: '没填资料的公司', name: '赵六', linkedOpenid: 'openid-noprofile', erpName: '没填资料ERP名' });
+store.users.push({ _openid: 'openid-noprofile' });
+store.orders.push({ _id: 'o7', orderNo: 'BJ007', _openid: 'openid-noprofile', status: 'pending', total: 700 });
+store.users.push({ _openid: 'openid-nick', userInfo: { nickName: '微信昵称用户' } });
+store.orders.push({ _id: 'o8', orderNo: 'BJ008', _openid: 'openid-nick', status: 'pending', total: 800 });
 
 let currentOpenid = CUST;
 // 查询链：每个派生节点都持有自己的行集，链式方法一律返回「保留行集」的新节点
@@ -188,11 +203,12 @@ const getOrderFn = require(path.join(CF, 'getOrder/index.js'));
   //   ② getOrders/getOrder 用 customers.limit(100) 一把梭 → 第 100 条之后的档案静默消失；
   //   ③ customerErp 只认 erpName，与 erpBoundOf（编号/名称/代码任一）口径不一致。
 
-  // T8 顾客看自己的普通单：有客户名（档案名），不再「未获取客户名」
+  // T8 顾客看自己的普通单：显示**本人注册身份**，不是档案名/ERP名（v1.3.22 老板定口径）
   currentOpenid = CUST;
   const r8 = await getOrdersFn.main({ status: '' });
   const o4c = (r8.list || []).filter(function (x) { return x._id === 'o4'; })[0];
-  ok(!!o4c && o4c.customerText === '易光网络 · 张三', 'T8 顾客看自己的普通单有客户名（档案名，修「未获取客户名」）');
+  ok(!!o4c && o4c.customerText === '河南易光 · 张三', 'T8 顾客看自己的普通单显示本人注册名（非档案名「易光网络 · 张三」）');
+  ok(!!o4c && o4c.customerErp === '', 'T8 顾客端列表绝不出现 ERP 客户名（customerErp 置空）');
   ok(!!o4c && o4c.customerLinked === true, 'T8 顾客视角 customerLinked 命中档案为 true（绿色）');
 
   // T9 管理员：第 100 条之后的档案也要能解析（分页扫全，修 limit(100) 盲区）
@@ -203,10 +219,12 @@ const getOrderFn = require(path.join(CF, 'getOrder/index.js'));
   ok(!!o4a && o4a.customerText === '易光网络 · 张三' && o4a.customerErp === '易光网络', 'T9a 管理员：普通单解析到下单人关联档案（前 100 条内）');
   ok(!!o5a && o5a.customerText === '易光网络 · 王五' && o5a.customerErp === '易光网络ERP名', 'T9b 管理员：第 100 条之后的档案也能解析（分页扫全）');
 
-  // T10 顾客看自己的普通单详情：有客户名
+  // T10 顾客看自己的普通单详情：显示本人注册身份 + ERP 名/经手人置空
   currentOpenid = CUST;
   const d10 = await getOrderFn.main({ orderId: 'o4' });
-  ok(d10.success === true && d10.order && d10.order.customerText === '易光网络 · 张三', 'T10 顾客看自己的普通单详情有客户名');
+  ok(d10.success === true && d10.order && d10.order.customerText === '河南易光 · 张三', 'T10 顾客看自己的普通单详情显示本人注册名');
+  ok(d10.success === true && d10.order && d10.order.customerErp === '', 'T10 顾客端详情 ERP 客户名置空');
+  ok(d10.success === true && d10.order && d10.order.customerEtypeid === '' && d10.order.customerEtypeName === '', 'T10 顾客端详情经手人（业绩归属）置空');
 
   // T11 管理员详情：第 100 条后的档案定向查询命中
   currentOpenid = ADMIN;
@@ -227,6 +245,73 @@ const getOrderFn = require(path.join(CF, 'getOrder/index.js'));
   ok(!/collection\('customers'\)\s*\.\s*limit\(100\)/.test(gd), 'T12 getOrder 不再裸扫 customers.limit(100)');
   ok(/where\(\{\s*linkedOpenid:\s*order\._openid\s*\}\)/.test(gd), 'T12 getOrder 普通单按 linkedOpenid 定向查档案');
   ok(/viewerOpenid/.test(gd), 'T12 getOrder 非管理员分支解析本人身份');
+
+  // ── T14 顾客端客户名口径（2026-10-14 v1.3.22 老板定）──
+  // 老板原话：「用户端的订单客户名应该显示他自己注册的微信名或填写的公司名，
+  // 不应该抓取我这边匹配的ERP名」。测试数据里 CUST 注册「河南易光」、
+  // 关联档案与 ERP 名都是「易光网络」—— 两处必须能分辨：
+  // 顾客端处处「河南易光」，管理端处处「易光网络」。
+
+  // T14a 顾客看代客单（列表）：本人注册名优先于快照档案名，ERP 名置空
+  const o1c = (r8.list || []).filter(function (x) { return x._id === 'o1'; })[0];
+  const o2c = (r8.list || []).filter(function (x) { return x._id === 'o2'; })[0];
+  ok(!!o1c && o1c.customerText === '河南易光 · 张三', 'T14a 顾客端代客单列表显示本人注册名（非快照「易光网络 · 张三」）');
+  ok(!!o1c && o1c.customerErp === '', 'T14a 顾客端代客单列表 ERP 名置空');
+  ok(!!o2c && o2c.customerText === '河南易光 · 张三' && o2c.customerErp === '', 'T14a 老代客单（无 linkedOpenid）同样口径');
+
+  // T14b 顾客看代客单（详情）：本人注册名 + ERP 名/经手人置空
+  currentOpenid = CUST;
+  const d14 = await getOrderFn.main({ orderId: 'o1' });
+  ok(d14.success === true && d14.order && d14.order.customerText === '河南易光 · 张三', 'T14b 顾客端代客单详情显示本人注册名');
+  ok(d14.success === true && d14.order && d14.order.customerErp === '', 'T14b 顾客端代客单详情 ERP 名置空（快照 erpName 不透出）');
+  ok(d14.success === true && d14.order && d14.order.customerEtypeid === '' && d14.order.customerEtypeName === '', 'T14b 顾客端代客单详情经手人置空（快照 erpEtypeid 不透出）');
+
+  // T14c 兜底路径：本人没填资料 → 回落档案名；只填了微信昵称 → 显示昵称。都不留空
+  currentOpenid = 'openid-noprofile';
+  const r14c = await getOrdersFn.main({ status: '' });
+  const o7c = (r14c.list || []).filter(function (x) { return x._id === 'o7'; })[0];
+  ok(!!o7c && o7c.customerText === '没填资料的公司 · 赵六', 'T14c 本人没填资料：回落到档案名（不留空）');
+  ok(!!o7c && o7c.customerErp === '', 'T14c 本人没填资料：ERP 名同样置空');
+  const d14c = await getOrderFn.main({ orderId: 'o7' });
+  ok(d14c.success === true && d14c.order && d14c.order.customerText === '没填资料的公司 · 赵六', 'T14c 详情同口径：没填资料回落档案名');
+  currentOpenid = 'openid-nick';
+  const r14n = await getOrdersFn.main({ status: '' });
+  const o8c = (r14n.list || []).filter(function (x) { return x._id === 'o8'; })[0];
+  ok(!!o8c && o8c.customerText === '微信昵称用户', 'T14c 只填了微信昵称：显示昵称');
+  ok(!!o8c && o8c.customerErp === '', 'T14c 只填了微信昵称：ERP 名同样置空');
+
+  // T14d 管理端口径不变（防「一刀切」改坏管理端）：档案名 + ERP 名照旧
+  const o1a = (r9.list || []).filter(function (x) { return x._id === 'o1'; })[0];
+  ok(!!o1a && o1a.customerText === '易光网络 · 张三' && o1a.customerErp === '易光网络', 'T14d 管理端代客单仍显示档案名 + ERP 名（口径不变）');
+  ok(!!o4a && o4a.customerText === '易光网络 · 张三' && o4a.customerErp === '易光网络', 'T14d 管理端普通单仍显示档案名 + ERP 名（口径不变）');
+
+  // T14e~T14h 源码断言：口径写进代码，防回归
+  const goNorm = go.replace(/\s+/g, ' ');
+  const gdNorm = gd.replace(/\s+/g, ' ');
+  ok(/customerErp: adminView \?/.test(goNorm), 'T14e getOrders customerErp 仅管理视角（adminView 三元把守；adminView=身份&&入口，v1.5.56 视角分流）');
+  ok(/ownerText \|\| fcText \|\| archiveText/.test(goNorm), 'T14e getOrders 顾客端客户名=本人身份优先（ownerText || fcText || archiveText）');
+  ok((gdNorm.match(/customerErp: ''/g) || []).length >= 2, 'T14f getOrder 非管理员两个分支都把 ERP 名置空');
+  ok((gdNorm.match(/customerEtypeid: '', customerEtypeName: ''/g) || []).length >= 2, 'T14f getOrder 非管理员两个分支经手人都置空');
+  // 前端：ERP 名相关字段仅管理员；顾客端 custMain 不碰 ERP 名（云端之外的第二道闸）
+  const lj = fs.readFileSync(path.join(projectRoot, 'miniprogram/pages/order/list.js'), 'utf8').replace(/\s+/g, ' ');
+  ok(/customerErp: admin \? \(o\.customerErp/.test(lj), 'T14g list.js customerErp 仅管理员（本地回落也按角色分流）');
+  ok(/custMapped: admin && !!o\.customerErp/.test(lj), 'T14g list.js custMapped 仅管理员');
+  ok(/decorateOrders\(orders, adminView\)/.test(lj), 'T14g list.js 首屏 decorateOrders 传 adminView（=服务端身份）');
+  ok(/decorateOrders\(res\.list \|\| \[\], this\.data\.admin\)/.test(lj), 'T14g list.js 翻页 decorateOrders 传 data.admin（与首屏同口径）');
+  // v1.5.57 修正：数据口径一律随身份，不再按入口收窄（scope=mine 已废弃）
+  ok(/const adminView = isAdmin;/.test(lj), 'T14g list.js 数据口径随身份（入口不再收窄列表数据）');
+  ok(/custMain: admin \? \(o\.customerErp \|\| o\.customerText/.test(lj) && /: \(o\.customerText \|\| \(o\.forCustomer/.test(lj), 'T14g list.js custMain 分角色：管理端 ERP 优先、顾客端只显示客户名');
+  const dj = fs.readFileSync(path.join(projectRoot, 'miniprogram/pages/order/detail.js'), 'utf8').replace(/\s+/g, ' ');
+  // v1.5.57 修正 v1.5.56 的过度收窄：**数据口径一律随身份**（管理员在「我的订单」也能看到
+  // 客户的单和 ERP 客户名），唯一随入口走的是**库存显示**（showStock = 管理员 && 订单管理入口）。
+  ok(/customerErp: isAdmin \? \(order\.customerErp/.test(dj), 'T14h detail.js customerErp 随身份（isAdmin 三元把守）');
+  ok(/const showStock = isAdmin && this\._adminEntry === true/.test(dj), 'T14i detail.js 库存显示=身份&&入口（「我的订单」不显示库存）');
+  ok(/if \(this\.data\.admin\) \{\s*this\.loadErpFlag\(\);\s*if \(this\.data\.showStock\) this\.loadStock\(\);/.test(dj), 'T14i detail.js 库存查询挂在 showStock 下（ERP 直连标志仍随身份）');
+  // v1.5.58 修复（11-06 事故）：list.js goDetail 跳详情必须用**入口标志** _adminEntry 拼 &admin=1，
+  // 绝不能用 data.admin（v1.5.57 起那是身份口径、管理员恒 true）——否则「我的订单」进详情
+  // 被当成订单管理入口，库存列全部回显。入口跟入口走，身份跟身份走，两者绝不混用。
+  ok(/\(this\._adminEntry \? '&admin=1' : ''\)/.test(lj), 'T14i list.js goDetail 传入口标志 _adminEntry（不得用身份 data.admin 拼 admin=1）');
+  ok(!/\(this\.data\.admin \? '&admin=1'/.test(lj), 'T14i list.js goDetail 不得再用 data.admin 拼入口参数（11-06 库存回显事故）');
 
   console.log('\n结果：' + pass + ' 通过 / ' + fail + ' 失败');
   process.exit(fail ? 1 : 0);

@@ -17,6 +17,9 @@
 const cloud = require('wx-server-sdk');
 cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV });
 const db = cloud.database();
+const _ = db.command;
+// 管理员判定：唯一口径见同目录 _guard.js（白名单 ∪ users 双主键取最高）
+const isAdminOpenid = require('./_guard')(db);
 
 // 🚨 v1.1.6：原写死的 21 个内置类别白名单（VALID_CAT_IDS）已随 constants.js 清空而移除。
 //    用户要求「把之前删掉的 21 个内置类别和商品彻底删除，不再找回」——内置类别从代码里
@@ -60,6 +63,9 @@ const SEED_ID_SET = new Set([
 // seedData 程序化生成的测试型号（每类 10 个）：RG-NIC-01 … SW-CABLE-10。
 // 真实锐捷目录里不存在这种「前缀+两位序号」的型号，故用正则兜住即可。
 const SEED_ID_RE = /^(RG-NIC|RG-SFP|RG-CAB|SW-RJ45|SW-CABLE)-\d{2}$/;
+// 云端 _id 只接受 24 位 hex：前端传来的候选 id 必须先过这一关再进 _.in，
+// 否则脏值会让整条 where 直接报错（记忆铁律：_.in 先滤非 24 位 hex）。
+const RE_24 = /^[a-f0-9]{24}$/i;
 
 function isSeedProduct(d) {
   const id = String((d && d.id) == null ? '' : d.id).trim();
@@ -68,17 +74,23 @@ function isSeedProduct(d) {
   return SEED_ID_RE.test(id) || SEED_ID_RE.test(model);
 }
 
-// 分页拉全量（小数据量，skip 分页足够；orderBy _id 保证稳定）
-async function fetchAll(col) {
-  const all = [];
-  for (let skip = 0; ; skip += 100) {
-    const r = await col.orderBy('_id', 'asc').skip(skip).limit(100).get();
+// 🚨 v1.4.4：原 fetchAll 全表扫描已删除——diagnose/clean 改走定向查询（见下方默认分支），
+//    purgeRemovedCats 早就是按 categoryId 定向查。全表扫在 3 秒预算内必超，不再是合法路径。
+
+// 只拉「挂在指定类别下」的商品，不扫全表。
+// deleted 里通常只有几条到几十条，命中数个位数 —— 这是 3 秒预算内唯一可行的查法。
+// 🚨 categoryId 走 _.in，且 deleted 必须先剔空串：空值进 _.in 会让云端直接报错。
+async function fetchByCats(catIds) {
+  const ids = (catIds || []).filter(function (x) { return typeof x === 'string' && x.trim(); });
+  if (!ids.length) return [];
+  const col = db.collection('products');
+  const hits = [];
+  for (let i = 0; i < ids.length; i += 20) {
+    const r = await col.where({ categoryId: _.in(ids.slice(i, i + 20)) }).limit(100).get();
     const data = (r && r.data) || [];
-    if (!data.length) break;
-    for (const d of data) all.push(d);
-    if (data.length < 100) break;
+    for (const d of data) hits.push(d);
   }
-  return all;
+  return hits;
 }
 
 // 按 _id 逐条精确删除（安全、幂等，不会误伤）
@@ -97,29 +109,15 @@ async function removeByIds(col, ids) {
 }
 
 exports.main = async (event) => {
+  // 🚨 2026-11-03 安全修复（审计第 1 条）：本函数原来**完全不校验调用者**。
+  //    它会「按类别批量删除商品」—— 任何登录用户直接 callFunction 就能把商品库清空，
+  //    而且 dryRun 之外的每个动作都是真删。现在入口先判管理员，判不过绝不进任何分支。
+  const { OPENID } = cloud.getWXContext();
+  if (!OPENID) return { success: false, errMsg: '未登录' };
+  if (!(await isAdminOpenid(OPENID))) return { success: false, errMsg: '无权限（仅管理员）' };
+
   const action = (event && event.action) || 'clean';
   const col = db.collection('products');
-  const all = await fetchAll(col);
-
-  // ── 动作三：清理测试 / 演示种子商品 ───────────────────────────────
-  if (action === 'purgeSeed') {
-    const hits = all.filter(isSeedProduct);
-    // 回给前端的型号清单（全量返回，最多 80 个，体量极小；前端只取前 8 个展示、其余折叠）
-    const matched = hits.map((d) => String(d.model || d.id || d._id));
-    if (event && event.dryRun) {
-      return { success: true, dryRun: true, seedCount: hits.length, matched: matched, total: all.length };
-    }
-    const out = await removeByIds(col, hits.map((d) => d._id));
-    const remain = (await col.count()).total;
-    return {
-      success: out.errors.length === 0,
-      seedCount: hits.length,
-      removed: out.removed,
-      remaining: remain,
-      matched: matched,
-      errors: out.errors.slice(0, 5)
-    };
-  }
 
   // ── 动作四：彻底清除「已删除类别」及其商品（v1.1.6） ───────────
   // 背景：21 个内置类别已从代码常量移除（用户：「彻底删除，不再找回」）。本动作把云端
@@ -128,20 +126,24 @@ exports.main = async (event) => {
   //   ② 清空 deleted 排除列表（items 不动，正常类别不受影响）；
   //   ③ 回读校验：确认 deleted 已空（save 返回成功 ≠ 落库的铁律）。
   // 安全性：dryRun=true 只预览不删除；删除范围严格限定在 deleted 列表内的 id。
+  //
+  // 🚨 v1.3.56：原来这里先 fetchAll(products) 拉全量 1894 款再本地过滤 ——
+  //    19 次串行分页，在 3 秒预算里必超，用户点「彻底清除已删类别」直接报运行异常。
+  //    改成按 categoryId 定向查（fetchByCats）：命中数就是待删数，毫秒级返回。
   if (action === 'purgeRemovedCats') {
     let doc = null;
     try { doc = (await db.collection('config').doc('categories').get()).data || null; } catch (e) { /* 文档不存在 = 没有已删类别 */ }
     const deleted = ((doc && doc.deleted) || []).filter(Boolean);
-    const delSet = {};
-    deleted.forEach(function (d) { delSet[d] = 1; });
-    const hits = all.filter(function (d) { return d.categoryId && delSet[d.categoryId]; });
+    let hits = [];
+    try { hits = await fetchByCats(deleted); }
+    catch (e) { return { success: false, errMsg: '查询已删类别下的商品失败：' + ((e && e.message) || e) }; }
     const byCat = {};
     hits.forEach(function (d) { byCat[d.categoryId] = (byCat[d.categoryId] || 0) + 1; });
     if (event && event.dryRun) {
       return {
         success: true, dryRun: true,
         deletedIds: deleted, deletedCount: deleted.length,
-        productCount: hits.length, byCat: byCat, total: all.length
+        productCount: hits.length, byCat: byCat
       };
     }
     const out = await removeByIds(col, hits.map(function (d) { return d._id; }));
@@ -170,27 +172,89 @@ exports.main = async (event) => {
     };
   }
 
-  // ── 动作一 / 二：类别错乱脏数据 ─────────────────────────────────
-  const validCatIds = await loadValidCatIds();
-  const dirtyCats = {};
-  const dirtyIds = [];
-  for (const d of all) {
-    const cid = d.categoryId;
-    const dirty = !cid || !validCatIds.has(cid);
-    if (dirty) {
-      dirtyIds.push(d._id);
-      const key = cid || '(空)';
-      dirtyCats[key] = (dirtyCats[key] || 0) + 1;
+  // ── 动作三：清理测试 / 演示种子商品 ───────────────────────────────
+  // 🚨 3 秒预算：全表扫 19 次分页必超。改成「写死清单定向查」——
+  //    SEED_ID_SET 里 27 个精确型号直接 where({model|id: _.in(...)});
+  //    正则兜底那批（RG-NIC-01…、SW-CABLE-10…）让前端把候选 id 传上来（event.candidates），
+  //    云端再用 isSeedProduct 复核一遍才删 —— 云端不自己扫全表找候选，
+  //    但**绝不盲信前端**：候选必须同时命中 SEED_ID_SET 或 SEED_ID_RE 才算种子。
+  if (action === 'purgeSeed') {
+    const col2 = db.collection('products');
+    const hitMap = {};
+    const seeds = Array.from(SEED_ID_SET);
+    for (let i = 0; i < seeds.length; i += 20) {
+      const part = seeds.slice(i, i + 20);
+      const rs = await Promise.all([
+        col2.where({ model: _.in(part) }).limit(100).get().catch(function () { return { data: [] }; }),
+        col2.where({ id: _.in(part) }).limit(100).get().catch(function () { return { data: [] }; })
+      ]);
+      rs.forEach(function (r) { (r && r.data || []).forEach(function (d) { if (d && d._id) hitMap[d._id] = d; }); });
     }
+    // 前端送来的正则候选：逐条按 _id 精确取回，再本地复核
+    const cands = (Array.isArray(event && event.candidates) ? event.candidates : [])
+      .map(function (x) { return String((x == null ? '' : x)).trim(); })
+      .filter(function (x) { return RE_24.test(x); }).slice(0, 100);
+    for (let i = 0; i < cands.length; i += 20) {
+      const part = cands.slice(i, i + 20);
+      let r = { data: [] };
+      try { r = await col2.where({ _id: _.in(part) }).limit(100).get(); } catch (e) { /* 查不到就当没有 */ }
+      (r && r.data || []).forEach(function (d) {
+        if (d && d._id && isSeedProduct(d)) hitMap[d._id] = d;
+      });
+    }
+    const hits = Object.keys(hitMap).map(function (k) { return hitMap[k]; });
+    const matched = hits.map(function (d) { return String(d.model || d.id || d._id); });
+    if (event && event.dryRun) {
+      return { success: true, dryRun: true, seedCount: hits.length, matched: matched };
+    }
+    const out = await removeByIds(col2, hits.map(function (d) { return d._id; }));
+    const remain = (await col2.count()).total;
+    return {
+      success: out.errors.length === 0,
+      seedCount: hits.length,
+      removed: out.removed,
+      remaining: remain,
+      matched: matched,
+      errors: out.errors.slice(0, 5)
+    };
   }
 
+  // ── 动作一 / 二：类别错乱脏数据 ─────────────────────────────────
+  // 🚨 3 秒预算根治（v1.4.4）：原 fetchAll 全表扫 ~20 页串行必超，管理员点「诊断/清理」直接报运行异常。
+  //    脏数据 = categoryId 不在有效集合内 + 空串 + 字段缺失，三类命中都是少数早期脏数据，
+  //    用定向查询毫秒级返回；全量只做一次 count() 拿总数字段（diagnose 要显示 total）。
+  const validCatIds = await loadValidCatIds();
+  const validArr = Array.from(validCatIds);
+  const dirtyHits = [];
+  // 脏数据预期很少，60 页（6000）兜底足矣；真要更多说明异常，绝不无限扫。
+  const gather = async (q) => {
+    let skip = 0;
+    for (let guard = 0; guard < 60; guard++) {
+      const r = await q.skip(skip).limit(100).get().catch(function () { return { data: [] }; });
+      const data = (r && r.data) || [];
+      for (let k = 0; k < data.length; k++) dirtyHits.push(data[k]);
+      if (data.length < 100) break;
+      skip += 100;
+    }
+  };
+  await gather(col.where({ categoryId: _.nin(validArr) }));
+  await gather(col.where({ categoryId: '' }));              // 空串（早期脏数据常见）
+  await gather(col.where({ categoryId: _.exists(false) })); // 字段缺失（同样判脏）
+  const dirtyCats = {};
+  for (let i = 0; i < dirtyHits.length; i++) {
+    const cid = dirtyHits[i].categoryId || '(空)';
+    dirtyCats[cid] = (dirtyCats[cid] || 0) + 1;
+  }
+  const dirtyIds = dirtyHits.map(function (d) { return d._id; });
+  const total = (await col.count().catch(function () { return { total: 0 }; })).total || 0;
+
   if (action === 'diagnose') {
-    return { success: true, total: all.length, dirtyCount: dirtyIds.length, dirtyCats: dirtyCats };
+    return { success: true, total: total, dirtyCount: dirtyIds.length, dirtyCats: dirtyCats };
   }
 
   // clean：按 _id 逐条精确删除（安全、幂等，不会误伤正常商品）
   const out = await removeByIds(col, dirtyIds);
-  const remain = (await col.count()).total;
+  const remain = (await col.count().catch(function () { return { total: 0 }; })).total || 0;
   return {
     success: out.errors.length === 0,
     dirtyCount: dirtyIds.length,

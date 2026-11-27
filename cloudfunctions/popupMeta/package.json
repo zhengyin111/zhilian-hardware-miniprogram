@@ -1,0 +1,9 @@
+{
+  "name": "popupMeta",
+  "version": "1.0.0",
+  "description": "首页运营弹窗配置（站内页跳转）读写",
+  "main": "index.js",
+  "dependencies": {
+    "wx-server-sdk": "~2.6.3"
+  }
+}

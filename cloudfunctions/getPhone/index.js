@@ -16,6 +16,10 @@ cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV });
 const db = cloud.database();
 const _ = db.command;
 
+// 角色权重：同一 openid 名下万一有多条档案，只改权限最高的那条。
+// 与 login/index.js 的 ROLE_WEIGHT 同口径（改一处要一起改）。
+const WEIGHT = { admin: 5, dealer: 4, wholesaler: 3, visitor: 1 };
+
 // 从开放数据 / 云调用的返回里稳健地取出手机号。
 // 不同基础库、不同接口，返回结构可能是 dataList[].json(字符串) / phoneInfo / phone_info 等，
 // 这里统一遍历候选，避免因为结构差异出现「明明授权成功却取不到号」。
@@ -101,17 +105,39 @@ exports.main = async (event) => {
   const avatarUrl = ev.avatarUrl || '';
   const col = db.collection('users');
   let doc = null;
+  let docs = [];
   try {
-    const exist = await col.where({ _openid: OPENID }).get();
-    doc = (exist.data && exist.data[0]) || null;
+    // 🚨 取并集（_openid ∪ 业务字段 openid）：历史档案可能只写了 openid 没有 _openid。
+    //    老代码「_openid 查到就不再看 openid」会漏掉老档案，于是要么掉权限、要么白白新建一条。
+    const seen = {};
+    const pushAll = (arr) => {
+      (arr || []).forEach((d) => {
+        if (d && d._id && !seen[d._id]) { seen[d._id] = 1; docs.push(d); }
+      });
+    };
+    //    并行发出两次查询：这条链路直接挂在「一键登录」上，客户端只有 3 秒预算。
+    const [exist, r2] = await Promise.all([
+      col.where({ _openid: OPENID }).get(),
+      col.where({ openid: OPENID }).get()
+    ]);
+    pushAll(exist.data);
+    pushAll(r2.data);
+    // 同名多条档案（历史重复建档）：改权限最高的那条，绝不新增（只补手机号，不动 role）
+    docs.forEach(function (d) {
+      if (!doc || WEIGHT[d.role] > WEIGHT[doc.role]) doc = d;
+    });
   } catch (e) {
     return { success: false, errMsg: '读取用户档案失败：' + ((e && e.message) || e), log: log };
   }
 
   const prevUser = (doc && doc.userInfo) || {};
+  // 老默认昵称「新用户」不算真实昵称（2026-11-03 起默认值改回「微信用户」），当作空处理，
+  // 否则老用户永远停在「新用户」，也拿不到新的默认值。
+  const prevNick = ((prevUser.nickName || '') + '').trim();
+  const prevNickReal = (prevNick === '新用户') ? '' : prevNick;
   const userInfo = {
     avatarUrl: avatarUrl || prevUser.avatarUrl || '',
-    nickName: nickName || prevUser.nickName || '微信用户'
+    nickName: nickName || prevNickReal || '微信用户'
   };
 
   try {

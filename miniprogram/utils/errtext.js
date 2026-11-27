@@ -30,12 +30,20 @@ const CODE_HINTS = [
   { re: /-404011|FUNCTION_NOT_FOUND/i, text: '云函数不存在：可能还没部署（开发工具里右键上传并部署）' },
   { re: /-502005|DATABASE_COLLECTION_NOT_EXIST/i, text: '数据库集合不存在，请先在云开发控制台建好' },
   { re: /-502003|DATABASE_PERMISSION_DENIED/i, text: '数据库权限不足，请检查该集合的权限设置' },
+  // 🚨 必须排在 -501000「网络不通」之前：EXCEED_MAX_RESPONSE_SIZE 也带 -501000，
+  //    但它不是网络问题，按「网络不通」提示会误导排查方向（2026-10-23 线上实录）。
+  { re: /EXCEED[-_ ]?MAX[-_ ]?RESPONSE[-_ ]?SIZE|response size exceeded/i, text: '数据量过大：单次返回超过 1MB 上限（新版前端已自动分页，若仍出现请把小程序更新到最新版本）' },
   { re: /-501000|ERR_NETWORK|ENOTFOUND|ECONNREFUSED|socket hang up|网络异常/i, text: '网络不通，检查网络后重试' },
   { re: /-4100[0-9]|登录态失效/i, text: '登录态已失效，退出重新进入小程序即可' },
   // 环境级故障：欠费停服 / 函数被禁 / 资源不可用 —— 这类故障所有云函数都会挂，文案直接给出排查位置
   { re: /-501007|function.*(disabled|forbidden)|forbidden.*function/i, text: '云函数已被禁用，请到云开发控制台启用后再试' },
   { re: /欠费|停服|service.*not available|environment.*(unavailable|suspended)|RESOURCE_EXHAUSTED|配额/i, text: '云服务环境不可用（可能欠费停服或资源超限），请到云开发控制台查看环境状态' },
   // 云函数本体执行崩溃（代码运行异常）：-504001/-504002/-504005 等
+  // 🚨 -504002 单独拆一条：它是「Cannot find module」，几乎只有一个成因 ——
+  //    部署时云端没装上 node_modules，函数 require('wx-server-sdk') 直接崩。
+  //    这个坑的特征是「同一个环境里，一批新部署的函数全挂，老函数全好」，
+  //    混在通用的「代码运行异常」里根本无从下手，必须一眼认出。
+  { re: /-504002|Cannot find module|找不到模块/i, text: '云函数缺少依赖（部署时未装 node_modules），需重新部署该云函数' },
   { re: /-50400[125]|Invoking task failed|function.*execution.*(error|fail)|云函数执行/i, text: '云函数执行出错（云端代码运行异常），请把本页截图发给技术' }
 ];
 

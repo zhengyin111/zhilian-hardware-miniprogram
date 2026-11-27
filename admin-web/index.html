@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>智联五金 · 管理后台</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<!-- ============ 登录 ============ -->
+<div id="login" class="login-wrap">
+  <form class="login-card" id="loginForm" autocomplete="off">
+    <div class="brand">
+      <div class="brand-mark">智</div>
+      <div>
+        <h1>智联五金 · 管理后台</h1>
+        <p class="brand-sub">商品 / 价格 / 客户 批量维护</p>
+      </div>
+    </div>
+    <label class="field">
+      <span>操作人</span>
+      <input id="loginName" type="text" placeholder="只有一个账号时可留空" autocomplete="username">
+    </label>
+    <label class="field">
+      <span>后台口令</span>
+      <input id="loginPass" type="password" placeholder="请输入口令" autocomplete="current-password">
+    </label>
+    <div id="loginErr" class="alert alert-err" hidden></div>
+    <button class="btn btn-primary btn-block" type="submit" id="loginBtn">登录</button>
+    <!-- 🚨 不要把任何口令印在这个页面上（2026-11-03 安全修复）：
+         这个页面是公开托管在 HTTP 访问服务上的，页面里写口令等于把后台对所有访客敞开。
+         口令只由管理员持有；首次部署时通过云函数环境变量 ADMIN_WEB_INIT_PWD 初始化。 -->
+    <p class="login-tip">口令由管理员持有。首次使用请先在云开发控制台给云函数 <code>adminApi</code> 配置环境变量 <code>ADMIN_WEB_INIT_PWD</code>（至少 10 位）。</p>
+  </form>
+</div>
+
+<!-- ============ 主界面 ============ -->
+<div id="app" hidden>
+  <header class="topbar">
+    <div class="topbar-brand">
+      <div class="brand-mark sm">智</div>
+      <span>管理后台</span>
+    </div>
+    <nav class="tabs" id="tabs">
+      <button class="tab active" data-tab="products">商品</button>
+      <button class="tab" data-tab="prices">价格</button>
+      <button class="tab" data-tab="customers">客户</button>
+    </nav>
+    <div class="topbar-right">
+      <span class="who" id="who"></span>
+      <button class="btn btn-ghost btn-sm" id="btnPass">修改口令</button>
+      <button class="btn btn-ghost btn-sm" id="btnLogout">退出</button>
+    </div>
+  </header>
+
+  <div class="stats" id="stats"></div>
+
+  <div class="alert alert-global" id="globalMsg" hidden></div>
+
+  <!-- ---------- 商品 ---------- -->
+  <section class="panel" data-panel="products">
+    <div class="toolbar">
+      <input id="pKeyword" class="input" placeholder="按型号搜索（唯一键，支持前缀）">
+      <select id="pState" class="input input-sm">
+        <option value="all">全部状态</option>
+        <option value="unmapped">未映射 ERP</option>
+        <option value="mapped">已映射 ERP</option>
+        <option value="outstock">零库存</option>
+        <option value="instock">有库存</option>
+        <option value="noprice">零售价=0</option>
+        <option value="hidden">用户端已隐藏</option>
+        <option value="visible">用户端可见</option>
+      </select>
+      <button class="btn btn-sm" id="pSearch">查询</button>
+      <button class="btn btn-sm btn-ghost" id="pExport">导出 CSV</button>
+      <span class="spacer"></span>
+      <span class="pager-info" id="pInfo"></span>
+      <button class="btn btn-sm btn-ghost" id="pPrev">上一页</button>
+      <button class="btn btn-sm btn-ghost" id="pNext">下一页</button>
+    </div>
+
+    <div class="bulkbar" id="pBulk" hidden>
+      <span id="pSelCount">已选 0 项</span>
+      <select id="pBulkField" class="input input-sm">
+        <option value="brand">品牌</option>
+        <option value="category">类别</option>
+        <option value="unit">单位</option>
+      </select>
+      <input id="pBulkValue" class="input input-sm" placeholder="填新值后点应用">
+      <button class="btn btn-sm btn-primary" id="pBulkApply">批量修改</button>
+      <span class="spacer"></span>
+      <button class="btn btn-sm btn-ghost" id="pBulkHide">用户端隐藏</button>
+      <button class="btn btn-sm btn-ghost" id="pBulkShow">恢复显示</button>
+      <button class="btn btn-sm btn-danger" id="pBulkDel">批量删除</button>
+      <button class="btn btn-sm btn-ghost" id="pSelClear">取消选择</button>
+    </div>
+
+    <div class="table-wrap">
+      <table class="grid" id="pTable">
+        <thead>
+          <tr>
+            <th class="w-check"><input type="checkbox" id="pCheckAll"></th>
+            <th>型号</th><th>品牌</th><th>类别</th><th>单位</th>
+            <th class="num">库存</th>
+            <th class="num">零售价</th><th class="num">成本价</th><th class="num">经销商价</th>
+            <th>ERP</th><th>可改字段</th>
+          </tr>
+        </thead>
+        <tbody id="pBody"></tbody>
+      </table>
+    </div>
+    <div class="empty" id="pEmpty" hidden>没有符合条件的商品</div>
+  </section>
+
+  <!-- ---------- 价格 ---------- -->
+  <section class="panel" data-panel="prices" hidden>
+    <div class="steps">
+      <div class="step active" data-step="1"><b>1</b>导出当前价格表</div>
+      <div class="step" data-step="2"><b>2</b>在电脑上改</div>
+      <div class="step" data-step="3"><b>3</b>传回并预览</div>
+      <div class="step" data-step="4"><b>4</b>确认写入</div>
+    </div>
+
+    <div class="toolbar">
+      <button class="btn btn-sm btn-primary" id="xExport">导出价格表 CSV</button>
+      <label class="btn btn-sm file-btn">选择文件<input type="file" id="xFile" accept=".xlsx,.xls,.csv" hidden></label>
+      <span class="spacer"></span>
+      <span class="pager-info" id="xFileName"></span>
+      <button class="btn btn-sm btn-ghost" id="xReset">重新开始</button>
+    </div>
+
+    <div class="hint-box">
+      在 Excel 里只改 <b>零售价 / 成本价 / 经销商价</b> 三列，其余列别动。
+      <b>留空 = 这一档不修改</b>（不是改成 0）；真要改成 0 才填 0。表头可以乱序，<code>批发价</code> 也会认作经销商价。
+    </div>
+
+    <div id="xPreview" hidden>
+      <div class="stat-row" id="xStat"></div>
+      <div class="toolbar">
+        <span class="pager-info" id="xPreviewInfo"></span>
+        <span class="spacer"></span>
+        <button class="btn btn-sm btn-primary" id="xSubmit">确认写入 N 款</button>
+      </div>
+      <div class="table-wrap">
+        <table class="grid">
+          <thead><tr><th>行</th><th>型号</th><th>匹配</th><th>变化（旧 → 新）</th></tr></thead>
+          <tbody id="xBody"></tbody>
+        </table>
+      </div>
+      <div class="issue" id="xIssues" hidden></div>
+    </div>
+
+    <div id="xResult" hidden></div>
+  </section>
+
+  <!-- ---------- 客户 ---------- -->
+  <section class="panel" data-panel="customers" hidden>
+    <div class="toolbar">
+      <input id="cKeyword" class="input" placeholder="客户名 / 手机号 / ERP 编号（精确匹配）">
+      <button class="btn btn-sm" id="cSearch">查询</button>
+      <span class="spacer"></span>
+      <span class="pager-info" id="cInfo"></span>
+      <button class="btn btn-sm btn-ghost" id="cPrev">上一页</button>
+      <button class="btn btn-sm btn-ghost" id="cNext">下一页</button>
+    </div>
+    <div class="table-wrap">
+      <table class="grid" id="cTable">
+        <thead>
+          <tr><th>客户名</th><th>手机号</th><th>公司</th><th>地址</th>
+              <th>ERP 编号</th><th>ERP 经手人</th><th>操作</th></tr>
+        </thead>
+        <tbody id="cBody"></tbody>
+      </table>
+    </div>
+    <div class="empty" id="cEmpty" hidden>没有符合条件的客户</div>
+  </section>
+</div>
+
+<!-- 改口令 -->
+<div class="modal-wrap" id="passModal" hidden>
+  <div class="modal">
+    <h2>修改后台口令</h2>
+    <p class="modal-sub">改完会强制退出所有设备，需要用新口令重新登录。</p>
+    <label class="field"><span>原口令</span><input id="passOld" type="password"></label>
+    <label class="field"><span>新口令（至少 8 位）</span><input id="passNew" type="password"></label>
+    <div id="passErr" class="alert alert-err" hidden></div>
+    <div class="modal-btns">
+      <button class="btn btn-ghost" id="passCancel">取消</button>
+      <button class="btn btn-primary" id="passOk">确定</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast" hidden></div>
+
+<script src="config.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

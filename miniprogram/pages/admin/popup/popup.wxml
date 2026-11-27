@@ -1,0 +1,286 @@
+<view class="page">
+  <view wx:if="{{!isAdmin}}" class="diag">
+    <text class="diag-t">首页弹窗配置仅管理员可见。</text>
+    <text class="diag-b" bindtap="goBack">返回</text>
+  </view>
+
+  <block wx:if="{{isAdmin}}">
+    <!-- 规则说明：这些是「弹窗会不会烦人 / 会不会弹错人」的全部决定因素，直接写在页面上，
+         否则半年后没人记得为什么用户一天只看得到一次 -->
+    <view class="tip">
+      <text class="tip-t">首页弹窗 · 站内页跳转</text>
+      <text class="tip-l">· 每人每天最多看到 1 次（所有弹窗合计）</text>
+      <text class="tip-l">· 连续关掉 3 次，自动静默 7 天</text>
+      <text class="tip-l">· 多条同时有效时，按优先级只弹一条</text>
+      <text class="tip-l">· 首屏商品出来 0.8 秒后弹；图取不到就不弹</text>
+      <text class="tip-l">· 可按人群投放：已认证工程商、经销商可排除在外</text>
+      <text class="tip-l">· 可设「买过活动型号就不弹」「点过按钮后不再弹」</text>
+      <text class="tip-l tip-warn">· 管理员验收时会跳过人群与型号条件；静默期、有效期照常遵守</text>
+    </view>
+
+    <view wx:if="{{err}}" class="err">{{err}}</view>
+
+    <!-- 总开关 -->
+    <view class="card">
+      <view class="row">
+        <view class="row-main">
+          <text class="row-t">首页弹窗总开关</text>
+          <text class="row-s">{{masterOn ? '已开启，符合条件的用户会看到' : '已关闭，任何人都不弹'}}</text>
+        </view>
+        <switch checked="{{masterOn}}" color="#2563EB" bindchange="onMaster" />
+      </view>
+    </view>
+
+    <!-- 弹窗列表 -->
+    <view class="list">
+      <view wx:if="{{loading}}" class="empty">读取中…</view>
+      <view wx:elif="{{items.length === 0}}" class="empty">还没有弹窗。点下面「新增弹窗」建一条。</view>
+
+      <view wx:for="{{items}}" wx:key="id" class="item {{item.enabled ? '' : 'item-off'}}">
+        <image class="item-img" src="{{item.image}}" mode="aspectFill" />
+        <view class="item-main">
+          <text class="item-t">{{item.title || item.titleFallback}}</text>
+          <text class="item-s">跳转：{{item.targetLabel}}</text>
+          <text class="item-s">人群：{{item.audienceLabel}} · 优先级 {{item.priority}}</text>
+          <text wx:if="{{item.condText}}" class="item-s item-cond">条件：{{item.condText}}</text>
+          <text wx:if="{{item.startText || item.endText}}" class="item-s">有效期：{{item.startText || '不限'}} ~ {{item.endText || '不限'}}</text>
+        </view>
+        <view class="item-ops">
+          <switch checked="{{item.enabled}}" color="#2563EB" data-i="{{index}}" bindchange="onItemToggle" />
+          <view class="op" data-i="{{index}}" bindtap="openEdit">编辑</view>
+          <view class="op op-danger" data-i="{{index}}" bindtap="delItem">删除</view>
+        </view>
+      </view>
+    </view>
+
+    <view class="foot">
+      <view class="add" bindtap="openAdd">＋ 新增弹窗</view>
+    </view>
+  </block>
+
+  <!-- ══════════ 编辑弹层 ══════════ -->
+  <view wx:if="{{edit}}" class="sheet-mask" bindtap="closeEdit" catchtouchmove="noop">
+    <view class="sheet" catchtap="noop">
+      <view class="sheet-h">{{edit.mode === 'add' ? '新增弹窗' : '编辑弹窗'}}</view>
+
+      <!-- catchtouchmove：滑动归滚动区自己处理，不再冒泡去触发遮罩那层的手势 -->
+      <scroll-view scroll-y class="sheet-body" catchtouchmove="noop">
+        <!-- 图片 -->
+        <view class="field">
+          <text class="field-l">弹窗图片</text>
+          <view class="up-row">
+            <view class="up-box" bindtap="chooseImage">
+              <image wx:if="{{edit.image}}" class="up-img" src="{{edit.image}}" mode="aspectFill" />
+              <text wx:else class="up-empty">{{uploading ? '上传中…' : '＋ 上传'}}</text>
+            </view>
+            <view class="up-tips">
+              <text class="up-tip">竖图，建议 3:4（如 750×1000）</text>
+              <text class="up-tip">PNG / JPG，≤2MB</text>
+              <view class="up-ops">
+                <text wx:if="{{edit.image}}" class="up-op" bindtap="previewImage">预览</text>
+                <text wx:if="{{edit.image}}" class="up-op up-op-danger" bindtap="removeImage">移除</text>
+              </view>
+            </view>
+          </view>
+        </view>
+
+        <!-- 展示内容：广告图可能一句话都不想说。
+             三个开关全关 = 纯图片广告（只有右上角 ✕ 能关），这是运营真实存在的用法。 -->
+        <view class="field">
+          <text class="field-l">展示内容</text>
+
+          <view class="row row-tight">
+            <view class="row-main">
+              <text class="row-t">显示标题与正文</text>
+              <text class="row-s">关掉后弹窗只有图和按钮</text>
+            </view>
+            <switch checked="{{edit.showText !== false}}" color="#2563EB" data-k="showText" bindchange="onFieldSwitch" />
+          </view>
+
+          <view class="row row-tight">
+            <view class="row-main">
+              <text class="row-t">显示按钮</text>
+              <text class="row-s">关掉后点图片直接跳转</text>
+            </view>
+            <switch checked="{{edit.showBtn !== false}}" color="#2563EB" data-k="showBtn" bindchange="onFieldSwitch" />
+          </view>
+
+          <view class="row row-tight">
+            <view class="row-main">
+              <text class="row-t">显示「今天不再提示」</text>
+              <text class="row-s">关掉后只能点 ✕ 或遮罩关闭</text>
+            </view>
+            <switch checked="{{edit.showSub !== false}}" color="#2563EB" data-k="showSub" bindchange="onFieldSwitch" />
+          </view>
+
+          <view wx:if="{{edit.showText === false && edit.showBtn === false && edit.showSub === false}}" class="bare-tip">
+            当前是「纯图片广告」：弹窗只显示图片，点图片{{edit.target ? '跳转' : '关闭'}}，右上角 ✕ 关闭。
+          </view>
+        </view>
+
+        <view class="field">
+          <text class="field-l">标题<text wx:if="{{edit.showText === false}}" class="off-tag">已隐藏</text></text>
+          <input class="field-i" placeholder="如：成为工程商，享工程专属价" value="{{edit.title}}" data-k="title" bindinput="onField" maxlength="24" />
+        </view>
+
+        <view class="field">
+          <text class="field-l">正文 / 说明（可空，支持换行）<text wx:if="{{edit.showText === false}}" class="off-tag">已隐藏</text></text>
+          <textarea class="field-ta" fixed="{{true}}" maxlength="120"
+                    placeholder="如：提交营业执照与项目案例，1 个工作日内审核"
+                    value="{{edit.desc}}" data-k="desc" bindinput="onField" />
+          <text class="field-h">最多 120 字。换行会原样显示；活动时间、参与方式可以分行写。</text>
+        </view>
+
+        <view class="field">
+          <text class="field-l">按钮文字<text wx:if="{{edit.showBtn === false}}" class="off-tag">已隐藏</text></text>
+          <input class="field-i" placeholder="免费申请认证" value="{{edit.btnText}}" data-k="btnText" bindinput="onField" maxlength="10" />
+        </view>
+
+        <view class="field">
+          <text class="field-l">次要文字（点它 = 今天不再提示）<text wx:if="{{edit.showSub === false}}" class="off-tag">已隐藏</text></text>
+          <input class="field-i" placeholder="今天不再提示" value="{{edit.subText}}" data-k="subText" bindinput="onField" maxlength="10" />
+        </view>
+
+        <view class="field">
+          <text class="field-l">点击后跳转到</text>
+          <!-- value 必须绑当前项：否则打开选择器永远停在第一项（不跳转），
+               看着像「已选中不跳转」，一确定就把原本的跳转目标抹掉 -->
+          <picker mode="selector" range="{{targets}}" range-key="label" value="{{edit.targetIndex || 0}}" bindchange="onPickTarget">
+            <view class="field-pick">
+              <text class="pick-v">{{edit.targetLabel || edit.target || '不跳转（纯图片广告）'}}</text>
+              <text class="pick-a">›</text>
+            </view>
+          </picker>
+
+          <!-- 选了「指定商品详情」才出现：活动弹窗要能把人直接送到那一款商品上，
+               否则「买过就不弹」和「点进去就能买」连不起来。 -->
+          <view wx:if="{{productPath && edit.target === productPath}}" class="prod-row" bindtap="openProductPick">
+            <view class="prod-main">
+              <text class="prod-label">跳转到商品</text>
+              <text wx:if="{{edit.productId}}" class="prod-v">{{edit.productModel || edit.productName || '已选商品'}}</text>
+              <text wx:else class="prod-empty">还没选商品，点这里搜索型号</text>
+              <!-- 副行只在「主行已经占了型号」时出现，否则名称会被打印两遍 -->
+              <text wx:if="{{edit.productId && edit.productModel && edit.productName}}" class="prod-sub">{{edit.productName}}</text>
+            </view>
+            <text class="prod-act">{{edit.productId ? '更换' : '选择'}}</text>
+          </view>
+
+          <text class="field-h">选「不跳转」时，用户点图片只关闭弹窗（纯海报曝光用）。只能选站内已上线页面；tabBar 页会自动用切换方式打开。</text>
+        </view>
+
+        <view class="field">
+          <text class="field-l">投放人群（可多选）</text>
+          <!-- value 必须绑 item.v：checkbox-group 的 change 回传的就是勾选值数组 -->
+          <checkbox-group bindchange="onAudienceChange">
+            <view class="aud-grid">
+              <label class="aud-item" wx:for="{{edit.audienceChecks}}" wx:key="v">
+                <checkbox value="{{item.v}}" checked="{{item.checked}}" color="#2563EB" />
+                <text class="aud-t">{{item.l}}</text>
+              </label>
+            </view>
+          </checkbox-group>
+          <text class="field-h">勾选多个人群＝任一命中就弹；全不勾＝所有人可见。勾「所有人」时其他勾选无效（自动只保留它）。「仅管理员」＝只有管理员账号能看到。</text>
+        </view>
+
+        <!-- 投放条件：让「已经完成目标的人」不再被打扰。
+             这是弹窗最容易掉的信任 —— 认证完还被劝认证、买完还被劝买。 -->
+        <view class="field">
+          <text class="field-l">不再弹出的条件（可选）</text>
+
+          <view class="row row-tight">
+            <view class="row-main">
+              <text class="row-t">点过按钮后永久不再弹</text>
+              <text class="row-s">适合「去认证 / 去购买」这类目标明确的弹窗</text>
+            </view>
+            <switch checked="{{edit.stopAfterClick}}" color="#2563EB" data-k="stopAfterClick" bindchange="onFieldSwitch" />
+          </view>
+
+          <text class="field-l field-l-sub">买过以下型号后不再弹</text>
+          <textarea class="field-ta" fixed="{{true}}" maxlength="600"
+                    placeholder="一行一个型号，例如 RG-S2910-24GT4XS"
+                    value="{{edit.boughtText}}" data-k="boughtText" bindinput="onField" />
+          <text class="field-h">每行一个（也可用逗号分隔），最多 20 个。型号按商品型号精确匹配，忽略空格与大小写。</text>
+        </view>
+
+        <view class="field">
+          <text class="field-l">优先级（大的先弹）</text>
+          <input class="field-i" type="number" placeholder="10" value="{{edit.priority}}" bindinput="onPriority" />
+        </view>
+
+        <view class="field">
+          <text class="field-l">有效期开始（可空）</text>
+          <view class="date-row">
+            <picker mode="date" value="{{edit.startText}}" bindchange="onStartDate">
+              <view class="date-pick">{{edit.startText || '不限'}}</view>
+            </picker>
+            <text wx:if="{{edit.startText}}" class="date-clear" bindtap="clearStart">清除</text>
+          </view>
+        </view>
+
+        <view class="field">
+          <text class="field-l">有效期结束（含当天）</text>
+          <view class="date-row">
+            <picker mode="date" value="{{edit.endText}}" bindchange="onEndDate">
+              <view class="date-pick">{{edit.endText || '不限'}}</view>
+            </picker>
+            <text wx:if="{{edit.endText}}" class="date-clear" bindtap="clearEnd">清除</text>
+          </view>
+        </view>
+
+        <view class="field field-last">
+          <view class="row">
+            <text class="row-t">启用这条弹窗</text>
+            <switch checked="{{edit.enabled !== false}}" color="#2563EB" data-k="enabled" bindchange="onFieldSwitch" />
+          </view>
+        </view>
+      </scroll-view>
+
+      <view class="sheet-foot">
+        <view class="btn btn-ghost" bindtap="closeEdit">取消</view>
+        <view class="btn btn-primary {{saving ? 'btn-off' : ''}}" bindtap="submitEdit">{{saving ? '保存中…' : '保存'}}</view>
+      </view>
+    </view>
+  </view>
+
+  <!-- ══════════ 商品选择层 ══════════
+       商品库几千款，只能搜索，不能列表全拉（管理员的商品查询要带三档价，是最重的一次调用）。
+       搜索走 popupMeta.searchProducts，按型号/名称窄查，最多返回 20 条。 -->
+  <view wx:if="{{selShow}}" class="ps-mask" bindtap="closeProductPick">
+    <view class="ps" catchtap="noop">
+      <view class="ps-h">
+        <text class="ps-t">选择商品</text>
+        <text class="ps-x" bindtap="closeProductPick">✕</text>
+      </view>
+
+      <view class="ps-search">
+        <input class="ps-i" placeholder="输入型号或名称，至少 2 个字" value="{{kw}}"
+               confirm-type="search" bindinput="onKw" bindconfirm="onKwConfirm" />
+        <view class="ps-go" bindtap="onKwConfirm">搜索</view>
+      </view>
+
+      <view wx:if="{{searchErr}}" class="ps-err">{{searchErr}}</view>
+
+      <scroll-view scroll-y class="ps-list">
+        <view wx:if="{{searching}}" class="ps-empty">搜索中…</view>
+        <view wx:elif="{{searchHint}}" class="ps-empty">{{searchHint}}</view>
+        <view wx:elif="{{results.length === 0}}" class="ps-empty">输入关键词后开始搜索</view>
+
+        <view wx:for="{{results}}" wx:key="id" class="ps-item" data-i="{{index}}" bindtap="pickProduct">
+          <view class="ps-main">
+            <view class="ps-line">
+              <text class="ps-model">{{item.model || '（无型号）'}}</text>
+              <text wx:if="{{item.hidden}}" class="ps-tag">已隐藏</text>
+            </view>
+            <!-- 副行：有商品名就「名称 · 品牌」，没有就只留品牌。
+                 ⚠️ 不要写「（无名称）」这类占位：商品档案的 name 本身就是可选字段，
+                    首页货架的主标题一直用型号（product-card 里就是 model），
+                    几千款里绝大多数没有名称 —— 占位文案会把「正常数据」显示成「数据坏了」。
+                    识别商品靠型号，副行只是辅助。 -->
+            <text wx:if="{{item.name || item.brand}}" class="ps-name">{{item.name}}{{item.name && item.brand ? ' · ' : ''}}{{item.brand || ''}}</text>
+          </view>
+          <text class="ps-pick">选它</text>
+        </view>
+      </scroll-view>
+    </view>
+  </view>
+</view>

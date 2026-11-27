@@ -68,32 +68,27 @@ exports.main = async (event) => {
   const docs = await fetchDocs(ids);
   const foundIds = docs.map((d) => d._id);
 
-  // 逐条删除文档（服务端循环，不卡 3 秒上限）。任一条失败不影响其余。
+  // 🚨 软删除（v1.4.7）：只置 deletedAt=1 + bump updatedAt + visHidden=1，不真删文档。
+  // 原因：增量同步靠 updatedAt 把「删除」传播到客户端本地缓存；真删文档会让客户端永远
+  // 不知道某 id 没了，缓存里残留幽灵商品。deletedAt=1 与 visHidden 共用 exists(false) 排除口径。
   let removed = 0;
   for (const id of foundIds) {
-    try { await db.collection('products').doc(id).remove(); removed++; }
-    catch (e) { console.error('[deleteProduct] remove error:', id, e && e.message); }
+    try {
+      await db.collection('products').doc(id).update({
+        data: { deletedAt: 1, updatedAt: db.serverDate(), visHidden: 1 }
+      });
+      removed++;
+    }
+    catch (e) { console.error('[deleteProduct] soft-delete error:', id, e && e.message); }
   }
 
-  // 最好清理云存储里的图片（cloud:// 开头的 fileID 才删），每批最多 50
-  const fileIds = [];
-  docs.forEach((d) => {
-    (d.images || []).forEach((f) => {
-      if (typeof f === 'string' && f.indexOf('cloud://') === 0) fileIds.push(f);
-    });
-  });
-  if (fileIds.length) {
-    for (let i = 0; i < fileIds.length; i += 50) {
-      const chunk = fileIds.slice(i, i + 50);
-      try { await cloud.deleteFile({ fileList: chunk }); } catch (e) { /* 忽略清理失败 */ }
-    }
-  }
+  // 🚨 软删除后文档仍在，图片引用保留（避免恢复/历史查看时出现破图），故不再清云存储文件。
 
   // 一个都没删到：返回库里真实字段特征，供前端弹窗诊断（定位「传的 id 与库里对不上」）。
   let diag = null;
   if (removed === 0) {
     try {
-      const s = await db.collection('products').limit(1).get();
+      const s = await db.collection('products').where({ deletedAt: _.exists(false) }).limit(1).get();
       const cnt = await db.collection('products').count();
       const sd = s.data[0];
       diag = {

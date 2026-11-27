@@ -2,6 +2,55 @@
   <view wx:if="{{!isAdmin}}" class="noauth card">无权限：仅管理员可批量上传产品图。</view>
 
   <block wx:else>
+    <!-- 匹配诊断：常驻卡片，不依赖上传流程。传图失败时先来这里，一次拿到「库里有什么、差在哪」 -->
+    <view class="card diag">
+      <view class="diag-h" catchtap="toggleDiag">
+        <text class="diag-t">匹配诊断</text>
+        <text class="diag-toggle">{{ diagOpen ? '收起 ▲' : '展开 ▼' }}</text>
+      </view>
+      <block wx:if="{{diagOpen}}">
+        <text class="diag-sub">型号匹配不上时用：查看库内商品型号与样本，并可对具体图片名逐级测试匹配过程。</text>
+
+        <view wx:if="{{diagLoading}}" class="diag-loading">诊断中…</view>
+
+        <template wx:if="{{diag && !diagLoading}}">
+          <view class="diag-kv">
+            <text class="diag-k">库内商品型号</text>
+            <text class="diag-v">{{ diag.dbTotal != null ? diag.dbTotal + ' 款' : '未知' }}</text>
+          </view>
+          <text wx:if="{{diag.countErr}}" class="diag-err">总数查询报错：{{diag.countErr}}</text>
+          <view wx:if="{{diag.sample && diag.sample.length}}" class="diag-sample-wrap">
+            <text class="diag-k">型号样本（前 {{diag.sample.length}} 条）</text>
+            <scroll-view scroll-y class="diag-sample">
+              <text wx:for="{{diag.sample}}" wx:key="*this" class="diag-sample-item">{{item}}</text>
+            </scroll-view>
+          </view>
+          <text wx:if="{{diag.sampleErr}}" class="diag-err">样本查询报错：{{diag.sampleErr}}</text>
+        </template>
+
+        <view class="diag-input-wrap">
+          <text class="diag-k">逐级测试（每行一个图片名或型号，最多 5 个）</text>
+          <textarea class="diag-ta" value="{{diagNames}}" bindinput="onDiagNames" placeholder="例：&#10;RCB-1100.png&#10;ACC4015J" placeholder-class="diag-ph" maxlength="2000" />
+        </view>
+        <view class="diag-btns">
+          <button class="diag-btn" loading="{{diagLoading}}" bindtap="runDiag">开始诊断</button>
+          <button class="diag-btn ghost" bindtap="copyDiag">复制结果</button>
+        </view>
+
+        <view wx:if="{{diag && diag.diag && diag.diag.length}}" class="diag-res">
+          <view wx:for="{{diag.diag}}" wx:key="*this" class="diag-item">
+            <text class="diag-name">{{item.name}}</text>
+            <text class="diag-cand">候选：{{item.candidates.join(' | ')}}</text>
+            <view wx:for="{{item.steps}}" wx:for-item="lv" wx:key="step" class="diag-lv {{lv.hit ? 'hit' : 'miss'}}">
+              <text>{{lv.step}}「{{lv.cand}}」→ {{lv.hit ? '命中' : '未命中'}} {{lv.ms}}ms{{lv.err ? ' 报错:' + lv.err : ''}}</text>
+            </view>
+            <text class="diag-final {{item.hit ? 'hit' : 'miss'}}">最终：{{item.hit ? '命中「' + item.hit.model + '」等 ' + item.hit.count + ' 款' : '未匹配'}}</text>
+          </view>
+        </view>
+        <text wx:if="{{diag && diag.budgetStop}}" class="diag-err">诊断超预算已提前停止，结果可能不完整。</text>
+      </block>
+    </view>
+
     <!-- 步骤 1：选择压缩包 -->
     <block wx:if="{{step === 'idle'}}">
       <view class="card empty-state">
@@ -13,7 +62,7 @@
         <view class="es-steps">
           <text class="es-step">① 图片文件名 = 商品型号（可带 _1 / _2 区分同型号多张图）</text>
           <text class="es-step">② 例：SFP-1000.jpg、SFP-1000_1.png、ABC-200_2.png → 自动归到型号 SFP-1000 / ABC-200</text>
-          <text class="es-step">③ 系统解压后逐张匹配商品并写入「图片」，每款最多 9 张</text>
+          <text class="es-step">③ 系统解压后逐张匹配商品：同型号直接替换旧图（不追加），每款最多保留 9 张</text>
         </view>
 
         <text class="es-tip">支持 jpg / png / webp / gif / bmp；zip 里请只放图片，非图片文件会被忽略。</text>
@@ -40,7 +89,9 @@
       <view class="card done">
         <text class="dn-title">{{ soft ? '后台仍在同步' : '传图完成' }}</text>
         <view wx:if="{{!soft}}" class="dn-row"><text>成功匹配并写入</text><text class="dn-num">{{report.matched}}</text><text>张</text></view>
+        <view wx:if="{{report.replaced}}" class="dn-row"><text>替换了旧图册</text><text class="dn-num">{{report.replaced}}</text><text>款</text></view>
         <view class="dn-row"><text>压缩包内图片</text><text class="dn-num">{{ total ? total : '—' }}</text><text>张</text></view>
+        <view wx:if="{{report.dbTotal}}" class="dn-row"><text>库内商品型号</text><text class="dn-num">{{report.dbTotal}}</text><text>款</text></view>
         <text wx:if="{{report.note}}" class="dn-note">{{report.note}}</text>
         <text wx:if="{{soft}}" class="dn-note">已提交后台处理，稍后到「商品管理」刷新即可看到新图。</text>
       </view>
@@ -50,9 +101,12 @@
           <text class="rep-t">未匹配到商品（{{report.unmatched.length}}）</text>
           <text class="rep-copy" catchtap="copyList" data-which="unmatched">复制</text>
         </view>
-        <text class="rep-sub">文件名与任何商品型号都不一致，请核对文件名是否为准确型号。</text>
+        <text class="rep-sub">文件名与库内任何商品型号都对不上（已忽略大小写与常见格式差异）。带「近似型号」的是形态对不上，可去商品管理把型号改成一致；提示「未导入」的要先导入商品。</text>
         <view class="rep-list">
-          <text wx:for="{{report.unmatched}}" wx:key="*this" class="rep-item">{{item}}</text>
+          <view wx:for="{{report.unmatched}}" wx:key="*this" class="rep-item">
+            <text class="rep-name">{{item}}</text>
+            <text wx:if="{{report.unmatchedDetail[item]}}" class="rep-hint">{{report.unmatchedDetail[item]}}</text>
+          </view>
         </view>
       </view>
 
@@ -61,7 +115,7 @@
           <text class="rep-t">已达 9 张上限（{{report.overCap.length}}）</text>
           <text class="rep-copy" catchtap="copyList" data-which="overCap">复制</text>
         </view>
-        <text class="rep-sub">以下型号已含 9 张图，多余图片未写入（单款最多 9 张）。</text>
+        <text class="rep-sub">以下型号本次图片超过 9 张，只保留前 9 张（单款上限）。</text>
         <view class="rep-list">
           <text wx:for="{{report.overCap}}" wx:key="*this" class="rep-item">{{item}}</text>
         </view>

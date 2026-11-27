@@ -18,8 +18,18 @@ async function adminGetUsers() {
 
 // 管理员：按品牌放通权限
 // params: { openid, role, wholesale, dealerBrands }
-async function adminSetPerm({ openid, role, wholesale, dealerBrands }) {
-  return callFunction('adminSetPerm', { openid, role, wholesale, dealerBrands });
+async function adminSetPerm({ openid, role, wholesale, dealerBrands, showStock }) {
+  return callFunction('adminSetPerm', { openid, role, wholesale, dealerBrands, showStock });
+}
+
+// 管理员：审核工程商认证（通过 / 驳回）
+// params: { openid, decision: 'approve' | 'reject', role, dealerBrands, showStock }
+//   通过时可以**一次把身份定下来**（决策在审核面板里做）：
+//   role = visitor（访客/零售价）/ wholesaler（工程商/成本价）/ dealer（经销商/按品牌）；
+//   dealerBrands 仅经销商有效；showStock = 能否查看库存（有货/无货）。
+//   不传 role 时云端按旧口径给 wholesaler，老调用不受影响。
+async function reviewCert({ openid, decision, role, dealerBrands, showStock }) {
+  return callFunction('reviewCert', { openid, decision, role, dealerBrands, showStock });
 }
 
 // 自助开通管理员：输入开通码
@@ -27,9 +37,12 @@ async function claimAdmin(code) {
   return callFunction('claimAdmin', { code });
 }
 
-// 保存用户资料（头像 fileID + 昵称 + 公司名 + 姓名），完成注册或资料编辑
-async function saveProfile({ avatarUrl, nickName, company, realName }) {
-  return callFunction('saveProfile', { avatarUrl, nickName, company, realName });
+// 保存用户资料（头像 fileID + 昵称 + 公司名 + 姓名），完成注册或资料编辑。
+// hideDealerPrice 选填：账号级「隐藏经销商价」偏好；不传表示本次不改动该字段。
+async function saveProfile({ avatarUrl, nickName, company, realName, hideDealerPrice }) {
+  const payload = { avatarUrl, nickName, company, realName };
+  if (typeof hideDealerPrice === 'boolean') payload.hideDealerPrice = hideDealerPrice;
+  return callFunction('saveProfile', payload);
 }
 
 // 手机号快速验证：用 <button open-type="getPhoneNumber"> 回调的 code 换取真实手机号，
@@ -39,4 +52,4 @@ async function bindPhone({ code, nickName, avatarUrl }) {
   return callFunction('getPhone', { code, nickName, avatarUrl });
 }
 
-module.exports = { applyCert, getProfile, adminGetUsers, adminSetPerm, claimAdmin, saveProfile, bindPhone };
+module.exports = { applyCert, getProfile, adminGetUsers, adminSetPerm, claimAdmin, saveProfile, bindPhone, reviewCert };

@@ -24,17 +24,34 @@ Component({
 
   data: {
     idx: 0,
-    saving: false
+    saving: false,
+    // 🚨 组件内部**只用 list**，不用 properties.images。
+    //    调用方可能传 undefined / null / 字符串 / 含空项或非字符串的数组
+    //    （商品来自旧版磁盘缓存时根本没有 images 字段）。
+    //    properties 的类型校验只会 warn 一句然后保留默认值 []，
+    //    于是组件里一张图都没有 —— 用户表现就是「点图看大图毫无反应」。
+    list: []
   },
 
   observers: {
-    // 只在「打开」时对齐起始下标：翻页中 images/current 变化不应把用户拽回第一张
-    'show, current': function (show, current) {
-      if (!show) return;
-      const n = (this.properties.images || []).length;
-      let i = Number(current) || 0;
-      if (i < 0 || i >= n) i = 0;
-      if (i !== this.data.idx) this.setData({ idx: i });
+    // 一个 observer 同时管三件事，避免「先归一化还是先对齐下标」的执行顺序之争：
+    // ① 把 images 收敛成「非空字符串数组」；
+    // ② 只在「打开」时对齐起始下标（翻页中变化不应把用户拽回第一张）；
+    // ③ 列表内容没变就不 setData（避免每次打开都白刷一遍）。
+    'show, current, images': function (show, current, images) {
+      const list = Array.isArray(images)
+        ? images.map(function (x) { return String(x == null ? '' : x).trim(); }).filter(Boolean)
+        : [];
+      const old = this.data.list || [];
+      const same = list.length === old.length && list.every(function (v, i) { return v === old[i]; });
+      const patch = {};
+      if (!same) patch.list = list;
+      if (show) {
+        let i = Number(current) || 0;
+        if (i < 0 || i >= list.length) i = 0;
+        if (i !== this.data.idx) patch.idx = i;
+      }
+      if (Object.keys(patch).length) this.setData(patch);
     }
   },
 
@@ -60,7 +77,7 @@ Component({
       // 🚨 防连点闸门必须落在任何 await 之前：点两次会走两轮授权 + 存两张
       if (this.data.saving) return;
 
-      const list = this.properties.images || [];
+      const list = this.data.list || [];
       const src = list[this.data.idx];
       if (!src) {
         wx.showToast({ title: '没有可保存的图片', icon: 'none' });

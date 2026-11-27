@@ -47,28 +47,51 @@ async function scanCollection(col, fieldObj, cap) {
 }
 
 async function resolveIsAdmin(openid) {
+  if (!openid) return false;
+  // ① 白名单：doc().get() 返回**对象**，老代码写 res.data[0] 恒 undefined —— 白名单从来没生效过。
+  //    这里的 openids 是「掉档自救」的兜底：role 被任何路径写乱，白名单仍把他认成管理员。
   try {
     const res = await db.collection('config').doc('adminWhitelist').get();
-    const doc = res.data && res.data[0];
+    const d = res && res.data;
+    const doc = Array.isArray(d) ? d[0] : d;
     const list = (doc && doc.openids) || [];
     if (Array.isArray(list) && list.indexOf(openid) >= 0) return true;
-  } catch (e) {
-    // config 集合或 adminWhitelist 文档尚未创建：忽略，继续按 users.role 判定
-  }
+  } catch (e) { /* 配置缺失：继续按 users.role 判 */ }
+  // ② users：_openid ∪ openid **双主键并集**。老档案只有业务字段 openid，
+  //    只查 _openid 会把老管理员判成访客（本项目反复踩过的坑）。
   try {
-    const u = await db.collection('users').where({ _openid: openid }).get();
-    return !!(u.data[0] && u.data[0].role === 'admin');
-  } catch (e) {
-    return false;
-  }
+    const [a, b] = await Promise.all([
+      db.collection('users').where({ _openid: openid }).field({ role: true }).get(),
+      db.collection('users').where({ openid: openid }).field({ role: true }).get()
+    ]);
+    const hit = (arr) => (arr || []).some((u) => u && u.role === 'admin');
+    return hit(a.data) || hit(b.data);
+  } catch (e) { return false; }
+
 }
 
 exports.main = async (event) => {
   const { OPENID } = cloud.getWXContext();
   if (!OPENID) return { success: false, isAdmin: false, list: [], errMsg: '未获取到 openid' };
 
-  const status = (event && event.status) || '';
+  const ev = event || {};
+  const status = ev.status || '';
+  // ── 分页（2026-11-03，审计 P1-1）──
+  // 🚨 原来是写死的 `.limit(100)`、没有 skip：第 101 单起**永远看不到**，
+  //    而且没有任何提示 —— 管理员会以为老订单被删了。按日均十几单算，一个多月就会踩到。
+  // 现在带 page（0 起）/ pageSize（默认 50、上限 100），返回 hasMore 供前端触底加载。
+  // ⚠️ 不传 page 时行为与旧版一致（返回最近一页 50 条），老前端不会坏。
+  const pageSize = Math.min(Math.max(Number(ev.pageSize) || 50, 1), 100);
+  const page = Math.max(Number(ev.page) || 0, 0);
   const isAdmin = await resolveIsAdmin(OPENID);
+  // ── 数据口径 = 身份，不再随入口收窄（2026-11-06 修正 v1.5.56 的过度收窄）──
+  // 🚨 v1.5.56 曾按 scope=mine 把管理员的「我的订单」整个降成顾客口径（只回本人单、
+  //    客户名解析成看单人自己、ERP 名置空）——但老板的真实需求只是**详情页不显示库存**。
+  //    结果管理员在「我的订单」里看不到客户的单、客户名全变成自己的名字（v1.5.56 事故）。
+  //    现在回正：列表数据一律按**身份**出（管理员=全站单+管理口径客户名/ERP 名），
+  //    「我的订单 / 订单管理」的差异只保留在**详情页的库存显示**（前端入口参数控制）。
+  //    ev.scope 兼容忽略：旧版前端传了也不收窄，行为与 v1.5.55 及之前一致。
+  const adminView = isAdmin;
 
   // ── 查询条件 ──
   // 管理员：全部订单（可按 status 过滤）。
@@ -82,10 +105,13 @@ exports.main = async (event) => {
   // 我关联的客户档案（合并建档那一份）：非管理员解析「本人」客户名用。
   // 复用可见性认领那一次定向查询（where linkedOpenid = 我），不多花 RTT。
   let myArchive = null;
-  if (!isAdmin) {
+  if (!adminView) {
     let myCids = [];
     try {
-      const my = await db.collection('customers').where({ linkedOpenid: OPENID }).limit(100).get();
+      // 🚨 多成员公司：本人是某档案的主账号或成员，都算「我的公司」，其全部订单（含同事下的、管理员代开的）都可见
+      const my = await db.collection('customers').where(db.command.or([
+        { linkedOpenid: OPENID }, { members: OPENID }
+      ])).limit(100).get();
       myCids = (my.data || []).map(function (c) { return c._id; }).filter(Boolean);
       myArchive = (my.data || [])[0] || null;
     } catch (e) { myCids = []; }
@@ -97,12 +123,36 @@ exports.main = async (event) => {
   const where = !ands.length ? {} : (ands.length === 1 ? ands[0] : db.command.and(ands));
 
   try {
+    // 🚨 次级排序必须带 _id：同一天/同一批写入的订单 createdAt 可能完全相等
+    //    （serverDate 精度 + 批量导入），只按 createdAt 排时并列行的先后不确定，
+    //    翻页会在边界上重复或漏单 —— 表现就是「第 2 页少了几单」。
     const res = await db
       .collection('orders')
       .where(where)
       .orderBy('createdAt', 'desc')
-      .limit(100)
+      .orderBy('_id', 'desc')
+      .skip(page * pageSize)
+      .limit(pageSize)
       .get();
+    const rows = res.data || [];
+    // 总数与待办角标只在第一页算一次（count 是全表统计，翻页时每次都算会白吃一次往返）
+    let total = -1;
+    let counts = null;
+    if (page === 0) {
+      try { total = (await db.collection('orders').where(where).count()).total || 0; } catch (e) { total = -1; }
+      // 🚨 待办角标必须由云端算全量：分页之后前端只有前 50 条，
+      //    本地统计会严重少算（「待开单 3」其实有 30 张），比没有角标更误导。
+      //    `neq('synced')` 在 MongoDB 里也匹配「字段不存在」—— 正是历史单的状态。
+      if (adminView) {
+        try {
+          const [cBill, cShip] = await Promise.all([
+            db.collection('orders').where({ erpStatus: db.command.neq('synced') }).count(),
+            db.collection('orders').where({ status: 'pending' }).count()
+          ]);
+          counts = { waitBill: cBill.total || 0, waitShip: cShip.total || 0 };
+        } catch (e) { counts = null; }
+      }
+    }
     // 关键：数据库文档主键是 _id，但前端列表/详情/发货全程用 orderId 字段取 id、传参、查详情。
     // 云端订单文档没有 orderId 字段，会导致列表卡片 data-id 为 undefined、点不进订单、发货落空。
     // 这里把 _id 显式映射为 orderId，云端与本地演示订单（本来就带 orderId）两条路都对齐。
@@ -114,21 +164,25 @@ exports.main = async (event) => {
     // 身份显示口径（v1.0.71，与 getOrder 一致）：
     //   客户档案备注名 → 档案「公司·姓名」→ 代客单快照 → 工程商认证名（公司·姓名）→ 注册名（微信昵称）
     // ⚠️ 未关联客户档案的订单**也必须显示**，不能因为用户没建档/没填公司就整行留空。
-    const opens = [...new Set((res.data || []).map(o => o._openid).filter(Boolean))];
+    const opens = [...new Set(rows.map(o => o._openid).filter(Boolean))];
     const ownerMap = {};
     // 非管理员（顾客）视角：只解析「本人」—— 自己下的普通单也要有客户名。
     // 🚨 曾经整个解析都包在 if (isAdmin) 里 → 顾客看自己的单 customerText 恒为空，
     //    列表卡片直接显示「未获取客户名」（2026-10-14 河南易光事故：已合并建档，
     //    本应显示档案名）。隐私红线：只按 OPENID 定向查「我」，绝不扫全表、不带出别人数据。
+    // 🚨 v1.3.22 顾客端客户名口径（老板定）：显示「本人注册身份」（公司·姓名 → 微信昵称），
+    //    **不抓取管理侧匹配的 ERP 名/档案名**。顾客可见的订单只有两种——本人下的普通单、
+    //    管理员代本人开的代客单（可见性由 forCustomer 认领保证）——两种的「客户」都是本人，
+    //    所以 myIdentity 对非管理员视角的**每一张单**都适用；本人没填资料才回落到订单自身数据。
     let myIdentity = '';
-    if (!isAdmin) {
+    if (!adminView) {
       try {
         const mu = await db.collection('users').where({ _openid: OPENID })
           .field({ company: true, realName: true, userInfo: true }).get();
         myIdentity = identityOf((mu.data || [])[0]);
       } catch (e) { myIdentity = ''; }
     }
-    if (isAdmin && opens.length) {
+    if (adminView && opens.length) {
       try {
         const us = await db.collection('users').where({ _openid: db.command.in(opens.slice(0, 100)) })
           .field({ _openid: true, company: true, realName: true, userInfo: true }).get();
@@ -143,7 +197,7 @@ exports.main = async (event) => {
     let custByLinked = {};   // linkedOpenid → 档案（客户已注册小程序并被关联）
     let custByKey = {};      // 公司|姓名 → 档案（代客单快照匹配）
     let erpCustByOpenid = {}; // openid → erpCustomers 映射（与开单 pushOrder 同源，兜底 ERP 公司名）
-    if (isAdmin) {
+    if (adminView) {
       // 🚨 分页扫全（2026-10-14 修）：原来是 customers.limit(100) 一把梭 ——
       //    档案数超过 100 时排在后面的档案静默消失，普通单解析不到下单人关联的档案，
       //    订单卡显示成「下单人微信名 + 未绑ERP · 不能开单」；而推送链路（erpApi #239）
@@ -171,37 +225,58 @@ exports.main = async (event) => {
     return {
       success: true,
       isAdmin: isAdmin,
-      list: (res.data || []).map(o => {
+      // 分页元信息：前端据此决定「还有没有下一页」。
+      // hasMore 用「本页满员」判断而不是 total，是因为 total 只在第 0 页算过一次。
+      page: page,
+      pageSize: pageSize,
+      hasMore: rows.length >= pageSize,
+      total: total,          // -1 = 本页没算（翻页时不再重复统计全表）
+      counts: counts,        // { waitBill, waitShip }，仅管理员且仅第一页
+      list: rows.map(o => {
         const fc = o.forCustomer || null;
-        // 本人自己下的单（仅非管理员视角有意义）：顾客看自己的普通单也要显示客户名
-        const mine = !isAdmin && !fc && o._openid === OPENID;
+        // 本人自己下的单（仅顾客视角有意义）：顾客看自己的普通单也要显示客户名
+        const mine = !adminView && !fc && o._openid === OPENID;
         // 代客单：严格只按快照里的公司+姓名找档案（管理员改过名也能对上）；
         //   ⚠️ 绝不回落 custByLinked[o._openid] —— 那张表是以「订单归属人 = 管理员」的 openid 查的，
         //   会命中管理员自己关联的档案，把代客单的客户显示成管理员（即「提交后客户变了」的根因 #240）。
         // 普通单（管理员）：下单人关联的档案；普通单（本人）：我关联的档案（合并建档那一份）。
         const doc = fc ? (custByKey[custKey(fc.company, fc.name)] || null)
-          : (isAdmin ? (custByLinked[o._openid] || null) : (mine ? myArchive : null));
-        // 显示优先级：档案备注名 → 档案「公司 · 姓名」→ 代客单快照 → 工程商认证名 → 注册名（微信昵称）
+          : (adminView ? (custByLinked[o._openid] || null) : (mine ? myArchive : null));
+        // 显示优先级分角色（v1.3.22 老板定）：
+        //   管理员：档案备注名 → 档案「公司 · 姓名」→ 代客单快照 → 下单人资料（要核对开单对象）
+        //   顾客端：本人注册身份（公司·姓名 → 微信昵称）→ 代客单快照 → 档案名兜底
+        //   （顾客端的「客户」就是本人，展示本人注册身份；管理侧匹配来的档案名/ERP名不往上摆）
         const archiveText = doc
           ? (doc.alias || ((doc.company || '') + (doc.name ? ' · ' + doc.name : '')))
           : '';
         const fcText = fc ? ((fc.company || '') + (fc.name ? ' · ' + fc.name : '')) : '';
-        const ownerText = isAdmin ? (ownerMap[o._openid] || '') : (mine ? myIdentity : '');
-        const mapErp = (!fc && isAdmin && erpCustByOpenid[o._openid]) ? erpCustByOpenid[o._openid] : null;
+        const ownerText = adminView ? (ownerMap[o._openid] || '') : myIdentity;
+        const mapErp = (!fc && adminView && erpCustByOpenid[o._openid]) ? erpCustByOpenid[o._openid] : null;
+        // 顾客端客户名：本人注册身份优先；本人没填资料时才回落到订单自身数据（快照/档案名）
+        const custText = adminView
+          ? (archiveText || fcText || ownerText)
+          : (ownerText || fcText || archiveText);
         return {
           ...o,
           orderId: o._id,
+          // 内部推送凭据不外发（erpApi 靠它认定内部调用；虽然只对本人这一单有效，
+          // 但没有任何前端逻辑需要它，留在返回体里只是白送一个可用凭据）
+          erpPushToken: '',
           erpStatus: o.erpStatus || '',
           erpBillNo: o.erpBillNo || '',
           erpError: o.erpError || '',
           subtotal: o.subtotal != null ? o.subtotal : o.total,
           billDiscount: o.billDiscount != null ? o.billDiscount : 1,
-          customerText: archiveText || fcText || ownerText,
+          customerText: custText,
           // 代客单优先用快照/档案里的客户 ERP 名；绝对不用 erpCustByOpenid[o._openid]（那是管理员的映射）。
           // erpBtypeid 兜底（erpBoundOf 口径：编号/名称/代码任一有值即算已绑定）：
           // 档案只编了号没写 ERP 名时，用档案名顶上去，别把「已绑定」误判成「未绑ERP」。
-          customerErp: (doc && (doc.erpName || (doc.erpBtypeid ? archiveText : '')))
-            || (fc && fc.erpName) || (mapErp && mapErp.erpName) || '',
+          // 🚨 v1.3.22：ERP 客户名是管理侧核对字段，**仅管理员可见**——顾客端一律置空，
+          //    绝不把管理侧匹配到的 ERP 名透给顾客（老板原话：用户端应显示本人注册名，不抓ERP名）。
+          customerErp: adminView
+            ? ((doc && (doc.erpName || (doc.erpBtypeid ? archiveText : '')))
+              || (fc && fc.erpName) || (mapErp && mapErp.erpName) || '')
+            : '',
           // 是否已关联客户（v1.0.72）：命中客户档案，或代客开单选过客户 → 已关联（订单卡显示绿色）；
           // 只靠「下单人自己填的资料/微信昵称」认人的 → 未关联（黄色），提醒管理员去建档关联。
           // ⚠️ 这个标记必须由云端给出：前端只看 customerText 有没有值，会把「微信昵称兜底」误判成已关联。

@@ -220,7 +220,16 @@ const PAYLOAD = { items: [{ productId: 'p1', quantity: 1, model: 'RG-TEST', unit
   console.log('\n[5] ERP 开单时序');
   CALLS.length = 0;
   await createOrder.main(PAYLOAD);
-  ok(CALLS.length === 1 && CALLS[0].name === 'erpApi', '下单后仍只发起 1 次 ERP 开单调用');
+  ok(CALLS.filter(function (c) { return c.name === 'erpApi'; }).length === 1 &&
+    CALLS[0].name === 'erpApi' && CALLS[0].data.action === 'pushOrder',
+    '下单后只发起 1 次 ERP 开单（不许重复开单；实际 ' +
+    CALLS.map(function (c) { return c.name + ':' + (c.data && c.data.action); }).join(',') + '）');
+  // ⚠️ 判据放宽到「ERP 开单只 1 次 + 除它以外只许 notifyAdmin 提醒」。
+  //    旧写法要求 CALLS.length === 1，客户自助下单提醒（notifyAdmin，fire-and-forget）上线后
+  //    恒定变红 —— 那条提醒不是开单，重复开单才是这条断言要防的。
+  ok(CALLS.every(function (c) { return c.name === 'erpApi' || c.name === 'notifyAdmin'; }),
+    '除 ERP 开单外只允许 notifyAdmin 提醒（不许夹带别的调用）');
+  ok(!!CALLS[0].data.erpPushToken, 'ERP 开单带一次性凭据 erpPushToken（否则 erpApi 会拒）');
 
   console.log('\n结果：' + pass + ' 通过 / ' + fail + ' 失败');
   process.exit(fail ? 1 : 0);

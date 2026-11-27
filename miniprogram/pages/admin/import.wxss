@@ -100,4 +100,17 @@
 .wb-title { font-size: 24rpx; color: #4B5563; }
 .wb-row { font-size: 22rpx; color: #8A8A93; line-height: 32rpx; }
 
+/* 缩略图回填 */
+.gen-box { padding: 24rpx; display: flex; flex-direction: column; gap: 12rpx; }
+.gen-title { font-size: 26rpx; font-weight: 700; color: #18191C; }
+.gen-desc { font-size: 22rpx; color: #8A8A93; line-height: 32rpx; }
+.gen-prog { display: flex; flex-direction: column; gap: 8rpx; }
+.gen-prog-t { font-size: 22rpx; color: #4B5563; }
+.gen-bar { height: 14rpx; background: #F0F1F4; border-radius: 8rpx; overflow: hidden; }
+.gen-bar-f { height: 100%; background: #2563EB; border-radius: 8rpx; transition: width .2s ease; }
+.gen-ok { font-size: 24rpx; color: #16A34A; font-weight: 600; }
+
 .safe-bottom { margin-top: 24rpx; }
+
+/* 0 行入库警示行（v1.5.46） */
+.dn-warn-row text { color: #D54941; font-size: 24rpx; }

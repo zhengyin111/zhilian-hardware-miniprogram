@@ -8,7 +8,7 @@
   <!-- 读取失败提示：只在云函数没通时出现，专门解释「列表为什么是空的」。
        库空但读取正常时不弹横幅——中间的空状态已说明情况，不重复打扰。 -->
   <view wx:if="{{isAdmin && readFailed && !loading}}" class="diag diag-warn">
-    <text class="diag-t">商品读取失败（云函数没通），下拉刷新或稍后再试。</text>
+    <text class="diag-t">商品读取失败（云函数没通），下拉刷新或稍后再试。{{readErr}}</text>
   </view>
 
   <!-- 库存状态条：口径与首页商品卡完全一致（未映射=红 / 有货=绿 / 0=黄 / 没取到=不显示）。
@@ -24,6 +24,11 @@
       <text class="act-ico">⤒</text>
       <text class="act-t">上传商品</text>
     </view>
+    <!-- 价格维护：1900+ 款逐行点开改价不现实，改走「导出价格表 → 电脑改 → 传回来」闭环 -->
+    <view wx:if="{{isAdmin}}" class="act act-primary" bindtap="goPrices">
+      <text class="act-ico">¥</text>
+      <text class="act-t">价格维护</text>
+    </view>
     <view class="act {{goodsSyncing ? 'act-off' : ''}}" bindtap="syncErpGoods">
       <text class="act-ico">⇄</text>
       <text class="act-t">{{goodsSyncing ? '映射中…' : '批量映射'}}</text>
@@ -35,6 +40,12 @@
     <view class="act" bindtap="goBatchImages">
       <text class="act-ico">▦</text>
       <text class="act-t">批量传图</text>
+    </view>
+    <!-- 首页运营弹窗（v1.5.24）：图片 / 文案 / 跳转目标 / 人群 / 有效期都在这里配，
+         改完不用发版。频控与排队规则写在该页顶部。 -->
+    <view wx:if="{{isAdmin}}" class="act" bindtap="goHomePopup">
+      <text class="act-ico">◳</text>
+      <text class="act-t">首页弹窗</text>
     </view>
     <view wx:if="{{isAdmin}}" class="act {{selectMode ? 'act-danger' : ''}}" bindtap="toggleSelectMode">
       <text class="act-ico">{{selectMode ? '✕' : '☑'}}</text>
@@ -82,6 +93,65 @@
     <view class="seg-i {{erpFilter==='all' ? 'seg-on' : ''}}" data-f="all" bindtap="setErp">全部<text class="seg-n">{{products.length}}</text></view>
     <view class="seg-i {{erpFilter==='mapped' ? 'seg-on' : ''}}" data-f="mapped" bindtap="setErp">已映射<text class="seg-n">{{erpMappedCount}}</text></view>
     <view class="seg-i {{erpFilter==='unmapped' ? 'seg-on' : ''}}" data-f="unmapped" bindtap="setErp">未映射<text class="seg-n">{{erpUnmappedCount}}</text></view>
+    <view wx:if="{{erpMissingCount}}" class="seg-i {{erpFilter==='missing' ? 'seg-on' : ''}}" data-f="missing" bindtap="setErp">ERP无此商品<text class="seg-n">{{erpMissingCount}}</text></view>
+    <view wx:if="{{hiddenCount}}" class="seg-i {{erpFilter==='hidden' ? 'seg-on' : ''}}" data-f="hidden" bindtap="setErp">已隐藏<text class="seg-n">{{hiddenCount}}</text></view>
+  </view>
+
+  <!-- v1.3.54 用户端可见性操作条：这两个入口放在筛选条正下方，
+       因为它们都是**跨商品批量**动作（藏掉所有未映射 / 全部恢复），
+       放在多选态里会让人误以为要先勾选。 -->
+  <view wx:if="{{isAdmin}}" class="vis-bar">
+    <view class="vb-item" bindtap="hideUnmapped">
+      <text class="vb-t">隐藏未映射商品</text>
+      <text class="vb-s">用户端看不到这些</text>
+    </view>
+    <view class="vb-item" bindtap="showAllHidden">
+      <text class="vb-t">恢复全部隐藏</text>
+      <text class="vb-s">{{hiddenCount ? hiddenCount + ' 款待恢复' : '当前无隐藏'}}</text>
+    </view>
+    <view class="vb-item" bindtap="openDelByModel">
+      <text class="vb-t">按型号删除</text>
+      <text class="vb-s">粘贴型号清单</text>
+    </view>
+    <!-- v1.3.55 排序口径：管理员在这里定，全店用户按同一口径排，用户端不给排序入口。 -->
+    <view class="vb-item" bindtap="openSortSetting">
+      <text class="vb-t">排序设置</text>
+      <text class="vb-s">{{sortByText}}</text>
+    </view>
+  </view>
+
+  <!-- 排序口径弹层 -->
+  <view wx:if="{{showSortSet}}" class="mask" bindtap="closeSortSetting">
+    <view class="sheet" catchtap="noop">
+      <view class="sheet-h">
+        <text>首页排序方式</text>
+        <view class="sheet-add" bindtap="closeSortSetting">完成</view>
+      </view>
+      <view class="sort-src">排序方式由管理员统一设定，<text class="sort-src-b">所有用户看到同样的顺序</text>；用户端不再提供切换入口。</view>
+      <scroll-view class="sheet-list" scroll-y="true">
+        <view
+          wx:for="{{sortOptions}}"
+          wx:key="key"
+          class="sort-row {{sortBy === item.key ? 'sort-row-on' : ''}}"
+          data-k="{{item.key}}"
+          bindtap="setSortBy"
+        >
+          <view class="sort-row-main">
+            <text class="sort-row-t">{{item.label}}</text>
+            <text class="sort-row-d">{{item.desc}}</text>
+          </view>
+          <text wx:if="{{sortBy === item.key}}" class="sort-row-ck">✓</text>
+        </view>
+        <!-- 🚨 库存口径对没有库存权限的用户无效：这一档只对「看得到库存的账号」有意义。
+             选它之前必须说清楚，否则管理员会以为所有人都按库存排。 -->
+        <view wx:if="{{!stockSortable}}" class="sort-warn">
+          ⚠️ 你的账号当前看不到库存。选「库存从多到多」后，看不到库存的用户会按推荐序展示。
+        </view>
+      </scroll-view>
+      <view class="sheet-foot">
+        <view class="sf-btn sf-main" bindtap="applySortBy">保存并应用</view>
+      </view>
+    </view>
   </view>
 
   <!-- 主体：左类别侧边栏 + 右列表 -->
@@ -100,11 +170,11 @@
     </view>
 
     <view class="content">
-      <scroll-view class="list" scroll-y="true">
+      <scroll-view class="list" scroll-y="true" bindscrolltolower="onReachBottom">
         <view wx:if="{{loading}}" class="loading">读取中…</view>
 
         <block wx:elif="{{list.length}}">
-          <view class="card {{selectMode ? 'card-sel' : ''}} {{selectedMap[item.id] ? 'card-on' : ''}}" wx:for="{{list}}" wx:key="id" data-id="{{item.id}}" bindtap="onCardTap">
+          <view class="card {{selectMode ? 'card-sel' : ''}} {{selectedMap[item.id] ? 'card-on' : ''}} {{item.visHidden === 1 ? 'card-hidden' : ''}}" wx:for="{{list}}" wx:key="id" data-id="{{item.id}}" bindtap="onCardTap">
             <view class="cb-col"><view class="checkbox {{selectedMap[item.id] ? 'cb-on' : ''}}"><text wx:if="{{selectedMap[item.id]}}" class="cb-tick">✓</text></view></view>
             <view class="card-img">
               <image wx:if="{{item.images[0]}}" class="card-img-el" src="{{item.images[0]}}" mode="aspectFill" />
@@ -123,7 +193,12 @@
                 </view>
               </view>
               <!-- 型号：完整展示，长型号换行不截断（管理员要能一眼核对全型号） -->
-              <text class="card-model" user-select="true">{{item.model}}</text>
+              <view class="card-modelrow">
+                <text class="card-model" user-select="true">{{item.model}}</text>
+                <text wx:if="{{item.pinned === 1}}" class="pin-badge">置顶</text>
+                <!-- v1.3.54 隐藏角标：卡片整体降透明度，一眼看出这货用户端看不到 -->
+                <text wx:if="{{item.visHidden === 1}}" class="hide-badge">用户端已隐藏</text>
+              </view>
               <view class="card-catline">
                 <text class="card-cat {{item.catName ? '' : 'card-cat-none'}}">{{item.catName || '无类别'}}</text>
               </view>
@@ -146,34 +221,125 @@
     </view>
   </view>
 
-  <!-- 多选态底部批量操作条：全选 / 已选计数 / 删除 -->
+  <!-- 多选态底部批量操作条：全选 / 已选计数 / 置顶 / 取消置顶 / 隐藏 / 显示 / 删除 -->
+  <!-- 🚨 元素已到 7 个，必须横向可滚动 + 压字号：不能让「删除」被挤出屏幕看不见 -->
   <view wx:if="{{selectMode}}" class="batch-bar safe-bottom">
     <view class="bb-all {{selectAll ? 'bb-on' : ''}}" catchtap="toggleSelectAll">{{selectAll ? '取消全选' : '全选'}}</view>
     <text class="bb-count">已选 {{selectedCount}} 款</text>
+    <view class="bb-pin" catchtap="pinSelected">置顶</view>
+    <view class="bb-unpin" catchtap="unpinSelected">取消置顶</view>
+    <view class="bb-hide" catchtap="hideSelected">隐藏</view>
+    <view class="bb-show" catchtap="showSelected">显示</view>
     <view class="bb-del" catchtap="batchDelete">删除</view>
+  </view>
+
+  <!-- 按型号批量删除弹层（v1.3.54）：粘贴型号 → 匹配预览 → 二次确认 → 删除 -->
+  <view wx:if="{{showDelByModel}}" class="mask" catchtap="closeDelByModel">
+    <view class="sheet" catchtap="stopTap">
+      <view class="sheet-h">
+        <text>按型号批量删除</text>
+        <view class="sheet-add sheet-add-on" bindtap="closeDelByModel">完成</view>
+      </view>
+      <view class="cat-src">一行一个型号，也支持逗号、顿号分隔。点「匹配预览」看清会删哪些，确认后才真正删除。</view>
+      <view class="field">
+        <text class="field-l">型号清单</text>
+        <!-- 🚨 高度用 height + 等值 line-height 定高（微信原生 input 内容高度固定），
+             纵向 padding 会把文字裁掉 —— 这是项目里踩过的坑。 -->
+        <textarea class="field-ta" style="height:200rpx;line-height:200rpx" auto-height="{{false}}" placeholder="例如：&#10;AP-740&#10;S2910&#10;RG-S2910" value="{{delModelText}}" bindinput="onDelModelInput" maxlength="5000" />
+      </view>
+      <view class="delm-ops">
+        <view class="delm-btn" bindtap="matchDelModels">匹配预览</view>
+      </view>
+      <scroll-view class="sheet-list" scroll-y="true">
+        <block wx:if="{{delModelPreview}}">
+          <view class="delm-sum">共 {{delModelPreview.total}} 个型号：匹配到 <text class="delm-ok">{{delModelPreview.hits.length}}</text> 个，对不上 <text class="delm-no">{{delModelPreview.miss.length}}</text> 个<text wx:if="{{delModelPreview.dup.length}}">，重复 {{delModelPreview.dup.length}} 个已忽略</text></view>
+          <block wx:if="{{delModelPreview.hits.length}}">
+            <view class="delm-sub">将被删除（{{delModelPreview.hits.length}}）</view>
+            <view wx:for="{{delModelPreview.hits}}" wx:key="id" class="delm-row delm-row-del">
+              <text class="delm-m">{{item.model}}</text>
+              <text class="delm-n">{{item.name}}</text>
+            </view>
+          </block>
+          <block wx:if="{{delModelPreview.miss.length}}">
+            <view class="delm-sub delm-sub-no">对不上，不会删除（{{delModelPreview.miss.length}}）</view>
+            <view wx:for="{{delModelPreview.miss}}" wx:key="*this" class="delm-row">
+              <text class="delm-m delm-m-no">{{item}}</text>
+            </view>
+          </block>
+        </block>
+        <view wx:else class="delm-empty">粘贴型号后点「匹配预览」。对不上的型号会列出来，不会被猜着删。</view>
+      </scroll-view>
+      <view class="delm-foot">
+        <view class="delm-cancel" bindtap="closeDelByModel">取消</view>
+        <view class="delm-go {{delModelPreview && delModelPreview.hits.length ? '' : 'delm-go-off'}}" bindtap="confirmDelByModel">删除</view>
+      </view>
+    </view>
   </view>
 
   <!-- 品牌管理弹层（新增 / 编辑 / 删除） -->
   <view wx:if="{{showBrandManage}}" class="mask" catchtap="closeBrandManage">
     <view class="sheet" catchtap="stopTap">
       <block wx:if="{{!brandEdit}}">
-        <view class="sheet-h">品牌管理<view class="sheet-add" bindtap="openBrandAdd">＋新增</view></view>
+        <view class="sheet-h">
+          <text>品牌管理</text>
+          <view class="sheet-h-ops">
+            <!-- 排序：进入后每行换成 ↑ ↓ ⠿，退出恢复「编辑/删除」（与类别管理同款交互，
+                 排序模式下不给编辑入口，避免拖动时误触进表单） -->
+            <view class="sheet-add {{brandSortMode ? 'sheet-add-on' : ''}}" bindtap="toggleBrandSortMode">{{brandSortMode ? '完成排序' : '排序'}}</view>
+            <view wx:if="{{!brandSortMode}}" class="sheet-add" bindtap="openBrandAdd">＋新增</view>
+          </view>
+        </view>
+        <view wx:if="{{brandSortMode}}" class="cat-src cat-src-sort">排序中：长按右侧 ⠿ 拖动，或点 ↑ ↓ 微调；松手即保存，首页品牌横列同步。</view>
         <scroll-view class="sheet-list" scroll-y="true">
-          <view wx:for="{{brandList}}" wx:key="name" class="manage-row">
-            <view class="mg-logo" style="background:{{item.color}}">{{item.mark}}</view>
+          <view wx:for="{{brandList}}" wx:key="name"
+            class="manage-row brand-row {{brandSortMode ? 'cat-row-sort' : ''}} {{brandDragId === item.name ? 'cat-row-drag' : ''}}"
+            style="{{brandDragId === item.name && brandDragDy ? 'transform:translateY(' + brandDragDy + 'px)' : ''}}">
+            <view class="mg-logo" style="background:{{item.logo ? '#FFFFFF' : item.color}}">
+              <image wx:if="{{item.logo}}" class="mg-logo-img" src="{{item.logo}}" mode="aspectFit" />
+              <text wx:else>{{item.mark}}</text>
+            </view>
             <view class="mg-body">
               <text class="mg-name">{{item.name}}</text>
               <text class="mg-sub">{{item.intro || '未设置简介'}}</text>
             </view>
-            <view class="mg-ops">
+            <view wx:if="{{brandSortMode}}" class="cat-sort-ops">
+              <text class="cat-move {{index === 0 ? 'cat-move-off' : ''}}" catchtap="moveBrand" data-name="{{item.name}}" data-dir="-1">↑</text>
+              <text class="cat-move {{index === brandList.length - 1 ? 'cat-move-off' : ''}}" catchtap="moveBrand" data-name="{{item.name}}" data-dir="1">↓</text>
+              <text class="cat-handle"
+                catchtouchstart="onBrandDragStart" catchtouchmove="onBrandDragMove" catchtouchend="onBrandDragEnd" catchtouchcancel="onBrandDragEnd"
+                data-name="{{item.name}}">⠿</text>
+            </view>
+            <view wx:else class="mg-ops">
               <text class="mg-op" catchtap="openBrandEdit" data-name="{{item.name}}">编辑</text>
               <text class="mg-op mg-del" catchtap="deleteBrand" data-name="{{item.name}}">删除</text>
             </view>
           </view>
+          <view wx:if="{{!brandList.length}}" class="cat-empty">还没有品牌。点右上角「＋新增」创建一个。</view>
         </scroll-view>
       </block>
       <block wx:else>
         <view class="sheet-h">{{brandEdit.mode==='add' ? '新增品牌' : '编辑品牌'}}</view>
+        <!-- 品牌 LOGO（v1.5.19）：上传后存在云存储，配置里只记 fileID + 原图宽高。
+             没有 LOGO 时首页退化成「首字 + 品牌名」的色块，绝不会出现空白卡。 -->
+        <view class="field">
+          <text class="field-l">品牌 LOGO</text>
+          <view class="logo-row">
+            <view class="logo-box" bindtap="chooseBrandLogo" hover-class="logo-box-press">
+              <image wx:if="{{brandEdit.logo}}" class="logo-img" src="{{brandEdit.logo}}" mode="aspectFit" />
+              <text wx:else class="logo-empty">{{brandLogoUploading ? '上传中…' : '＋ 上传'}}</text>
+            </view>
+            <view class="logo-tips">
+              <text class="logo-tip">建议 PNG 透明底，横向长图或方标都行</text>
+              <text class="logo-tip">首页按原始比例显示，与品牌名并排</text>
+              <text class="logo-tip logo-tip-warn">极扁的长条图（宽高比 &gt; 3.3）会显得很小</text>
+              <view class="logo-ops">
+                <text class="logo-op" bindtap="chooseBrandLogo">{{brandEdit.logo ? '更换' : '选择图片'}}</text>
+                <text wx:if="{{brandEdit.logo}}" class="logo-op" bindtap="previewBrandLogo">预览</text>
+                <text wx:if="{{brandEdit.logo}}" class="logo-op logo-op-del" bindtap="removeBrandLogo">移除</text>
+              </view>
+            </view>
+          </view>
+        </view>
         <view class="field">
           <text class="field-l">品牌名称</text>
           <input class="field-i" placeholder="如：华为" value="{{brandEdit.name}}" bindinput="onBrandEditName" maxlength="20" />
@@ -205,31 +371,50 @@
           <text>类别管理</text>
           <view class="sheet-h-ops">
             <view class="sheet-add {{catSelectMode ? 'sheet-add-on' : ''}}" bindtap="toggleCatSelectMode">{{catSelectMode ? '退出批量' : '批量删除'}}</view>
-            <view wx:if="{{!catSelectMode}}" class="sheet-add" bindtap="openCatAdd">＋新增</view>
+            <!-- 排序：进入后每行出拖动手柄 + 上移下移，退出恢复普通点选 -->
+            <view wx:if="{{!catSelectMode}}" class="sheet-add {{catSortMode ? 'sheet-add-on' : ''}}" bindtap="toggleCatSortMode">{{catSortMode ? '完成排序' : '排序'}}</view>
+            <view wx:if="{{!catSelectMode && !catSortMode}}" class="sheet-add" bindtap="openCatAdd">＋新增</view>
           </view>
         </view>
         <!-- 说明类别来源：内置预设（写在小程序里）+ 云端新增（管理员加的），避免误以为是脏数据 -->
-        <view class="cat-src">共 {{catList.length}} 个类别 · 删除即彻底移除（首页与管理页同步消失，不可恢复）；误删请用「＋新增」重建</view>
+        <view class="cat-src">共 {{catViewList.length}} 个类别{{catBrandFilter !== 'all' ? '（' + catBrandFilter + '）' : ''}} · 删除即彻底移除（首页与管理页同步消失，不可恢复）；误删请用「＋新增」重建</view>
+        <!-- 品牌筛选：只筛本弹层的展示/勾选/排序范围，主列表与全局顺序不受影响 -->
+        <scroll-view class="cat-fbar" scroll-x="true" show-scrollbar="{{false}}">
+          <view class="bs-item {{catBrandFilter === 'all' ? 'bs-on' : ''}}" data-b="all" bindtap="onCatFilterBrand">全部</view>
+          <view wx:for="{{catBrands}}" wx:key="*this" class="bs-item {{catBrandFilter === item ? 'bs-on' : ''}}" data-b="{{item}}" bindtap="onCatFilterBrand">{{item}}</view>
+        </scroll-view>
+        <view wx:if="{{catSortMode}}" class="cat-src cat-src-sort">排序中：长按右侧 ⠿ 拖动，或点 ↑ ↓ 微调；松手自动保存到首页顺序。</view>
+        <view wx:if="{{catSortMode && catBrandFilter !== 'all'}}" class="cat-src">当前只调「{{catBrandFilter}}」的顺序，其他品牌不受影响。</view>
         <!-- 云端类别服务版本：空 = 云端在跑旧版函数（无 deleted 读写能力，删除会被静默丢弃），一眼定位 -->
         <view wx:if="{{!catCloudVer}}" class="cat-src cat-src-warn">⚠️ 云端类别服务是旧版（无版本号）：删除可能不生效，请通知技术重新部署 categoryMeta 云函数</view>
         <scroll-view class="sheet-list" scroll-y="true">
-          <view wx:for="{{catList}}" wx:key="id" class="manage-row {{catSelectedMap[item.id] ? 'manage-row-on' : ''}}" data-id="{{item.id}}" bindtap="onCatRowTap">
+          <view wx:for="{{catViewList}}" wx:key="id"
+            class="manage-row cat-row {{catSelectedMap[item.id] ? 'manage-row-on' : ''}} {{catSortMode ? 'cat-row-sort' : ''}} {{catDragId === item.id ? 'cat-row-drag' : ''}}"
+            style="{{catDragId === item.id && catDragDy ? 'transform:translateY(' + catDragDy + 'px)' : ''}}"
+            data-id="{{item.id}}" bindtap="onCatRowTap">
             <view wx:if="{{catSelectMode}}" class="cat-cb"><view class="checkbox {{catSelectedMap[item.id] ? 'cb-on' : ''}}"><text wx:if="{{catSelectedMap[item.id]}}" class="cb-tick">✓</text></view></view>
             <text class="mg-ico">{{item.icon || '📦'}}</text>
             <view class="mg-body">
               <text class="mg-name">{{item.name}}</text>
               <text class="mg-sub">{{item.brand || '未归属品牌'}}</text>
             </view>
-            <view wx:if="{{!catSelectMode}}" class="mg-ops">
+            <view wx:if="{{catSortMode}}" class="cat-sort-ops">
+              <text class="cat-move" catchtap="moveCat" data-id="{{item.id}}" data-dir="-1">↑</text>
+              <text class="cat-move" catchtap="moveCat" data-id="{{item.id}}" data-dir="1">↓</text>
+              <text class="cat-handle"
+                catchtouchstart="onCatDragStart" catchtouchmove="onCatDragMove" catchtouchend="onCatDragEnd" catchtouchcancel="onCatDragEnd"
+                data-id="{{item.id}}">⠿</text>
+            </view>
+            <view wx:if="{{!catSelectMode && !catSortMode}}" class="mg-ops">
               <text class="mg-op" catchtap="openCatEdit" data-id="{{item.id}}">编辑</text>
               <text class="mg-op mg-del" catchtap="deleteCat" data-id="{{item.id}}">删除</text>
             </view>
           </view>
-          <view wx:if="{{!catList.length}}" class="cat-empty">当前没有类别。点右上角「＋新增」创建一个。</view>
+          <view wx:if="{{!catViewList.length}}" class="cat-empty">{{catBrandFilter === 'all' ? '当前没有类别。点右上角「＋新增」创建一个。' : '该品牌暂无类别，可点「＋新增」创建。'}}</view>
         </scroll-view>
 
         <view wx:if="{{catSelectMode}}" class="cat-batch">
-          <view class="bb-all {{catSelectAll ? 'bb-on' : ''}}" catchtap="toggleCatSelectAll">{{catSelectAll ? '取消全选' : '全选'}}</view>
+          <view class="bb-all {{catSelectAll ? 'bb-on' : ''}}" catchtap="toggleCatSelectAll">{{catSelectAll ? '取消全选' : (catBrandFilter === 'all' ? '全选' : '全选本品牌')}}</view>
           <text class="bb-count">已选 {{catSelectedCount}} 个</text>
           <view class="bb-del" catchtap="batchDeleteCats">删除</view>
         </view>

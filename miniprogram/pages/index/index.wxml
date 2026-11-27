@@ -13,23 +13,33 @@
         <text wx:if="{{adminFor.titleFromErp}}" class="af-erp">ERP</text>
       </view>
       <text class="af-tip">{{adminFor.sub ? '档案：' + adminFor.sub : '选好商品后到购物车结算'}}</text>
+      <!-- 🚨 v1.3.55：价格按**客户的授权档**计算，不是管理员本人的。
+           以前代客时按管理员口径出价（管理员直通三档 → 最低价 = 经销商价），
+           同一张单客户自己进来看到的是另一个价。现在必须让管理员一眼看出「按谁的价在算」，
+           否则管理员自己都以为是经销商价，出问题根本想不到是代客口径。 -->
+      <text class="af-price">价格按该客户授权档计算 · {{adminFor.priceNote}}</text>
     </view>
-    <text class="af-cancel" bindtap="cancelAdminFor">取消</text>
+    <text class="af-cancel tap-scale" hover-class="tap-scale-pressed" hover-stay-time="80" bindtap="cancelAdminFor">取消</text>
   </view>
 
   <!-- 品牌横列：上行 logo(小) + 名称，下行简介。点品牌 = 左侧类别只看该品牌下的类别（**可多选**，取并集）；点「全部品牌」清空。
        品牌的新增 / 编辑 / 删除已并入「商品管理」页。 -->
   <scroll-view class="brand-strip" scroll-x enhanced show-scrollbar="{{false}}">
-    <view class="bs-item {{brandSelCount === 0 ? 'bs-on' : ''}}" bindtap="onBrandTap" data-name="">
+    <view class="bs-item bs-all tap-bg {{brandSelCount === 0 ? 'bs-on' : ''}}" hover-class="tap-bg-pressed" hover-stay-time="80" bindtap="onBrandTap" data-name="">
       <view class="bs-top">
-        <view class="bs-logo bs-logo-all">全部</view>
-        <text class="bs-name">全部品牌</text>
+        <view class="bs-logo bs-logo-all">全</view>
+        <text class="bs-name bs-name-2line">全部
+品牌</text>
       </view>
-      <text class="bs-intro">{{brandAllIntro}}</text>
     </view>
-    <view wx:for="{{brands}}" wx:key="name" class="bs-item {{item.on ? 'bs-on' : ''}}" bindtap="onBrandTap" data-name="{{item.name}}">
+    <view wx:for="{{brands}}" wx:key="name" class="bs-item tap-bg {{item.on ? 'bs-on' : ''}}" hover-class="tap-bg-pressed" hover-stay-time="80" bindtap="onBrandTap" data-name="{{item.name}}">
       <view class="bs-top">
-        <view class="bs-logo" style="background:{{item.color}}">{{item.mark}}</view>
+        <!-- 品牌 LOGO + 品牌名（v1.5.20 起同时显示）：
+             LOGO 定高 40rpx、宽度由 JS 按原图比例预算成 item.logoBoxW（40~132rpx），
+             所以宽图不被压扁、方标两侧也不会留白边；品牌名紧随其后照常显示。
+             没上传或加载失败 → 退回「首字色块 + 品牌名」，永远不会是一张空白卡。 -->
+        <image wx:if="{{item.logo && !item.logoErr}}" class="bs-logo-img" style="width:{{item.logoBoxW}}rpx" src="{{item.logo}}" mode="aspectFit" data-name="{{item.name}}" binderror="onBrandLogoErr" />
+        <view wx:else class="bs-logo" style="background:{{item.color}}">{{item.mark}}</view>
         <text class="bs-name">{{item.name}}</text>
       </view>
       <text class="bs-intro">{{item.intro}}</text>
@@ -41,15 +51,12 @@
     <view class="cats-wrap">
       <view class="cats-head">产品类别</view>
       <scroll-view class="cats" scroll-y>
-        <view class="cat-item cat-all {{activeCat === '' ? 'cat-active' : ''}}" bindtap="onCatTap" data-id="">全部商品</view>
-        <view wx:if="{{!authorized}}" class="auth-card" bindtap="goApply">
-          <text class="auth-title">仅看零售价</text>
-          <text class="auth-link">去工程商认证 ›</text>
-        </view>
+        <view class="cat-item cat-all tap-bg {{activeCat === '' ? 'cat-active' : ''}}" hover-class="tap-bg-pressed" hover-stay-time="80" bindtap="onCatTap" data-id="">全部商品</view>
         <view
           wx:for="{{categories}}"
           wx:key="id"
-          class="cat-item {{activeCat === item.id ? 'cat-active' : ''}}"
+          class="cat-item tap-bg {{activeCat === item.id ? 'cat-active' : ''}}"
+          hover-class="tap-bg-pressed" hover-stay-time="80"
           bindtap="onCatTap"
           data-id="{{item.id}}"
         >
@@ -64,8 +71,34 @@
         <view class="search-box">
           <text class="search-ico">🔍</text>
           <input class="search-input" placeholder="搜索型号 / 类别 / 参数" value="{{keyword}}" bindinput="onSearch" confirm-type="search" />
-          <view wx:if="{{keyword}}" class="search-clear" catchtap="onClear">✕</view>
+          <view wx:if="{{keyword}}" class="search-clear tap-scale" hover-class="tap-scale-pressed" hover-stay-time="80" catchtap="onClear">✕</view>
         </view>
+        <!-- 「只看有货」筛选（v1.5.50）：所有人可见。默认绿色「只看有货」，
+             点选后变黄色「查看全部」（再点一下回到全部）。
+             数据源按权限自动切换：授权客户用服务端下发的 stockStatus（in/out），
+             管理员用本地库存快照（stockMap>0）；两者都没有的账号点了会给提示。 -->
+        <view class="stock-filter tap-scale {{stockOnly ? 'is-on' : ''}} {{stockFilterReady ? '' : 'is-dim'}}"
+              hover-class="tap-scale-pressed" hover-stay-time="80" bindtap="toggleStockOnly">
+          <text class="stock-filter-t">{{stockOnly ? '查看全部' : '只看有货'}}</text>
+        </view>
+      </view>
+      <!-- v1.3.55：排序条已从用户端移除。排序口径改由管理员在「商品管理 → 排序设置」里
+           统一设定，所有用户按同一口径展示。理由：货架顺序是老板的决定，不是个人偏好；
+           让每个人自己挑，结果是每个人看到的顺序都不一样，客户问起来没法解释。
+           ⚠️ 若以后要恢复用户端排序，必须保证「口径仍以云端全局值为准」，
+              绝不能回到 wx.getStorageSync('homeSortBy') 那种本地记忆。 -->
+      <!-- 品牌限定提示：选中了品牌又有关键字时，必须明说「搜索被限定在这个品牌里」，
+           否则用户会以为品牌筛选没生效（这正是 v1.3.53 之前的老毛病）。
+           ⚠️ scopeText 由 JS 拼好：WXML 不能写 brands[...] 这种下标表达式，
+              写了不报错也不渲染，界面上就是「提示条不见了」。 -->
+      <view wx:if="{{scopeText}}" class="scope-tip">
+        <text>{{scopeText}}</text>
+      </view>
+      <!-- 类别优先提示（v1.5.0）：搜索时若已选定类别，该类别下的命中项排在前面，
+           其余类别接在后面。必须明说一句，否则用户会以为「搜出来的东西乱排」。
+           ⚠️ 只在「两类都有」时出现，全部命中在该类别内时不打扰。 -->
+      <view wx:if="{{catScopeText}}" class="scope-tip scope-tip-cat">
+        <text>{{catScopeText}}</text>
       </view>
       <!-- 库存状态条（仅管理员）：库存是判断能不能接单的关键信息。
            读的是云端快照（不是实时），所以必须写明更新时间 —— 不然会被当成实时库存。
@@ -82,9 +115,19 @@
             </view>
           </block>
           <text wx:elif="{{stockLoading}}" class="stock-bar-txt stock-bar-load">库存读取中…</text>
-          <block wx:elif="{{stockOk}}">
-            <text class="stock-bar-txt stock-bar-ok">库存快照 {{stockAtText}}</text>
-            <text class="stock-bar-txt stock-bar-sub">点右侧「刷新」后台静默更新（一次点完，无需重复点）</text>
+          <block wx:elif="{{stockAtText}}">
+            <!-- 上一次刷新时间：手动刷新与「每小时自动同步」共用这一处（v1.5.7 前只对手动刷新有反应）。
+                 绝对时间旁边再挂一个相对时间 —— 判断「这份库存新不新」不该让人心算。
+                 🚨 关键：显示时机从 stockOk（库存明细非空）改为 stockAtText（快照时间已知）。
+                 否则后台同步过、updatedAt 有新值，但只要快照 map 为空，时间就跟着「还没有库存数据」一起被挡掉。 -->
+            <view class="stock-bar-main">
+              <text class="stock-bar-txt stock-bar-ok">库存快照 {{stockAtText}}</text>
+              <text wx:if="{{stockAgeText}}" class="stock-bar-age {{stockAgeStale ? 'is-stale' : ''}}">{{stockAgeText}}</text>
+            </view>
+            <!-- 副行 v1.5.22：把「每小时自动更新（8:00–19:00）」这句**口头承诺**换成云端真实执行记录。
+                 定时器没在跑时如实标黄告警 —— 之前这句永远写着「每小时自动更新」，
+                 而时间实际只随手动刷新变化，谁也判断不出是哪一环坏了。 -->
+            <text class="stock-bar-txt stock-bar-sub {{stockCronBad ? 'is-warn' : ''}}" catchtap="showCronHelp">{{stockCronNote || '后台自动同步状态未知'}} · 点右侧「刷新」立即更新<text wx:if="{{!stockOk}}"> · 库存明细待同步</text></text>
           </block>
           <view wx:else class="stock-bar-err-wrap">
             <text class="stock-bar-txt stock-bar-err">{{stockNote || '还没有库存数据，点右侧「刷新」从 ERP 同步'}}</text>
@@ -92,15 +135,48 @@
             <text wx:if="{{stockDetail}}" class="stock-bar-detail" catchtap="showStockLog">详情 ›</text>
           </view>
         </view>
-        <view class="stock-bar-btn" bindtap="refreshStock">{{stockRefreshing ? '同步中' : '刷新'}}</view>
+        <view class="stock-bar-btn tap-scale" hover-class="tap-scale-pressed" hover-stay-time="80" bindtap="refreshStock">{{stockRefreshing ? '同步中' : '刷新'}}</view>
       </view>
-      <scroll-view class="list" scroll-y scroll-top="{{listTop}}">
-        <!-- 加载指示：仅冷启动无缓存时短暂出现，一个诚实的「加载中」而不是仿真商品卡 -->
-        <view wx:if="{{loading}}" class="list-loading">
+      <!-- 🚨 商品没拉全时的诚实话（v1.5.5）：续拉里有一页彻底失败，页面就只有一部分商品。
+           绝不能静默 —— 用户会以为「库里就这么点货」，我们也完全没有异常可看。
+           给一句实数 + 一键重试，失败也能自己救回来。 -->
+      <view wx:if="{{dataIncomplete}}" class="inc-tip tap-bg" hover-class="tap-bg-pressed" hover-stay-time="80" bindtap="onRetryLoadProducts">
+        <text class="inc-tip-txt">商品未加载完整（{{dataCount}}/{{dataTotal}}），可能是网络波动</text>
+        <text class="inc-tip-btn tap-scale" hover-class="tap-scale-pressed" hover-stay-time="80">{{retrying ? '重试中…' : '重新加载'}}</text>
+      </view>
+      <scroll-view class="list" scroll-y scroll-top="{{listTop}}" bindscrolltolower="onReachBottom">
+        <!-- 首屏骨架（v1.5.41）：**只有本地一条缓存都没有**时出现（新装 / 清缓存 / 刚换账号）。
+             形状与真实商品卡一致（图块 + 三行文字 + 底部价格条），用户一眼看出「货架正在装货」，
+             而不是对着一个字都没有的白屏和一个小转圈猜。有缓存时直接铺货，骨架永远不闪。 -->
+        <view wx:if="{{skeleton}}" class="sk-list">
+          <view class="sk-card" wx:for="{{[1,2,3,4,5,6]}}" wx:key="*this">
+            <view class="sk-top">
+              <view class="sk-thumb"></view>
+              <view class="sk-info">
+                <view class="sk-line sk-l1"></view>
+                <view class="sk-line sk-l2"></view>
+                <view class="sk-line sk-l3"></view>
+              </view>
+            </view>
+            <view class="sk-bottom">
+              <view class="sk-chip"></view>
+              <view class="sk-chip sk-chip2"></view>
+            </view>
+          </view>
+        </view>
+        <!-- 加载指示：骨架之外的兜底（例如首屏之后手动「重新加载」） -->
+        <view wx:if="{{loading && !skeleton}}" class="list-loading">
           <view class="spinner"></view>
           <text class="list-loading-text">加载中…</text>
         </view>
         <view wx:for="{{products}}" wx:key="id" class="list-item">
+          <!-- 「其他类别」分界条（v1.5.0）：标记由 JS 挂在商品副本的 sepText 上，
+               只在搜索且选定类别、且两类都有时出现，用来解释「为什么下面还有别的类别」。 -->
+          <view wx:if="{{item.sepText}}" class="list-sep">
+            <view class="list-sep-line"></view>
+            <text class="list-sep-txt">{{item.sepText}}</text>
+            <view class="list-sep-line"></view>
+          </view>
           <!-- ⚠️ 监听 open 而不是 tap：见 product-card.js onTap 的说明（tap 会被原生冒泡二次触发） -->
           <product-card product="{{item}}" qty-nonce="{{qtyNonce}}" show-stock="{{isAdmin}}" stock-loading="{{stockLoading}}" bind:open="goDetail"></product-card>
         </view>
@@ -113,11 +189,31 @@
             <text>构建版本：{{build}}</text>
             <text>已载入商品：{{allCount}} 款</text>
             <text>数据来源：{{dataSrc === 'empty' ? '云端数据库（暂无商品）' : (dataSrc === 'error' ? '云端调用失败' : '云端数据库')}}</text>
+            <text wx:if="{{loadErr}}">{{loadErr}}</text>
             <text wx:if="{{mismatch}}">⚠️ 库里的商品都不属于当前类别体系 → 数据是旧的，需重新生成。</text>
           </view>
-          <view class="empty-btn" bindtap="reload">重新加载</view>
+          <view class="empty-btn tap-scale" hover-class="tap-scale-pressed" hover-stay-time="80" bindtap="reload">重新加载</view>
         </view>
       </scroll-view>
+    </view>
+  </view>
+
+  <!-- ══════════ 运营弹窗（v1.5.24）══════════
+       只做「站内页跳转」：图 + 标题 + 说明 + 一个按钮，点了进站内页。
+       开关/图/文案/跳转目标/人群/有效期全在「商品管理 → 首页弹窗」里配，代码不用再动。
+       🚨 遮罩只能盖住页面，盖不住系统状态栏 —— 小程序做不出全屏变暗，别在这上面花时间。
+       🚨 卡片内所有点击都用 catchtap：漏一个就会穿透到遮罩，用户点标题也被关掉。 -->
+  <view wx:if="{{popupShow}}" class="pm-mask" bindtap="onPopupMask" catchtouchmove="noop">
+    <view class="pm-card" catchtap="noop">
+      <image class="pm-img" style="height:{{popup.imageH}}rpx" src="{{popup.image}}" mode="aspectFill"
+             bindtap="onPopupGo" binderror="onPopupImgErr" />
+      <view class="pm-close" catchtap="onPopupClose">✕</view>
+      <view wx:if="{{!popup.bare}}" class="pm-body {{popup.showSub ? '' : 'pm-body-tight'}}">
+        <text wx:if="{{popup.showText && popup.title}}" class="pm-title">{{popup.title}}</text>
+        <text wx:if="{{popup.showText && popup.desc}}" class="pm-desc">{{popup.desc}}</text>
+        <view wx:if="{{popup.showBtn}}" class="pm-btn tap-scale" hover-class="tap-scale-pressed" hover-stay-time="80" catchtap="onPopupGo">{{popup.btnText}}</view>
+        <text wx:if="{{popup.showSub}}" class="pm-sub" catchtap="onPopupSkipToday">{{popup.subText}}</text>
+      </view>
     </view>
   </view>
 </view>

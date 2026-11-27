@@ -33,8 +33,9 @@ function erpBackfillBindings(dryRun) {
   return callFunction('erpSync', { action: 'backfillBindings', dryRun: !!dryRun });
 }
 
-function erpListGoods(keyword, mapped) {
-  return callFunction('erpSync', { action: 'listGoods', keyword: keyword || '', mapped: mapped || 'all' });
+// 🚨 改走轻量 listGoodsMap：只读 erpGoods，毫秒级，不再全表扫 products/orders（必撞 3 秒上限）。
+function erpListGoods() {
+  return callFunction('erpSync', { action: 'listGoodsMap' });
 }
 
 function erpSaveGoods(p) {
@@ -86,6 +87,12 @@ function erpApiSyncGoods(limit) {
   return callFunction('erpApi', { action: 'syncGoods', limit: limit || 60 });
 }
 
+// 把 ERP 商品档案整份拉成索引（一片 400 行）。商品映射改成「一次拉全、本地比」后，
+// 每次同步先循环建索引（约 5 片），再跑映射 —— 不再逐型号去 ERP 搜。
+function erpApiGoodsIndexBuild(chunk) {
+  return callFunction('erpApi', { action: 'goodsIndexBuild', chunk: chunk || 0 });
+}
+
 // 客户映射一键导入：只写「公司名与 ERP 客户档案名完全一致」的映射，不做模糊对应
 function erpApiSyncCustomers(limit) {
   return callFunction('erpApi', { action: 'syncCustomers', limit: limit || 20 });
@@ -95,6 +102,15 @@ function erpApiSyncCustomers(limit) {
 // ev: { name, code } —— 任一即可；两项都填须都通过且指向同一客户
 function erpApiVerifyCustomer(p) {
   return callFunction('erpApi', Object.assign({ action: 'verifyCustomer' }, p));
+}
+
+// 职员表（经手人候选名单）：读云端快照（毫秒级）。stale=true 表示快照过期/为空，调 etypeRefresh 重拉
+function erpApiEtypeList() {
+  return callFunction('erpApi', { action: 'etypeList' });
+}
+// 从 ERP 现拉职员表并写快照（分页，可能要几秒）
+function erpApiEtypeRefresh() {
+  return callFunction('erpApi', { action: 'etypeRefresh' });
 }
 
 // 需求2：手动保存商品映射前，先到 ERP 验证型号是否一致
@@ -115,6 +131,13 @@ function erpApiStockAll() {
 // 刷新库存：真正连 ERP 拉一次并落库（慢路径，可能撞 3 秒上限，可重复点击累积）
 function erpApiStockRefresh() {
   return callFunction('erpApi', { action: 'stockRefresh' });
+}
+
+// 按需自愈同步（v1.5.63）：让**云端自己**跑完一轮库存同步，不靠前端接力。
+// ⚠️ 这个调用 3 秒后必然 reject（-504003）：服务端要连 ERP 拉十几页。
+//    那**不代表失败**，云端会继续跑完并写库 —— 调用方必须忽略错误、别重试、别弹提示。
+function erpEnsureStock() {
+  return callFunction('erpApi', { action: 'ensureStock' });
 }
 
 // ===== 后台任务驱动 =====
@@ -330,7 +353,8 @@ module.exports = {
   erpClearCustomer, erpClearGoods, erpBackfillBindings,
   erpListPending, erpBuildExport, erpMarkSynced, erpUnmark,
   erpApiGetConfig, erpApiSaveConfig, erpApiTest, erpApiDiag, erpApiAccounts,
-  erpApiSyncGoods, erpApiSyncCustomers, erpApiPushOrder, erpApiStockAll, erpApiStockRefresh,
+  erpApiSyncGoods, erpApiGoodsIndexBuild, erpApiSyncCustomers, erpApiPushOrder, erpApiStockAll, erpApiStockRefresh, erpEnsureStock,
   erpApiVerifyCustomer, erpApiVerifyGoods,
+  erpApiEtypeList, erpApiEtypeRefresh,
   erpJobStart, erpJobStep, erpJobPoll, driveJob
 };

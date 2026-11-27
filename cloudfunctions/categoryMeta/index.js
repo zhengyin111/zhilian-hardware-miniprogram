@@ -10,7 +10,7 @@ const db = cloud.database();
 
 // 部署版本标记：前端回读校验时以此确认云端跑的是不是这一版
 // （旧版 save 会静默丢弃 deleted，表现为「删除返回成功、刷新又复活」）。
-const VER = '2026-10-12.r3';
+const VER = '2026-10-19.r4';
 // 前端虚拟「未分类」桶 id：它是自动归集视图、不是真实类别，永远不得进入 deleted
 // （历史版本曾把它写进去，导致 deleted 里混着垃圾 id）。
 const UNCAT_ID = '__uncat__';
@@ -45,7 +45,11 @@ exports.main = async (event) => {
             id: String(m.id || ''),
             name: String(m.name || ''),
             icon: m.icon || '📦',
-            brand: m.brand || brandByPrefix(m.id || '')
+            brand: m.brand || brandByPrefix(m.id || ''),
+            // 🚨 管理员手动排序权重（v1.3.53）：越小越靠前。缺省 0 = 未排过序，
+            //    前端按「有 ord 的在前按 ord 升序，无 ord 的按原顺序跟在后面」合并，
+            //    老类别没有这个字段也不会被排到最后（不会突然全部乱序）。
+            ord: Number(m.ord) || 0
           };
         }),
         // 🚨 deleted：被管理员删除过的类别 id（含 CATEGORIES 常量里的类别）。
@@ -76,7 +80,10 @@ exports.main = async (event) => {
         id: id,
         name: name,
         icon: String((m && m.icon) == null ? '' : m.icon).trim().slice(0, 4) || '📦',
-        brand: String((m && m.brand) == null ? '' : m.brand).trim().slice(0, 20) || brandByPrefix(id)
+        brand: String((m && m.brand) == null ? '' : m.brand).trim().slice(0, 20) || brandByPrefix(id),
+        // 🚨 排序权重（v1.3.53）：管理员拖动后的顺序。存绝对序号（1..N），
+        //    前端读回来直接按升序渲染；0/负数=未排过序，按原顺序靠后。
+        ord: Math.max(0, Math.min(9999, Math.round(Number(m && m.ord) || 0)))
       });
     });
     // 删除排除列表：去重、去空白、剔除虚拟「未分类」桶 id，

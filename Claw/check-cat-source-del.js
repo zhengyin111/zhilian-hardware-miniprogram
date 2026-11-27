@@ -72,7 +72,12 @@ const stubs = {
   '../../services/product': {
     getAllProducts: async () => S.products, peekProducts: () => S.products,
     subscribeProducts: () => {}, invalidateProducts: () => {},
-    fetchByCategory: async () => [], getDataSource: () => 'cloud'
+    fetchByCategory: async () => [], getDataSource: () => 'cloud',
+    getLastErrorText: () => ''
+  },
+  '../../services/rank': {
+    getRank: async () => ({}), getLocal: () => ({}), subscribe: () => {},
+    mark: () => {}, bumpLocal: () => {}, flushNow: () => {}
   },
   '../../utils/clipboard': { copySimple: () => {} },
   '../../utils/auth': {

@@ -19,6 +19,40 @@ const db = cloud.database();
 // 建空集合无副作用，留着可避免老代码路径报 -502005。
 const COLLECTIONS = ['products', 'categories', 'users', 'orders', 'quotes', 'config', 'priceAuth', 'erpCustomers', 'erpGoods'];
 
+const WHITELIST_DESC = '管理员微信号 openid 白名单：把用户 openid 加入 openids 数组，其首次登录自动成为管理员，增删即时生效。';
+
+// 确保 config.adminWhitelist 存在，**但绝不覆盖已有内容**（openids / claimCode 都是线上配置）
+async function ensureWhitelistDoc() {
+  const ref = db.collection('config').doc('adminWhitelist');
+  let doc = null;
+  try {
+    const r = await ref.get();
+    const d = r && r.data;
+    doc = Array.isArray(d) ? d[0] : d;
+  } catch (e) {
+    doc = null;   // 文档不存在 / 集合异常 → 走创建分支
+  }
+  if (doc) {
+    const patch = {};
+    if (!Array.isArray(doc.openids)) patch.openids = [];
+    if (!doc.desc) patch.desc = WHITELIST_DESC;
+    if (!Object.keys(patch).length) return 'kept';
+    try {
+      await ref.update({ data: patch });
+      return 'patched';
+    } catch (e) {
+      return 'patch_failed';
+    }
+  }
+  try {
+    await ref.set({ data: { openids: [], desc: WHITELIST_DESC } });
+    return 'created';
+  } catch (e) {
+    return 'create_failed';
+  }
+}
+
+
 exports.main = async () => {
   const report = { created: [], existed: [], failed: [], seeded: false };
 
@@ -53,15 +87,12 @@ exports.main = async () => {
     };
   }
 
-  // ── 3. 环境级配置：管理员 openid 白名单（幂等）──────────────────────────
-  try {
-    await db.collection('config').doc('adminWhitelist').set({
-      data: {
-        openids: [],
-        desc: '管理员微信号 openid 白名单：把用户 openid 加入 openids 数组，其首次登录自动成为管理员，增删即时生效。'
-      }
-    });
-  } catch (e) {}
+  // ── 3. 环境级配置：管理员 openid 白名单（幂等，**只补不覆盖**）─────────
+  // 🚨 2026-11-03 修：以前这里无条件 set({data:{openids:[], desc}})，等于每次跑
+  //    （app 启动后 24h 节流到期就会跑一次）把管理员白名单**清空**、连自定义 claimCode
+  //    一起抹掉 —— 管理员某天突然掉成访客，这就是主要推手。现在改成：文档已存在就只补缺失字段。
+  const whiteReport = await ensureWhitelistDoc();
+  report.whitelist = whiteReport;
 
   // ── 4. 明确不再写种子数据 ────────────────────────────────────────────
   return {

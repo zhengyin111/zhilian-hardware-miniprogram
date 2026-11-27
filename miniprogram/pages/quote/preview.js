@@ -8,7 +8,10 @@ const { isDealerAuthorized, isCostAuthorized, getDealerBrands, isAdmin } = requi
 const { callFunction } = require('../../utils/cloud');
 const { getCart, replaceCartWithQuoteItems, setQuoteEdit } = require('../../utils/cart');
 const { confirm } = require('../../utils/modal');
-const XLSX = require('./vendor/xlsx.full.min.js');
+// 🚨 不能用 xlsx.full.min.js 导出：SheetJS 社区版写文件时**不支持单元格样式**，
+//    cell.s 会被静默丢弃（cellStyles 是 Pro 版选项），导出来一律黑字。
+//    xlsx-lite 是自己产出的最小 xlsx（带 styles.xml），只做「一个表 + 文本/数字 + 列宽 + 少量字体样式」。
+const XL = require('./vendor/xlsx-lite.js');
 
 // 导出/预览的列顺序（与页面表格、Excel 表头完全同口径）：
 // 品牌 → 产品类别 → 型号 → 参数 → 单位 → 数量 → 经销商价 → 成本价 → 零售价（各档带小计）。
@@ -50,7 +53,15 @@ Page({
     error: '',         // 读取失败原因（不存在/无权/网络）
     canEdit: false,    // 本人且未转订单：可编辑/退回/提交
     quoteStatus: '',   // 'draft' | 'ordered'
-    submitting: false  // 提交订单按钮 loading
+    priceWarn: '',     // 缺价/商品已删的提示（本人可见；分享视图不显示）
+    submitting: false, // 提交订单按钮 loading
+    // 导出设置弹层：成本价/经销商价是敏感价档，默认**不带**，必须手动开启。
+    // 经销商权限 → 两个开关；工程商（成本价）权限 → 只有成本价开关；无权/分享视图 → 不弹层直接导。
+    exportSheet: false,
+    expDealer: false,
+    expCost: false,
+    canExportDealer: false, // 本单里存在「可见且有值」的经销商价，才给这个开关
+    canExportCost: false
   },
 
   onLoad(options) {
@@ -97,7 +108,9 @@ Page({
     let hasCost = false;
     let hasDealer = false;
     const items = (q.items || []).map(function (it, idx) {
-      const retail = it.retailPrice != null ? it.retailPrice : (Number(it.unitPrice) || 0);
+      // 🚨 赠品行（买赠活动）：对外单价恒 0（云端落库即 0），不按零售价展示
+      const isGift = !!it.gift;
+      const retail = isGift ? 0 : (it.retailPrice != null ? it.retailPrice : (Number(it.unitPrice) || 0));
       const cost = (canCost && it.wholesalePrice != null) ? it.wholesalePrice : null;
       const showDealer = !isShare && (adminUser ||
         (isDealerAuth && it.brand && dealerBrands.indexOf(it.brand) >= 0));
@@ -118,6 +131,8 @@ Page({
         costPrice: cost,
         dealerPrice: dealer,
         retailPrice: retail,
+        gift: isGift,
+        priceMissing: !!it.priceMissing,   // 云端标记：这一行没有权威零售价（或商品已删）
         qsub: retail * it.quantity
       };
     });
@@ -129,19 +144,49 @@ Page({
       retailTotal: Math.round(retailTotal * 100) / 100,
       hasCost: hasCost,
       hasDealer: hasDealer,
+      // 导出开关的可选性：有权限且本单真有价 → 给开关；否则整行不出现（绝不显示一个点了没用的开关）
+      canExportDealer: hasDealer,
+      canExportCost: hasCost,
+      // 缺价提示只给本人看：转发出去的单据不该带着「这单还没定价」的内部备注
+      priceWarn: isShare ? '' : (q.priceWarn || ''),
       loading: false
     });
   },
 
+  /* ============ 导出：先弹设置，再生成 Excel ============ */
+  // 为什么不在页面上直接放开关：导出是低频动作，把两个开关长期挂在底部会让人误以为
+  // 页面表格也受它控制。改成「点导出 → 弹层确认」——每一次导出都是显式选择。
   onExport() {
     const items = this.data.items;
     if (!items.length) {
       wx.showToast({ title: '没有可导出的商品', icon: 'none' });
       return;
     }
-    const isCost = this.data.hasCost;
-    const isDealer = this.data.hasDealer;
+    // 没有任何可选价档（对外分享视图 / 无成本与经销商权限）：直接导零售口径，不弹空面板
+    if (!this.data.canExportDealer && !this.data.canExportCost) {
+      this.doExport(false, false);
+      return;
+    }
+    // 每次打开都复位为「关闭」：宁可多点一下，也不让上一次的选择被顺手带出去
+    this.setData({ exportSheet: true, expDealer: false, expCost: false });
+  },
 
+  closeExportSheet() { this.setData({ exportSheet: false }); },
+  noop() {},
+
+  toggleExpDealer(e) { this.setData({ expDealer: !!e.detail.value }); },
+  toggleExpCost(e) { this.setData({ expCost: !!e.detail.value }); },
+
+  confirmExport() {
+    const wantDealer = !!this.data.expDealer && this.data.canExportDealer;
+    const wantCost = !!this.data.expCost && this.data.canExportCost;
+    this.setData({ exportSheet: false });
+    this.doExport(wantCost, wantDealer);
+  },
+
+  // isCost / isDealer 只决定「这次导出带不带这一档」，与页面表格显隐相互独立。
+  doExport(isCost, isDealer) {
+    const items = this.data.items;
     // 列按实际可见价档动态生成（对外分享视图只有零售列）
     const cols = buildCols(isCost, isDealer);
 
@@ -154,7 +199,8 @@ Page({
       const row = new Array(cols.length).fill('');
       row[colIndex.brand] = it.brand || '';
       row[colIndex.category] = it.categoryName || '';
-      row[colIndex.model] = it.model || '';
+      // 🚨 赠品行：型号后缀「（赠品）」——导出表里 0 元行不标注会让客户以为是漏填
+      row[colIndex.model] = (it.model || '') + (it.gift ? '（赠品）' : '');
       row[colIndex.params] = it.paramsText || '';
       row[colIndex.qty] = it.quantity;
       row[colIndex.unit] = it.unit || '';
@@ -166,8 +212,10 @@ Page({
         row[colIndex.dealer] = it.dealerPrice != null ? it.dealerPrice : '';
         row[colIndex.dealerSub] = it.dealerPrice != null ? it.dealerPrice * it.quantity : '';
       }
-      row[colIndex.retail] = it.retailPrice;
-      row[colIndex.retailSub] = it.qsub;
+      // 缺价行在导出里留空，不写 0 —— 客户拿到一张「¥0」的列会以为免费
+      // 🚨 赠品行例外：0 是真实价格（买赠），必须写 0，不能留空
+      row[colIndex.retail] = (!it.priceMissing || it.gift) ? it.retailPrice : '';
+      row[colIndex.retailSub] = (!it.priceMissing || it.gift) ? it.qsub : '';
       aoa.push(row);
     });
 
@@ -179,44 +227,48 @@ Page({
     totalRow[colIndex.retailSub] = this.data.retailTotal;
     aoa.push(totalRow);
 
-    const ws = XLSX.utils.aoa_to_sheet(aoa);
-    ws['!cols'] = cols.map(function (c) { return { wch: c.wch }; });
+    // 样式矩阵：与 aoa 同形状，存「语义样式名」（head / cost / dealer / bold …），
+    // 交给 xlsx-lite 统一映射到 styles.xml 的 cellXfs 索引。
+    const st = aoa.map(function (row) { return row.map(function () { return ''; }); });
 
-    const headerStyle = { font: { bold: true, color: { rgb: '18191C' } }, fill: { fgColor: { rgb: 'F5F6F8' } }, alignment: { vertical: 'center', wrapText: true } };
-    const costStyle = { fill: { fgColor: { rgb: 'FFF7E0' } }, font: { color: { rgb: 'B7791F' } } };
-    const dealerStyle = { font: { color: { rgb: '2563EB' }, bold: true } };
-
-    header.forEach(function (h, c) {
-      const cell = ws[XLSX.utils.encode_col(c) + '1'];
-      if (cell) cell.s = headerStyle;
+    // 表头：成本列 = 黄字（含小计列），经销商列 = 红字，其余深灰粗体 + 浅灰底
+    cols.forEach(function (c, i) {
+      st[0][i] = (c.key === 'cost' || c.key === 'costSub') ? 'headCost'
+        : (c.key === 'dealer' || c.key === 'dealerSub') ? 'headDealer'
+          : 'head';
     });
-    for (let c = 0; c < cols.length; c++) {
-      const cell = ws[XLSX.utils.encode_col(c) + aoa.length];
-      if (cell) cell.s = Object.assign({}, cell.s || {}, { font: { bold: true } });
-    }
-    for (let r = 2; r <= aoa.length - 1; r++) {
+
+    // 明细：只有「真有值」的格子才上色。
+    // 🚨 缺价留空的格子不能染色 —— 一片黄色空格会被误读成「这里是 0 元」。
+    for (let r = 1; r <= aoa.length - 2; r++) {
       if (isCost) {
-        const costCell = ws[XLSX.utils.encode_col(colIndex.cost) + r];
-        if (costCell && costCell.v !== '') costCell.s = costStyle;
-        const costSubCell = ws[XLSX.utils.encode_col(colIndex.costSub) + r];
-        if (costSubCell && costSubCell.v !== '') costSubCell.s = costStyle;
+        if (aoa[r][colIndex.cost] !== '' && aoa[r][colIndex.cost] != null) st[r][colIndex.cost] = 'cost';
+        if (aoa[r][colIndex.costSub] !== '' && aoa[r][colIndex.costSub] != null) st[r][colIndex.costSub] = 'cost';
       }
       if (isDealer) {
-        const dealerCell = ws[XLSX.utils.encode_col(colIndex.dealer) + r];
-        if (dealerCell && dealerCell.v !== '') dealerCell.s = dealerStyle;
-        const dealerSubCell = ws[XLSX.utils.encode_col(colIndex.dealerSub) + r];
-        if (dealerSubCell && dealerSubCell.v !== '') dealerSubCell.s = dealerStyle;
+        if (aoa[r][colIndex.dealer] !== '' && aoa[r][colIndex.dealer] != null) st[r][colIndex.dealer] = 'dealer';
+        if (aoa[r][colIndex.dealerSub] !== '' && aoa[r][colIndex.dealerSub] != null) st[r][colIndex.dealerSub] = 'dealer';
       }
     }
 
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, '报价单');
+    // 合计行：整行加粗；成本/经销商小计保持自己的颜色（颜色与粗体共存，不能被粗体刷回黑色）
+    const totalRowIdx = aoa.length - 1;
+    aoa[totalRowIdx].forEach(function (v, i) { if (v !== '' && v != null) st[totalRowIdx][i] = 'bold'; });
+    if (isCost && aoa[totalRowIdx][colIndex.costSub] !== '') st[totalRowIdx][colIndex.costSub] = 'costBold';
+    if (isDealer && aoa[totalRowIdx][colIndex.dealerSub] !== '') st[totalRowIdx][colIndex.dealerSub] = 'dealer';
 
     let b64;
     try {
-      b64 = XLSX.write(wb, { bookType: 'xlsx', type: 'base64', cellStyles: true });
+      b64 = XL.build({
+        sheetName: '报价单',
+        cols: cols.map(function (c) { return { wch: c.wch }; }),
+        heights: { 0: 26 },   // 表头加高：换行后不至于挤成一条
+        rows: aoa.map(function (row, r) {
+          return row.map(function (v, c) { return { v: v, s: st[r][c] }; });
+        })
+      });
     } catch (e) {
-      console.error('xlsx write fail', e);
+      console.error('xlsx build fail', e);
       wx.showToast({ title: '生成失败', icon: 'none' });
       return;
     }

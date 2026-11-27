@@ -1,20 +1,49 @@
 // pages/index/index.js
-const { getAllProducts, peekProducts, commitProducts, subscribeProducts, invalidateProducts, fetchByCategory, getDataSource } = require('../../services/product');
+const { getAllProducts, loadProductsInc, getLastLoadMode, peekProducts, peekProductsLoose, filterVisible, commitProducts, subscribeProducts, invalidateProducts, fetchByCategory, getDataSource, getLastErrorText, getProductsHealth } = require('../../services/product');
 const { copySimple } = require('../../utils/clipboard');
-const { CATEGORIES, BRANDS, BRAND_META, writeCatNameMap } = require('../../utils/constants');
+const { CATEGORIES, BRAND_STYLE, writeCatNameMap } = require('../../utils/constants');
 // 身份切换入口只在「我的」页（首页那条身份条已在 v1.0.106 移除）
-const { isB2BAuthorized, waitReady, isAdmin, getViewAs } = require('../../utils/auth');
+const { isB2BAuthorized, waitReady, isAdmin, getViewAs, isDealerAuthorized, isRegistered } = require('../../utils/auth');
 const { callFunction } = require('../../utils/cloud');
 const { buildSearchText, fuzzyMatch } = require('../../utils/search');
-const { erpApiStockAll, driveJob } = require('../../services/erp');
+const { erpApiStockAll, erpEnsureStock, driveJob } = require('../../services/erp');
 // 库存的归一化 / 分级 / 合并统一走 services/stock（与商品管理页同一口径，改一处两边同时生效）。
 // 这三个函数原先写在本文件里，抽出去是为了避免「首页一种算法、商品管理页另一种」的口径漂移。
-const { flattenStockMap, stockTimeText, normModel } = require('../../services/stock');
+const { flattenStockMap, stockTimeText, stockAgeText, normModel } = require('../../services/stock');
 const { shareCard, timelineCard } = require('../../utils/share');
 // 原始报错绝不直接上界面：状态条只显示一句话（humanError），技术细节收进「详情」日志。
 const { humanError } = require('../../utils/errtext');
+// 排序数据层：置顶顺序（productPin）+ 热度（productRank）
+const rank = require('../../services/rank');
+// 统一交互反馈（v1.5.14）：toast / loading / 振动收敛到一处，全站风格一致
+const fb = require('../../utils/feedback');
+// 首页运营弹窗的决策层（频控 / 排队 / 时机）：v1.5.24 只做「站内页跳转」一种形态
+const popupUtil = require('../../utils/popup');
 
 const SEARCH_DEBOUNCE = 180;
+
+// ── 库存时间自动对齐（v1.5.7 增强）─────────────────────────────
+// 云端 erpApi 有定时触发器：每天 8~19 点**每个整点**自动同步库存（config.json → stockAutoSync），
+// 每次跑完会把快照的 updatedAt 推到整点时刻。
+// 原来首页只在「onShow / 手动点刷新」时读一次快照 —— 用户开着页面不动，
+// 15:00 云端明明刷过了，页面还停在 14:2x。于是状态条上那个时间**只对手动刷新有反应**。
+// v1.5.7 加了自动对齐，但初版把它锁死在「整点后第 2~9 分钟」的窄窗口里，窗口一错过就整小时追不上。
+// 现在改成**按时间差轮询**（见 tickStockAutoAlign）：回到首页立即补一次 + 之后每 5 分钟补一次 +
+// 本整点刷新没捕获就立刻补 —— 后台整点刷新一定会在 5 分钟内反映到状态条，且相对时间每分钟本地重算。
+const STOCK_TICK_MS = 60 * 1000;
+const STOCK_SYNC_HOUR_FROM = 8;   // 与云端触发器 8~19 点保持一致（其余时段读也是旧值，不浪费请求）
+const STOCK_SYNC_HOUR_TO = 19;
+// 快照超过这个时长没动（白天）→ 前端自驱补刷一次（v1.5.17）。
+// 为什么要有这一层：云端 erpApi 的 stockAutoSync 定时触发器一旦没注册/被禁用，
+// 「后台每小时自动刷新」就是空话，状态条永远停在最后一次**手动**刷新时间 ——
+// 用户看到的就是「只有我点刷新它才变」。前端兜一层，开着页面的管理员自己也能把它推上去。
+const STOCK_STALE_DRIVE_MS = 75 * 60 * 1000;
+// v1.5.22：一旦**确认**定时器没在跑（云端反馈里没有任何执行痕迹），就不必再等 75 分钟 ——
+// 40 分钟没动静就补，否则「停下来看一会儿」的这段时间里，界面还是停在旧时间上。
+const STOCK_STALE_DRIVE_MS_CRON_DEAD = 40 * 60 * 1000;
+const STOCK_DRIVE_COOLDOWN_MS = 30 * 60 * 1000;   // 两次自驱至少隔 30 分钟（服务端还有 TTL 兜底）
+// 定时任务「该跑却没跑」的判定线：云端每小时一次，正常最多 60 分钟 + 少量延迟。
+const STOCK_CRON_STALE_MS = 75 * 60 * 1000;
 
 // 预设类别的品牌归属：按 id 前缀判断（导入的自定义类别靠商品自带 brand 在 buildBrands 里映射）
 function catBrandById(id) {
@@ -29,6 +58,20 @@ function normCats(list) {
   return (list || []).map(function (c) {
     return Object.assign({}, c, { brand: (c && c.brand) || catBrandById(c.id) });
   });
+}
+
+// 类别顺序：管理员在「商品管理 → 类别管理 → 排序」里拖的顺序（v1.3.53）。
+// 🚨 未配置 ord 的老类别保持原有相对顺序**跟在已排序的后面**：
+//    若用「ord 都相等就让比较器返回 0」交给 Array.sort 决定，iOS / Android 的
+//    排序实现不同会导致两端首页类别顺序不一样 —— 这种 bug 只有真机才复现。
+//    这里显式按原 index 排，不用引擎的稳定性假设。
+function sortCatsByOrd(list) {
+  const src = list || [];
+  const idx = {};
+  src.forEach(function (c, i) { idx[c && c.id] = i; });
+  const has = (c) => (Number(c && c.ord) || 0) > 0;
+  return src.filter(has).sort((a, b) => (Number(a.ord) || 0) - (Number(b.ord) || 0))
+    .concat(src.filter((c) => !has(c)).sort((a, b) => (idx[a.id] || 0) - (idx[b.id] || 0)));
 }
 
 // 「未分类」判定用的常量集合已随 v1.1.6 内置类别清空而移除（见 utils/constants.js）。
@@ -64,6 +107,107 @@ function filterList(all, categoryId, keyword, effCatIds) {
   return all.filter(function (p) { return p.categoryId === categoryId; });
 }
 
+// 是否属于当前选中的类别（含「未分类」桶）。判定口径必须与 filterList 完全一致：
+// 不传 effCatIds 时保守判「不是」，绝不把全部商品都算成未分类。
+function inCat(p, categoryId, effCatIds) {
+  if (!categoryId) return false;
+  if (categoryId === UNCAT_ID) {
+    const id = p && p.categoryId;
+    if (!id) return true;
+    const eff = effCatIds || null;
+    return eff ? !eff[id] : false;
+  }
+  return !!p && p.categoryId === categoryId;
+}
+
+// 搜索时「已选定类别」→ 该类别下的命中项优先展示（v1.5.0）。
+//
+// 🚨 优先 ≠ 过滤：类别在这里是**排序偏好**，不是硬范围。搜「SFP」时如果只留下「交换机」
+//    类别里的那几款，用户会以为库里就这么多；实际常见的是类别选错、或商品挂错类目。
+//    所以两类都保留：命中类别的排前面，其余类别接在后面，并在分界处给一条「其他类别 · N 款」，
+//    让「顺序变了」这件事有解释，而不是莫名其妙地重排。
+// 🚨 分组必须**稳定**：组内保持原有顺序（管理员置顶 / 热度 / 库存口径都已排过），绝不重排；
+//    这里用「两轮遍历」而不是 sort，避免 JS 引擎稳定性差异导致 iOS / Android 顺序不同。
+// 返回 { list, split, hit, rest }：split = 命中类别的条数（分组起点），
+// hit / rest = 两组各多少条 —— 🚨 必须分开返回：只靠 split 判不出「该类 0 命中」和
+// 「全部命中都在该类内」（两种情况的 split 都是 0 或满载），会给出相反的提示文案。
+function priorByCat(list, categoryId, effCatIds) {
+  const hit = [];
+  const rest = [];
+  (list || []).forEach(function (p) {
+    (inCat(p, categoryId, effCatIds) ? hit : rest).push(p);
+  });
+  return { list: hit.concat(rest), split: hit.length, hit: hit.length, rest: rest.length };
+}
+
+// ══════ 排序（v1.3.55：口径由管理员统一设定，用户端无入口）══════
+// 四种口径，全部在本地排：列表已经是全量内存数据，排序不该再发网络请求。
+//  · default 管理员置顶优先，其余保持云端顺序（兜底，最稳）
+//  · search  常搜：搜到次数多的在前
+//  · used    常用：加过购物车多的在前
+//  · stock   库存：数量多的在前
+//
+// 🚨 口径**不是本地偏好**：v1.3.55 起存云端全局值（productRank setSort），
+//    用户端不提供切换入口。所以这里只保留排序算法与文案，不再有 SORT_TABS 供页面渲染。
+// 🚨 排序只允许改变「展示先后」，绝不能把商品**滤掉**：热度为 0 的商品照样在列表里，
+//    只是排到后面。曾经有实现把「没热度的」过滤掉，结果新人打开首页是空的。
+// 🚨 排序必须是**稳定**的：热度相同的商品要保持原有相对顺序，
+//    否则货架就会乱跳。这里用「原 index」做第二排序键，不依赖引擎的稳定性假设。
+const SORT_LABELS = {
+  default: '推荐排序（置顶优先）',
+  search: '常搜优先',
+  used: '常用优先',
+  stock: '库存从多到少'
+};
+
+function sortList(list, sortBy, ctx) {
+  const src = list || [];
+  if (!sortBy || sortBy === 'default') return src;
+  const idx = {};
+  src.forEach(function (p, i) { idx[p.id] = i; });
+  const base = function (a, b) { return (idx[a.id] || 0) - (idx[b.id] || 0); };
+
+  if (sortBy === 'search' || sortBy === 'used') {
+    const map = (ctx && ctx.rank) || {};
+    const field = sortBy;
+    // 热度值必须是有限数字：Number(undefined)=NaN，NaN 参与比较会恒为 false，
+    // 排序结果变得不可预期（曾经踩过：因此这里显式兜成 0）。
+    const val = function (p) {
+      const r = map[p.id];
+      const n = r ? Number(r[field]) : 0;
+      return isFinite(n) ? n : 0;
+    };
+    return src.slice().sort(function (a, b) { return val(b) - val(a) || base(a, b); });
+  }
+
+  if (sortBy === 'stock') {
+    const stockMap = (ctx && ctx.stockMap) || {};
+    const num = function (p) {
+      const key = normModel(p.model);
+      const hit = stockMap[key];
+      if (hit == null) return -1;                 // 没取到库存排最后，而不是当 0 混在缺货里
+      const n = Number(hit);
+      return isFinite(n) ? n : -1;
+    };
+    return src.slice().sort(function (a, b) { return num(b) - num(a) || base(a, b); });
+  }
+  return src;
+}
+
+// 置顶排序：pinOrder 越小越靠前；未置顶的保持在原位置之后。
+function applyPin(list, pinMap) {
+  if (!pinMap || !Object.keys(pinMap).length) return list;
+  const src = list || [];
+  const idx = {};
+  src.forEach(function (p, i) { idx[p.id] = i; });
+  const rankOf = function (p) {
+    const o = pinMap[p.id];
+    const n = o == null ? NaN : Number(o);
+    return (isFinite(n) && n > 0) ? n : Infinity;
+  };
+  return src.slice().sort(function (a, b) { return rankOf(a) - rankOf(b) || ((idx[a.id] || 0) - (idx[b.id] || 0)); });
+}
+
 Page({
   data: {
     // 🚨 首帧必须为空：预填 CATEGORIES 会让「已删除的类别」在云端数据回来前先闪一帧
@@ -77,10 +221,14 @@ Page({
     // 选中的品牌名数组；空数组 = 全部品牌。多选用于「只看锐捷+胜为的交换机」这类跨品牌对比。
     brandFilters: [],
     brandSelCount: 0,    // 已选数量（WXML 不能对数组取 length，必须 JS 预计算）
-    brandAllIntro: '',   // 「全部品牌」卡的副文案：未选=总款数，已选=「已选 N 个 · 点此清空」
+    brandAllIntro: '',   // 「全部品牌」卡的副文案：未选=综合选型简介，已选=「已选 N 个 · 点此清空」
     products: [],
+    pageSize: 60,         // 首屏只渲前 60 款，滚动到底再追加（长列表性能，避免一次性渲上千卡片）
     authorized: false,
     loading: false,          // 仅「一条数据都还没有」的首次冷启动显示加载指示
+    // 无本地缓存时的首屏骨架（v1.5.41）：以前只有一个居中转圈，用户盯着白屏不知道在等什么。
+    // 有缓存时**永远不出现**（直接铺货），只在「新装 / 清缓存 / 刚换账号」这种真空启动时出现。
+    skeleton: false,
     keyword: '',
     listTop: 0,
     qtyNonce: 0,             // 每次回到本页变化一次，用来让商品卡重算购物车数量
@@ -93,22 +241,54 @@ Page({
     // ── 空状态自诊断 ──
     // 首页空白时，把「代码版本 / 数据来源 / 载入条数」直接显示在页面上，
     // 一眼就能分辨是「新代码没编译上」还是「库里没有数据」，不用再靠猜。
-    build: 'v23',
+    build: 'v34',
     catDiag: '',          // 底部诊断行：目录 N 类 · 覆盖品牌，便于一眼看出云端类别到底有哪些
     isAdmin: false,
     // 库存（仅管理员可见）：stockMap = 归一化型号 → 库存数量，合并进 products 后交给商品卡展示
     stockMap: {},
+    stockOnly: false,      // 「只看有货」筛选开关（v1.5.48）：所有人可见，数据源按权限切换
+    stockFilterReady: false, // 是否有可用的库存数据源（管理员快照就绪 / 授权客户已拿到 stockStatus）
     stockMapped: {},       // 归一化型号 → true：erpGoods 里有映射（能拉库存）。用于「未映射(红)」判定（需求4）
     stockReady: false,     // 是否已拿到映射信息：没拿到前不要乱标红，先灰「···」
     stockLoading: false,   // 库存正在取（卡片显示「···」，与「缺货」区分开）
     stockOk: false,        // 是否取到过库存（取不到时不能假装库存充足）
     stockAt: 0,            // 快照更新时间戳（0 = 从没更新过）
     stockAtText: '',// 快照时间文案（WXML 不能调方法，必须 JS 算好）
+    stockAgeText: '',// 「12 分钟前」：一眼判断数据新不新（每分钟本地重算，不发请求）
+    stockAgeStale: false, // 白天超 90 分钟没更新 → 标黄（夜里云端本来不跑，不标）
+    // ── 后台定时任务的执行痕迹（v1.5.22）──
+    // 之前界面只能显示「快照时间」，而快照时间分不清「定时器刷的」和「人点刷新刷的」，
+    // 定时器坏掉时两者一模一样 → 只能靠猜。现在云端每次定时触发都留痕，这里如实展示。
+    stockCronAt: 0,        // 定时任务最后一次执行的时间戳（0 = 从没跑过）
+    stockCronBad: false,   // 白天 75 分钟内没有任何执行痕迹 = 定时器没在跑
+    stockCronNote: '',     // 状态条副行文案（「后台自动同步 10:00」/「没在跑，本机代刷」）
+    stockEnsure: null,     // 按需自愈的痕迹 {at,ok,phase,updatedAt,note}：定时器坏了时由它接手
     stockNote: '',         // 取库存失败的原因 / 提示，管理员能一眼看到为什么没有库存
     stockDetail: '',       // 同步失败时的完整过程日志（点状态条「详情」查看，平时不显示）
     stockRefreshing: false,// 后台静默刷新进行中（不用遮罩，只在状态条上显示进度）
     stockProgress: '',     // 当前进度文案，如「已取 120 款…」
-    dataSrc: ''              // cloud=云端真实数据 / mock=本地示例兜底 / error=云函数调用失败
+    dataSrc: '',             // cloud=云端真实数据 / mock=本地示例兜底 / error=云函数调用失败
+    loadErr: '',             // 读取失败的真实原因（人话 + errCode），只在失败时非空
+    // ── 排序（v1.3.55：管理员统一设定，用户端无入口）──
+    // sortBy: 'default' 置顶优先 | 'search' 常搜 | 'used' 常用 | 'stock' 库存
+    // 🚨 来自云端全局值（config.homeSort），**不再读本地 storage** ——
+    //    本地记忆会让每个人看到不同的货架顺序，管理员改的口径对老用户不生效。
+    sortBy: 'default',
+    scopeText: '',           // 「在锐捷内搜索「xxx」」提示文案（空 = 不需要提示）
+    // 「优先「交换机」· 12 款置前，其他类别 8 款排后」：搜索 + 选定类别时的口径说明（v1.5.0）
+    catScopeText: '',
+    // ── 商品数据完整性（v1.5.5）──
+    // 续拉时若有一页彻底失败，页面就只有一部分商品。**绝不能静默**：
+    // 用户会以为「库里就这么点货」，我们也会因为看不到异常而反复误判。
+    dataIncomplete: false,
+    dataCount: 0,
+    dataTotal: 0,
+    retrying: false,
+    // ── 首页运营弹窗（v1.5.24）──
+    // 只做「站内页跳转」一种：图片 + 标题 + 说明 + 一个按钮，点了用 navigateTo/switchTab 进站内页。
+    // 开关、图、文案、跳转目标、人群、有效期全在管理端配（云函数 popupMeta），这里只负责画。
+    popupShow: false,
+    popup: null,       // { id, image, imageH, title, desc, btnText, subText, target, tab }
   },
 
   onReady() {
@@ -120,8 +300,12 @@ Page({
   },
 
   onResize() {
-    // 屏幕旋转 / 尺寸变化时重测，保持两侧独立滚动高度正确
-    this.fitHeights();
+    // 屏幕旋转 / 尺寸变化时重测，保持两侧独立滚动高度正确。
+    // 🚨 尺寸变了必须**重新判定**：兜底写的是「当时那个尺寸」的 px，
+    //    而 _heightFallback 一旦置位就只校正、不再重判 —— 不清掉的话，
+    //    一次误判就会把内联高度永久留在页面上。先清内联、再测，才是干净的判据。
+    this._heightFallback = false;
+    this.setData({ rootH: 0 }, () => this.fitHeights());
   },
 
   fitHeights() {
@@ -134,12 +318,22 @@ Page({
     }
     if (!info) return;
     const winH = (info.windowHeight || 0);
-    // windowHeight = 可使用窗口高度（已排除导航栏与 tabBar），正是 .home 应有的高度
+    // windowHeight = 可使用窗口高度（已排除导航栏与 tabBar），正是 **.container** 应有的高度。
+    //
+    // 🚨 判据必须是 .container，不能是 .home。
+    //    .container 是页面可视内容区的那个根盒（rootH 也写在它身上），它恒等于 windowHeight；
+    //    而 .home 是 container 里的 flex:1 子项，天然要扣掉上方常驻的品牌栏 / 代客开单横幅
+    //    （实测 627 vs 688，差的 61px 就是品牌栏）。
+    //    以前拿 .home 的实测值去比 windowHeight → 每进一次首页必然判「高度链路异常」→
+    //    写死内联高度并置 _heightFallback，从此永久走兜底 —— 这句注释自己写的
+    //    「有兜底但会掩盖真实布局问题」，就是这么来的（不是布局坏了，是尺子拿错了）。
     const expect = Math.max(0, Math.round(winH));
     if (!expect) return;
 
-    wx.createSelectorQuery().in(this).select('.home').boundingClientRect(function (rect) {
+    wx.createSelectorQuery().in(this).select('.container').boundingClientRect(function (rect) {
       const cur = (rect && rect.height) || 0;
+      // 还没布局完（0 值）就等下一次 —— 否则一次测量时机会让兜底永久钉死
+      if (!cur) return;
       // 已判定走兜底：按新的可视高度持续校正
       if (self._heightFallback) {
         if (self.data.rootH !== expect) self.setData({ rootH: expect });
@@ -150,14 +344,25 @@ Page({
         if (self.data.rootH) self.setData({ rootH: 0 });
         return;
       }
-      // 链路异常（.home 明显偏矮或偏高，即 page 高度没解析成确定值）→ 用实测可视高度兜底写 px
-      console.warn('[首页] 高度链路异常：.home=' + cur + 'px，应为 ' + expect + 'px，已用可视窗高度兜底');
+      // 链路异常（.container 明显偏矮或偏高，即 page 高度没解析成确定值）→ 用实测可视高度兜底写 px
+      console.warn('[首页] 高度链路异常：.container=' + cur + 'px，应为 ' + expect + 'px，已用可视窗高度兜底');
       self._heightFallback = true;
       self.setData({ rootH: expect });
     }).exec();
   },
 
   async onShow() {
+    // 管理员刚改过弹窗配置（管理页保存后置位 popupDirty）：本次进首页重新判断一遍。
+    // 否则本页实例已经「尝试过」，改完返回首页看不到效果，会被当成「保存没成功」。
+    const app0 = getApp();
+    if (app0 && app0.globalData && app0.globalData.popupDirty) {
+      app0.globalData.popupDirty = false;
+      this._popupArmed = false;
+      this._popupCfg = null;
+      this._popupWait = 0;
+      // 型号豁免条件可能也改了：必须重查，否则「刚加了型号却还在弹」
+      this._popupBought = null;
+    }
     this.setData({ authorized: isB2BAuthorized() });
     // 代客开单进行中：顶部常驻「正在替谁下单」，避免管理员以为跳转出错
     this.setData({ adminFor: wx.getStorageSync('adminFor') || null });
@@ -165,72 +370,280 @@ Page({
     this.setData({ qtyNonce: Date.now() });
     // 品牌展示信息云端优先：异步拉取，不阻塞商品列表
     this.loadBrandMeta();
-    await this.loadProducts();
+    // 排序数据（置顶顺序 + 热度榜单）：同样不阻塞首屏
+    this.loadSortData();
+    try {
+      await this.loadProducts();
+    } finally {
+      // 库存时间对齐的定时器（管理员才有）：整点后自动把状态条的时间推到最新一次，
+      // 顺带每分钟重算「x 分钟前」。放在 finally 里 —— 商品加载失败也不能让它不启动，
+      // 否则「时间不动」会跟着一个完全无关的失败一起出现。切走就停，不后台空转。
+      this.startStockAutoAlign();
+      // 运营弹窗：等首屏商品渲染完 + 800ms 再判断要不要弹（见 armHomePopup）
+      this.armHomePopup();
+    }
   },
 
   onHide() {
     if (this.timer) { clearTimeout(this.timer); this.timer = null; }
+    this.disarmHomePopup();
+    this.stopStockAutoAlign();
+    // 用户可能搜完/加购完直接退出：不冲队列这一批热度就丢了。
+    // flushNow 不 await、不弹错，纯粹是后台补一刀。
+    rank.flushNow();
+  },
+
+  onUnload() {
+    if (this.unsub) this.unsub();
+    if (this.timer) clearTimeout(this.timer);
+    if (this.rankUnsub) this.rankUnsub();
+    this.disarmHomePopup();
+    this.stopStockAutoAlign();
+    rank.flushNow();
   },
 
   // 退出代客开单：清掉 storage 与横幅。点了必须有反馈，否则又变成「点了没反应」。
   cancelAdminFor() {
     wx.removeStorageSync('adminFor');
     this.setData({ adminFor: null });
-    wx.showToast({ title: '已退出代客开单', icon: 'none' });
+    fb.info('已退出代客开单');
   },
 
-  onUnload() {
-    if (this.unsub) this.unsub();
-    if (this.timer) clearTimeout(this.timer);
+  /* ===== 排序（v1.3.55：口径由管理员统一设定，用户端无排序入口）=====
+     以前排序条是给每个用户自己挑的，结果每个人货架顺序都不一样 ——
+     但货架顺序本质上是老板对「什么该先被看到」的决定，不是个人偏好。
+     v1.3.53 的「置顶」已经说明这一点，用户要的是**统一**。
+     现在：口径存云端全局值，所有人一致；用户端一个排序按钮都不给。 */
+  async loadSortData() {
+    // 热度榜单：常搜/常用口径要用。订阅变化 → 本地加购后立刻能反映
+    if (!this.rankUnsub) {
+      this.rankUnsub = rank.subscribe(() => {
+        const sb = this.data.sortBy;
+        if (sb === 'search' || sb === 'used') this.applyFilter();
+      });
+    }
+    // 🚨 必须等榜单回来再排一次：getRank 首次是异步的，首批 applyFilter 跑在榜单还没到达时，
+    //    会把 search/used 全当 0 → 排序「没效果」。这里在榜单回源完成后，对依赖榜单的口径主动重排一次，
+    //    第一次进页面也能正确生效（订阅只覆盖「已有磁盘缓存」的分支，首装首访靠这里兜底）。
+    rank.getRank(false).then(() => {
+      const sb = this.data.sortBy;
+      if (sb === 'search' || sb === 'used') this.applyFilter();
+    });
+
+    // 置顶顺序（管理员指定，商品级粒度）与全局口径（货架级粒度）各拉各的，互不阻塞
+    const tasks = [];
+
+    tasks.push((async () => {
+      // 先用上次的口径渲染，回来后若变了静默重排（用户无感）。
+      let by = await rank.getSortBy(false);
+      // 🚨 口径是全局的，但**可见数据是按人裁剪的**：管理员可能把货架设成「按库存排」，
+      //    而这个用户没有库存权限（stockMap 为空）。此时绝不能硬排 ——
+      //    「取不到库存」会全被判成 -1 排最后，等于把这个用户的货架整个倒过来，
+      //    看起来就像「商品全没了」。降级到推荐序（置顶优先）并在本地记一笔，
+      //    等真拿到库存数据再切回去。
+      if (by === 'stock' && !this._canStockSort()) {
+        by = 'default';
+      }
+      if (by !== this.data.sortBy) {
+        this.setData({ sortBy: by, listTop: this.data.listTop === 0 ? 0.01 : 0 }, () => {
+          this.applyFilter();
+        });
+      }
+    })());
+
+    tasks.push((async () => {
+      try {
+        const res = await callFunction('productPin', { action: 'get' });
+        const map = {};
+        if (res && res.success !== false && Array.isArray(res.list)) {
+          res.list.forEach((m) => { if (m && m.id) map[m.id] = Number(m.pinOrder) || 0; });
+        }
+        this._pinMap = map;
+        // 置顶只影响默认口径：正按热度排时不该被插队
+        if (this.data.sortBy === 'default') this.applyFilter();
+      } catch (e) {
+        this._pinMap = {};   // 取不到就用默认顺序，不打断首页
+      }
+    })());
+
+    await Promise.all(tasks);
+  },
+
+  // 能不能按库存排：管理员直通；其余账号必须有库存数据。
+  // 库存是服务端按权限裁剪下发的，所以「有没有 stockMap」就是权限的真实体现 ——
+  // 比再查一次 users 表可靠，也不会因为权限刚变更而拿到过期判断。
+  _canStockSort() {
+    if (this.data.isAdmin) return true;
+    const m = this.data.stockMap;
+    return !!(m && Object.keys(m).length);
   },
 
   async loadProducts() {
     // 冷启动提速：商品请求与「登录链路(waitReady)」并行发起。
     // getProducts 返回的列表内容与身份无关（一次返回全部价档，显示裁剪在 applyFilter 做），
     // 所以无需等登录就能先发请求 —— 登录那一次云往返被商品网络请求覆盖，首屏少等一轮。
-    const productsPromise = getAllProducts();
+    const launchT0 = (getApp() && getApp().globalData && getApp().globalData.__launchT0) || 0;
 
-    // 等启动登录链路完成，保证按当前身份取数（管理员可一次拿到成本价 + 经销商价）
-    await waitReady();
-    this.setData({ authorized: isB2BAuthorized(), isAdmin: isAdmin() });
-
-    // 已有缓存（含身份一致）：立即渲染，不出现任何 loading 占位
-    const cached = peekProducts();
-    if (!cached) {
-      this.setData({ loading: true });
-    }
-
-    // 首次进入时订阅「后台静默刷新」：回源拿到新数据后无 loading 地更新列表
+    // 🚨🚨 订阅必须**先于请求**注册（v1.5.41 修）。
+    //    以前这段在 await waitReady() 之后才跑，而商品请求在本函数第一行就发出去了：
+    //    服务端首批（全量模式 1000 条）回来得比登录快时，onPartial → commit(notify) 已经发生，
+    //    此刻 listeners 还是空数组 → 这一批被**静默丢弃**，页面只能继续等续拉把 3000 条全拼完。
+    //    「一秒就拿到 1000 条，却要等 7 秒才看见货」的真因就在这里，不是网络慢。
     if (!this.unsub) {
       this.unsub = subscribeProducts((next) => {
         this.all = next || [];
-        this.applyFilter();
+        this.applyFilter();            // 纯本地计算（类别过滤/品牌计数/排序），无网络
+        // 🚨 首屏埋点：任意一批上屏（磁盘缓存 / 首批 1000 条 / 续拉中间批次）都算「用户已看见货」。
+        //    只记一次，取最早的那次 —— 这才是用户真实感知的首屏。
+        if (!this._firstPaintMs && launchT0 && this.all && this.all.length) {
+          this._firstPaintMs = Date.now() - launchT0;
+        }
       });
     }
 
+    const productsPromise = loadProductsInc();
+    // 🚨 类别元数据与商品/登录**并行**发起：原来它排在商品回来之后串着跑，
+    //    冷启动白白多一个云函数往返（categoryMeta 也要 200~800ms）。
+    //    合并逻辑仍在 loadCategories 里，只是把「发请求」这一步提前了。
+    const catsPromise = this.fetchCategoryMeta();
+
+    // ① 首帧（<0.3s）：**不等登录**，有本地缓存就直接把货架铺出来。
+    //    真机实测（2026-10-26）：等登录 2009ms、等全量回源 4654ms，合计 7s 才看得见货。
+    //    缓存只含公开字段（零售价），先渲染不泄露成本价/经销商价；登录完成后下一段会按
+    //    真实身份再 applyFilter 一次，把价档/隐藏商品裁对 —— 最多闪一下，不会错价。
+    //    没有缓存（新装 / 清过缓存 / 刚换账号）→ 上骨架屏，别让用户对着一个字都没有的白屏等。
+    const earlyList = peekProductsLoose();
+    const earlyCache = !!(earlyList && earlyList.length);
+    if (earlyCache) {
+      this.all = earlyList;
+      this.applyFilter();            // 纯本地计算（类别过滤/品牌计数/排序），无网络
+      if (launchT0) this._firstPaintMs = Date.now() - launchT0;
+    } else {
+      this.setData({ loading: true, skeleton: true });
+    }
+
+    // 等启动登录链路完成，保证按当前身份取数（管理员可一次拿到成本价 + 经销商价）
+    const tWait0 = Date.now();
+    await waitReady();
+    const waitReadyMs = Date.now() - tWait0;
+    this.setData({ authorized: isB2BAuthorized(), isAdmin: isAdmin() });
+
+    // ② 快数据（~0.6s）：类别/品牌筛选条**不等商品**，先把入口摆出来。
+    //    categoryMeta 与商品请求一直是并行的，这里只等它自己那一趟往返（通常 <800ms）。
+    //    此刻商品可能还是空（无缓存启动）→ 品牌计数暂时为空，商品到齐后下方会再合并一次。
+    await this.loadCategories(catsPromise);
+
+    // 登录后按真实身份再看缓存（命中则用带完整价档的列表覆盖一次）
+    const cached = peekProducts();
+    const hasCache = earlyCache || !!cached;
+    if (!cached && !earlyCache) {
+      this.setData({ loading: true, skeleton: true });
+    }
+
+    const tProd0 = Date.now();
     const list = await productsPromise;
-    this.all = list || [];
+    const productsMs = Date.now() - tProd0;
+    // 🚨 按**真实身份**再裁一次（v1.4.8）：loadProductsInc 与登录并行，它可能在 openid
+    //    落地之前就 return，那时 dropHidden 只能原样返回（身份未明时过滤会把管理员的
+    //    隐藏商品误剔）。此处 openid 已就绪，裁剪口径才是准的；同时保证写回磁盘的
+    //    列表与当前身份一致 —— 否则管理员下次冷启动会「少货」。
+    this.all = filterVisible(list || []);
     // 并行预取时可能按访客指纹落了库，登录态落地后用真实身份指纹重写，
     // 避免下次进入因 key 不匹配而重复回源（改数据路径已 invalidateProducts，所见即库不受影响）。
     commitProducts(this.all);
 
     // 类别体系云端优先：管理员在商品管理里新增的品牌+类别都写在 categoryMeta，
     // 首页必须读它，否则「点新增品牌的卡片 → 左侧类别整列空」。
-    await this.loadCategories();
+    // 这是**第二次**合并（第一次在等商品之前，为了让筛选条先出来）：metaPromise 已 resolve，
+    // 零网络；目的是补正「未分类」计数与浏览视图的空货架隐藏 —— 第一次合并时商品可能还没到。
+    await this.loadCategories(catsPromise);
     await this.applyFilter();
+    // 商品这一程结束了（成功 / 空库 / 失败都算）：骨架与转圈必须收掉，
+    // 否则空库会一直挂着骨架、用户以为永远加载不完。
+    if (this.data.skeleton || this.data.loading) this.setData({ loading: false, skeleton: false });
+
+    // ── 首屏性能埋点（仅首次冷启动记一次，纯调试输出，不影响业务）──
+    // 测「值不值得上数据预拉取」：把网络等待（登录 + 商品回源）单独拆出来，
+    // 看它在总首屏耗时里占多大头。缓存命中时商品回源几近 0，说明本地兜底已够快。
+    if (!this._firstPaint && launchT0) {
+      this._firstPaint = true;
+      const fullMs = Date.now() - launchT0;
+      // 「可见首屏」= 用户第一次看到商品卡片；「数据齐全」= 拿到云端最新全量并渲染完。
+      // 有本地缓存时两者会差很多（前者几百 ms、后者几秒），这正是先铺货架的价值。
+      const paintMs = this._firstPaintMs || fullMs;
+      // 本次走的是「增量」还是「全量」—— 验收核心指标：日常冷启动应当是「增量」。
+      const mode = getLastLoadMode();
+      const modeText = mode === 'incr' ? '增量' : (mode === 'full' ? '全量' : '未知');
+      console.log('[首屏性能] 可见首屏=' + paintMs + 'ms | 数据齐全=' + fullMs + 'ms | 登录链路=' + waitReadyMs
+        + 'ms | 商品回源=' + productsMs + 'ms | 加载=' + modeText + ' | 缓存命中=' + hasCache
+        + ' | 商品数=' + (this.all ? this.all.length : 0));
+      // 上报签名是位置参数 wx.reportPerformance(id, value)，不是对象 —— 传对象会连报 4 条错。
+      // id 1001 为自定义指标位；值必须是整数且在 0~4294967295 内。
+      try {
+        if (typeof wx.reportPerformance === 'function') {
+          wx.reportPerformance(1001, Math.max(0, Math.round(paintMs)));
+        }
+      } catch (e) {}
+      // 屏上调试角标已下线（v1.4.9）：指标只留 Console 输出 + storage 记录，不再占用首页 UI。
+      // 要复看最近一次冷启动数据，读 storage 的 perf_lastColdStart 即可（不影响任何业务逻辑）。
+      try {
+        wx.setStorageSync('perf_lastColdStart',
+          '⏱可见 ' + paintMs + 'ms｜数据齐 ' + fullMs + 'ms｜登录 ' + waitReadyMs
+          + 'ms｜回源 ' + productsMs + 'ms｜' + modeText + '｜缓存 ' + (hasCache ? '命中' : '未命中')
+          + '｜' + (this.all ? this.all.length : 0) + '款');
+      } catch (e) {}
+    }
 
     // 数据渲染完再校验一次高度：真机上 page 高度若没解析成确定值，.home 会塌陷，
     // 表现为「只剩『产品类别』表头和搜索栏、类别与商品全消失」。
     // 首帧（onReady）测量时列表可能还没渲染，这里补测一次，兜底才真正生效。
     this.fitHeights();
 
+    // 商品是否真的拉全了：不完全就在列表上方摆一条可点的提示（v1.5.5）
+    this.refreshDataHealth();
+
     // 库存单独异步拉：列表先渲染出来，库存后到再补上。
     // 刻意不 await —— 库存要打 ERP（可能好几秒），不能让它拖住首屏。
     this.loadStock();
   },
 
+  // ── 商品数据完整性自检（v1.5.5）──────────────────────────────────
+  // 「只能出来 500 款」这次事故里最伤的一点是**完全没有异常可看**：
+  // 页面安安静静显示 500 款，用户以为库就这么大，我们只能靠猜。
+  // 现在服务端会回总数（total），只要「实际拿到 < 总数的 80%」就明说一句，并给一键重试。
+  refreshDataHealth() {
+    let h = null;
+    try { h = getProductsHealth(); } catch (e) { h = null; }
+    if (!h) return;
+    const total = Number(h.total) || 0;
+    // 没有标尺（旧服务端 / 详情查询 / count 失败）时一律不提示：宁可不说，也不能乱说。
+    const bad = total > 0 && h.complete === false;
+    if (bad === this.data.dataIncomplete
+      && (!bad || (h.count === this.data.dataCount && total === this.data.dataTotal))) return;
+    this.setData({
+      dataIncomplete: bad,
+      dataCount: bad ? (Number(h.count) || 0) : 0,
+      dataTotal: bad ? total : 0
+    });
+  },
+
+  // 用户手动重试：force 回源 + 重新落盘（磁盘上保留的仍是上次完整基线，不会被半成品覆盖）
+  async onRetryLoadProducts() {
+    if (this.data.retrying) return;
+    this.setData({ retrying: true });
+    try {
+      const list = await getAllProducts({ force: true });
+      this.all = filterVisible(list || []);
+      commitProducts(this.all);
+      await this.applyFilter();
+    } catch (e) { /* 仍然失败：保持原样，提示条继续留着 */ }
+    this.setData({ retrying: false });
+    this.refreshDataHealth();
+  },
+
   async applyFilter() {
     this.buildBrands();
+    this.buildScopeText();
     const cat = this.data.activeCat;
     const kw = (this.data.keyword || '').trim();
     const bf = this.data.brandFilters || [];   // 多选：命中任意一个选中品牌即保留
@@ -241,12 +654,16 @@ Page({
     //    选了品牌时 data.categories 只含该品牌类别，别家商品会被误判成未分类。
     const effCatIds = {};
     (this._cats || this.data.categories || []).forEach(function (c) { if (c && c.id && c.id !== UNCAT_ID) effCatIds[c.id] = 1; });
-    // 品牌筛选先收窄商品池（与「关键字优先于类别」同口径：有关键字时全局搜，不看品牌）
-    let pool = all;
-    if (!kw && bf.length) {
-      pool = all.filter((p) => bf.indexOf(p.brand || catBrandById(p.categoryId)) >= 0);
-    }
-    let list = filterList(pool, cat, kw, effCatIds);
+// 🚨 品牌筛选**必须与关键字同时生效**（v1.3.53 修正）。
+//    旧写法是 `if (!kw && bf.length)` —— 一旦输入关键字就整段跳过品牌收窄，
+//    于是「选了锐捷 → 搜『交换机』 → 胜为的跳线也冒出来」，用户以为品牌没生效。
+//    品牌是**范围**，关键字是**范围内的检索**，两者是交集关系，不该互相取代。
+//    品牌下拉只有一个品牌时给出提示文案，让人一眼知道搜索被限定在哪个品牌里。
+let pool = all;
+if (bf.length) {
+  pool = all.filter((p) => bf.indexOf(p.brand || catBrandById(p.categoryId)) >= 0);
+}
+let list = filterList(pool, cat, kw, effCatIds);
 
     // 自愈：线上 getProducts 若是旧版本（响应不带 categoryId），本地按类目过滤会全部落空。
     // 此时改由「服务端按类目查询」补拉一次（服务端是对数据库字段过滤，不依赖响应字段），
@@ -267,7 +684,7 @@ Page({
         });
         this.all = all;
         let pool2 = all;
-        if (!kw && bf.length) pool2 = all.filter((p) => bf.indexOf(p.brand || catBrandById(p.categoryId)) >= 0);
+        if (bf.length) pool2 = all.filter((p) => bf.indexOf(p.brand || catBrandById(p.categoryId)) >= 0);
         list = filterList(pool2, cat, kw, effCatIds);
       }
     }
@@ -283,12 +700,62 @@ Page({
       console.warn('[首页] 已载入 ' + all.length + ' 款商品，但均不属于当前产品类别；现有类别：' + present.join(', '));
     }
 
+    // 「只看有货」筛选（v1.5.49）：数据源按权限自动切换 ——
+    //   · 授权客户（showStock）：服务端 getProducts 已给每个商品挂 stockStatus('in'/'out')，
+    //     直接用它，口径与服务端一致，前端不再算库存数；
+    //   · 管理员：服务端不挂 stockStatus（避免与数字库存双显示），走本地 stockMap 快照。
+    // 放在类别过滤之后、排序之前 —— 排序/置顶/类别优先都可能把无货商品顶到前面，
+    // 先筛掉再排，顺序才是纯「有货商品」的顺序。未映射/未同步型号按无货剔除
+    // （宁可少显示，也不给客户报一个发不出的货）。
+    if (this.data.stockOnly) {
+      const smap = this.data.stockMap || {};
+      list = list.filter(function (p) {
+        if (p && p.stockStatus) return p.stockStatus === 'in';
+        const hit = smap[normModel(p.model)];
+        return hit != null && (Number(hit) || 0) > 0;
+      });
+    }
+
+    // 排序：默认口径下先套管理员置顶顺序（置顶优先，其余保持云端顺序）；
+// 其余口径直接按热度/库存排。全部本地完成，零网络等待。
+const sortBy = this.data.sortBy || 'default';
+    if (sortBy === 'default') list = applyPin(list, this._pinMap);
+    else list = sortList(list, sortBy, { rank: rank.getLocal(), stockMap: this.data.stockMap });
+
+    // 搜索 + 已选定类别 → 命中该类别优先（排在前面），其余类别保留在后（v1.5.0）。
+    // 🚨 放在排序**之后**做：置顶/热度/库存都有可能把别家商品顶到前面，
+    //    若先分组再排序，分组会被排序打散，「优先显示该类别」就名存实亡。
+    //    分组内部仍沿用上面已排好的顺序（两轮遍历 → 稳定分组）。
+    let hitN = 0, restN = 0;
+    if (kw && cat) {
+      const pr = priorByCat(list, cat, effCatIds);
+      list = pr.list;
+      hitN = pr.hit;
+      restN = pr.rest;
+    }
+    // 分界下标（-1 = 不分界）：只在「两类都有」时插分隔条，否则纯属噪音
+    this._catSplitIndex = (hitN > 0 && restN > 0) ? hitN : -1;
+
+    this.renderList = list;
+    const PAGE = this.data.pageSize || 60;
+    // 🚨 有数据就立刻收掉骨架/转圈；**没数据时不要动**（v1.5.41）：
+    //    无缓存冷启动会先调一次 loadCategories → applyFilter，那时商品还没回来。
+    //    若无条件写 loading:false，骨架会在第一批数据到达前就被关掉，屏幕变成彻底空白。
+    //    「空库 / 失败」由 loadProducts 末尾统一收尾。
+    const hasAny = all.length > 0;
     this.setData({
-      products: this.mergeStock(list),
-      loading: false,
+      products: this._sliceForRender(PAGE),
+      loading: hasAny ? false : this.data.loading,
+      skeleton: hasAny ? false : this.data.skeleton,
       allCount: all.length,
+      // 「只看有货」按钮的可用态：管理员快照就绪 或 授权客户已拿到服务端状态标
+      stockFilterReady: this._stockFilterReady(),
       mismatch: mismatch,
-      dataSrc: getDataSource()
+      dataSrc: getDataSource(),
+      // 失败原因上屏：只有这一行能把「云函数超时 / 未部署 / 返回体超限」分开
+      loadErr: getLastErrorText(),
+      // 「为什么顺序变了」必须说出来，否则用户只会觉得货架乱跳
+      catScopeText: this._catScopeText(cat, kw, hitN, restN, list.length)
     });
 
     // 商品集合可能随订阅更新：重建「有商品的类别」并在浏览视图下同步隐藏空货架
@@ -297,6 +764,83 @@ Page({
       const view = this.catViewFor(this.data.brandFilters || []);
       this.setData({ categories: view.cats, activeCat: view.activeCat });
     }
+  },
+
+  // 取 [from, to) 这一段用于上屏，并在「其他类别」分界处挂分隔标记。
+  // 🚨 标记挂在**渲染副本**上（sepText），不改 this.all / renderList 里共享的商品对象：
+  //    那些对象同时被商品管理页、购物车复用，挂字段会互相污染（而且下次搜索会带着旧标记）。
+  // 🚨 分界下标每次都从完整列表算：翻页时若只按新片判断，分界条会随切片边界漂移。
+  _sliceRange(from, to) {
+    const full = this.renderList || [];
+    const end = Math.min(full.length, Math.max(0, to));
+    const start = Math.max(0, from);
+    const split = this._catSplitIndex;
+    const other = split > 0 ? full.length - split : 0;
+    const out = [];
+    for (let i = start; i < end; i++) {
+      if (split > 0 && i === split) {
+        out.push(Object.assign({}, full[i], { sepText: '其他类别 · ' + other + ' 款' }));
+      } else {
+        out.push(full[i]);
+      }
+    }
+    return this.mergeStock(out);
+  },
+
+  // 首屏：重置为前 upTo 条（筛选/搜索/排序变化后必须重来）
+  _sliceForRender(upTo) {
+    return this._sliceRange(0, upTo);
+  },
+
+  _catName(id) {
+    if (!id) return '全部商品';
+    if (id === UNCAT_ID) return '未分类';
+    const src = this._cats || this.data.categories || [];
+    for (let i = 0; i < src.length; i++) {
+      if (src[i] && src[i].id === id) return src[i].name || id;
+    }
+    return id;
+  },
+
+  // 类别优先提示文案：只有「搜索 + 选定类别」时才需要解释一句，其余情况一律清空
+  // （多一行字就多一分噪音，用户未必在看）。
+  //  ⓐ 两类都有 → 说清「谁置前、谁排后」
+  //  ⓑ 该类别内一款都没命中 → 必须明说，否则用户看到一堆别家商品会以为类别筛选没生效
+  //     （这正是「选着交换机、搜出来的全是跳线」的困惑来源）
+  //  🚨 判断依据是 hitN / restN 两个计数，**不是** split：只靠 split 时
+  //     「该类 0 命中」与「全部命中都在该类内」会撞在一起，必然有一种给错文案。
+  _catScopeText(cat, kw, hitN, restN, total) {
+    if (!kw || !cat || !total) return '';
+    const name = this._catName(cat);
+    if (hitN > 0 && restN > 0) {
+      return '优先「' + name + '」· ' + hitN + ' 款置前，其他类别 ' + restN + ' 款排后';
+    }
+    if (hitN === 0) {
+      return '「' + name + '」内无匹配，以下为其他类别的 ' + restN + ' 款';
+    }
+    return '';
+  },
+
+  // 「只看有货」是否有可用数据源：管理员快照就绪，或授权客户的数据里带服务端状态标。
+  _stockFilterReady() {
+    if (this.data.stockReady && this.data.stockOk) return true;
+    return (this.all || []).some((p) => p && p.stockStatus);
+  },
+
+  // 「只看有货」开关（v1.5.49 按钮对所有人显示）。数据源按权限自动切换：
+  //   管理员 → 本地 stockMap 快照；授权客户（showStock）→ 服务端下发的 stockStatus。
+  //   两者都没有的账号（未授权访客）没有任何库存信息，筛出来必然是空 —— 与其
+  //   让列表突然清空让人懵，不如明确告诉需要开通库存权限。
+  toggleStockOnly() {
+    if (!this.data.stockOnly && !this._stockFilterReady()) {
+      wx.showToast({
+        title: isAdmin() ? '还没有库存数据，先点上方「刷新」' : '开通库存权限后可筛选有货',
+        icon: 'none'
+      });
+      return;
+    }
+    this.setData({ stockOnly: !this.data.stockOnly });
+    this.applyFilter();
   },
 
   // 把库存合并进商品对象：写 product.stock 与 product.stockMapped。
@@ -324,34 +868,273 @@ Page({
 //   而 wx.cloud.callFunction 的同步调用约 3 秒就会被掐断（-504003，用户已遇到）。
 //   快照由管理员点「刷新库存」时单独跑一次（慢路径，允许超时后重试累积），
 //   列表这边永远只读库，所以首屏不受影响。
-async loadStock() {
-    if (!this.data.isAdmin) return;
-    if (this._stockLoading) return;
+//
+// opts.silent（v1.5.7）：后台自动对齐用 —— 不显示「读取中」、失败不留红字、数据没变不重排。
+async loadStock(opts) {
+    const silent = !!(opts && opts.silent);
+    if (!this.data.isAdmin) return false;
+    if (this._stockLoading) return false;
     this._stockLoading = true;
+    // 非静默（首屏 / 手动刷新后）无论成败都要重排一次：管理员可能把口径设成「库存」，
+    // 库存是异步补的，不重排会停在默认序。静默对齐只在数据真变了时才重排。
+    let needApply = !silent;
     try {
       const res = await erpApiStockAll();
       // 云函数返回 {success:false} 不抛错，必须显式判断
       if (!res || res.success === false) {
+        if (silent) return false;
         this.setData({ stockLoading: false, stockOk: false, stockNote: humanError(res && res.errMsg, '库存查询失败') });
-        return;
+        return false;
       }
       const map = flattenStockMap(res.map);
-      this.setData({
+      const at = Number(res.updatedAt) || 0;
+      const prevAt = Number(this.data.stockAt) || 0;
+      // 定时任务的执行痕迹：即使快照没动（定时器跑了但写库失败 / 被防重入跳过），
+      // 这一笔也要更新 —— 否则界面会一直说「定时器没在跑」，误导排查方向。
+      const cronPatch = this._stockCronPatch(res.cron, res.ensure);
+
+      // 快照没动（静默对齐最常见的结果）：只补时间文案 —— 跨日时「今天 15:08」要变成
+      // 「10/31 15:08」，相对时间也要跟着走。**不碰库存、不重排**，用户完全无感。
+      if (silent && at === prevAt) {
+        this.setData(Object.assign(this._stockTimePatch(at), cronPatch));
+        return true;
+      }
+
+      needApply = true;
+      this.setData(Object.assign({
         stockMap: map,
         stockMapped: res.mapped || {},
         stockReady: true,
         stockOk: Object.keys(map).length > 0,
+        stockFilterReady: Object.keys(map).length > 0,   // 快照就绪即时解除按钮弱化态（不必等重筛）
         stockLoading: false,
         stockNote: Object.keys(map).length ? '' : '还没有库存数据，点右侧「刷新」从 ERP 拉一次',
-        stockAt: res.updatedAt || 0,
-        stockAtText: stockTimeText(res.updatedAt)
-      });
+        stockAt: at
+      }, this._stockTimePatch(at), cronPatch));
+      return true;
     } catch (e) {
+      if (silent) return false;
       this.setData({ stockLoading: false, stockOk: false, stockNote: humanError(e, '库存读取失败，稍后重试') });
+      return false;
     } finally {
       this._stockLoading = false;
-      await this.applyFilter();
+      if (needApply) {
+        // 排序口径是「库存」→ 数量变了顺序也跟着变，必须重排。
+        // 「只看有货」开着也一样：库存快照变了，哪些商品算有货就变了，
+        // 只做就地回填（patchRenderedStock）不重筛的话，刚变 0 的商品还挂在列表里。
+        // 排序口径是「库存」→ 数量变了顺序也跟着变，必须重排。
+        // 「只看有货」开着也一样：库存快照变了，哪些商品算有货就变了，
+        // 只做就地回填（patchRenderedStock）不重筛的话，刚变 0 的商品还挂在列表里。
+        if (this.data.sortBy === 'stock' || this.data.stockOnly) await this.applyFilter();
+        else this.patchRenderedStock();
+      }
     }
+  },
+
+  // 库存补丁：把新到的库存合并进**当前已渲染**的卡片（默认 60 条），不重排、不重建筛选条。
+  // 后续滚动追加的卡片走 _sliceForRender → mergeStock，读的是最新 stockMap，所以不会漏。
+  patchRenderedStock() {
+    const cur = this.data.products || [];
+    if (!cur.length) return;
+    this.setData({ products: this.mergeStock(cur) });
+  },
+
+  /* ── 库存时间的自动对齐（v1.5.7 增强）─────────────────────────────
+     背景：云端 erpApi 每小时（8~19 点整点）自动同步库存并把快照 updatedAt 推到整点，
+     但页面原来只在「进页面 / 手动点刷新」时读一次快照。用户开着页面不动，云端 15:00 明明刷过了，
+     状态条还停在 14:2x —— 于是那个时间「只对手动刷新有反应」，还让人误以为数据是刚的。
+     对齐策略（见 tickStockAutoAlign）：
+       ① 每分钟本地重算「x 分钟前」：零请求，让「数据正在变旧」看得见；
+       ② 回到首页立即补一次 + 之后每 5 分钟补一次 + 本整点刷新没捕获就立刻补：
+          只读快照（不连 ERP，毫秒级），后台整点刷新一定会在 5 分钟内反映到状态条。 */
+  startStockAutoAlign() {
+    this.stopStockAutoAlign();
+    if (!this.data.isAdmin) return;
+    const self = this;
+    // 回到首页立即补一次：后台若已整点刷新，回来就能看到最新时间，不必等下一个周期
+    if (!this._stockLastSilentAt || (Date.now() - this._stockLastSilentAt) >= 60 * 1000) {
+      this._stockLastSilentAt = Date.now();
+      // 读完顺手判一次「定时器是不是死的」：死了就立刻让云端按需补刷，
+      // 不等 60 秒后的第一次 tick —— 用户「打开就用」的那一分钟库存才不会是旧的。
+      this.loadStock({ silent: true }).then(function () {
+        if (self.data.stockCronBad) self.ensureStock();
+      }, function () { /* 读失败不影响 tick 继续兜 */ });
+    }
+    this._stockTick = setInterval(function () { self.tickStockAutoAlign(); }, STOCK_TICK_MS);
+  },
+
+  stopStockAutoAlign() {
+    if (this._stockTick) { clearInterval(this._stockTick); this._stockTick = null; }
+  },
+
+  tickStockAutoAlign() {
+    if (!this.data.isAdmin) return;
+
+    // 相对时间始终跟着走（纯本地，零请求）：页面停着不动也不会凝固在「刚刚」
+    if (this.data.stockAt) {
+      const age = stockAgeText(this.data.stockAt);
+      if (age !== this.data.stockAgeText) this.setData(this._stockTimePatch(this.data.stockAt));
+    }
+
+    if (this._stockRefreshing || this._stockLoading) return;   // 手动同步进行中，别插队
+    const now = new Date();
+    const h = now.getHours();
+    if (h < STOCK_SYNC_HOUR_FROM || h > STOCK_SYNC_HOUR_TO) return;   // 云端定时器只在 8~19 点整点跑，其余时段读也是旧值
+
+    // 是否该去读一次快照（只读库、不连 ERP，单次毫秒级，可常读）：
+    //  ① 还没拿到时间（首次 / 未知时间）—— 任意分钟补一次；
+    //  ② 本整点的后台刷新还没被前端捕获（stockAt 早于本整点）—— 立刻读，不必等下个小时；
+    //  ③ 距上次静默读取已 ≥ 5 分钟 —— 兜底轮询，云端哪怕延迟触发也能在 5 分钟内追上。
+    // 🚨 关键修复：旧逻辑只在「整点后第 2~9 分钟」窗口读，窗口错过（页面刚打开 / 定时器晚触发）
+    //    就整小时追不上，表现成「时间只对手动刷新有反应」。改成「按时间差轮询」后，
+    //    后台整点刷新一定会在 5 分钟内反映到状态条，且回到首页立即补一次。
+    const hourStart = new Date(now.getFullYear(), now.getMonth(), now.getDate(), h, 0, 0, 0).getTime();
+
+    // ⓪ 快照已经「旧到不正常」→ 让云端按需补刷一次，不再白读一遍。
+    //    阈值分两档（v1.5.22）：云端已明确反馈「定时器没在跑」时用 40 分钟，
+    //    否则用 75 分钟（给定时器留出延迟余量，避免正常运行时反复打 ERP）。
+    //    🚨 判据里**不能**写 `this.data.stockAt && ...`：stockAt=0（从没同步过）
+    //    是「最该补」的状态，却被这个前置条件挡掉，新环境会永远没有库存。
+    const staleMs = this.data.stockCronBad ? STOCK_STALE_DRIVE_MS_CRON_DEAD : STOCK_STALE_DRIVE_MS;
+    if ((!this.data.stockAt || (Date.now() - Number(this.data.stockAt)) > staleMs)
+        && !this._stockRefreshing
+        && (!this._stockLastDriveAt || (Date.now() - this._stockLastDriveAt) > STOCK_DRIVE_COOLDOWN_MS)) {
+      this.ensureStock();
+      return;
+    }
+
+    const needSync = !this.data.stockAt
+      || Number(this.data.stockAt) < hourStart
+      || !this._stockLastSilentAt
+      || (Date.now() - this._stockLastSilentAt) >= 5 * 60 * 1000;
+    if (!needSync) return;
+    // 两次静默读取至少隔 60s（与 setInterval 节奏一致），避免把云函数打爆
+    if (this.data.stockAt && this._stockLastSilentAt && (Date.now() - this._stockLastSilentAt) < 60 * 1000) return;
+    this._stockLastSilentAt = Date.now();
+    this.loadStock({ silent: true });
+  },
+
+  // 按需自愈补刷库存（v1.5.63，取代 v1.5.17 的「前端接力」）。
+  //
+  // 为什么换掉：旧做法是前端一步步调 driveJob 推进任务，**必须页面一直开着**——
+  // 用户切后台、锁屏、随手退出，任务就停在半路，下次进来又要从头算冷却，
+  // 表现就是「状态条上那句『本机已代为刷新』说了很多次，库存还是旧的」。
+  // 现在改成让云端自己跑完（erpApi.ensureStock → autoStockSync 单次调用内循环跑完），
+  // 前端只管**发起**，不关心结果：
+  //   · 客户端 3 秒必然超时（-504003）→ 这是预期行为，云端仍在跑，绝不能当失败重试；
+  //   · 成功与否由服务端写进 config/stockEnsure，下一次 tick 读 stockAll 就能看到；
+  //   · 多台设备同时打开 → 服务端租约挡住，只有一轮真的在跑。
+  async ensureStock() {
+    if (!this.data.isAdmin) return;
+    // 与 tick 共用同一个冷却戳：30 分钟内最多发一次（服务端另有 20 分钟 TTL + 租约）。
+    // 🚨 这里只「挡请求」不「挡读数」—— 冷却期内的 tick 要照常落到 loadStock 把
+    //    刚补上来的快照读进来，否则补成功了界面还要再等半小时才显示。
+    const now = Date.now();
+    if (this._stockLastDriveAt && (now - this._stockLastDriveAt) < STOCK_DRIVE_COOLDOWN_MS) return;
+    this._stockLastDriveAt = now;
+    try {
+      // 不 await 结果：await 也只会等到一个「超时」，
+      // 而超时恰恰说明云端**正在跑**，把它当错误处理就会误报、误重试。
+      erpEnsureStock().then(function () { /* 云端跑完了（少见：快到没超时） */ },
+        function () { /* 3 秒超时是常态，忽略 */ });
+    } catch (e) { /* 同上 */ }
+  },
+
+  // 时间相关的三个展示字段一起算：绝对时间、相对时间、是否该标黄。
+  // 分开写极易出现「时间更新了、相对时间没更新」这种自相矛盾的界面。
+  _stockTimePatch(at) {
+    return {
+      stockAtText: stockTimeText(at),
+      stockAgeText: stockAgeText(at),
+      stockAgeStale: this.stockIsStale(at)
+    };
+  },
+
+  // 点状态条副行：只在「后台定时同步真的出问题」时才解释，正常状态下什么都不做
+  //（否则每次误触都弹窗，很烦）。文案直接给出要去哪里检查 —— 看到这句话的人就是能修的人。
+  showCronHelp() {
+    if (!this.data.stockCronBad) return;
+    const at = Number(this.data.stockCronAt) || 0;
+    const when = at ? stockTimeText(at) : '从未出现';
+    // 按需自愈的状态也要说清楚：否则用户看到「定时同步未运行」会以为库存是旧的，
+    // 而实际上云端已经接手刷新过了。
+    const ens = this.data.stockEnsure || {};
+    const ea = Number(ens.at) || 0;
+    const ensLine = ens.phase === 'running'
+      ? '\n按需补刷：正在云端同步中（10~50 秒，可先切走）'
+      : (ea
+        ? '\n按需补刷：' + (ens.ok === false ? '失败（' + String(ens.note || '未知原因').slice(0, 30) + '）' : '成功') + ' · ' + stockTimeText(ea)
+        : '\n按需补刷：尚未发起');
+    wx.showModal({
+      title: '后台定时同步未执行',
+      content: '云端定时触发器（erpApi / stockAutoSync）本应 8:00–19:00 每小时同步一次库存，\n'
+        + '最近一次执行痕迹：' + when + '。' + ensLine + '\n\n'
+        + '库存不会因此停在旧时间：管理员打开首页时，云端会自动接手补刷（按需同步）。\n'
+        + '但想让它回到「无人值守也每小时刷新」，需要在控制台手动建一次触发器：\n'
+        + '云开发控制台 → 云函数 → 定时触发器 → 新建：\n'
+        + '　函数 erpApi、名称 stockAutoSync、Cron「0 0 8-19 * * * *」。\n'
+        + '（用命令行部署代码不会自动创建触发器，必须手动建；建好后长期有效，之后部署代码不会删掉它。）',
+      showCancel: false,
+      confirmText: '知道了'
+    });
+  },
+
+  // 定时任务痕迹 → 状态条副行文案（v1.5.22）。
+  // 判「没在跑」：白天（8~19 点，云端每小时一跑）从没留过痕迹，或最近 75 分钟没有新痕迹。
+  // 夜里不判 —— 19 点后云端本来就不跑，拿它吓人没意义。
+  // 只在值真变了时才写回 setData，避免每分钟无谓刷新界面。
+  _stockCronPatch(cron, ensure) {
+    const at = Number(cron && cron.at) || 0;
+    const ok = !!(cron && cron.ok);
+    const phase = String((cron && cron.phase) || '');
+    const ens = ensure || {};
+    const h = new Date().getHours();
+    const inDay = h >= STOCK_SYNC_HOUR_FROM && h <= STOCK_SYNC_HOUR_TO;
+    const missed = !at || (inDay && (Date.now() - at) > STOCK_CRON_STALE_MS);
+    let note;
+    if (missed) {
+      // 定时器没在跑 —— 但库存**不一定**是旧的：v1.5.63 起云端有「按需自愈」接手。
+      // 这里必须按实际状态说话，否则用户分不清「数据旧了」和「只是定时器坏了」。
+      const ea = Number(ens.at) || 0;
+      const enote = String(ens.note || '').slice(0, 24);
+      if (ens.phase === 'running') {
+        note = '⚠️ 定时同步未运行 · 正在按需补刷…';
+      } else if (ea && ens.ok === true) {
+        note = '⚠️ 定时同步未运行 · 已按需补刷（' + stockTimeText(Number(ens.updatedAt) || ea) + '）';
+      } else if (ea && ens.ok === false) {
+        note = '⚠️ 定时同步未运行 · 按需补刷失败' + (enote ? '：' + enote : '');
+      } else {
+        note = '⚠️ 定时同步未运行 · 已发起按需补刷';
+      }
+    } else if (phase === 'start') {
+      // 只留下「开始」，没有对应的「完成」——函数跑到一半被掐断（最常见是超时）。
+      // 不能笼统报「没在跑」：定时器明明在跑，去查触发器是白跑一趟，该改的是超时时间。
+      note = '⚠️ 后台自动同步 ' + stockTimeText(at) + ' 开始后没跑完（疑似超时）';
+    } else if (!ok) {
+      // 跑了但失败（ERP 账号、网络、取数异常…）：必须说「失败」，不能只报时间
+      const why = String((cron && cron.note) || '').slice(0, 24);
+      note = '⚠️ 后台自动同步 ' + stockTimeText(at) + ' 失败' + (why ? '：' + why : '');
+    } else {
+      note = '后台自动同步 ' + stockTimeText(at) + ' · 每小时一次（8:00–19:00）';
+    }
+    const warn = missed || !ok || phase === 'start';
+    const patch = {};
+    if (at !== this.data.stockCronAt) patch.stockCronAt = at;
+    if (warn !== this.data.stockCronBad) patch.stockCronBad = warn;
+    if (note !== this.data.stockCronNote) patch.stockCronNote = note;
+    // 按需补刷的痕迹也带上：点开弹窗要能说清「是没在跑，还是跑了但失败了」
+    const ensSig = JSON.stringify(ens);
+    if (ensSig !== this._stockEnsureSig) { this._stockEnsureSig = ensSig; patch.stockEnsure = ens; }
+    return patch;
+  },
+
+  // 「旧到该提醒」只在白天判：8~19 点云端每小时刷，超过 90 分钟没动静就是真出问题。
+  // 夜里（19 点后）云端本来就不跑，快照停在昨晚 19:00 是正常的 —— 不能拿橙色吓人。
+  stockIsStale(ts) {
+    if (!ts) return false;
+    const h = new Date().getHours();
+    if (h < STOCK_SYNC_HOUR_FROM || h > STOCK_SYNC_HOUR_TO) return false;
+    return (Date.now() - Number(ts)) > 90 * 60 * 1000;
   },
 
   // 手动刷新库存：**后台静默跑**，界面不遮罩、可继续浏览商品，进度实时写在状态条上。
@@ -400,11 +1183,11 @@ async loadStock() {
     //    用户反馈「一失败就糊一脸」。完整日志收进 stockDetail，想看再点状态条上的「详情」。
     if (out && out.ok) {
       if (out.skipped) {
-        wx.showToast({ title: log[0] || '库存仍新鲜，未重拉', icon: 'none' });
+        fb.info(log[0] || '库存仍新鲜，未重拉');
         return;
       }
       this.setData({ stockDetail: '' });
-      wx.showToast({ title: '库存已同步 ' + got + ' 款', icon: 'none', duration: 2500 });
+      fb.success('库存已同步 ' + got + ' 款');
       return;
     }
     if (out && out.needManual) {
@@ -425,17 +1208,14 @@ async loadStock() {
       stockNote: got > 0 ? ('已更新 ' + got + ' 款；' + brief) : brief,
       stockDetail: log.slice(-8).join('\n') || brief
     });
-    wx.showToast({
-      title: got > 0 ? ('已更新 ' + got + ' 款') : (out && out.soft ? '后台仍在同步' : '同步未完成，可再点一次'),
-      icon: 'none', duration: 2500
-    });
+    fb.info(got > 0 ? ('已更新 ' + got + ' 款') : (out && out.soft ? '后台仍在同步' : '同步未完成，可再点一次'), { duration: 2500 });
   },
 
   // 库存同步失败时，完整过程日志的查看入口（状态条上的「详情」）。
   // 日志平时不占地方，但排查「为什么没拉到」必须拿得到 —— 之前它只能从大弹窗里看到。
   showStockLog() {
     const d = this.data.stockDetail;
-    if (!d) { wx.showToast({ title: '暂无详细日志', icon: 'none' }); return; }
+    if (!d) { fb.info('暂无详细日志'); return; }
     wx.showModal({
       title: '库存同步日志',
       content: d,
@@ -452,9 +1232,9 @@ async loadStock() {
   reload() {
     invalidateProducts();
     this.all = [];
-    this.setData({ loading: true, products: [], mismatch: false });
+    this.setData({ loading: true, skeleton: true, products: [], mismatch: false });
     this.loadProducts().then(() => {
-      wx.showToast({ title: '已重新加载 · ' + (this.data.build || ''), icon: 'none' });
+      fb.info('已重新加载 · ' + (this.data.build || ''));
     });
   },
 
@@ -462,13 +1242,47 @@ async loadStock() {
     this.setData({ keyword: e.detail.value });
     // 本地过滤是瞬时的，这里只做防抖，避免每敲一个字就整体重渲染一次长列表
     if (this.timer) clearTimeout(this.timer);
-    this.timer = setTimeout(() => { this.timer = null; this.applyFilter(); }, SEARCH_DEBOUNCE);
+    this.timer = setTimeout(() => {
+      this.timer = null;
+      this.applyFilter();
+      this.reportSearchHit();
+    }, SEARCH_DEBOUNCE);
+  },
+
+  // 「常搜」热度：把这次搜索命中的商品记一次被搜到。
+  // 🚨 只上报**前 20 个**命中项：搜「网线」可能命中 800 款，全报既撑爆请求也毫无意义 ——
+  //    排序只看头部，长尾本来就不会进前列。
+  // 🚨 只上报商品 id：用户搜的词不出小程序、也不落云端（隐私，见 services/rank.js）。
+  reportSearchHit() {
+    const kw = (this.data.keyword || '').trim();
+    if (!kw) return;
+    const list = this.renderList || [];
+    if (!list.length) return;
+    const ids = list.slice(0, 20).map((p) => p.id).filter(Boolean);
+    if (ids.length) rank.mark(ids, 'search');
   },
 
   onClear() {
     if (this.timer) { clearTimeout(this.timer); this.timer = null; }
     this.setData({ keyword: '' });
+    this.buildScopeText();
     this.applyFilter();
+  },
+
+  // 长列表性能：首屏只渲前 pageSize 款，滚动到底再追加。一次性渲染上千个 product-card
+  // 组件实例会白屏 + 滚动掉帧（商品变多后尤为明显）。
+  // 🚨 v1.5.41 改成**真追加**：以前每次都 `_sliceForRender(n)` 重建前 n 条并整体 setData，
+  //    滚到底 3000 条时等于每滚一次就传 3000 个对象（几百 KB 序列化），越滚越卡。
+  //    现在只切新增的那一段 concat 上去，单次 setData 恒定 60 条。
+  onReachBottom() {
+    const full = this.renderList || [];
+    const cur = this.data.products || [];
+    const shown = cur.length;
+    if (shown >= full.length) return;
+    const PAGE = this.data.pageSize || 60;
+    const next = this._sliceRange(shown, Math.min(full.length, shown + PAGE));
+    if (!next.length) return;
+    this.setData({ products: cur.concat(next) });
   },
 
   onCatTap(e) {
@@ -480,7 +1294,7 @@ async loadStock() {
   },
 
   /* ===== 品牌横列 ===== */
-  // 品牌展示信息（logo 颜色 / 简介）：云端配置优先（brandMeta），内置常量兜底。
+  // 品牌展示信息（logo 颜色 / 简介）：**只认云端配置 brandMeta**，代码里不再有品牌常量。
   // 异步拉、不阻塞列表：回来后重建一次品牌条即可。
   async loadBrandMeta() {
     try {
@@ -488,14 +1302,56 @@ async loadStock() {
       if (res && res.success !== false && Array.isArray(res.items)) {
         const map = {};
         (res.items || []).forEach(function (m) {
-          if (m && m.name) map[m.name] = { color: m.color, intro: m.intro };
+          if (m && m.name) map[m.name] = { color: m.color, intro: m.intro, logo: m.logo || '', logoW: Number(m.logoW) || 0, logoH: Number(m.logoH) || 0 };
         });
         this._brandMeta = map;
-        // 已删品牌（含 BRAND_META 常量品牌）记下来，buildBrands 据此排除，删除才真正生效
-        this._brandDeleted = Array.isArray(res.deleted) ? res.deleted.filter(Boolean) : [];
+        // 横列顺序 = items 的**数组顺序**（管理员在「品牌管理 → 排序」里定的）。
+        // 🚨 显式存一份名字数组，不靠 Object.keys(map) 的枚举顺序：品牌名若是纯数字串（"123"），
+        //    JS 对象会把数字型键按数值升序枚举 —— 管理员排好的顺序会被静默打乱。
+        this._brandOrder = (res.items || []).filter(function (m) { return m && m.name; }).map(function (m) { return m.name; });
+        // 「已隐藏的品牌」：管理员在品牌管理里删掉的品牌名。
+        // ⚠️ 以前它叫 deleted，存在的理由是压制代码里的 BRANDS 常量；现在代码里没有品牌了，
+        //    它只剩一个正经用途 —— 某个品牌**还有商品**、但管理员不想让它在横列出现时，用它挡住。
+        //    商品把品牌带回来这件事本身是对的，能挡住它的只有这份显式的隐藏名单。
+        this._brandHidden = Array.isArray(res.deleted) ? res.deleted.filter(Boolean) : [];
+        // 🚨 v1.5.53：LOGO 不再让 <image> 直连 cloud:// fileID。用户端弱网首屏几十张商品图
+        //    和 LOGO 一起并发换链，LOGO 这种小图偶发失败一次就永久变色块（v1.5.52 重试也不够，
+        //    实测仍持续失败）。改为主动统一换「带签名的临时 https 链接」再渲染 —— 走普通
+        //    https 图片加载路径，与商品图的 fileID 直显彻底分开；换链失败的品牌保留原 fileID
+        //    交给 <image> 直显 + onBrandLogoErr 重试兜底，绝不因为换链挂掉而丢 LOGO。
+        await this.resolveLogoUrls(map);
         this.buildBrands();
       }
-    } catch (e) { /* 云函数不可用时保持内置常量，不打断首页 */ }
+    } catch (e) { /* 云函数不可用时用商品自带的品牌兜底，不打断首页 */ }
+  },
+
+  // 把品牌 LOGO 的 cloud:// fileID 批量换成临时 https 直链（最多 50 个/次，超出分片）。
+  // 只动 map（_brandMeta 的引用），buildBrands 拿到的已是直链；成功项替换、失败项原样保留。
+  async resolveLogoUrls(map) {
+    const names = Object.keys(map).filter(function (n) {
+      return map[n].logo && map[n].logo.indexOf('cloud://') === 0;
+    });
+    if (!names.length) return;
+    for (let i = 0; i < names.length; i += 50) {
+      const part = names.slice(i, i + 50);
+      try {
+        const r = await new Promise(function (resolve, reject) {
+          wx.cloud.getTempFileURL({
+            fileList: part.map(function (n) { return map[n].logo; }),
+            success: resolve,
+            fail: reject
+          });
+        });
+        const list = (r && r.fileList) || [];
+        // getTempFileURL 返回的 fileList 与传入顺序一一对应（官方保证）
+        list.forEach(function (f, idx) {
+          const n = part[idx];
+          if (f && f.status === 0 && f.tempFileURL) map[n].logo = f.tempFileURL;
+          else console.warn('[品牌LOGO] 换链失败，保留 fileID 直显兜底：', n, f && f.status, f && f.errMsg);
+          // status!==0（文件不存在/无权限）：保留 cloud://，image 直显失败后走 logoErr 重试
+        });
+      } catch (e) { console.warn('[品牌LOGO] getTempFileURL 调用失败（本片保留 fileID）：', part.join(','), e && e.errMsg || e); }
+    }
   },
 
   // 从已载入商品统计每个品牌的款数，并建立「类别 → 品牌」映射
@@ -512,33 +1368,96 @@ async loadStock() {
     });
       this._catBrand = catBrand;
       const cloudMeta = this._brandMeta || {};
-      const del = this._brandDeleted || [];
-      const names = BRANDS.slice().filter(function (b) { return del.indexOf(b) < 0; });
-      // 云端已配置但暂时 0 商品的品牌（如刚新增的品牌）也要出现在横列，立即可见
-      Object.keys(cloudMeta).forEach(function (b) { if (del.indexOf(b) < 0 && names.indexOf(b) < 0) names.push(b); });
-      Object.keys(counts).forEach(function (b) { if (del.indexOf(b) < 0 && names.indexOf(b) < 0) names.push(b); });
-      // 类别自带 brand（含早期测试数据）也算作品牌：保证「只建了品牌+类别、还没上商品」的品牌也能在横列出现
+      const hidden = this._brandHidden || [];
+      // 名单来源只有两个（都不在代码里）：云端品牌配置 ∪ 商品实际用到的品牌。
+      // 云端配置排前面 = 横列顺序由管理员在「品牌管理」里的顺序决定；
+      // 云端配了但暂时 0 商品的品牌也会出现（刚新增的品牌立即可见）。
+      const names = [];
+      // 顺序 = 云端 items 的数组顺序（管理员「品牌管理 → 排序」的结果），永远排在商品带出的品牌之前。
+      // 商品里有、配置里没有的品牌排最后；管理员在排序里动过它们一次就会被写进 items，此后同样受控。
+      (this._brandOrder || []).forEach(function (b) { if (hidden.indexOf(b) < 0 && names.indexOf(b) < 0) names.push(b); });
+      Object.keys(cloudMeta).forEach(function (b) { if (hidden.indexOf(b) < 0 && names.indexOf(b) < 0) names.push(b); });
+      Object.keys(counts).forEach(function (b) { if (hidden.indexOf(b) < 0 && names.indexOf(b) < 0) names.push(b); });
+      // 类别自带 brand（含早期测试数据）也算：保证「只建了品牌+类别、还没上商品」的品牌也能在横列出现
       const self = this;
       (this._cats || []).forEach(function (c) {
         const b = self.catBrandResolved(c);
-        if (b && del.indexOf(b) < 0 && names.indexOf(b) < 0) names.push(b);
+        if (b && hidden.indexOf(b) < 0 && names.indexOf(b) < 0) names.push(b);
       });
     // 多选：命中选中数组即高亮。选中态必须由 JS 算成布尔字段 —— WXML 既不能调方法、
     // 也不能写 indexOf 之类的表达式，只能绑定预计算好的值。
     const sel = this.data.brandFilters || [];
+    // 品牌简介/配色：云端配置优先（管理员在「商品管理 → 品牌」里维护），缺省时用 BRAND_STYLE 兜底。
+    // BRAND_STYLE 只影响「长什么样」，不决定「有没有」—— 名单在上面已经定好了。
+    // 🚨 用户要求：品牌下方显示「简介」而非「产品数量」，所以**绝不回退到款数**。
+    const DEFAULT_INTRO = '综合产品系列';
     const brands = names.map(function (b) {
-      const meta = cloudMeta[b] || BRAND_META[b] || { color: '#6B7280', intro: '' };
+      const cloud = cloudMeta[b] || {};
+      const local = BRAND_STYLE[b] || {};
+      const intro = (cloud.intro && String(cloud.intro).trim()) || local.intro || DEFAULT_INTRO;
+      const color = cloud.color || local.color || '#6B7280';
+      // 品牌 LOGO（管理员在「商品管理 → 品牌管理」上传，存 cloud fileID）。
+      // v1.5.20 起 LOGO 与品牌名**同时显示**：LOGO 定高 40rpx，宽度按原图比例算
+      // （40~132rpx 之间），既不会把方标拉成宽条，也不会给宽图两侧留白边。
+      // 没记尺寸的老数据按 2:1 兜底，视觉上仍与其它卡协调。
+      const logoArr = (cloud.logoW > 0 && cloud.logoH > 0) ? (cloud.logoW / cloud.logoH) : 2;
+      const logoBoxW = cloud.logo ? Math.max(40, Math.min(132, Math.round(40 * logoArr))) : 0;
       return {
         name: b,
-        mark: b.slice(0, 1),
-        color: meta.color,
-        intro: meta.intro || ((counts[b] || 0) + ' 款产品'),
+        mark: (b || '?').slice(0, 1),
+        color: color,
+        intro: intro,
+        logo: cloud.logo || '',
+        logoBoxW: logoBoxW,
         count: counts[b] || 0,
         on: sel.indexOf(b) >= 0
       };
     });
-    const brandAllIntro = sel.length ? ('已选 ' + sel.length + ' 个 · 点此清空') : (all.length + ' 款产品');
-    this.setData({ brands: brands, brandSelCount: sel.length, brandAllIntro: brandAllIntro });
+    // 「全部品牌」卡不再显示简介（v1.6 需求），标题已改为两行竖排，故不再生成 brandAllIntro 文案。
+    // 🚨 v1.5.54 版本自证打点：vConsole 里出现这行 = 跑的是含换链方案的新代码；
+    //    没有这行 = 手机上还是旧包（体验版没更新成功），LOGO 结论全部作废重验。
+    const logoCnt = brands.filter(function (b) { return b.logo; }).length;
+    console.log('[品牌LOGO] v1.5.54 构建品牌条：' + brands.length + ' 个品牌，' + logoCnt + ' 个带 LOGO');
+    this.setData({ brands: brands, brandSelCount: sel.length });
+  },
+
+  // 品牌 LOGO 加载失败（fileID 失效 / 换环境后文件没了 / 弱网首屏并发加载失败）：
+  // 退回「首字色块 + 品牌名」，不这么做的话横列上就是一张空白卡。
+  // 🚨 一次失败就永久退回的话，弱网冷启动时 LOGO 偶发失败一次，整个会话都只剩色块
+  //    （管理员端后开页面网络已稳所以能显示，表现为「两端不一致」）。
+  //    策略：第一次失败先退色块，2 秒后自动重建 <image> 重试一次；再失败才认命。
+  onBrandLogoErr(e) {
+    const name = e.currentTarget.dataset.name;
+    if (!name) return;
+    const fails = (this._logoFails = this._logoFails || {});
+    fails[name] = (fails[name] || 0) + 1;
+    const setErr = (on) => {
+      const brands = (this.data.brands || []).map(function (b) {
+        return b.name === name ? Object.assign({}, b, { logoErr: on }) : b;
+      });
+      this.setData({ brands: brands });
+    };
+    setErr(true);
+    if (fails[name] === 1) {
+      this._logoRetryT = this._logoRetryT || {};
+      clearTimeout(this._logoRetryT[name]);
+      this._logoRetryT[name] = setTimeout(() => {
+        // 期间已被重建（buildBrands 会清 logoErr）或二次失败过：不再重试
+        if (!this._logoFails || this._logoFails[name] !== 1) return;
+        setErr(false);
+      }, 2000);
+    }
+  },
+
+  // 品牌限定提示文案：只有「选了品牌」且「正在搜索」时才需要说这句话。
+  // 目的是让用户明确知道搜索被限定在哪个范围里，而不是去猜品牌筛选为什么"好像没生效"。
+  buildScopeText() {
+    const sel = this.data.brandFilters || [];
+    const kw = (this.data.keyword || '').trim();
+    if (!sel.length || !kw) { if (this.data.scopeText) this.setData({ scopeText: '' }); return; }
+    const who = sel.length === 1 ? sel[0] : ('所选 ' + sel.length + ' 个品牌');
+    const text = '在 ' + who + ' 内搜索「' + kw + '」';
+    if (this.data.scopeText !== text) this.setData({ scopeText: text });
   },
 
   // 类别归属解析（健壮性）：优先用类别自带的 brand，其次用「商品引用的 brand」反推
@@ -646,15 +1565,38 @@ async loadStock() {
   // 而不是二选一替换——否则云端一旦有了「别的品牌」类别，就会把预设的锐捷/胜为类别整组顶掉，
   // 表现为「点锐捷/胜为看不到类别」（这正是 v1.0.91 之前反复出现的 bug）。
   // 合并规则：按 id 唯一，预设常量打底、云端同名覆盖（万一管理员在云端编辑过预设类别则取云端最新）。
-  async loadCategories() {
-    let cloudCats = [];
-    let deletedCats = [];
+  // 只发请求、不做合并：让 loadProducts 能在等登录/商品的同时就把它发出去。
+  // 失败一律返回空集合 —— 类别有本地兜底，绝不因为这一个请求把首页打断。
+  async fetchCategoryMeta() {
+    // 刻意**不做内存缓存**：管理员刚在商品管理里新增/删除类别，回到首页必须立刻看到，
+    // 缓存 10 分钟会变成「类别改了不生效」这种更难受的 bug。这里只负责「提前发出去」。
     try {
       const res = await callFunction('categoryMeta', { action: 'get' });
-      cloudCats = (res && res.success !== false && Array.isArray(res.items)) ? (res.items || []) : [];
-      deletedCats = (res && Array.isArray(res.deleted)) ? res.deleted.filter(Boolean) : [];
+      const ok = res && res.success !== false;
+      return {
+        cats: (ok && Array.isArray(res.items)) ? (res.items || []) : [],
+        deleted: (res && Array.isArray(res.deleted)) ? res.deleted.filter(Boolean) : []
+      };
     } catch (e) {
-      cloudCats = []; // 云函数不可用：保持本地兜底，不打断首页
+      return { cats: [], deleted: [] };
+    }
+  },
+
+  async loadCategories(metaPromise) {
+    let cloudCats = [];
+    let deletedCats = [];
+    if (metaPromise) {
+      const meta = await metaPromise;
+      cloudCats = (meta && meta.cats) || [];
+      deletedCats = ((meta && meta.deleted) || []).slice();
+    } else {
+      try {
+        const res = await callFunction('categoryMeta', { action: 'get' });
+        cloudCats = (res && res.success !== false && Array.isArray(res.items)) ? (res.items || []) : [];
+        deletedCats = (res && Array.isArray(res.deleted)) ? res.deleted.filter(Boolean) : [];
+      } catch (e) {
+        cloudCats = []; // 云函数不可用：保持本地兜底，不打断首页
+      }
     }
     // 🚨 删除即彻底：云端 deleted 与本地记录取**并集**。
     //    categoryMeta.get 在读取异常（文档不存在等）时会静默返回 deleted:[]，
@@ -689,8 +1631,8 @@ async loadStock() {
       const id = p && p.categoryId;
       if (!id || del[id] || !byId[id]) { uncat++; return; }
     });
-    const cats = normCats(Object.keys(byId).map(function (k) { return byId[k]; }));
-    if (uncat > 0) cats.push({ id: UNCAT_ID, name: '未分类 (' + uncat + ')', icon: '🗂', brand: '' });
+    const cats = sortCatsByOrd(normCats(Object.keys(byId).map(function (k) { return byId[k]; })));
+    if (uncat > 0) cats.push({ id: UNCAT_ID, name: '未分类 (' + uncat + ')', icon: '🗂', brand: '', ord: 0 });
     this._cats = cats;
     this._deletedCatIds = deletedCats;
     // 类别名缓存：购物车 / 搜索等无页面上下文的地方查类别名用（内置常量已清空，见 constants.js）
@@ -744,8 +1686,247 @@ async loadStock() {
     wx.navigateTo({ url: '/pages/product/detail?id=' + id });
   },
 
-  goApply() {
-    wx.navigateTo({ url: '/pages/auth/apply' });
+  /* ══════════════ 首页运营弹窗（v1.5.24）══════════════
+     时机三件套：
+       ① 首屏商品渲染完之后再弹（弹窗抢在列表前面，用户会以为页面卡了）；
+       ② 再等 800ms，让图片有机会先解出来；
+       ③ 图片预加载失败就本次不弹 —— 绝不放一个空白框在用户脸上。
+     频控 / 排队 / 每日次数全部在 utils/popup 里判，这里只管「什么时候去问它」。
+
+     🚨 弹窗配置走独立云函数 popupMeta，**不并进 getProducts**：
+        商品列表是 3 秒预算里最吃紧的一环，多加一次 config 读取就是给首屏多加一次 IO。
+        这里单独异步取，取不到就不弹，完全不影响货架。 */
+  async loadHomePopup(force) {
+    const now = Date.now();
+    const c = this._popupCfg;
+    if (!force && c && (now - c.at) < 10 * 60 * 1000) return c.data;
+    try {
+      const res = await callFunction('popupMeta', { action: 'get' });
+      const data = (res && res.success !== false) ? res : null;
+      this._popupCfg = { at: now, data: data };
+      // 目标页面的 tabBar 标记：tabBar 页必须 switchTab，用 navigateTo 会直接失败
+      const tabs = {};
+      ((data && data.targets) || []).forEach(function (t) { if (t && t.path) tabs[t.path] = !!t.tab; });
+      this._popupTabs = tabs;
+      return data;
+    } catch (e) {
+      // 弹窗是运营附加动作，取不到就静默跳过 —— 绝不能因为弹窗把首页报错刷出来
+      return null;
+    }
+  },
+
+  armHomePopup() {
+    // 一个页面实例只尝试一次：切走再回来不重复调度（频控虽然也会挡住，但没必要白算）
+    if (this._popupArmed) return;
+    this._popupArmed = true;
+    this.disarmHomePopup();
+    const self = this;
+    this._popupTimer = setTimeout(function () {
+      self._popupTimer = null;
+      self.maybeShowHomePopup();
+    }, 800);
+  },
+
+  disarmHomePopup() {
+    if (this._popupTimer) { clearTimeout(this._popupTimer); this._popupTimer = null; }
+  },
+
+  async maybeShowHomePopup() {
+    if (this.data.popupShow) return;
+    // 首屏还没有商品：等它出来（最多 6 秒）。
+    // 空货架 / 加载失败时一律不弹 —— 把弹窗盖在「未找到产品」上是最招人烦的时机。
+    if (!this.data.products || !this.data.products.length) {
+      this._popupWait = (this._popupWait || 0) + 500;
+      if (this._popupWait > 6000) return;
+      const self = this;
+      this._popupTimer = setTimeout(function () {
+        self._popupTimer = null;
+        self.maybeShowHomePopup();
+      }, 500);
+      return;
+    }
+
+    // 身份必须在落地之后再判「人群」：登录回包晚于首屏时，
+    // 已认证用户会被当成访客弹一次「去认证」——这是最刺眼的一种弹错。
+    try { await waitReady(); } catch (e) {}
+
+    const cfg = await this.loadHomePopup();
+    if (!cfg || cfg.enabled === false) return;
+    const items = Array.isArray(cfg.items) ? cfg.items : [];
+    if (!items.length) return;
+
+    const app = getApp();
+    const g = (app && app.globalData) || {};
+    const isMember = !!(g.registered || (g.role && g.role !== 'visitor'));
+
+    // 行为条件（买过活动型号）：只有配置里真的声明了才去查，且结果缓存 6 小时。
+    // 普通弹窗（未认证 / 访客）完全不触发这次请求。
+    let bought = [];
+    if (isMember && popupUtil.needsBoughtCheck(items)) {
+      bought = await this.loadBoughtModels(items);
+    }
+
+    const ctx = {
+      isMember: isMember,
+      certified: isB2BAuthorized(),
+      dealer: isDealerAuthorized(),
+      admin: isAdmin(),   // 「仅管理员」人群档：管理员也是真实用户，运营可能只对管理员发通知
+      boughtModels: bought
+    };
+    // 管理员跳过频控与人群/条件限制方便验收（静默期与时间窗照样遵守）。
+    // 🚨 不跳人群的话，管理员自己是已认证身份，永远看不到「未认证用户」那条弹窗。
+    const adminBypass = ctx.admin;
+    const pick = popupUtil.decide(items, {
+      isMember: isMember,
+      ctx: ctx,
+      bypassDaily: adminBypass,
+      bypassRules: adminBypass
+    });
+    if (!pick) return;
+
+    const ok = await this.preloadPopupImage(pick.image);
+    if (!ok) return;   // 图拿不到：本次不弹，也不记账（下次仍有机会）
+
+    popupUtil.markShown(pick, Date.now());
+    this._popupPick = pick;
+    const disp = popupUtil.displayOf(pick);
+    // 目标解析统一走 utils/popup.actionUrl：
+    // 商品详情要拼 ?id=xxx，普通页面原样；没有目标 = 纯图广告（点图只关闭）。
+    const url = popupUtil.actionUrl(pick.action);
+    // tabBar 判断必须用**纯路径**：拿带 ?id= 的完整地址去查表永远查不到，
+    // 结果对 tabBar 页用 navigateTo → 直接失败 → 用户看到「页面暂不可用」。
+    const path = url ? url.split('?')[0] : '';
+    this.setData({
+      popupShow: true,
+      popup: {
+        id: pick.id,
+        image: pick.image,
+        // 纯图片广告：三个块都不渲染，卡片高度完全由图片决定。
+        // 这时高度上限放宽到 1100rpx —— 海报被裁掉上下两端比「卡片矮一点」难看得多。
+        imageH: popupUtil.imageHeight(pick.imageW, pick.imageH, disp.bare ? 1100 : 780),
+        // 纯图片广告：三个块都不渲染，卡片高度完全由图片决定
+        showText: disp.text,
+        showBtn: disp.btn,
+        showSub: disp.sub,
+        bare: disp.bare,
+        title: pick.title || '',
+        desc: pick.desc || '',
+        btnText: pick.btnText || '去看看',
+        subText: pick.subText || '今天不再提示',
+        target: url,
+        path: path
+      }
+    });
+  },
+
+  /* 「买过哪些活动型号」—— 只在需要时查一次，缓存 6 小时。
+     为什么缓存：这个条件只服务少数活动弹窗，却要扫最近 60 单；
+     每次进首页都查等于给弹窗链路加一次固定 RTT，而用户一小时内不会买两次同样一批型号。
+     key 带 openid：换账号（或清缓存后重登）必须重查，不能拿上一个人的订单做判断。
+     🚨 查询失败一律当「没买过」→ 宁可多弹一次，也不因为查单超时让活动彻底弹不出来。 */
+  async loadBoughtModels(items) {
+    const app = getApp();
+    const g = (app && app.globalData) || {};
+    const key = g.openid || 'anon';
+    const c = this._popupBought;
+    const now = Date.now();
+    if (c && c.key === key && (now - c.at) < 6 * 60 * 60 * 1000) return c.models;
+
+    const models = popupUtil.collectBoughtModels(items);
+    if (!models.length) return [];
+
+    try {
+      const res = await callFunction('popupMeta', { action: 'check', models: models });
+      const list = (res && res.success !== false && Array.isArray(res.boughtModels)) ? res.boughtModels : [];
+      this._popupBought = { key: key, at: now, models: list };
+      return list;
+    } catch (e) {
+      // 不缓存失败：下次进首页还有机会查成功（缓存空结果会让活动整天失效）
+      return [];
+    }
+  },
+
+  // 图片预检：<image src="cloud://..."> 是「开始加载」不是「能加载」。
+  // 不预检的话用户会先看到一个空白框、半秒后图才冒出来（或者永远不冒）。
+  preloadPopupImage(src) {
+    return new Promise(function (resolve) {
+      if (!src) { resolve(false); return; }
+      let done = false;
+      const finish = function (ok) { if (done) return; done = true; resolve(ok); };
+      const fallback = function () {
+        // getImageInfo 对某些基础库 / 云文件组合不认，退一层：能下下来就算能显示
+        if (/^cloud:\/\//.test(src) && wx.cloud && wx.cloud.downloadFile) {
+          wx.cloud.downloadFile({
+            fileID: src,
+            success: function () { finish(true); },
+            fail: function () { finish(false); }
+          });
+        } else {
+          finish(false);
+        }
+      };
+      try {
+        wx.getImageInfo({ src: src, success: function () { finish(true); }, fail: fallback });
+      } catch (e) { fallback(); }
+      // 3 秒没结果：慢网络不等于图坏了，交还给 <image>，由 binderror 兜底收起
+      setTimeout(function () { finish(true); }, 3000);
+    });
+  },
+
+  // 卡片上的点击不能穿透到遮罩（否则点文案也把弹窗关了）
+  noop() {},
+
+  onPopupMask() { this.closeHomePopup(true); },
+  onPopupClose() { this.closeHomePopup(true); },
+
+  closeHomePopup(recordClose) {
+    const p = this._popupPick || this.data.popup;
+    if (recordClose && p) popupUtil.markClose(p, Date.now());
+    this._popupPick = null;
+    this.setData({ popupShow: false });
+    // 延迟清数据：让收起/淡出动画跑完再抹内容，避免文字「啪」地消失
+    const self = this;
+    setTimeout(function () { if (!self.data.popupShow) self.setData({ popup: null }); }, 220);
+  },
+
+  onPopupSkipToday() {
+    const p = this._popupPick || this.data.popup;
+    if (p) popupUtil.markSkipToday(p, Date.now());
+    this._popupPick = null;
+    this.setData({ popupShow: false });
+    fb.toast('今天不再提示');
+  },
+
+  onPopupImgErr() {
+    // 图裂了：图片是这条弹窗的全部内容，留着只会是一块灰。
+    // 直接收起，并记成「今天别再试」—— 否则每次进首页都要裂一次。
+    const p = this._popupPick;
+    if (p) popupUtil.markSkipToday(p, Date.now());
+    this._popupPick = null;
+    this.setData({ popupShow: false, popup: null });
+  },
+
+  onPopupGo() {
+    const p = this._popupPick;
+    const cur = this.data.popup || {};
+    // target 是已解析好的完整地址（商品详情自带 ?id=xxx）
+    const url = cur.target || '';
+    // 没配跳转 = 纯图片广告（或只做曝光）。点图只关闭，按「关闭」记账而不是「转化」：
+    // 用户既没跳走也没看到新东西，当成转化会让频控误以为他感兴趣。
+    if (!url) { this.closeHomePopup(true); return; }
+    if (p) popupUtil.markClick(p, Date.now());
+    this.closeHomePopup(false);
+    // tabBar 页必须用 switchTab：拿完整地址去 navigateTo 一定失败
+    const path = cur.path || url.split('?')[0];
+    const isTab = !!(this._popupTabs && this._popupTabs[path]);
+    const toastFail = function () { fb.toast('页面暂不可用'); };
+    if (isTab) {
+      wx.switchTab({ url: path, fail: toastFail });
+      return;
+    }
+    // 目标被配成 tabBar 页（或页面已下线）时 navigateTo 会失败。
+    // 不再静默吞掉：换 switchTab 再试一次，两次都失败才提示，避免「点了没反应」。
+    wx.navigateTo({ url: url, fail: function () { wx.switchTab({ url: path, fail: toastFail }); } });
   },
 
   // ⚠️ 不指定 imageUrl 时微信会用**本页截图**做卡片配图 —— 首页商品卡上有三档价，

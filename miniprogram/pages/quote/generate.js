@@ -48,7 +48,8 @@ Page({
     const items = cart.map(raw => {
       const it = decorateCartItem(raw);
       const cost = showCost && it.cost != null ? it.cost : null;
-      const unit = it.retail != null ? it.retail : it.unitPrice;
+      // 🚨 赠品行（买赠活动）：单价恒 0，绝不按零售价算（否则赠品变正价）
+      const unit = it.gift ? 0 : (it.retail != null ? it.retail : it.unitPrice);
       const qsub = unit * it.quantity;
       const sub = cost != null ? cost * it.quantity : 0;
       costTotal += sub;
@@ -70,12 +71,13 @@ Page({
       summary: i.summary || '',
       unit: i.unit || '',
       quantity: i.quantity,
-      unitPrice: i.unitPrice,                              // 零售价（对外口径）
+      unitPrice: i.gift ? 0 : i.unitPrice,                 // 赠品行恒 0；其余零售价（对外口径）
       retailPrice: i.retailPrice != null ? i.retailPrice : null,
       wholesalePrice: showCost && i.wholesalePrice != null ? i.wholesalePrice : null,
       dealerPrice: i.showDealer && i.dealerPrice != null ? i.dealerPrice : null,
       params: i.params || [],
-      image: i.image || ''
+      image: i.image || '',
+      gift: i.gift || undefined
     }));
   },
 
@@ -93,7 +95,19 @@ Page({
       saveCart([]);
       clearQuoteEdit();
       this.build();
-      wx.navigateTo({ url: '/pages/quote/preview?id=' + res.id });
+      const go = () => wx.navigateTo({ url: '/pages/quote/preview?id=' + res.id });
+      // 缺价 / 商品已删的行仍会照常保存（0 元行不拦），云端把型号清单带回来，这里提示一次。
+      // ⚠️ 必须等提示关掉再跳转：navigateTo 会把 modal 压在下面，用户看不到就被跳走了。
+      if (res.warn) {
+        wx.showModal({
+          title: '价格提醒',
+          content: res.warn + '\n\n报价单已保存，可补价后再发给客户。',
+          showCancel: false, confirmText: '知道了',
+          success: go, fail: go
+        });
+      } else {
+        go();
+      }
     } catch (e) {
       wx.showModal({ title: '生成失败', content: String((e && e.message) || e), showCancel: false });
     } finally {

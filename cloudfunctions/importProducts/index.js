@@ -1,10 +1,11 @@
 // cloudfunctions/importProducts/index.js
 // 管理员批量导入产品（覆盖 / 增加两种模式）。
-// 关键修复（v1.0.121）：
-//  - 增加 config.json timeout=60，避免长任务被服务端默认 3s 掐断（Issue 1：之前只进了 ~71 条）。
-//  - 改为「先一次性拉全量建 model→_id 索引去重，再批量落库」：
-//    新增走 db.add 按 ≤30 并发批量插入；更新按 ≤20 并发批量 update。
-//    532 款实测服务端 ~1.5s 完成，远在客户端 callFunction 3s 上限内。
+// 关键修复（v1.0.121 → v1.4.4）：
+//  - v1.4.4：fetchModelIndex 改为「只查本批导入型号」的定向 _.in 查询（分批并发），
+//    不再全表扫 ~2000 款（20 页串行必超 3 秒客户端硬上限）。导入上千款也稳在预算内。
+//  - 批量落库：新增走 db.add 按 ≤30 并发批量插入；更新按 ≤20 并发批量 update。
+//  - ⚠️ 线上云函数 timeout 由平台强制为 3s（config.json 的 60 不生效，CLI 部署忽略），
+//    故所有路径必须按 3 秒预算设计，不能靠加 timeout 兜底。
 //  - 去重键用 model（锐捷型号全局唯一，仅 1 个历史重复款无影响）：
 //    这样「旧导入把类别名当 id 存成的脏数据」在 overwrite 模式下会被同 model 命中并校正，
 //    无需先清空再导。
@@ -33,8 +34,19 @@ function toNum(v) {
   return isFinite(n) ? n : 0;
 }
 
+// 价格档专用：空 → null（= 这次不写这一档，覆盖模式下保持库里的原值）
+// 🚨 2026-11-03（审计 P0-8）：原来 toNum 把空单元格当 0，覆盖模式按型号整条 update，
+//    于是「只改零售价」的一次导入会把全库成本价、经销商价刷成 0 —— 不可逆，
+//    再叠加下单取价就是 0 元订单。空单元格的口径必须与「价格管理」页一致：**不改**。
+function numOrNull(v) {
+  if (v === undefined || v === null) return null;
+  if (typeof v === 'string' && v.trim() === '') return null;
+  const n = Number(v);
+  return isFinite(n) ? n : null;
+}
+
 function buildDoc(p) {
-  return {
+  const doc = {
     id: String(p.model || ''),
     model: String(p.model || ''),
     categoryId: p.categoryId || '',
@@ -42,27 +54,51 @@ function buildDoc(p) {
     brand: p.brand || '',
     summary: p.summary || '',
     images: Array.isArray(p.images) ? p.images : (p.images ? [p.images] : []),
+    // 导入时缩略图留空：批量同步生成必撞 3s 超时，改由 genThumbs 云函数接力回填。
+    thumb: '',
     params: Array.isArray(p.params) ? p.params : [],
     unit: p.unit || '',
-    retailPrice: toNum(p.retailPrice),
-    wholesalePrice: toNum(p.wholesalePrice),
-    dealerPrice: toNum(p.dealerPrice),
     stock: toNum(p.stock),
-    updatedAt: db.serverDate()
+    updatedAt: db.serverDate(),
+    deletedAt: _.remove()   // 重新导入即「复活」：清掉软删除标记
   };
+  // 三档价：只有表里真的填了才写进 doc（缺键 = update 不动原值）
+  const rp = numOrNull(p.retailPrice);
+  const wp = numOrNull(p.wholesalePrice);
+  const dp = numOrNull(p.dealerPrice);
+  if (rp !== null) doc.retailPrice = rp;
+  if (wp !== null) doc.wholesalePrice = wp;
+  if (dp !== null) doc.dealerPrice = dp;
+  return doc;
 }
 
-// 分页拉全量商品，建 model → _id 索引（model 唯一，重复款取最后一个即可）。
-async function fetchModelIndex(col) {
+// 🚨 定向建 model→_id 索引（v1.4.4）：只查本次导入里出现的型号，绝不扫全表。
+//    全表扫 ~2000 款 = 20 次串行分页，在 3 秒预算内必超（config.json 的 60 不生效，线上仍 3 秒）。
+//    改 where({model:_.in(导入型号)}) 分批 20 个、批内并发（命中少、内存小，毫秒级），
+//    导入上千款也稳在预算内；model 唯一，重复款取最后一个即可。
+async function fetchModelIndex(col, models) {
   const out = {};
-  const LIMIT = 100;
-  let skip = 0;
-  while (true) {
-    const res = await col.orderBy('_id', 'asc').skip(skip).limit(LIMIT).get();
-    (res.data || []).forEach((d) => { if (d && d.model) out[d.model] = d._id; });
-    if (!res.data || res.data.length < LIMIT) break;
-    skip += LIMIT;
-    if (skip > 20000) break;
+  const seen = new Set();
+  const clean = [];
+  (models || []).forEach(function (m) {
+    const s = String(m == null ? '' : m).trim();
+    if (s && !seen.has(s)) { seen.add(s); clean.push(s); }
+  });
+  if (!clean.length) return out;
+  const BATCH = 20;
+  const CONC = 5;                 // 每轮并发批数
+  for (let i = 0; i < clean.length; i += BATCH * CONC) {
+    const tasks = [];
+    for (let j = 0; j < CONC; j++) {
+      const part = clean.slice(i + j * BATCH, i + j * BATCH + BATCH);
+      if (part.length) tasks.push(col.where({ model: _.in(part) }).limit(BATCH).get());
+    }
+    const parts = await Promise.all(tasks.map(function (t) {
+      return t.catch(function () { return { data: [] }; });
+    }));
+    parts.forEach(function (r) {
+      (r && r.data || []).forEach(function (d) { if (d && d.model) out[d.model] = d._id; });
+    });
   }
   return out;
 }
@@ -89,7 +125,7 @@ exports.main = async (event) => {
   }
 
   const col = db.collection('products');
-  const byModel = await fetchModelIndex(col);
+  const byModel = await fetchModelIndex(col, products.map(function (p) { return p.model; }));
   const validCatIds = await loadValidCatIds();
 
   let added = 0, updated = 0, skipped = 0;
@@ -98,12 +134,29 @@ exports.main = async (event) => {
   const toUpdate = [];
 
   for (const p of products) {
+    // 🚨 云端兜底（v1.5.51）：categoryId 为空但类别名有值 → 归「未分类」桶，绝不整行跳过。
+    //    以前兜底只做在前端（v1.5.46），管理员手机上的体验版旧于该版时，类别没建就把
+    //    categoryId 存成空串发上来，云端对空 categoryId 是**整行跳过**——完成页却仍弹
+    //    「导入完成」（假成功，实测连丢两批：力锐斯 13 行、智慧光迅 6 行）。
+    //    云端是唯一权威：无论哪个版本的客户端，只要带了类别名就不许丢行。
+    //    连类别名都没有的行才真跳过（无法归类的垃圾行）。
+    if (!p.categoryId && p.categoryName) {
+      p.categoryId = UNCAT_ID;
+      if (warnings.length < 200) {
+        warnings.push('类别「' + p.categoryName + '」不在当前类别列表，已归入未分类：' + (p.model || '?'));
+      }
+    }
     if (!p.model || !p.categoryId) {
       warnings.push('跳过：缺型号或类别（' + (p.brand || '') + ' / ' + (p.model || '?') + '）');
       continue;
     }
     if (!validCatIds.has(p.categoryId)) {
       warnings.push('未知类别（' + p.categoryId + '），请先在商品管理里新增该类别：' + p.model);
+    }
+    // 新增商品没有零售价 → 没有任何可用价目，下单会被 createOrder 直接拦。
+    // 覆盖模式不提示：老商品价在库里，空单元格表示「保持原值」，不是缺价。
+    if (!byModel[String(p.model || '')] && numOrNull(p.retailPrice) === null && warnings.length < 200) {
+      warnings.push('缺零售价（该商品暂时无法下单）：' + p.model);
     }
     const doc = buildDoc(p);
     const existId = byModel[doc.model];

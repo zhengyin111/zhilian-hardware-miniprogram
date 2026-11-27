@@ -7,7 +7,7 @@
 const { getProductDetail, invalidateProducts } = require('../../../services/product');
 const { callFunction } = require('../../../utils/cloud');
 const { isAdmin } = require('../../../utils/auth');
-const { CATEGORIES, BRAND_META, writeCatNameMap } = require('../../../utils/constants');
+const { CATEGORIES, writeCatNameMap } = require('../../../utils/constants');
 const { confirm } = require('../../../utils/modal');
 
 // 类别 → 品牌归属：优先用类别自有 brand 字段，缺失时按 id 前缀兜底（与商品管理列表同口径）
@@ -47,7 +47,9 @@ function emptyProduct() {
   return {
     brand: '', categoryId: '', categoryName: '', model: '', unit: '',
     summary: '', params: [], images: [],
-    retailPrice: 0, wholesalePrice: 0, dealerPrice: 0
+    // 🚨 价格初值是空串而不是 0：输入框显示「空」= 这一档没设，显示 0 = 真的 0 元。
+    //    两者混在一起时，管理员没法判断自己看到的是「没填」还是「填了 0」（审计 P0-7）。
+    retailPrice: '', wholesalePrice: '', dealerPrice: ''
   };
 }
 
@@ -67,7 +69,10 @@ Page({
     isNew: true,
     loading: true,
     product: emptyProduct(),
-    brands: Object.keys(BRAND_META),
+    // 首帧为空：品牌/类别都等 loadMeta 从云端取回再填。
+    // 🚨 这里以前预填的是 BRAND_META 常量 —— 那是「代码里有一份删不掉的数据」的入口之一，
+    //    管理员在「品牌管理」删掉锐捷，编辑页下拉里它照样在。现在只认云端配置。
+    brands: [],
     // 首帧为空：预填 CATEGORIES 会让已删除的类别在下拉里先闪一帧；loadMeta 合并（含 deleted 过滤）后填充
     categories: [],
     catOptions: [],         // 类别下拉展示项（按所选品牌过滤）
@@ -78,7 +83,7 @@ Page({
     paramLabel: '',
     paramValue: '',
     // ERP 映射
-    erp: { erpCode: '', ptypeid: '', mapped: false, name: '', unit: '', stock: 0, verifying: false },
+    erp: { erpCode: '', ptypeid: '', mapped: false, name: '', unit: '', stock: 0, verifying: false, matchType: '' },
     saving: false,
     deleting: false
   },
@@ -95,7 +100,9 @@ Page({
     else this.setData({ loading: false });
   },
 
-  // 品牌 / 类别下拉数据：云端优先（brandMeta / categoryMeta），内置常量兜底。
+  // 品牌 / 类别下拉数据：**只认云端**（brandMeta / categoryMeta），代码里没有品牌/类别常量。
+  // 品牌在这里不过滤 deleted：某个品牌被「删除」只是从首页横列与筛选里隐藏，
+  // 它名下的商品还得能在编辑页里保留/改回这个品牌，否则一保存就把品牌抹了。
   async loadMeta() {
     try {
       const [brandRes, catRes] = await Promise.all([
@@ -105,7 +112,6 @@ Page({
       const cloudBrandNames = (brandRes && brandRes.items ? brandRes.items : []).map(function (m) { return m.name; });
       const brandNames = [];
       cloudBrandNames.forEach(function (n) { if (n && brandNames.indexOf(n) < 0) brandNames.push(n); });
-      Object.keys(BRAND_META).forEach(function (n) { if (brandNames.indexOf(n) < 0) brandNames.push(n); });
 
       const cloudCats = (catRes && catRes.items ? catRes.items : []);
       // deleted 取「云端 ∪ 本地」并集：与首页/管理页同口径，云端偶发返回空时本地兜底，
@@ -128,12 +134,15 @@ Page({
       this.setData({ brands: brandNames, categories: categories }, () => this.rebuildCatOptions());
       writeCatNameMap(categories);
     } catch (e) {
-      // 云函数不可用时退回空类别表（仍按本地 deleted 记录过滤），不阻断编辑
+      // 云函数不可用时退回空下拉（仍按本地 deleted 记录过滤类别），不阻断编辑。
+      // 🚨 品牌下拉留空而不是「假装有几个品牌」：以前这里塞的是 BRAND_META 常量，
+      //    等于在云端读不到时凭空造出一份名单。现在保留商品自己的品牌（下面 loadProduct 会补），
+      //    其余为空 —— 明确「没读到」，管理员可以退出重进，而不是对着假数据存一份错的。
       let localDel = [];
       try { localDel = wx.getStorageSync('catDeletedLocal') || []; } catch (e2) { localDel = []; }
       this._deletedCats = localDel;
       const fallbackCats = mergeCats([], [], localDel);
-      this.setData({ brands: Object.keys(BRAND_META), categories: fallbackCats }, () => this.rebuildCatOptions());
+      this.setData({ brands: [], categories: fallbackCats }, () => this.rebuildCatOptions());
       writeCatNameMap(fallbackCats);
     }
   },
@@ -174,13 +183,21 @@ Page({
   async loadProduct(id) {
     this.setData({ loading: true });
     try {
-      const p = await getProductDetail(id);
+      // 🚨 必须 force：这里是**写回表单**的初值来源，绝不能吃首页那份瘦身缓存
+      //    （缓存里没有成本价/经销商价、图册只有第一张）。吃到它 = 保存时把两档价刷成 0、
+      //    把多图砍成一张，而且不可逆（审计 P0-7）。
+      const p = await getProductDetail(id, { force: true });
       if (!p) { wx.showModal({ title: '商品不存在', content: '可能已被删除', showCancel: false }); this.setData({ loading: false }); return; }
       const product = Object.assign(emptyProduct(), {
         brand: p.brand || '', categoryId: p.categoryId || '', categoryName: p.categoryName || '',
         model: p.model || '', unit: p.unit || '',
         summary: p.summary || '', params: p.params || [], images: p.images || [],
-        retailPrice: p.retailPrice || 0, wholesalePrice: p.wholesalePrice || 0, dealerPrice: p.dealerPrice || 0
+        // 🚨 价格兜底改成 null 而不是 0：`p.wholesalePrice || 0` 会在「本来就没这一档价」时
+        //    先显示 0，管理员一眼看去以为成本价是 0，保存就把 0 写回库。缺字段就留空，
+        //    让人看见「没填」，而不是「填了 0」。
+        retailPrice: p.retailPrice == null ? '' : p.retailPrice,
+        wholesalePrice: p.wholesalePrice == null ? '' : p.wholesalePrice,
+        dealerPrice: p.dealerPrice == null ? '' : p.dealerPrice
       });
       // 商品上挂了类别表里没有的类目（历史 / 测试数据 / 已被删除的类别）→ 补进下拉，
       // 否则重建 catOptions 时会判定「已选类别不属于该品牌」把 categoryId 清掉，
@@ -194,8 +211,13 @@ Page({
           icon: '📦', brand: product.brand || ''
         }]), this._deletedCats || []);
       }
-      const brandIndex = Math.max(0, this.data.brands.indexOf(product.brand));
-      this.setData({ product, brandIndex, categories, loading: false }, () => this.rebuildCatOptions());
+      // 商品挂了「品牌配置里没有」的品牌（配置被删/改过名、导入数据自带）→ 先补进下拉。
+      // 🚨 不补的话 brandIndex 会落到 0，界面上显示成别的品牌（用户以为商品被改了品牌），
+      //    一旦动了这个 picker 就把错误的品牌存回去。品牌名单在代码里没有了，这条补位是必需的。
+      let brands = this.data.brands || [];
+      if (product.brand && brands.indexOf(product.brand) < 0) brands = brands.concat([product.brand]);
+      const brandIndex = Math.max(0, brands.indexOf(product.brand));
+      this.setData({ product, brands, brandIndex, categories, loading: false }, () => this.rebuildCatOptions());
       // 同步 ERP 映射
       this.loadErp(product.model);
     } catch (e) {
@@ -207,9 +229,9 @@ Page({
   async loadErp(model) {
     if (!model) return;
     try {
-      const res = await callFunction('erpSync', { action: 'listGoods', keyword: '', mapped: 'all' });
-      const list = (res && res.list) || [];
-      const hit = list.find((g) => g.model === model);
+      // 🚨 v1.4.4：改走 listGoodsMap，res.maps[model] 直接 O(1) 命中，不再为单型号拉全表。
+      const res = await callFunction('erpSync', { action: 'listGoodsMap' });
+      const hit = (res && res.maps && res.maps[model]) || null;
       if (hit) {
         this.setData({
           erp: {
@@ -276,6 +298,17 @@ Page({
     images.splice(i, 1);
     this.setData({ 'product.images': images });
   },
+  // 设为封面 = 把这张图移到第一位。封面就是 images[0]（列表卡片、首页货架、报价单取的都是它），
+  // 保存时 saveProduct 发现 images[0] 变了会重算 300px 缩略图，不用手删旧图再加新图。
+  setCover(e) {
+    const i = Number(e.currentTarget.dataset.i);
+    if (!(i > 0)) return;
+    const images = this.data.product.images.slice();
+    const pick = images.splice(i, 1)[0];
+    if (!pick) return;
+    images.unshift(pick);
+    this.setData({ 'product.images': images });
+  },
 
   // ---------------- 参数 ----------------
   onParamLabel(e) { this.setData({ paramLabel: e.detail.value }); },
@@ -320,13 +353,25 @@ Page({
         return;
       }
       const m = v.matched || {};
+      // 容差命中（编号/名称包含）要显式提示人工核对：映射错一次，以后每张单都开错货
+      const loose = m.matchType && m.matchType !== 'exact';
       this.setData({
         erp: Object.assign({}, this.data.erp, {
           ptypeid: m.ptypeid || this.data.erp.ptypeid,
-          erpCode: m.erpCode || erpCode, name: m.name || '', unit: m.unit || '', stock: m.stock || 0
+          erpCode: m.erpCode || erpCode, name: m.name || '', unit: m.unit || '', stock: m.stock || 0,
+          matchType: m.matchType || ''
         })
       });
-      wx.showToast({ title: '已匹配', icon: 'success' });
+      if (loose) {
+        wx.showModal({
+          title: '已匹配（容差）',
+          content: '该型号与 ERP 商品的' + (m.matchType === 'code' ? '编号' : '名称') + '对得上（'
+            + (m.name || m.erpCode || '') + '）。请核对是同一款商品后再保存映射。',
+          showCancel: false
+        });
+      } else {
+        wx.showToast({ title: '已匹配', icon: 'success' });
+      }
     } catch (e) {
       wx.hideLoading();
       this.setData({ 'erp.verifying': false });
@@ -374,7 +419,7 @@ Page({
       wx.hideLoading();
       if (!res || res.success === false) throw new Error((res && res.errMsg) || '取消失败');
       // 状态就地复位：不刷新页面也能立刻看到「未映射」，避免管理员以为没生效
-      this.setData({ erp: { erpCode: '', ptypeid: '', mapped: false, name: '', unit: '', stock: 0, verifying: false } });
+      this.setData({ erp: { erpCode: '', ptypeid: '', mapped: false, name: '', unit: '', stock: 0, verifying: false, matchType: '' } });
       wx.showToast({ title: '已取消映射', icon: 'success' });
     } catch (e) {
       wx.hideLoading();
@@ -388,6 +433,15 @@ Page({
     const p = this.data.product;
     if (!p.model || !p.model.trim()) { wx.showToast({ title: '型号不能为空', icon: 'none' }); return; }
     if (!p.categoryId) { wx.showToast({ title: '请选择类别', icon: 'none' }); return; }
+    // 空价 = 不设置该档，**绝不发 0**：云端 buildDoc 会把「没传」识别成「沿用旧值」，
+    // 而 0 会被当成真实价格写进库（成本价 0 → 下单 0 元）。这两个语义必须分开。
+    const priceOr = (v) => {
+      if (v === '' || v === null || v === undefined) return undefined;
+      const n = Number(v);
+      return isFinite(n) ? n : undefined;
+    };
+    const retail = priceOr(p.retailPrice);
+    if (!(retail > 0)) { wx.showToast({ title: '零售价必须大于 0', icon: 'none' }); return; }
     this.setData({ saving: true });
     wx.showLoading({ title: '保存中…' });
     try {
@@ -397,14 +451,24 @@ Page({
           brand: p.brand, categoryId: p.categoryId, categoryName: p.categoryName,
           model: p.model.trim(), unit: p.unit,
           summary: p.summary, params: p.params, images: p.images,
-          retailPrice: Number(p.retailPrice) || 0, wholesalePrice: Number(p.wholesalePrice) || 0, dealerPrice: Number(p.dealerPrice) || 0
+          // ⚠️ undefined 会在 JSON 序列化时被丢掉 → 云端按「没填」处理并沿用旧值
+          retailPrice: retail,
+          wholesalePrice: priceOr(p.wholesalePrice),
+          dealerPrice: priceOr(p.dealerPrice)
         }
       });
       wx.hideLoading();
       if (!res || res.success === false) throw new Error((res && res.errMsg) || '保存失败');
       invalidateProducts();
-      wx.showToast({ title: '已保存', icon: 'success' });
-      setTimeout(() => wx.navigateBack(), 500);
+      // 🚨 saveProduct 是「同类别+同型号 upsert」：没带 id 但库里已有同型号时，
+      //    会更新旧文档而不是新建（res.updated=true）。不区分提示的话，管理员会
+      //    以为新增了一条，回列表却找不到「新行」——其实就是合并进了原有那条。
+      if (res.updated) {
+        wx.showToast({ title: '已合并更新同型号商品', icon: 'none', duration: 2500 });
+      } else {
+        wx.showToast({ title: '已保存', icon: 'success' });
+      }
+      setTimeout(() => wx.navigateBack(), res.updated ? 1200 : 500);
     } catch (e) {
       wx.hideLoading();
       wx.showModal({ title: '保存失败', content: String((e && e.message) || e), showCancel: false });

@@ -1,0 +1,1 @@
+module.exports = { get: () => global.__brandmetaStub };

@@ -8,7 +8,7 @@ App({
     env: 'cloudbase-d9gsgg7pqde507163',
     role: 'visitor', // visitor（访客）| wholesaler（工程商，可见成本价）| dealer（经销商，按品牌可见经销商价+成本价）| admin（管理员）
     realRole: 'visitor', // 服务端下发的真实角色（不受「身份切换」影响），切换入口据此显隐
-    pricesAuthorized: { wholesale: false, dealer: false, dealerBrands: [] },
+    pricesAuthorized: { wholesale: false, dealer: false, dealerBrands: [], showStock: false },
     userInfo: null,
     registered: false, // 是否已授权微信资料（完成注册）
     company: '',       // 公司名称（认证 / 编辑资料后写入 users）
@@ -24,6 +24,8 @@ App({
   },
 
   onLaunch() {
+    // 首屏性能埋点起点（测冷启动耗时用，不影响业务）。首页首次渲染完会用它算总耗时。
+    this.globalData.__launchT0 = Date.now();
     if (!wx.cloud) {
       console.error('当前基础库不支持云开发，请使用 2.2.3 以上基础库');
     } else {
@@ -132,7 +134,14 @@ App({
         try { require('./utils/auth').setViewAs(''); } catch (e) {}
       }
       this.globalData.pricesAuthorized = result.pricesAuthorized || { wholesale: false, dealer: false, dealerBrands: [] };
+      // 需求③：能否查看库存（管理员 / 授权客户）。折进 pricesAuthorized 一起存，
+      // 商品缓存 identityKey 与 auth.getPricesAuthorized() 都从这里读，不用另开通道。
+      this.globalData.pricesAuthorized.showStock = !!result.showStock;
       this.globalData.userInfo = result.userInfo || null;
+      // 账号级偏好：云端 hideDealerPrice 同步进 globalData（供商品卡/价格标签同步快读），
+      // 同时写本机缓存作冷启动兜底（下次首帧即云端值，无需等回包）。undefined → false。
+      this.globalData.hideDealerPrice = !!result.hideDealerPrice;
+      try { wx.setStorageSync('hideDealerPrice', !!result.hideDealerPrice); } catch (e) {}
       this.globalData.registered = result.registered || false;
       this.globalData.company = result.company || '';
       this.globalData.realName = result.realName || '';
@@ -142,7 +151,32 @@ App({
       this.globalData.dbReady = result.dbReady !== false;
       this.globalData.phone = result.phone || '';
       wx.setStorageSync('openid', this.globalData.openid);
+      // 落一份「登录态兜底缓存」：只存身份识别类字段（openid / 是否已注册 / 头像昵称 / 手机号），
+      // 不含任何权限（role / pricesAuthorized 一律只认服务端）。
+      // 用途见 catch 分支：login 偶发超时不该让老用户被打回注册卡。
+      try {
+        wx.setStorageSync('profileCache', {
+          openid: this.globalData.openid,
+          registered: this.globalData.registered,
+          userInfo: this.globalData.userInfo,
+          phone: this.globalData.phone
+        });
+      } catch (e) {}
     } catch (e) {
+      // 🚨 login 调用失败（3 秒超时 / 未部署 / 网络抖动）时，**不能**用空状态覆盖已有登录态。
+      //    以前这里只是 warn 一句，于是冷启动一旦登录慢一点，globalData 就停在初值
+      //    （registered:false），「我的」页立刻铺出注册卡 —— 用户看到的就是
+      //    「明明登录过，每次重进都要重新注册登录」。
+      //    现在退回上一次成功登录落下的本地快照；权限类字段仍然只认服务端，不会越权。
+      try {
+        const c = wx.getStorageSync('profileCache') || null;
+        if (c) {
+          if (c.openid && !this.globalData.openid) this.globalData.openid = c.openid;
+          if (c.registered) this.globalData.registered = true;
+          if (c.userInfo && !this.globalData.userInfo) this.globalData.userInfo = c.userInfo;
+          if (c.phone && !this.globalData.phone) this.globalData.phone = c.phone;
+        }
+      } catch (e2) {}
       // 云函数未部署时，保持 visitor，前端用示例数据兜底展示
       console.warn('登录云函数暂不可用，使用访客态 + 本地示例数据', e);
     }

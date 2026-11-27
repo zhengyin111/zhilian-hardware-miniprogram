@@ -12,7 +12,7 @@ async function fetchAll(col, field) {
   const MAX_SKIP = 20000; // 安全阀
   let out = [];
   for (let skip = 0; skip <= MAX_SKIP; skip += LIMIT) {
-    const res = await col.field(field).skip(skip).limit(LIMIT).get();
+    const res = await col.field(field).orderBy('_id', 'asc').skip(skip).limit(LIMIT).get();
     out = out.concat(res.data);
     if (res.data.length < LIMIT) break;
   }

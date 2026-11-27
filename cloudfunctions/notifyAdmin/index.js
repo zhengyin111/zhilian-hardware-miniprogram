@@ -3,7 +3,7 @@
 //   ① 企业微信群机器人（主力）：零授权、实时、稳定，管理员在企业微信群里直接收到。
 //   ② 小程序订阅消息（兜底）：一次性订阅，管理员点一次「开启提醒」只能收一条，
 //      之后要再收需重新点一次 —— 商业类目申请不到长期订阅，这是平台限制。
-// 配置存于 config 集合的 notify 文档：{ wecomWebhook, tmplId, miniprogramState, subs }
+// 配置存于 config 集合的 notify 文档：{ wecomWebhooks:{order,shortage,cert}, wecomWebhook(旧全局兜底), tmplId, miniprogramState, subs }
 const cloud = require('wx-server-sdk');
 cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV });
 const db = cloud.database();
@@ -43,6 +43,26 @@ async function saveConfig(patch) {
   delete next._id; // 内部字段不参与写入
   await db.collection('config').doc(DOC_ID).set({ data: next });
   return next;
+}
+
+// 按通知类型分别取企业微信 Webhook。
+// 历史版本只有一个全局 wecomWebhook；为向后兼容：某类型未单独配置时回落到旧全局值，
+// 一旦在设置页显式保存过（含清空为 ''），该类型即以自身值为准（'' = 关闭该类型通知）。
+// 类型：
+//   order    —— 订单消息（ERP 开单成功 / 取消订单），由 erpApi 推送
+//   shortage —— 缺货告警
+//   cert     —— 工程商认证待审核
+//   customer —— 客户自助下单即时提醒（由 createOrder 推送），与 order 完全独立配置
+function getWecomWebhooks(cfg) {
+  const legacy = (cfg && cfg.wecomWebhook) || '';
+  const w = (cfg && cfg.wecomWebhooks) || {};
+  const pick = (v) => (v != null ? String(v).trim() : legacy);
+  return {
+    order: pick(w.order),
+    shortage: pick(w.shortage),
+    cert: pick(w.cert),
+    customer: pick(w.customer)
+  };
 }
 
 // ---------- HTTP ----------
@@ -127,12 +147,12 @@ async function buildMsgData(tmplId, p) {
   return data;
 }
 
-async function sendSubscribe(openid, cfg, p) {
+async function sendSubscribe(openid, cfg, p, page) {
   const data = await buildMsgData(cfg.tmplId, p);
   const r = await cloud.openapi.subscribeMessage.send({
     touser: openid,
     templateId: cfg.tmplId,
-    page: 'pages/order/list?admin=1',
+    page: page || 'pages/order/list?admin=1',
     miniprogramState: cfg.miniprogramState || 'trial',
     lang: 'zh_CN',
     data: data
@@ -174,6 +194,7 @@ async function buildPayload(orderId, fallbackOrderNo) {
     timeText: fmtTime(new Date()),
     customer: '未填写',
     goods: '见订单详情',
+    goodsLines: [],
     remark: '',
     fallback: '您有一笔新订单'
   };
@@ -188,12 +209,31 @@ async function buildPayload(orderId, fallbackOrderNo) {
     const items = od.items || [];
     if (items.length) {
       // 需求③：商品型号及数量完整展示，不做截断
-      p.goods = items.map((i) => (i.model || '商品') + ' ×' + (i.quantity || 1)).join('、');
+      // 🚨 2026-11-02：企微 markdown 改为「每型号一行」（goodsLines），订阅消息仍用单行摘要 p.goods（限 20 字）
+      p.goodsLines = items.map((i) => (i.model || '商品') + ' ×' + (i.quantity || 1));
+      p.goods = p.goodsLines.join('、');
     }
     // 订单备注（需求①：推送一并带出备注）
     p.remark = String(od.remark || '');
-    // 下单人：优先公司名，其次姓名 / 昵称
-    if (od._openid) {
+    // 客户名（需求②）：统一抓 ERP 客户名，不用微信昵称。优先级：
+    //   ① 代客单 forCustomer.erpName（开单时从客户档案/erpCustomers 快照）
+    //   ② 普通单 erpCustomers[_openid].erpName（openid → ERP 客户映射）
+    //   ③ 回落 users 资料（公司/姓名/昵称）——没绑 ERP 的客户只能给到这个
+    let resolved = false;
+    if (od.forCustomer && od.forCustomer.erpName) {
+      p.customer = od.forCustomer.erpName;
+      resolved = true;
+    } else if (od._openid) {
+      try {
+        const em = await db.collection('erpCustomers').where({ _openid: od._openid }).get();
+        const erpName = (em.data || [])[0] && (em.data[0].erpName || '');
+        if (erpName) {
+          p.customer = erpName;
+          resolved = true;
+        }
+      } catch (e) { /* 忽略 */ }
+    }
+    if (!resolved && od._openid) {
       try {
         const u = await db.collection('users').where({ _openid: od._openid }).get();
         const uu = (u.data || [])[0] || {};
@@ -207,29 +247,126 @@ async function buildPayload(orderId, fallbackOrderNo) {
 }
 
 // 新订单推送（企业微信 markdown）。需求③：不显示金额、不显示结尾「请进入小程序…」引导行；
-// 备注有内容时追加「备注」行。
+// 备注有内容时追加「备注」行。需求②：客户在第一列、订单号第二列。
 function buildOrderMarkdown(p) {
   const lines = [
     '### 🔔 新订单待处理',
-    '> 订单号：<font color="info">' + p.orderNo + '</font>',
     '> 客户：<font color="info">' + p.customer + '</font>',
-    '> 商品：' + p.goods
+    '> 订单号：<font color="info">' + p.orderNo + '</font>',
+    '> 商品明细：'
   ];
+  (p.goodsLines && p.goodsLines.length ? p.goodsLines : [p.goods]).forEach(function (g) { lines.push('> ' + g); });
   if (p.remark) lines.push('> 备注：' + p.remark);
   lines.push('> 下单时间：' + p.timeText);
   return lines.join('\n');
 }
 
-// 取消订单推送（需求⑤）：订单已删除，快照由 deleteOrder 传入，不读库
+// 取消订单推送（需求⑤）：订单已删除，快照由 deleteOrder 传入，不读库。需求②：客户第一列、订单号第二列。
 function buildCancelMarkdown(p) {
   const lines = [
     '### 🚫 订单已取消',
-    '> 订单号：<font color="info">' + p.orderNo + '</font>',
     '> 客户：<font color="info">' + p.customer + '</font>',
-    '> 商品：' + p.goods
+    '> 订单号：<font color="info">' + p.orderNo + '</font>',
+    '> 商品明细：'
   ];
+  (p.goodsLines && p.goodsLines.length ? p.goodsLines : [p.goods]).forEach(function (g) { lines.push('> ' + g); });
   if (p.remark) lines.push('> 备注：' + p.remark);
   lines.push('> 取消时间：' + p.timeText);
+  return lines.join('\n');
+}
+
+// 工程商认证待审核推送：用户在小程序发起认证后，管理员需在「客户管理」后台审核。
+// 走企微 + 微信订阅双通道（与订单推送同机制），尽力而为，任一通道失败不影响认证提交。
+// event.cert = { company, name, phone, remark, appliedAt }
+function buildCertPayload(cert) {
+  // p.customer 同时作为订阅消息「客户/公司/姓名」字段的兜底取值；markdown 用 certCompany/certName/certPhone 精确展示
+  return {
+    orderNo: '',
+    customer: clip(cert.company || cert.name || '认证用户', 20),
+    goods: '工程商认证审核',
+    remark: clip(cert.remark || '', 20),
+    timeText: fmtTime(new Date(cert.appliedAt || Date.now())),
+    fallback: '新工程商认证待审核',
+    certCompany: clip(cert.company || '未填写', 30),
+    certName: clip(cert.name || '未填写', 20),
+    certPhone: clip(cert.phone || '未填写', 20)
+  };
+}
+
+function buildCertMarkdown(p) {
+  const lines = [
+    '### 🔔 新工程商认证待审核',
+    '> 公司：<font color="info">' + p.certCompany + '</font>',
+    '> 姓名：<font color="info">' + p.certName + '</font>',
+    '> 电话：' + p.certPhone,
+    '> 提交时间：' + p.timeText
+  ];
+  if (p.remark) lines.push('> 备注：' + p.remark);
+  lines.push('> 请到「客户管理 → 待认证」审核');
+  return lines.join('\n');
+}
+
+// ---------- 客户自助下单提醒（2026-11-02） ----------
+// 客户自己下的单（createdByAdmin=false）落库后即时推送，提醒管理员「有客户下单了，请尽快开单到 ERP」。
+// 区别于 pushOrder（订单真正开进 ERP 后才推的「新订单待处理」）——这里是「下单动作」本身的即时提醒。
+// 不同于代客单：代客单是管理员自己操作的，不需要催「请尽快开单」，故不在该场景触发。
+async function buildCustomerOrderPayload(orderId) {
+  const p = {
+    orderNo: '',
+    customer: '未填写',
+    contact: '',          // 联系人 + 电话（拼成一行）
+    goodsLines: [],
+    goods: '见订单详情',   // 订阅消息「商品」字段用单行摘要（限 20 字）
+    remark: '',
+    timeText: fmtTime(new Date()),
+    fallback: '有客户下单了，请尽快开单到 ERP'
+  };
+  try {
+    const o = await db.collection('orders').doc(orderId).get();
+    const od = o.data || {};
+    p.orderNo = od.orderNo || '';
+    if (od.createdAt) p.timeText = fmtTime(new Date(od.createdAt));
+    const items = od.items || [];
+    if (items.length) {
+      p.goodsLines = items.map((i) => (i.model || '商品') + ' ×' + (i.quantity || 1));
+      p.goods = p.goodsLines.join('、');
+    }
+    p.remark = String(od.remark || '');
+    // 客户信息：优先 forCustomer（代客单快照）/ shipTo（自助单收货人），回落到 users 资料
+    const cust = od.forCustomer || null;
+    let resolved = false;
+    if (cust && cust.erpName) { p.customer = cust.erpName; resolved = true; }
+    else if (cust && (cust.company || cust.name)) { p.customer = cust.company || cust.name; resolved = true; }
+    const contactSrc = cust || od.shipTo || null;
+    if (contactSrc) {
+      p.contact = [contactSrc.name || '', contactSrc.phone || ''].filter(Boolean).join(' ').trim();
+    }
+    if (!resolved && od._openid) {
+      try {
+        const u = await db.collection('users').where({ _openid: od._openid }).get();
+        const uu = (u.data || [])[0] || {};
+        p.customer = uu.company || uu.realName || (uu.userInfo && uu.userInfo.nickName) || '未填写资料';
+        if (!p.contact) p.contact = [uu.realName || (uu.userInfo && uu.userInfo.nickName) || '', uu.phone || ''].filter(Boolean).join(' ').trim();
+      } catch (e) { /* 忽略 */ }
+    }
+  } catch (e) {
+    p.remark = '订单信息读取失败：' + ((e && e.message) || e);
+  }
+  return p;
+}
+
+function buildCustomerOrderMarkdown(p) {
+  const lines = [
+    '### 📥 有客户下单了，请尽快开单到 ERP',
+    '> 客户：<font color="info">' + p.customer + '</font>'
+  ];
+  if (p.contact) lines.push('> 联系人：' + p.contact);
+  lines.push('> 订单号：<font color="info">' + p.orderNo + '</font>');
+  lines.push('> 下单时间：' + p.timeText);
+  lines.push('> 商品明细：');
+  (p.goodsLines && p.goodsLines.length ? p.goodsLines : [p.goods]).forEach(function (g) { lines.push('> ' + g); });
+  if (p.remark) lines.push('> 备注：' + p.remark);
+  lines.push('> 请到「订单管理 → 待开单」开单到 ERP（系统将自动尝试开单，如失败请手动处理）');
   return lines.join('\n');
 }
 
@@ -252,8 +389,9 @@ exports.main = async (event) => {
     await requireAdmin();
     const items = Array.isArray(event.shortages) ? event.shortages : [];
     if (!items.length) return { success: false, errMsg: '没有缺货明细可推送' };
-    if (!cfg.wecomWebhook) {
-      return { success: false, errMsg: '未配置企业微信 Webhook（我的 → 管理员区 → 通知设置 里粘贴地址）' };
+    const wh = getWecomWebhooks(cfg);
+    if (!wh.shortage) {
+      return { success: false, errMsg: '未配置「缺货告警」的企业微信 Webhook（通知设置 → 企业微信「消息推送」→ 缺货告警 里粘贴地址）' };
     }
     const lines = items.map((s, i) => '> ' + (i + 1) + '. ' + (s.model || '-') +
       ' 需 <font color="warning">' + (s.need || 0) + '</font>，' +
@@ -261,16 +399,16 @@ exports.main = async (event) => {
         ? '<font color="comment">库存未知</font>'
         : '仅 <font color="warning">' + s.stock + '</font>，缺 <font color="warning">' + (s.missing || 0) + '</font>'));
     const md = [
-      '### ⚠️ 缺货告警（' + (event.orderNo || '-') + '）',
+      '### ⚠️ 缺货告警',
       '> 客户：<font color="info">' + clip(event.customer || '未填写', 30) + '</font>',
-      '> 金额：<font color="info">' + (event.totalText || '-') + '</font>',
+      '> 订单号：<font color="info">' + clip(event.orderNo || '-', 32) + '</font>',
       '',
       lines.join('\n'),
       '',
       '开单人已确认发货，请尽快补货。'
     ].join('\n');
     try {
-      const r = await pushWecom(cfg.wecomWebhook, md);
+      const r = await pushWecom(wh.shortage, md);
       if (!r.ok) return { success: false, errMsg: r.msg };
       return { success: true, pushed: items.length };
     } catch (e) {
@@ -281,11 +419,13 @@ exports.main = async (event) => {
   if (action === 'get') {
     await requireAdmin();
     const subs = cfg.subs || {};
+    const wh = getWecomWebhooks(cfg);
+    const tail = (s) => s ? String(s).slice(-8) : '';
     return {
       success: true,
-      wecomWebhook: cfg.wecomWebhook || '',
-      wecomSaved: !!cfg.wecomWebhook,
-      webhookTail: cfg.wecomWebhook ? String(cfg.wecomWebhook).slice(-8) : '',
+      wecomWebhooks: wh,
+      wecomSavedMap: { order: !!wh.order, shortage: !!wh.shortage, cert: !!wh.cert, customer: !!wh.customer },
+      webhookTailMap: { order: tail(wh.order), shortage: tail(wh.shortage), cert: tail(wh.cert), customer: tail(wh.customer) },
       tmplId: cfg.tmplId || '',
       tmplSaved: !!cfg.tmplId,
       miniprogramState: cfg.miniprogramState || 'trial',
@@ -296,18 +436,26 @@ exports.main = async (event) => {
   if (action === 'save') {
     await requireAdmin();
     const patch = {};
-    if (event.wecomWebhook != null) patch.wecomWebhook = String(event.wecomWebhook).trim();
+    // 按通知类型分别存 Webhook：合并进 wecomWebhooks 对象，不覆盖未传的类型
+    if (event.wecomWebhooks && typeof event.wecomWebhooks === 'object') {
+      const cur = (cfg.wecomWebhooks && typeof cfg.wecomWebhooks === 'object') ? cfg.wecomWebhooks : {};
+      const next = Object.assign({}, cur);
+      ['order', 'shortage', 'cert', 'customer'].forEach((k) => {
+        if (event.wecomWebhooks[k] != null) next[k] = String(event.wecomWebhooks[k]).trim();
+      });
+      patch.wecomWebhooks = next;
+    }
     if (event.tmplId != null) patch.tmplId = String(event.tmplId).trim();
     if (event.miniprogramState != null) patch.miniprogramState = String(event.miniprogramState);
     const after = await saveConfig(patch);
     // 立即回读并返回落库结果，前端可直接判定，不必再依赖二次请求
+    const wh = getWecomWebhooks(after);
+    const tail = (s) => s ? String(s).slice(-8) : '';
     return {
       success: true,
-      saved: {
-        wecom: !!after.wecomWebhook,
-        wecomTail: after.wecomWebhook ? String(after.wecomWebhook).slice(-8) : '',
-        tmpl: !!after.tmplId
-      }
+      savedWecom: { order: !!wh.order, shortage: !!wh.shortage, cert: !!wh.cert },
+      webhookTailMap: { order: tail(wh.order), shortage: tail(wh.shortage), cert: tail(wh.cert) },
+      tmpl: !!after.tmplId
     };
   }
 
@@ -332,22 +480,40 @@ exports.main = async (event) => {
     }
     // 关键：两条通道各自独立 try/catch，任何一条炸了都不能让整个云函数抛错，
     // 否则前端只能收到一句「云函数调用失败」，看不出到底是哪条通道的问题。
+    const wh = getWecomWebhooks(cfg);
     const out = {
       success: true,
-      wecom: null,
+      wecomByType: {},
       subscribe: null,
-      usedWebhookTail: cfg.wecomWebhook ? String(cfg.wecomWebhook).slice(-8) : '',
       usedTmplId: cfg.tmplId || ''
     };
-
-    if (cfg.wecomWebhook) {
-      try {
-        out.wecom = await pushWecom(cfg.wecomWebhook, '### ✅ 通知配置测试\n' + buildOrderMarkdown(p));
-      } catch (e) {
-        out.wecom = { ok: false, msg: '推送异常：' + ((e && e.message) || String(e)) };
+    // 按通知类型各发一条测试：每个类型用各自的内容模板，便于确认每条路径都通
+    const certTest = buildCertPayload({ company: '测试公司', name: '测试员', phone: '13800000000', remark: '测试', appliedAt: Date.now() });
+    const custTestP = {
+      customer: '测试公司',
+      contact: '测试员 13800000000',
+      orderNo: 'TEST' + Date.now(),
+      timeText: fmtTime(new Date()),
+      goodsLines: ['测试型号A ×2', '测试型号B ×1'],
+      remark: '这是一条测试推送'
+    };
+    const testTypes = [
+      { key: 'order', md: '### ✅ 通知配置测试（订单消息）\n' + buildOrderMarkdown(p) },
+      { key: 'shortage', md: '### ✅ 通知配置测试（缺货告警）\n> 这是一条测试推送，用于验证「缺货告警」的企业微信 Webhook 是否可用。' },
+      { key: 'cert', md: buildCertMarkdown(certTest) },
+      { key: 'customer', md: buildCustomerOrderMarkdown(custTestP) }
+    ];
+    for (const t of testTypes) {
+      const hook = wh[t.key];
+      if (!hook) {
+        out.wecomByType[t.key] = { ok: false, msg: '未配置该类型 Webhook（跳过）' };
+        continue;
       }
-    } else {
-      out.wecom = { ok: false, msg: '未配置企业微信 Webhook（请先粘贴地址并点保存）' };
+      try {
+        out.wecomByType[t.key] = await pushWecom(hook, t.md);
+      } catch (e) {
+        out.wecomByType[t.key] = { ok: false, msg: '推送异常：' + ((e && e.message) || String(e)) };
+      }
     }
 
     if (cfg.tmplId && event.alsoSubscribe !== false) {
@@ -374,15 +540,16 @@ exports.main = async (event) => {
   if (action === 'pushOrder') {
     const p = await buildPayload(event.orderId || '', event.orderNo || '');
     const out = { success: true, wecom: null, subscribe: [] };
+    const hook = getWecomWebhooks(cfg).order;
 
-    if (cfg.wecomWebhook) {
+    if (hook) {
       try {
-        out.wecom = await pushWecom(cfg.wecomWebhook, buildOrderMarkdown(p));
+        out.wecom = await pushWecom(hook, buildOrderMarkdown(p));
       } catch (e) {
         out.wecom = { ok: false, msg: (e && e.message) || String(e) };
       }
     } else {
-      out.wecom = { ok: false, msg: '未配置企业微信 Webhook（跳过）' };
+      out.wecom = { ok: false, msg: '未配置「订单消息」Webhook（通知设置里为「订单消息」粘贴地址，跳过）' };
     }
 
     if (cfg.tmplId) {
@@ -416,27 +583,31 @@ exports.main = async (event) => {
   // 故快照全部由 event 传入，不再读库）。同样走企微 + 微信订阅双通道，尽力而为。
   if (action === 'pushOrderCancel') {
     const items = Array.isArray(event.items) ? event.items : [];
+    // 需求③：商品型号及数量完整展示（取消单同样不显示金额、不显示结尾引导行）
+    // 🚨 2026-11-02：企微 markdown 改为「每型号一行」（goodsLines），订阅消息仍用单行摘要 goods
+    const goodsLines = items.length
+      ? items.map((i) => (i.model || '商品') + ' ×' + (i.quantity || 1))
+      : [];
     const p = {
       orderNo: event.orderNo || '',
       customer: event.customer || '未填写',
-      // 需求③：商品型号及数量完整展示（取消单同样不显示金额、不显示结尾引导行）
-      goods: items.length
-        ? items.map((i) => (i.model || '商品') + ' ×' + (i.quantity || 1)).join('、')
-        : '见订单详情',
+      goodsLines: goodsLines,
+      goods: goodsLines.length ? goodsLines.join('、') : '见订单详情',
       remark: String(event.remark || ''),
       timeText: fmtTime(new Date()),
       fallback: '订单已取消'
     };
     const out = { success: true, wecom: null, subscribe: [] };
+    const hook = getWecomWebhooks(cfg).order;
 
-    if (cfg.wecomWebhook) {
+    if (hook) {
       try {
-        out.wecom = await pushWecom(cfg.wecomWebhook, buildCancelMarkdown(p));
+        out.wecom = await pushWecom(hook, buildCancelMarkdown(p));
       } catch (e) {
         out.wecom = { ok: false, msg: (e && e.message) || String(e) };
       }
     } else {
-      out.wecom = { ok: false, msg: '未配置企业微信 Webhook（跳过）' };
+      out.wecom = { ok: false, msg: '未配置「订单消息」Webhook（通知设置里为「订单消息」粘贴地址，跳过）' };
     }
 
     if (cfg.tmplId) {
@@ -448,6 +619,95 @@ exports.main = async (event) => {
         if (q <= 0) continue;
         try {
           await sendSubscribe(openid, cfg, p);
+          subs[openid] = { count: q - 1, ts: Date.now() };
+          changed = true;
+          out.subscribe.push({ openid: openid, ok: true, left: subs[openid].count });
+        } catch (e) {
+          const msg = (e && e.errMsg) || (e && e.message) || String(e);
+          if (/43101|47003|43104|无效|不存在|refuse/i.test(msg)) {
+            subs[openid] = { count: 0, ts: Date.now() };
+            changed = true;
+          }
+          out.subscribe.push({ openid: openid, ok: false, msg: msg });
+        }
+      }
+      if (changed) await saveConfig({ subs: subs });
+    }
+    return out;
+  }
+
+  // 客户自助下单即时提醒：由 createOrder 在「客户自己下的单」落库后 fire-and-forget 触发。
+  // 仅 createdByAdmin=false 触发（代客单是管理员自己在操作，不催）。走企微 + 微信订阅消息双通道，
+  // 与 pushOrder 同源，尽力而为，任一通道失败不影响下单。
+  if (action === 'pushCustomerOrder') {
+    const p = await buildCustomerOrderPayload(event.orderId || '');
+    const out = { success: true, wecom: null, subscribe: [] };
+    const hook = getWecomWebhooks(cfg).customer;
+    if (hook) {
+      try {
+        out.wecom = await pushWecom(hook, buildCustomerOrderMarkdown(p));
+      } catch (e) {
+        out.wecom = { ok: false, msg: (e && e.message) || String(e) };
+      }
+    } else {
+      out.wecom = { ok: false, msg: '未配置「客户下单提醒」Webhook（通知设置里为「客户下单提醒」粘贴地址，跳过）' };
+    }
+    if (cfg.tmplId) {
+      const subs = Object.assign({}, cfg.subs || {});
+      const admins = await listAdminOpenids();
+      let changed = false;
+      for (const openid of admins) {
+        const q = (subs[openid] && subs[openid].count) || 0;
+        if (q <= 0) continue;
+        try {
+          await sendSubscribe(openid, cfg, p);
+          subs[openid] = { count: q - 1, ts: Date.now() };
+          changed = true;
+          out.subscribe.push({ openid: openid, ok: true, left: subs[openid].count });
+        } catch (e) {
+          const msg = (e && e.errMsg) || (e && e.message) || String(e);
+          if (/43101|47003|43104|无效|不存在|refuse/i.test(msg)) {
+            subs[openid] = { count: 0, ts: Date.now() };
+            changed = true;
+          }
+          out.subscribe.push({ openid: openid, ok: false, msg: msg });
+        }
+      }
+      if (changed) await saveConfig({ subs: subs });
+    }
+    return out;
+  }
+
+  // 工程商认证待审核推送：由 applyPriceAuth 云函数在用户提交认证成功后内部调用（fire-and-forget）。
+  // 不校验调用者身份（仅做内部通知），但必须校验 cert 数据完整，避免推空消息。
+  if (action === 'pushCert') {
+    const cert = event.cert || {};
+    if (!cert.company && !cert.name) {
+      return { success: false, errMsg: 'cert 数据缺失（company/name 至少一项）' };
+    }
+    const p = buildCertPayload(cert);
+    const out = { success: true, wecom: null, subscribe: [] };
+    const hook = getWecomWebhooks(cfg).cert;
+
+    if (hook) {
+      try {
+        out.wecom = await pushWecom(hook, buildCertMarkdown(p));
+      } catch (e) {
+        out.wecom = { ok: false, msg: (e && e.message) || String(e) };
+      }
+    } else {
+      out.wecom = { ok: false, msg: '未配置「工程商认证」Webhook（通知设置里为「工程商认证」粘贴地址，跳过）' };
+    }
+
+    if (cfg.tmplId) {
+      const subs = Object.assign({}, cfg.subs || {});
+      const admins = await listAdminOpenids();
+      let changed = false;
+      for (const openid of admins) {
+        const q = (subs[openid] && subs[openid].count) || 0;
+        if (q <= 0) continue;
+        try {
+          await sendSubscribe(openid, cfg, p, 'pages/admin/customers');
           subs[openid] = { count: q - 1, ts: Date.now() };
           changed = true;
           out.subscribe.push({ openid: openid, ok: true, left: subs[openid].count });

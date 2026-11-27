@@ -1,16 +1,36 @@
 <view class="edit">
+  <!-- 隐私授权前置：未同意隐私协议时，头像（chooseAvatar）/ 昵称（type="nickname"）两个官方授权
+       会被微信直接拦截——点了不弹任何界面（静默失败）。所以进本页先检测，未同意就引导。 -->
+  <view wx:if="{{privacyNeedAuth}}" class="privacy-tip card">
+    <text class="pt-text">使用头像、昵称授权前，请先阅读并同意《隐私保护指引》。</text>
+    <view class="pt-btn" bindtap="onAgreePrivacy">同意并继续</view>
+  </view>
+
   <view class="card avatar-card">
-    <button class="edit-avatar" open-type="chooseAvatar" bind:chooseavatar="onChooseAvatar">
-      <image wx:if="{{avatarUrl}}" src="{{avatarUrl}}" class="edit-avatar-img" />
-      <view wx:else class="edit-avatar-ph">我</view>
-    </button>
-    <text class="edit-avatar-tip">点击设置微信头像</text>
+    <!-- 头像 = 外框(.avatar-ring，普通 view 定死 160rpx 正圆) + 按钮绝对铺满。
+         🚨 不能把尺寸直接写在 <button> 上：微信 <button> 自带盒模型（display:block、
+         默认 line-height、左右内边距），在 flex 列里被内容收缩时会算成横条，
+         border-radius:50% 就画成横向椭圆。用 view 定外框 + 按钮 absolute 铺满可彻底免疫。 -->
+    <view class="avatar-ring">
+      <!-- bindtap 先于 chooseavatar 触发：隐私未同意时微信会静默拦截（点了毫无反应），
+           这里在 tap 里前置检测，未同意就直接亮引导条 + toast，把「无反应」变成明确指引 -->
+      <button class="edit-avatar" open-type="chooseAvatar" bindtap="onAvatarTap" bind:chooseavatar="onChooseAvatar">
+        <image wx:if="{{avatarUrl}}" src="{{avatarUrl}}" mode="aspectFill" class="edit-avatar-img" />
+        <view wx:else class="edit-avatar-ph">我</view>
+      </button>
+    </view>
+    <text class="edit-avatar-tip">{{privacyNeedAuth ? '请先同意上方隐私协议，再点我设置头像' : '点击设置头像'}}</text>
   </view>
 
   <view class="card form">
     <view class="field">
-      <text class="label">微信昵称</text>
-      <input class="input" type="nickname" placeholder="点此填充微信昵称" value="{{nickName}}" bindinput="onNickInput" bindblur="onNickBlur" bindconfirm="onNickBlur" />
+      <text class="label">昵称</text>
+      <!-- 🚨 type="nickname" 的 input 一旦有 value，微信就判定为「手动编辑」不再弹默认昵称面板
+           （用户表现为「点昵称抓不到默认昵称」）。所以这里 value 恒空：点一下即弹微信昵称面板，
+           抓完自动回填；原昵称在下方提示，不修改时保存仍用原值 -->
+      <input class="input" type="nickname" placeholder="点此填入昵称" value="{{nickInput}}" bindinput="onNickInput" bindtap="onNickTap" bindblur="onNickBlur" bindconfirm="onNickBlur" />
+      <text class="field-hint" wx:if="{{nickName && !nickInput}}">当前昵称：{{nickName}}（留空则不修改）</text>
+      <text class="field-hint" wx:else>点一下可从弹出建议里选用昵称，也可以手动输入。</text>
     </view>
     <view class="field">
       <text class="label">公司名称</text>

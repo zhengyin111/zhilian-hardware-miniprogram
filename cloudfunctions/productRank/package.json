@@ -1,0 +1,9 @@
+{
+  "name": "productRank",
+  "version": "1.0.0",
+  "description": "商品热度统计（常搜/常用排序）",
+  "main": "index.js",
+  "dependencies": {
+    "wx-server-sdk": "~2.6.3"
+  }
+}

@@ -4,6 +4,6 @@
   "description": "保存用户微信资料（头像+昵称），完成注册",
   "main": "index.js",
   "dependencies": {
-    "wx-server-sdk": "latest"
+    "wx-server-sdk": "~2.6.3"
   }
 }

@@ -35,6 +35,8 @@ const HEADER_MAP = {
 
 // 模版自带的示例行（品牌A / 品牌B …），导入前应替换为真实产品
 const SAMPLE_BRAND = /^品牌[A-Za-z]$/;
+// 未分类桶 id（与商品管理页 UNCAT_ID、云端 importProducts 的 validCatIds 同值）
+const UNCAT_ID = '__uncat__';
 
 function parseParams(str) {
   if (!str) return [];
@@ -51,9 +53,16 @@ function parseParams(str) {
   return out;
 }
 
+// 数值解析：**空单元格返回空串，不是 0**。
+// 🚨 2026-11-03（审计 P0-8）：原来 `Number('') === 0`，Excel 里只填了型号和零售价、
+//    成本价留空时，导入会把成本价/经销商价刷成 0。覆盖模式按型号 update 整条，
+//    等于「改一次零售价、全库成本价归零」，再叠加下单取价就是 0 元订单。
+//    空 = 不改这一档（与「价格管理」页的口径一致），只有真的填了 0 才写 0。
 function toNum(v) {
+  if (v === null || v === undefined) return '';
+  if (typeof v === 'string' && v.trim() === '') return '';
   const n = Number(v);
-  return isFinite(n) ? n : 0;
+  return isFinite(n) ? n : '';
 }
 
 // 粘贴的 Excel 数据：单元格间是制表符，行间是换行（兼容末尾空行 / CRLF）
@@ -180,7 +189,14 @@ Page({
     parsing: false,
     // 粘贴录入（开发者工具里唯一能跑通的导入方式）
     pasteMode: false,
-    pasteText: ''
+    pasteText: '',
+    // 缩略图回填（genThumbs 接力）：导入完成后可一键生成，进度实时显示
+    genBusy: false,
+    genTotal: 0,   // 待处理总数（仅作初始提示，以 finished 为准）
+    genCount: 0,   // 已处理数（done + failed 累计）
+    genDone: 0,    // 成功生成数
+    genFailed: 0,  // 失败/复用数
+    genFinished: false
   },
 
   onShow() {
@@ -418,7 +434,12 @@ Page({
       const brand = String(line[idx.brand] || '').trim();
       if (SAMPLE_BRAND.test(brand)) sampleCount++;
       const categoryName = String(line[idx.categoryName] || '').trim();
-      const categoryId = this.catNameToId(categoryName);
+      // 🚨 映射不到有效类别 → 落「未分类」桶（UNCAT_ID），绝不给空串：
+      //    云端 importProducts 对空 categoryId 是**整行跳过**（v1.5.45 前实测：类别没建时
+      //    13 行全丢、完成页却仍弹「导入完成」）。保留 categoryName 原文，之后可在商品
+      //    编辑里归回真类别，或建好类别后用「覆盖」模式重导（云端按型号命中会校正 categoryId）。
+      const catMapped = this.catNameToId(categoryName);
+      const categoryId = catMapped || (categoryName ? UNCAT_ID : '');
       const product = {
         brand,
         categoryId,
@@ -433,13 +454,17 @@ Page({
         stock: toNum(line[idx.stock]),
         images: String(line[idx.imagesRaw] || '').trim() ? [String(line[idx.imagesRaw]).trim()] : []
       };
-      // 价格校验提示：零售 ≥ 成本 ≥ 经销商
-      if (product.retailPrice < product.wholesalePrice || product.wholesalePrice < product.dealerPrice) {
+      // 价格校验提示：零售 ≥ 成本 ≥ 经销商。
+      // ⚠️ 只比「两边都填了」的组合：空档位是「不设这一档」，拿它参与比较
+      //    （'' 会被隐式转成 0）会让每一行都误报价格倒挂。
+      const hasP = (v) => v !== '' && v !== null && v !== undefined;
+      const rp = product.retailPrice, wp = product.wholesalePrice, dp = product.dealerPrice;
+      if ((hasP(rp) && hasP(wp) && rp < wp) || (hasP(wp) && hasP(dp) && wp < dp) || (hasP(rp) && hasP(dp) && rp < dp)) {
         product.priceWarn = true;
       }
-      // 🚨 类别名映射不到「当前有效类别」（含已删除/未新增）→ 标记 + 记名。
-      //    这些行仍会导入，但 categoryId 为空 → 商品进「未分类」桶（不丢货，可再编辑归类）。
-      if (!categoryId) { product.catWarn = true; if (categoryName) catWarnNames[categoryName] = 1; }
+      // 🚨 类别名映射不到「当前有效类别」（未新增 / 已删除）→ 标记 + 记名。
+      //    这些行照样导入，categoryId=UNCAT_ID 进「未分类」桶（不丢货，可再编辑归类）。
+      if (categoryName && !catMapped) { product.catWarn = true; catWarnNames[categoryName] = 1; }
       const key = categoryId + '|' + model;
       if (existKeys[key]) conflictSet[key] = categoryName + ' · ' + model;
       rows.push(product);
@@ -562,7 +587,17 @@ Page({
         summary: { added: added, updated: updated, skipped: skipped },
         warnings: warnings
       });
-      wx.showToast({ title: '导入完成', icon: 'success' });
+      // 🚨 0 行入库时绝不能只弹「导入完成」（v1.5.45 前 13 行全跳过仍弹成功，管理员误以为已入库）。
+      if (added + updated === 0) {
+        wx.showModal({
+          title: '没有商品入库',
+          content: '新增 0、更新 0、跳过 ' + skipped + '。'
+            + (skipped > 0 ? '跳过原因见下方列表（增加模式下同型号已存在会被跳过）。' : ''),
+          showCancel: false
+        });
+      } else {
+        wx.showToast({ title: '导入完成', icon: 'success' });
+      }
     } catch (e) {
       const msg = (e && e.message) || (e && e.errMsg) || '导入失败';
       wx.showModal({
@@ -572,6 +607,46 @@ Page({
       });
     } finally {
       wx.hideLoading();
+    }
+  },
+
+  // 缩略图回填：循环调用 genThumbs（可续跑、限时批处理），直到全部完成。
+  // 单次调用内部受 ~2.5s 预算约束不撞 3s 超时；这里外层循环把进度推进到 finished。
+  async startGenThumbs() {
+    if (this.data.genBusy) return;
+    this.setData({ genBusy: true, genCount: 0, genDone: 0, genFailed: 0, genFinished: false });
+    let cursor = '';
+    let total = 0;
+    let guard = 0;
+    try {
+      while (true) {
+        if (guard++ > 200) break; // 极端兜底，防止前端死循环
+        const res = await callFunction('genThumbs', { cursor: cursor });
+        if (!res || res.success === false) throw new Error((res && res.errMsg) || '生成缩略图失败');
+        cursor = res.cursor || '';
+        total = res.remaining != null ? res.remaining : total;
+        this.setData({
+          genCount: this.data.genCount + (res.processed || 0),
+          genDone: this.data.genDone + (res.done || 0),
+          genFailed: this.data.genFailed + (res.failed || 0),
+          genTotal: total
+        });
+        if (res.finished) {
+          this.setData({ genFinished: true });
+          break;
+        }
+        // 让出主线程，避免连发把界面卡死
+        await new Promise((r) => setTimeout(r, 30));
+      }
+      wx.showToast({ title: this.data.genFinished ? '缩略图已生成' : '已处理（可继续）', icon: 'none' });
+    } catch (e) {
+      wx.showModal({
+        title: '缩略图生成中断',
+        content: String((e && e.message) || e) + '\n已处理的会保留，可再次点击继续。',
+        showCancel: false
+      });
+    } finally {
+      this.setData({ genBusy: false });
     }
   }
 });

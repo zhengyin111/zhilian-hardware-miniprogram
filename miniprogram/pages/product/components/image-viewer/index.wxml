@@ -4,7 +4,7 @@
   <view class="iv-close" catchtap="close">✕</view>
 
   <swiper class="iv-swiper" current="{{idx}}" bindchange="onSwiper" duration="240" easing-function="easeOutCubic">
-    <swiper-item wx:for="{{images}}" wx:key="*this">
+    <swiper-item wx:for="{{list}}" wx:key="*this">
       <view class="iv-item" bindtap="onTapImage">
         <image class="iv-img" src="{{item}}" mode="aspectFit" />
       </view>
@@ -12,7 +12,7 @@
   </swiper>
 
   <!-- 页码：只有多图时才出现，占左下角，与右下角的保存按钮分开不打架 -->
-  <view wx:if="{{images.length > 1}}" class="iv-count">{{idx + 1}} / {{images.length}}</view>
+  <view wx:if="{{list.length > 1}}" class="iv-count">{{idx + 1}} / {{list.length}}</view>
 
   <!-- 右下角下载标识。🚨 必须 catchtap：用 bindtap 会冒泡到遮罩/图片，点保存的同时把大图关掉 -->
   <view class="iv-save {{saving ? 'iv-saving' : ''}}" catchtap="onSave">

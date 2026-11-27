@@ -51,6 +51,14 @@
 .mini-main { background: #2563eb; color: #fff; }
 .mini-disabled { background: #f2f4f7; color: #c3c7cd; }
 .mini-danger { color: #dc2626; }
+.mini-ok { background: #eefbf1; color: #16a34a; }
+/* 待认证红点（注册客户 Tab 上） */
+.badge-red { display: inline-block; margin-left: 10rpx; font-size: 20rpx; color: #fff; background: #dc2626; border-radius: 20rpx; padding: 2rpx 12rpx; line-height: 30rpx; vertical-align: middle; }
+/* 工程商认证待审核块（注册客户卡片内） */
+.c-cert { margin-top: 12rpx; padding: 14rpx 16rpx; background: #fff7e6; border: 1rpx solid #f3d9a0; border-radius: 10rpx; }
+.c-cert-h { font-size: 24rpx; font-weight: 600; color: #b7791f; margin-bottom: 8rpx; }
+.c-cert-row { font-size: 22rpx; color: #6b7078; line-height: 1.7; }
+.c-cert-time { color: #9aa0ab; }
 /* 注册徽章：卡片主信息为注册资料时标记（管理员不可改） */
 .c-reg { font-size: 18rpx; color: #2563eb; background: #eef4ff; border-radius: 6rpx; padding: 2rpx 10rpx; flex-shrink: 0; }
 /* ERP 映射状态 */
@@ -68,7 +76,7 @@
 
 .mask { position: fixed; inset: 0; background: rgba(0,0,0,.45); z-index: 60; display: flex; align-items: flex-end; }
 .sheet { width: 100%; background: #fff; border-radius: 24rpx 24rpx 0 0; padding: 32rpx 32rpx calc(32rpx + env(safe-area-inset-bottom)); box-sizing: border-box; max-height: 80vh; display: flex; flex-direction: column; }
-.sheet-t { font-size: 32rpx; font-weight: 600; text-align: center; margin-bottom: 20rpx; }
+.sheet-t { font-size: 32rpx; font-weight: 600; text-align: center; margin-bottom: 20rpx; flex-shrink: 0; }
 .f-row { display: flex; align-items: center; gap: 20rpx; padding: 16rpx 0; border-bottom: 1rpx solid #f0f1f4; }
 .f-label { width: 130rpx; font-size: 27rpx; color: #666; flex-shrink: 0; }
 .f-input { flex: 1; font-size: 28rpx; }
@@ -79,7 +87,7 @@
 .f-erp { flex: 1; font-size: 26rpx; color: #9aa0ab; }
 .f-erp-ok { color: #16a34a; }
 .f-arrow { color: #c3c7cd; font-size: 32rpx; }
-.sheet-btns { display: flex; gap: 20rpx; margin-top: 28rpx; }
+.sheet-btns { display: flex; gap: 20rpx; margin-top: 28rpx; flex-shrink: 0; }
 .s-btn { flex: 1; font-size: 30rpx; border-radius: 40rpx; background: #f2f4f7; color: #333; }
 .s-main { background: #2563eb; color: #fff; }
 .u-list { max-height: 46vh; }
@@ -236,3 +244,67 @@
 .brand-sel { font-size: 22rpx; color: #8A8A93; line-height: 32rpx; }
 .ed-actions { display: flex; gap: 20rpx; margin-top: 8rpx; }
 .ed-actions .btn-ghost, .ed-actions .btn-primary { flex: 1; }
+
+/* ===== 经手人选人弹层 + 总览（数据源 = 管家婆职员表） ===== */
+.f-row-tap { cursor: pointer; }
+.f-tip-warn { color: #C2410C; }
+.sheet-tall { max-height: 86vh; }
+.etype-bar { display: flex; gap: 16rpx; align-items: center; margin-bottom: 16rpx; flex-shrink: 0; }
+/* 同 erp.wxss：原生 input 只能定高，靠 padding 撑高会裁掉文字（见本文件顶部第 6~7 行） */
+.etype-search { flex: 1; min-width: 0; height: 68rpx; line-height: 68rpx; padding: 0 20rpx; box-sizing: border-box; background: #F5F6F8; border-radius: 12rpx; font-size: 26rpx; }
+.etype-list { flex: 1; min-height: 400rpx; max-height: 60vh; }
+.etype-row { display: flex; align-items: center; gap: 16rpx; padding: 20rpx 8rpx; border-bottom: 1rpx solid #F0F1F4; }
+.etype-name { font-size: 27rpx; color: #1A1A1E; font-weight: 500; flex: 0 0 auto; }
+.etype-id { font-size: 23rpx; color: #8A8A93; }
+.etype-cnt { font-size: 23rpx; color: #2563EB; font-weight: 600; margin-left: auto; }
+.etype-custs { font-size: 21rpx; color: #9aa0ab; flex: 1; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.etype-row.etype-stop { opacity: 0.5; }
+.etype-row.etype-dim { opacity: 0.75; }
+.etype-stoptag { font-size: 20rpx; color: #C2410C; background: #FEF3EC; border-radius: 8rpx; padding: 4rpx 12rpx; }
+.ov-h { font-size: 25rpx; font-weight: 600; color: #1A1A1E; padding: 20rpx 0 8rpx; }
+
+/* ===== 认证通过面板：身份 + 库存 + 合并，一次定完 ===== */
+/* 🚨 这个 sheet 必须**定高**（不是 max-height）：内部 scroll-view 靠 flex:1 拿高度，
+   父容器高度随内容走的话 scroll-view 高度算不出来，列表会整段顶出来、按钮被挤没。 */
+.sheet-cert { height: 86vh; }
+.cert-apply {
+  background: #FFF7E6; border: 1rpx solid #F3D9A0; border-radius: 12rpx;
+  padding: 16rpx 20rpx; margin-bottom: 16rpx; flex-shrink: 0;
+}
+.ca-row { display: flex; align-items: flex-start; gap: 12rpx; font-size: 23rpx; line-height: 1.75; }
+.ca-k { color: #8A6A20; width: 72rpx; flex-shrink: 0; }
+.ca-v { color: #4B4235; flex: 1; min-width: 0; word-break: break-all; }
+.ca-dim { color: #9AA0AB; }
+.cert-body { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 16rpx; }
+
+.cm-opts { display: flex; gap: 16rpx; }
+.cm-opt {
+  flex: 1; text-align: center; font-size: 25rpx; color: #4B5563;
+  background: #F5F6F8; border-radius: 12rpx; padding: 16rpx 0; border: 2rpx solid transparent;
+}
+.cm-opt.on { color: #2563EB; background: #EBF2FF; border-color: #2563EB; font-weight: 600; }
+.cm-pick { display: flex; flex-direction: column; gap: 12rpx; }
+/* 原生 input 只能定高：靠 padding 撑高会裁字（同本文件 etype-search） */
+.cm-search {
+  height: 68rpx; line-height: 68rpx; padding: 0 20rpx; box-sizing: border-box;
+  background: #F5F6F8; border-radius: 12rpx; font-size: 26rpx;
+}
+.cm-list { max-height: 300rpx; }
+.cm-item { display: flex; align-items: center; gap: 12rpx; padding: 18rpx 16rpx; border-bottom: 1rpx solid #F0F1F4; }
+.cm-item.on { background: #EBF2FF; border-radius: 10rpx; }
+.cm-i-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4rpx; }
+.cm-i-name { font-size: 26rpx; color: #1A1A1E; }
+.cm-i-sub { font-size: 21rpx; color: #9AA0AB; }
+.cm-i-tick { font-size: 28rpx; color: #2563EB; font-weight: 700; }
+
+/* 搜索框清除按钮：搜索词是上次留下的，人就容易被挡在列表外面 */
+/* 与 input 同高、固定宽，不参与拉伸（同 .add-btn 的 flex:0 0 auto 口径） */
+.csearch-clear {
+  flex: 0 0 auto; width: 44rpx; height: 80rpx; line-height: 80rpx;
+  text-align: center; color: #9AA0AB; font-size: 26rpx;
+}
+/* 空态里的「清除搜索」出口：可点，不能做成和正文一样的灰字 */
+.empty-act {
+  display: inline-block; margin-top: 20rpx; padding: 8rpx 24rpx;
+  color: #2563EB; font-size: 26rpx; background: #EEF4FF; border-radius: 24rpx;
+}

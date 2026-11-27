@@ -1,0 +1,13 @@
+{
+  "permissions": {
+    "openapi": []
+  },
+  "timeout": 60,
+  "triggers": [
+    {
+      "name": "adminApiHttp",
+      "type": "http",
+      "config": "{\"entry\":\"index.main\",\"path\":\"/admin-api\",\"method\":\"ANY\"}"
+    }
+  ]
+}

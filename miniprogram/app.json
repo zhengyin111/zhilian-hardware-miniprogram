@@ -4,7 +4,8 @@
     "pages/cart/cart",
     "pages/mine/mine",
     "pages/mine/edit",
-    "pages/mine/addresses"
+    "pages/mine/addresses",
+    "pages/company/company"
   ],
   "subpackages": [
     { "root": "pages/product", "pages": ["detail"] },
@@ -12,7 +13,7 @@
     { "root": "pages/quote", "pages": ["generate", "preview", "share", "list"] },
     { "root": "pages/auth", "pages": ["apply"] },
     { "root": "pages/notify", "pages": ["wecom", "wechat"] },
-    { "root": "pages/admin", "pages": ["import", "notify", "erp", "customers", "products/products", "products/edit", "zip-images/index"] }
+    { "root": "pages/admin", "pages": ["import", "notify", "erp", "customers", "prices/prices", "products/products", "products/edit", "popup/popup", "zip-images/index"] }
   ],
   "window": {
     "navigationBarBackgroundColor": "#ffffff",

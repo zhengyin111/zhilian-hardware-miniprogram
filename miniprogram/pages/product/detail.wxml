@@ -8,9 +8,14 @@
 
     <!-- 主图：点任意位置看大图（右下角留一个「查看大图」角标做提示，
          否则用户不知道这张图能点开 —— 大图里的下载按钮就永远没机会被看见） -->
-    <view class="gallery" wx:if="{{product.images.length}}" bindtap="openViewer">
-      <image src="{{product.images[0]}}" mode="aspectFill" class="gallery-img" />
-      <view class="gallery-zoom">
+    <view class="gallery" wx:if="{{product.images.length}}">
+      <swiper class="gallery-swiper" current="{{galleryIndex}}" bindchange="onGalleryChange" duration="240">
+        <swiper-item wx:for="{{product.images}}" wx:key="*this">
+          <image src="{{item}}" mode="aspectFill" class="gallery-img" bindtap="openViewer" data-i="{{index}}" />
+        </swiper-item>
+      </swiper>
+      <view wx:if="{{product.images.length > 1}}" class="gallery-count">{{galleryIndex + 1}}/{{product.images.length}}</view>
+      <view class="gallery-zoom" bindtap="openViewer" data-i="{{galleryIndex}}">
         <view class="gz-ico"></view>
         <text class="gz-txt">查看大图</text>
       </view>

@@ -73,7 +73,10 @@ ok(!!pageJson && /"image-viewer"\s*:\s*"\/pages\/product\/components\/image-view
 ok(!!cmpJson && JSON.parse(cmpJson).component === true, 'A9 组件 json 声明 component:true');
 
 /* ---- B. 入口：主图可点 + 角标 + 浮层挂页面根层 ---- */
-ok(/<view class="gallery"[^>]*bindtap="openViewer"/.test(pageWxml), 'B1 主图挂了 openViewer（点图看大图）');
+// ⚠️ 判据放宽到「主图区域内能点开」，不再钉死绑定位置：
+//    现在的实现把 bindtap 挂在 swiper 里的 <image> 上（外加右下角「查看大图」角标），
+//    而不是外层 .gallery —— 外层挂 tap 会和 swiper 的滑动手势抢事件，那样才是错的。
+ok(/class="gallery"[\s\S]{0,700}?bindtap="openViewer"/.test(pageWxml), 'B1 主图可点开大图（openViewer 挂在主图区域内）');
 ok(/class="gallery-zoom"/.test(pageWxml) && /查看大图/.test(pageWxml), 'B2 主图右下角有「查看大图」角标（否则用户不知道能点）');
 ok(/<image-viewer[\s\S]{0,260}?show="\{\{viewerShow\}\}"[\s\S]{0,120}?images="\{\{product\.images\}\}"/.test(pageWxml),
   'B3 浮层拿到 viewerShow + 全量图片数组');

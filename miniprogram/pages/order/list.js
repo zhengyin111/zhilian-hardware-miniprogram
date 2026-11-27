@@ -73,6 +73,49 @@ function deleteState(o) {
 //
 // 白名单（expandedDates）天然「默认收起」，新增日期不写进去就是折叠的，符合预期，不用维护。
 const { shareCard, timelineCard } = require('../../utils/share');
+function decorateOrders(orders, admin) {
+  return orders.map(function (o) {
+      const items = o.items || [];
+      const subtotal = o.subtotal != null ? o.subtotal : (o.total || items.reduce(function (s, i) { return s + i.quantity * i.unitPrice; }, 0));
+      const discount = normDiscount(o.billDiscount);
+      const erpSynced = o.erpStatus === 'synced';
+      return Object.assign({}, o, {
+        statusText: STATUS_TEXT[o.status] || o.status || '待发货',
+        // subtotal 是未折扣小计，total 是折后应付（列表显示折后，与开单金额一致）
+        subtotal: r2(subtotal),
+        total: r2(o.total != null ? o.total : subtotal * discount),
+        billDiscount: discount,
+        hasDiscount: discount < 1,
+        // 折扣百分比文案：0.95 →「95折」
+        discountText: discountLabel(discount),
+        erpSynced: erpSynced,
+        erpStatusText: erpSynced ? '已开单' : '待开单',
+        erpBillNo: o.erpBillNo || '',
+        erpError: o.erpError || '',
+        // 客户名：云端已按角色解析好（顾客端=本人注册身份，管理端=档案名优先）
+        customerText: o.customerText || (o.forCustomer && (o.forCustomer.company + ' · ' + o.forCustomer.name)) || '',
+        // 是否已关联客户档案（决定客户名显示绿色还是黄色）。
+        // 云端没给这个字段的老数据：退化为「有客户名就算已关联」，至少不会把已建档的单显示成黄色。
+        customerLinked: o.customerLinked != null ? !!o.customerLinked : !!(o.customerText || o.forCustomer),
+        // 对应的 ERP 客户名（档案绑定），管理员开单前核对用 —— **仅管理员**，顾客端一律空
+        customerErp: admin ? (o.customerErp || (o.forCustomer && o.forCustomer.erpName) || '') : '',
+        // ── 卡片主身份 ──
+        // 管理员：ERP 映射成功的客户名优先（只有映射成功的客户才能在 ERP 开单，
+        //   第一眼要看「这张单对应 ERP 里哪家客户」；没映射的把「未绑ERP」摆在名字旁）。
+        // 顾客端：只显示客户名本身（云端给的就是本人注册身份），不碰 ERP 名。
+        custMain: admin
+          ? (o.customerErp || o.customerText || (o.forCustomer && (o.forCustomer.company + ' · ' + o.forCustomer.name)) || '')
+          : (o.customerText || (o.forCustomer && (o.forCustomer.company + ' · ' + o.forCustomer.name)) || ''),
+        custMapped: admin && !!o.customerErp,
+        // ERP 名与档案/下单名不一致时，把另一个也带出来，便于核对（仅管理员）
+        custSub: (admin && o.customerErp && o.customerText && o.customerText !== o.customerErp) ? o.customerText : '',
+        itemCount: items.length,
+        // 订单备注（需求①：管理员的订单管理里用红字显示，点进详情可一键复制）
+        remark: o.remark || ''
+      }, deleteState(o));
+  });
+}
+
 Page({
   onShareAppMessage() {
     return shareCard({ title: '数通&布线订单报价 · 订单', path: '/pages/order/list' });
@@ -101,13 +144,25 @@ Page({
     countWaitBill: 0,
     countWaitShip: 0,
     // 正在删除的订单 id（按钮转圈，避免连点重复提交）
-    deletingId: ''
+    deletingId: '',
+    // 触底加载下一页中（底部提示用）
+    loadingMore: false,
+    // 还有没有下一页（wxml 读不到实例属性 _hasMore，必须放在 data 里）
+    hasMore: false
   },
 
   onLoad(options) {
-    const admin = options.admin === '1';
-    this.setData({ admin });
-    wx.setNavigationBarTitle({ title: admin ? '订单管理' : '我的订单' });
+    // ⚠️ options.admin 只是**进入时的提示**，仅用于避免标题闪一下（管理员从「订单管理」点进来）。
+    //    真正的身份以 load() 里云端返回的 isAdmin 为准 —— URL 参数谁都能拼 &admin=1。
+    //    以前直接拿它当身份，于是不传时出现「标题写『我的订单』、列表却是全站订单」的自相矛盾。
+    const hintAdmin = options.admin === '1';
+    // 入口模式（2026-11-05 老板需求）：admin=1 = 「订单管理」入口（管理视角，显示库存等管理侧信息）；
+    // 不带 = 「我的订单」入口（顾客视角：只看本人单、不显示库存）。URL 参数只决定**视角**，
+    // 权限仍以服务端身份为准 —— 伪造 &admin=1 的非管理员依然拿不到管理数据。
+    this._adminEntry = hintAdmin;
+    this._titleAdmin = hintAdmin;
+    this.setData({ admin: hintAdmin });
+    wx.setNavigationBarTitle({ title: hintAdmin ? '订单管理' : '我的订单' });
   },
 
   onShow() {
@@ -117,58 +172,95 @@ Page({
   async load() {
     this.setData({ loading: true });
     let orders = [];
+    let hasMore = false;
+    let counts = null;
+    // 数据口径 = 身份（2026-11-06 修正）：管理员无论从哪个入口进，列表都是全站订单 +
+    // 管理口径客户名/ERP 名 ——「我的订单」与「订单管理」的差异**只在详情页的库存显示**。
+    // 🚨 v1.5.56 曾按 scope=mine 收窄成顾客口径，导致管理员看不到客户的单、客户名变成
+    //    自己的名字（v1.5.56 事故）。scope 参数已废弃，云端对旧值兼容忽略。
+    let isAdmin = this.data.admin === true;
     try {
-      // 管理员返回全部订单（含已发货 / 已收货）；普通用户仅本人。limit 已在云函数调到 100。
-      orders = await getOrders('');
+      // 分页取第一页（50 条）。管理员返回全部订单（含已发货/已收货），普通用户仅本人。
+      // 🚨 2026-11-03：云端原来写死 limit(100) 没有分页 —— 第 101 单起**永远看不到**，
+      //    而且看起来就像「老订单被删了」。现在按页取，滚到底再拉下一页。
+      const res = await getOrders('', 0);
+      orders = res.list || [];
+      hasMore = !!res.hasMore;
+      counts = res.counts || null;
+      // 🚨 身份以服务端为准：URL 的 options.admin 只能当提示，不能当判据。
+      //    服务端 getOrders 本来就算好了 isAdmin（并按它裁剪 ERP 客户名等字段），
+      //    前端拿不到就只能靠 URL 猜 —— 标题与列表内容因此会对不上。
+      if (typeof res.isAdmin === 'boolean') isAdmin = res.isAdmin;
     } catch (e) {
       orders = [];
     }
+    // 数据口径随身份走（管理员=全站单+管理列）；入口只决定**标题**：
+    // 「我的订单」入口进来标题保持「我的订单」，管理侧列照常显示（数据口径不收窄）。
+    const adminView = isAdmin;
+    this._page = 0;
+    this._hasMore = hasMore;
+    this._loadingMore = false;
     if (!orders.length) orders = wx.getStorageSync('localOrders') || [];
-    orders = orders.map(function (o) {
-      const items = o.items || [];
-      const subtotal = o.subtotal != null ? o.subtotal : (o.total || items.reduce(function (s, i) { return s + i.quantity * i.unitPrice; }, 0));
-      const discount = normDiscount(o.billDiscount);
-      const erpSynced = o.erpStatus === 'synced';
-      return Object.assign({}, o, {
-        statusText: STATUS_TEXT[o.status] || o.status || '待发货',
-        // subtotal 是未折扣小计，total 是折后应付（列表显示折后，与开单金额一致）
-        subtotal: r2(subtotal),
-        total: r2(o.total != null ? o.total : subtotal * discount),
-        billDiscount: discount,
-        hasDiscount: discount < 1,
-        // 折扣百分比文案：0.95 →「95折」
-        discountText: discountLabel(discount),
-        erpSynced: erpSynced,
-        erpStatusText: erpSynced ? '已开单' : '待开单',
-        erpBillNo: o.erpBillNo || '',
-        erpError: o.erpError || '',
-        // 客户名：云端已按「档案备注名 → 档案公司·姓名 → 代客单快照 → 下单人资料」解析好
-        customerText: o.customerText || (o.forCustomer && (o.forCustomer.company + ' · ' + o.forCustomer.name)) || '',
-        // 是否已关联客户档案（决定客户名显示绿色还是黄色）。
-        // 云端没给这个字段的老数据：退化为「有客户名就算已关联」，至少不会把已建档的单显示成黄色。
-        customerLinked: o.customerLinked != null ? !!o.customerLinked : !!(o.customerText || o.forCustomer),
-        // 对应的 ERP 客户名（档案绑定），管理员开单前核对用
-        customerErp: o.customerErp || (o.forCustomer && o.forCustomer.erpName) || '',
-        // ── 卡片主身份：ERP 映射成功的客户名优先 ──
-        // 只有映射成功的客户才能在 ERP 开单，所以列表里第一眼要看的是「这张单对应 ERP 里哪家客户」；
-        // 没映射的单直接把「未绑ERP」摆在名字旁边，不用点进详情就知道开不了单。
-        custMain: o.customerErp || o.customerText || (o.forCustomer && (o.forCustomer.company + ' · ' + o.forCustomer.name)) || '',
-        custMapped: !!o.customerErp,
-        // ERP 名与档案/下单名不一致时，把另一个也带出来，便于核对
-        custSub: (o.customerErp && o.customerText && o.customerText !== o.customerErp) ? o.customerText : '',
-        itemCount: items.length,
-        // 订单备注（需求①：管理员的订单管理里用红字显示，点进详情可一键复制）
-        remark: o.remark || ''
-      }, deleteState(o));
-    });
-    this.setData({ allOrders: orders });
+    // 角色分流（v1.3.22 老板定）：ERP 客户名是管理侧核对字段，**仅管理员**可见——
+    // 顾客端（我的订单）的客户名只显示「本人注册身份」（公司·姓名 → 微信昵称），
+    // 绝不把管理侧匹配到的 ERP 名摆到顾客眼前。云端已按角色解析，这里再挡一道
+    // 本地回落：raw 订单数据里带着 forCustomer.erpName，云函数旧版/本地演示单都会漏出来。
+    // ⚠️ decorateOrders 是模块级函数，拿不到 Page 实例 —— admin 必须当参数传进去。
+    orders = decorateOrders(orders, adminView);
+    // admin 一并写回 data：wxml 里的管理侧列（下单人 / ERP 客户名 / 开单入口）都读它
+    this.setData({ allOrders: orders, hasMore: hasMore, admin: adminView });
+    // 标题只随入口走（onLoad 已设过一次），不再随身份翻转 ——
+    // 管理员从「我的订单」进来标题仍是「我的订单」，只是列表数据是管理口径。
+    // （v1.5.56 及之前曾按身份翻转标题，管理员从我的订单进来会被改成「订单管理」，已废弃。）
     // ⚠️ 这里必须传 resetCollapse（渲染完自动展开最近一天）。
     // 曾经误写成 applyFilter(this.load)：渲染完又整体 load 一次 → 无限重载，
     // 且 expandedDates 永远为空 = 所有日期都是折叠的，「最近一天默认展开」从来没生效过。
     // bind 是必须的：setData 回调里是「裸调用」，不绑 this 会丢失页面实例。
     this.applyFilter(this.resetCollapse.bind(this));
-    this.computeCounts();
+    // 角标优先用云端算的全量数字：分页之后本地只有前 50 条，
+    // 本地统计会把「待开单 30 张」显示成「3 张」，比没有角标更误导。
+    if (counts) this.setData({ countWaitBill: counts.waitBill || 0, countWaitShip: counts.waitShip || 0 });
+    else this.computeCounts();
     this.setData({ loading: false });
+  },
+
+  // 触底加载下一页。
+  // 🚨 追加而不是重载：重载会把用户已经滚到的位置和展开状态全冲掉。
+  //    追加后重新分组，但**不**重置折叠状态（resetCollapse 只在首次载入时用）。
+  async loadMore() {
+    if (!this._hasMore || this._loadingMore) return;
+    this._loadingMore = true;
+    this.setData({ loadingMore: true });
+    try {
+      const next = (this._page || 0) + 1;
+      const res = await getOrders('', next);
+      const more = decorateOrders(res.list || [], this.data.admin);
+      if (!more.length) { this._hasMore = false; this.setData({ hasMore: false }); return; }
+      this._page = next;
+      this._hasMore = !!res.hasMore;
+      this.setData({ hasMore: this._hasMore });
+      // 去重：翻页边界上同一张单可能被取两次（排序并列时的历史遗留），
+      // 用 orderId 兜一层，避免列表里出现两张一样的卡片。
+      const seen = {};
+      const merged = (this.data.allOrders || []).concat(more).filter(function (o) {
+        const k = o.orderId || o._id;
+        if (!k) return true;
+        if (seen[k]) return false;
+        seen[k] = 1;
+        return true;
+      });
+      this.setData({ allOrders: merged });
+      this.applyFilter();
+    } catch (e) {
+      /* 静默：触底加载失败不该弹窗打断浏览，用户再滑一下会重试 */
+    } finally {
+      this._loadingMore = false;
+      this.setData({ loadingMore: false });
+    }
+  },
+
+  onReachBottom() {
+    this.loadMore();
   },
 
   // 待办数量角标：管理员最需要的是「有几张单等我开单 / 等我发货」。
@@ -351,8 +443,11 @@ Page({
     const id = e.currentTarget.dataset.id;
     const no = e.currentTarget.dataset.no;
     if (!id) { wx.showToast({ title: '订单数据未载入，下拉刷新后再试', icon: 'none' }); return; }
+    // 🚨 入口标志必须跟「入口」走（_adminEntry = 本次是从「订单管理」还是「我的订单」进来），
+    //    绝不能用 this.data.admin —— v1.5.57 起 data.admin 回归了**身份**口径（管理员恒 true），
+    //    用它拼 &admin=1 会让「我的订单」进详情也被当成管理入口，库存列全部回显（11-06 事故）。
     wx.navigateTo({
-      url: '/pages/order/detail?orderId=' + id + '&orderNo=' + (no || '') + (this.data.admin ? '&admin=1' : '')
+      url: '/pages/order/detail?orderId=' + id + '&orderNo=' + (no || '') + (this._adminEntry ? '&admin=1' : '')
     });
   }
 });

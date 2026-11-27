@@ -12,3 +12,17 @@ $RECYCLE.BIN/
 
 # Node.js
 node_modules/
+
+# wechatidecli upload 产物：每次上传自动在根目录生成的包体积报告，无运行价值、勿入库
+# （历史上曾出现 upload-info-1.0.x / upload-v1.0.x / upload_info 三套命名并存，共 71 个）
+upload-info*.json
+upload-v*.json
+upload_info*.json
+
+# 云函数临时副本 / 验证快照：真身只在 cloudfunctions/ 下，副本会让「修 bug 漏改」变成常态
+vfy2/
+
+# 提审截图产物（796 KB）：图可由 render.py 随时重渲染，不入库；
+# 渲染脚本本身保留（28 KB，「review-shots/*」只忽略内容，才能让下面的例外生效）
+review-shots/*
+!review-shots/render.py

@@ -12,7 +12,10 @@ const stubs = {
   '../../../utils/clipboard': { copySimple: () => {} },
   '../../../services/product': {
     getRealProducts: async () => scenario,
-    invalidateProducts: () => {}
+    invalidateProducts: () => {},
+    // 🚨 products.js 顶部解构了 getLastErrorText（readErr 横幅用），桩里必须提供，
+    //    否则 C3「读失败」分支一调它就抛异常，load 中断 → readFailed 恒为 false（假红）。
+    getLastErrorText: () => ''
   },
   '../../../utils/cloud': { callFunction: async () => null },
   '../../../utils/auth': {

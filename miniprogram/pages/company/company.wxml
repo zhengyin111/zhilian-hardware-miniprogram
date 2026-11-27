@@ -1,0 +1,123 @@
+<!-- pages/company/company.wxml -->
+<view class="page">
+  <view wx:if="{{loading}}" class="center tip">加载中…</view>
+
+  <!-- 通过分享码申请后等待批准 -->
+  <view wx:if="{{pendingCode}}" class="card">
+    <view class="big">{{pendingCode}}</view>
+  </view>
+
+  <!-- 状态一：未加入任何公司，且无人邀请 → 创建公司 -->
+  <block wx:if="{{!loading && !company && receivedInvites.length === 0 && !pendingCode}}">
+    <view class="card">
+      <view class="title">创建公司</view>
+      <view class="sub">创建后你成为公司管理员，可邀请同事加入、共同下单与查看单据。</view>
+      <view class="field">
+        <text class="label">公司名称<text class="req">*</text></text>
+        <input class="input" placeholder="如：郑州某某科技有限公司" value="{{form.company}}" data-field="company" bindinput="onFormInput" />
+      </view>
+      <view class="field">
+        <text class="label">联系人</text>
+        <input class="input" placeholder="选填" value="{{form.name}}" data-field="name" bindinput="onFormInput" />
+      </view>
+      <view class="field">
+        <text class="label">联系电话</text>
+        <input class="input" type="number" placeholder="选填" value="{{form.phone}}" data-field="phone" bindinput="onFormInput" />
+      </view>
+      <view class="field">
+        <text class="label">地址</text>
+        <input class="input" placeholder="选填" value="{{form.address}}" data-field="address" bindinput="onFormInput" />
+      </view>
+      <button class="btn-primary" loading="{{busy}}" bindtap="doCreate">创建公司</button>
+    </view>
+  </block>
+
+  <!-- 状态二：未加入公司，但有发给本人的邀请 → 接受/拒绝 -->
+  <block wx:if="{{!loading && !company && receivedInvites.length > 0}}">
+    <view class="card">
+      <view class="title">待接受的邀请</view>
+      <view class="invite" wx:for="{{receivedInvites}}" wx:key="id">
+        <view class="invite-main">
+          <text class="invite-name">{{item.companyName}}</text>
+          <text class="invite-sub">邀请你加入该公司</text>
+        </view>
+        <view class="row">
+          <button class="btn-sm btn-ok" data-id="{{item.id}}" bindtap="doAccept">接受</button>
+          <button class="btn-sm btn-ghost" data-id="{{item.id}}" bindtap="doDecline">拒绝</button>
+        </view>
+      </view>
+    </view>
+  </block>
+
+  <!-- 状态三：已加入公司 -->
+  <block wx:if="{{company}}">
+    <view class="card">
+      <view class="title">{{company.company}}</view>
+      <view class="sub">{{company.name ? '联系人：' + company.name : ''}}</view>
+      <view class="status-banner {{company.erpBound ? 'ok' : 'bad'}}">
+        <view class="status-dot"></view>
+        <text class="status-text">{{company.erpBound ? '可开单' : '不可开单，请联系管理员'}}</text>
+      </view>
+      <view class="kv" wx:if="{{company.phone}}"><text class="k">电话</text><text class="v">{{company.phone}}</text></view>
+      <view class="kv" wx:if="{{company.address}}"><text class="k">地址</text><text class="v">{{company.address}}</text></view>
+    </view>
+
+    <!-- 成员列表 -->
+    <view class="card">
+      <view class="title">成员（{{company.members.length}}）</view>
+      <view class="member" wx:for="{{company.members}}" wx:key="openid">
+        <view class="member-main">
+          <text class="member-name">{{item.name}}{{item.openid === company.ownerOpenid ? '（管理员）' : ''}}</text>
+          <text class="member-sub">{{item.phoneMask || '未绑定手机'}}</text>
+        </view>
+        <button wx:if="{{company.isOwner && item.openid !== company.ownerOpenid}}" class="btn-sm btn-del" data-openid="{{item.openid}}" bindtap="doRemove">移除</button>
+      </view>
+    </view>
+
+    <!-- 管理员：成员管理与邀请 -->
+    <block wx:if="{{company.isOwner}}">
+      <view class="card">
+        <view class="title">添加成员</view>
+        <view class="sub">方式一：输入同事已注册的手机号直接邀请（对方在小程序里确认）。</view>
+        <view class="invite-row">
+          <input class="input grow" type="number" placeholder="同事手机号" value="{{invitePhone}}" bindinput="onInvitePhoneInput" />
+          <button class="btn-sm btn-ok" loading="{{busy}}" bindtap="doInvite">邀请</button>
+        </view>
+        <view class="sub">方式二：生成邀请码，通过微信转发给同事，对方打开即申请加入。</view>
+        <view class="invite-row" wx:if="{{!inviteCode}}">
+          <button class="btn-sm btn-ghost" loading="{{busy}}" bindtap="doGenCode">生成邀请码</button>
+        </view>
+        <view class="invite-row" wx:else>
+          <text class="code">{{inviteCode}}</text>
+          <button class="btn-sm btn-ghost" bindtap="copyCode">复制</button>
+          <button class="btn-sm btn-ok" open-type="share">微信转发</button>
+        </view>
+      </view>
+
+      <!-- 待处理：加入申请 / 邀请码使用状态 -->
+      <view class="card" wx:if="{{company.invites.length > 0}}">
+        <view class="title">待处理</view>
+        <view class="invite" wx:for="{{company.invites}}" wx:key="id">
+          <view class="invite-main">
+            <text class="invite-name" wx:if="{{item.type === 'code' && item.toOpenid}}">加入申请（{{item.toOpenid}}）</text>
+            <text class="invite-name" wx:elif="{{item.type === 'code'}}">邀请码 {{item.code}}（待使用）</text>
+            <text class="invite-name" wx:else>手机号邀请 {{item.phone}}</text>
+            <text class="invite-sub" wx:if="{{item.type === 'code' && item.toOpenid}}">等待你批准</text>
+            <text class="invite-sub" wx:elif="{{item.type === 'code'}}">转发后对方打开即可申请</text>
+            <text class="invite-sub" wx:else>已发送，等待对方确认</text>
+          </view>
+          <view class="row">
+            <button wx:if="{{item.toOpenid}}" class="btn-sm btn-ok" data-id="{{item.id}}" bindtap="doApprove">批准</button>
+            <button wx:if="{{item.toOpenid}}" class="btn-sm btn-ghost" data-id="{{item.id}}" bindtap="doReject">拒绝</button>
+            <button class="btn-sm btn-del" data-id="{{item.id}}" bindtap="doDeleteInvite">删除</button>
+          </view>
+        </view>
+      </view>
+    </block>
+
+    <!-- 退出公司 -->
+    <view class="card">
+      <button class="btn-sm btn-del full" bindtap="doLeave">{{company.isOwner ? '退出并移交公司' : '退出公司'}}</button>
+    </view>
+  </block>
+</view>

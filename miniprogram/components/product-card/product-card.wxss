@@ -3,17 +3,27 @@
   flex-direction: column;
   background: #fff;
   border-radius: 16rpx;
-  padding: 16rpx;
-  gap: 12rpx;
+  padding: 12rpx;
+  gap: 6rpx;
+  /* 基线高度 230rpx（3 行参数 + 1 行型号 + 价格两行 84rpx + 内外边距），
+     但改 min-height 而不是 height：型号长到 2~3 行时卡片跟着长高，
+     保证型号一定完整显示（依据：首页商品列表是单列流式布局，卡片变高不会错位）。
+     绝大多数卡片仍是同一高度，只有长型号卡片略高。 */
+  min-height: 230rpx;
+  overflow: hidden;
 }
-/* 上排：图片（左） + 型号 / 简介 / 参数（右） */
+/* 上排：图片（左） + 型号 / 简介 / 参数（右）。flex:1 吃掉剩余高度并把价格区顶到底，
+   内容过长时在 .pc-info 内裁切，不影响卡片等高。 */
 .pc-top {
   display: flex;
   align-items: flex-start;
-  gap: 16rpx;
+  gap: 14rpx;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
 }
 .pc-thumb {
-  width: 160rpx; height: 160rpx;
+  width: 104rpx; height: 104rpx;
   border-radius: 12rpx;
   background: #F0F2F5;
   overflow: hidden;
@@ -22,39 +32,74 @@
 }
 .pc-img { width: 100%; height: 100%; }
 .pc-placeholder {
-  font-size: 22rpx; color: #8A8A93; text-align: center; padding: 8rpx;
+  font-size: 20rpx; color: #8A8A93; text-align: center; padding: 8rpx;
 }
-/* 价格区：整卡下方；两行；固定最小高度，加减切换不撑高卡片 */
+/* 价格区：整卡底部、固定两行、永不换行。
+   height 固定（2×40 + 4 间距 = 84rpx）→ 每张卡价格区等高；
+   卡片总高也已固定 → 所有商品卡一致。经销价永远在第 2 行（成本/零售之下），不随内容上移。 */
 .pc-bottom {
-  margin-top: 2rpx;
-  min-height: 84rpx;
+  flex-shrink: 0;
+  height: 84rpx;
   display: flex;
   flex-direction: column;
-  gap: 8rpx;
+  gap: 4rpx;
 }
-/* 右列：型号 + 参数，不再显示价格。
-   min-height 与缩略图同高（160rpx）：参数短的时候卡片也不会忽高忽低，
-   同时给「参数」留出可铺开的高度，右侧空白不至于空着。 */
+/* 右列：型号 + 参数。卡片总高固定后，这里跟随 .pc-top 的高度裁切，
+   不再用 min-height 撑高，保证每张卡等高。 */
 .pc-info {
   flex: 1; min-width: 0;
-  min-height: 160rpx;
+  min-height: 0;
   display: flex; flex-direction: column;
   overflow: hidden;
 }
-/* 型号行：型号占主位，库存标记紧随其后（型号过长时先被压缩，库存永远可见） */
+/* 型号行：型号占主位，单位 + 库存标记紧随其后（型号过长时先被压缩，库存永远可见）
+   v1.5.18：整行右侧内缩 10rpx（≈半个字符），库存标记跟着左移半格 ——
+   以前它紧贴卡片内容右边界，和下方降下来的加号不在同一条视觉竖线上。
+   v1.5.41：align-items 改 flex-start + flex-shrink:0 —— 型号折成 2~3 行时，
+   库存/推荐标记对齐首行顶部，且不会把自己或型号压扁（原来 center 会让它在多行间浮到中间）。 */
 .pc-name-row {
   display: flex;
-  align-items: center;
-  gap: 10rpx;
+  align-items: flex-start;
+  gap: 8rpx;
   min-width: 0;
+  flex-shrink: 0;
+  padding-right: 10rpx;
 }
-/* 型号：最多 2 行。长型号（带后缀/规格串）以前被截成一行省略号，
-   右侧明明还有空间；两行足够放下绝大多数型号，且不会把卡片撑得太高。 */
+/* 型号：**完整显示，一行放不下就换行**（v1.5.41）。
+   以前是 -webkit-line-clamp:1 + 省略号，长型号（如「胜为 HDMI2.0 高清线 1.5米 白色」）
+   在卡片里被截成半截，只能点进详情才知道是哪个规格。
+   现在去掉 clamp：自然折行，行数不限；word-break 用 break-word（不是 break-all），
+   英文型号优先在连字符/空格处断开，不会把 "RG-AP740-I" 拦腰切一半。
+   卡片是 min-height + 内容自适应高度，行数多了卡片自己长高，不会裁切。 */
 .pc-name {
-  font-size: 28rpx; font-weight: 600; color: #18191C; line-height: 1.3;
+  font-size: 22rpx; font-weight: 600; color: #18191C; line-height: 1.25;
   flex: 1; min-width: 0;
-  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
-  overflow: hidden; word-break: break-all;
+  white-space: normal; word-break: break-word; overflow-wrap: break-word;
+  /* 只做横向兜底：不设 max-height / 不出省略号，所以垂直方向永远不裁行。
+     极端情况下型号是一长串无法断字的英文，防止横向撑破卡片。 */
+  overflow: hidden;
+}
+/* 单位：现置于价格第一行最右（加号正上方），小灰标（台/箱/米…），
+   作为单价的计量说明。margin-left:auto 顶到右端。
+   v1.5.18 三处调整（对应「单位与加号居中对齐，且一起上移半格」）：
+   ① 定宽 40rpx + 文本居中 → 与下方 36rpx 的加号圆心同一条竖线（以前右缘对齐、圆心差半格）；
+   ② margin-right: 10rpx → 与加号同步左移半个字符，整条右侧竖线统一内缩；
+   ③ position/top: -8rpx → 与加号一起上移半格，视觉上不再被压在卡片底部。
+   ⚠️ 定宽是为了对齐，不放大超长单位（如「100米」）会被裁掉 —— 单位本身都是 1~2 个字。 */
+.pc-unit {
+  flex-shrink: 0;
+  margin-left: auto;
+  margin-right: 10rpx;
+  width: 40rpx;
+  min-width: 40rpx;
+  box-sizing: border-box;
+  text-align: center;
+  font-size: 16rpx; color: #6B7280;
+  background: #F3F4F6; border-radius: 6rpx;
+  padding: 1rpx 1rpx; line-height: 1.6;
+  white-space: nowrap; overflow: hidden;
+  position: relative;
+  top: -8rpx;
 }
 /* 库存标记：紧跟在型号右侧，一眼可扫。
    配色与价格区语义一致——绿=充足、橙=偏低、红=缺货/已加购超量、灰=未取到。
@@ -80,20 +125,53 @@
 /* 需求4：未映射（无法拉库存）→ 红；库存为 0 → 黄 */
 .pc-stock-unmapped { background: #FEF2F2; color: #DC2626; }
 .pc-stock-zero { background: #FEFCE8; color: #CA8A04; }
-/* 参数：一句话摘要，最多铺 4 行（原来 nowrap 只露一行，右边大片空白白扔了）。
-   短参数自然只占 1~2 行；flex:1 让它吃掉右列剩余高度，卡片高度仍由缩略图托底。 */
+/* 需求③：授权客户的「有货/无货」标识——有货绿、无货黄（与现有库存配色同系） */
+.pc-flag {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  padding: 1rpx 10rpx;
+  border-radius: 6rpx;
+  font-size: 18rpx;
+  line-height: 1.6;
+}
+.pc-flag-in { background: #ECFDF5; color: #047857; }
+.pc-flag-out { background: #FEFCE8; color: #CA8A04; }
+/* 置顶「推荐」标记：用琥珀色，与库存标记区分开，也避开了「有货/无货」的绿黄语义 */
+.pc-flag-pin { background: #FEF3C7; color: #B45309; }
+/* 详细参数（一句话描述）：最多 3 行，型号下方空间吃满、卡片底部不留白。
+   这些商品数据里大多是 summary（如「产品配件，金属银色上盖…」），用它当参数主体；
+   无 summary 时才显示下方 product.params 小标签。两者互斥渲染，避免超出固定卡高。
+   3 行 ≈ 87rpx，与 .pc-card 230rpx 总高对齐（型号 28 + 参数 87 + 价区 84 + 边距 24 + 间距 6）。 */
 .pc-summary {
-  font-size: 22rpx; color: #8A8A93; margin-top: 6rpx; line-height: 1.35;
+  font-size: 20rpx; color: #6B7280; margin-top: 6rpx; line-height: 1.35;
   flex: 1; min-height: 0;
-  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3;
   overflow: hidden; word-break: break-all;
 }
-.pc-params { font-size: 20rpx; color: #9CA3AF; margin-top: 6rpx; flex: 1; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; line-height: 1.45; }
-/* 价格区：两行；行一=成本价+零售价，行二=经销商价+加减 */
-/* gap 由 10rpx 调大到 24rpx：成本价与零售价之间拉开距离，两档价不再挤在一起 */
-.pc-line { display: flex; align-items: center; flex-wrap: wrap; gap: 24rpx; min-width: 0; }
+/* 详细参数标签行：取 product.params 平铺成小标签，容器允许换行、最多约 3 行（约 90rpx），
+   与 .pc-summary 3 行对等。仅当商品没有 summary 时作为兜底渲染。 */
+.pc-specs {
+  display: flex; flex-wrap: wrap; overflow: hidden;
+  gap: 5rpx; margin-top: 4rpx; min-height: 0;
+  max-height: 90rpx;
+}
+.pc-spec {
+  flex-shrink: 0;
+  font-size: 16rpx; color: #6B7280; line-height: 1.35;
+  background: #F3F4F6; border-radius: 6rpx;
+  padding: 1rpx 8rpx; white-space: nowrap;
+}
+/* 价格行：固定 40rpx 高、不换行、底部对齐（align-items:flex-end → 经销价文字底边与加号圆底同一基准线）。
+   行1 = 成本+零售（靠左）+ 单位（最右），行2 = 经销价（左）+ 加号（右，与经销价底部齐平）。
+   内容超宽时左侧价档内部裁切（min-width:0 + overflow:hidden），右侧单位/加号永不被挤掉。
+   v1.5.18：overflow 改 visible —— 单位与加号要上移半格，任何一层的 overflow:hidden
+   都会把上移出来的那一截直接剪掉（表现为「改了没反应」）。横向仍有 .pc-card 兜底裁切，
+   价档文字仍由 .pc-price 自己省略号截断，不会漏字。 */
+.pc-line { display: flex; align-items: flex-end; height: 40rpx; line-height: 40rpx; flex-wrap: nowrap; gap: 14rpx; min-width: 0; overflow: visible; }
+.pc-line1 { justify-content: flex-start; }
 .pc-line2 { justify-content: space-between; }
-.pc-price { display: inline-flex; align-items: baseline; gap: 6rpx; }
+.pc-price { display: inline-flex; align-items: baseline; gap: 6rpx; min-width: 0; overflow: hidden; }
 .price-tag {
   font-size: 20rpx; line-height: 1.5;
   padding: 0 8rpx; border-radius: 6rpx;
@@ -111,37 +189,43 @@
 .pc-dealer .pc-price-num { color: var(--color-dealer); }
 /* 默认下单价（可见最低价）加粗 + 角标 */
 .pc-price.pc-active .pc-price-num { font-weight: 800; }
-.pc-default { font-size: 18rpx; color: #fff; background: var(--color-primary); padding: 1rpx 8rpx; border-radius: 6rpx; margin-left: 6rpx; align-self: center; }
+/* 「默认」角标：缩小到与价格同高，省空间（两字小方块，不再占满一行高度） */
+.pc-default { font-size: 16rpx; color: #fff; background: var(--color-primary); padding: 0 6rpx; border-radius: 6rpx; margin-left: 4rpx; align-self: center; line-height: 1.4; }
 
-/* 列表加减步进器：始终贴右。
-   第二行是 space-between，若当前角色看不到经销商价、行内只剩步进器一个元素，
-   space-between 会让它跑到左边 —— margin-left:auto 保证任何情况下都靠右。
-   padding 给 +号 一圈缓冲：手指瞄偏一点也落在操作区（catchtap 兜住），不会窜到详情。 */
+/* 列表加减步进器：始终贴右（margin-left:auto 钉在行右端）。
+   左侧价档过长被裁切时，加号/步进器永不被挤掉。padding 归零让按钮完整落在 40rpx 行内。
+   v1.5.18：整块右移/上移各半格（margin-right:10rpx + top:-8rpx），
+   与上方单位同一条竖线、同一高度基线；命中区随元素一起移动，不会错位。 */
 .pc-action {
   display: flex;
   align-items: center;
   justify-content: flex-end;
   flex-shrink: 0;
   margin-left: auto;
-  padding: 8rpx 0;
+  margin-right: 10rpx;
+  position: relative;
+  top: -8rpx;
+  padding: 0;
 }
 .pc-add {
-  width: 56rpx; height: 56rpx; border-radius: 50%;
+  width: 36rpx; height: 36rpx; border-radius: 50%;
   background: var(--color-primary); color: #fff;
-  font-size: 36rpx; font-weight: 600;
+  font-size: 26rpx; font-weight: 600;
   display: flex; align-items: center; justify-content: center;
+  /* 36rpx 圆心相对 40rpx 单位槽居中：右缘再让 2rpx，两者圆心差为 0 */
+  margin-right: 2rpx;
 }
-.pc-stepper { display: flex; align-items: center; gap: 10rpx; }
+.pc-stepper { display: flex; align-items: center; gap: 6rpx; }
 .pc-step {
-  width: 48rpx; height: 48rpx; border-radius: 50%;
+  width: 34rpx; height: 34rpx; border-radius: 50%;
   background: #F0F2F5; color: var(--color-text);
-  font-size: 32rpx;
+  font-size: 24rpx;
   display: flex; align-items: center; justify-content: center;
 }
 /* 中间数字可直接点击编辑数量 */
 .pc-qty-input {
-  width: 60rpx; height: 40rpx; line-height: 40rpx;
-  font-size: 24rpx; color: var(--color-text);
+  width: 44rpx; height: 32rpx; line-height: 32rpx;
+  font-size: 20rpx; color: var(--color-text);
   text-align: center;
   background: #F7F8FA; border-radius: 8rpx;
   padding: 0;

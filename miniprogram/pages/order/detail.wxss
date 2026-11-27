@@ -30,6 +30,12 @@
   color: #B91C1C;
 }
 .erperr-m { font-size: 24rpx; color: #B91C1C; line-height: 1.6; word-break: break-all; }
+/* 分段耗时：灰色小字，只给管理员排查用，不抢错误信息的视线 */
+.erperr-trace { margin-top: 12rpx; padding-top: 12rpx; border-top: 1rpx solid rgba(185,28,28,0.15); }
+.erperr-trace-t { display: block; font-size: 22rpx; color: #9CA3AF; margin-bottom: 6rpx; }
+.erperr-trace-l { display: block; font-size: 22rpx; color: #6B7280; line-height: 1.6; word-break: break-all; }
+.erpperf { background: #F9FAFB; }
+.erpperf-t { font-size: 22rpx; color: #9CA3AF; }
 
 /* 订单备注（需求①）：详情展示 + 一键复制 + 编辑态 */
 .remark { flex-direction: column; gap: 12rpx; }
@@ -298,3 +304,12 @@
 .cs-btn { flex: 1; text-align: center; height: 80rpx; line-height: 80rpx; border-radius: 12rpx; font-size: 28rpx; }
 .cs-btn.ghost { background: #F3F4F6; color: #4B5563; }
 .cs-btn.primary { background: #2563EB; color: #fff; font-weight: 600; }
+
+/* ── 赠品行标记（买赠活动，v1.5.51）── */
+.o-pname-row { display: flex; align-items: center; gap: 10rpx; min-width: 0; }
+.o-gift-tag {
+  flex-shrink: 0;
+  font-size: 20rpx; line-height: 1;
+  padding: 4rpx 10rpx; border-radius: 6rpx;
+  background: #FDF3DC; color: #C07F00; font-weight: 600;
+}

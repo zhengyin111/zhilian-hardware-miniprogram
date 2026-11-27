@@ -107,6 +107,10 @@ ok(/file not found/.test(svcCode) && /toReadable\(tempPath,\s*name,\s*true\)/.te
 //    （那正是被 humanError 48 字上限截成「…uploa…」、排查时毫无信息量的写法）
 ok(/file not found[\s\S]{0,160}?读不到选中的压缩包/.test(svcCode), 'F4a 「file not found」翻成中文人话');
 ok(!/'压缩包上传失败：'\s*\+/.test(svcCode), 'F4b 失败文案不得用「前缀 + errMsg」拼接（必须整句人话）');
+// F5 🚨 权限错误必须先于超限判断（2026-11-05 事故：STORAGE_EXCEED_AUTHORITY 字面含 "EXCEED"，
+//    被超限正则误命中 → 1.8MB 的 zip 被报成「超过云存储单文件上限」，误导排查方向）
+ok(/EXCEED_AUTHORITY[\s\S]{0,200}?云存储拒绝了本次上传[\s\S]{0,200}?exceed\|too large/.test(svcCode),
+  'F5 权限错误（EXCEED_AUTHORITY）分流在超限判断之前，文案指路存储权限设置');
 // F5 技术详情（原始 errMsg + 路径 + 大小）要挂在错误上，进页面「技术详情」供复制
 ok(/e\.raw\s*=/.test(svcCode) && /本地路径=/.test(svcCode) && /大小=/.test(svcCode),
   'F5 上传失败携带技术详情（原始报错 + 本地路径 + 大小）');

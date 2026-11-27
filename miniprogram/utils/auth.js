@@ -11,6 +11,8 @@
    ⚠️ 真实身份一律走 getRealRole()，切换入口据此显隐，保证任何视角下都能切回来。 */
 const VIEW_AS_KEY = 'viewAsRole';
 const VIEW_AS_DEALER = 'dealer';
+// 「我的」页可勾选的显示偏好：隐藏经销商价格（仅影响浏览展示，不动下单默认价）
+const HIDE_DEALER_KEY = 'hideDealerPrice';
 
 function getRealRole() {
   const app = getApp();
@@ -48,8 +50,55 @@ function getPricesAuthorized() {
   return {
     wholesale: !!a.wholesale,        // 成本价（工程商/经销商均可见）
     dealer: !!a.dealer,              // 经销商身份
-    dealerBrands: a.dealerBrands || [] // 已放通「经销商价」的品牌列表
+    dealerBrands: a.dealerBrands || [], // 已放通「经销商价」的品牌列表
+    showStock: !!a.showStock         // 需求③：能否查看库存（有货/无货标识）
   };
+}
+
+// ══════════════ 代客开单的价目视角（v1.3.55）══════════════
+// 背景：管理员替客户下单时，价格必须按**那个客户**的授权档来显示与下单。
+// 以前的实现完全按管理员本人取价，而管理员天然直通三档、取最低价 —— 于是
+// 代客开单看到的是经销商价，客户自己进来下单看到的却是零售价/成本价。
+// 同一张单、同一批货，两个价，事后对不上账，还容易被客户当成乱收费。
+//
+// 设计：把「价目视角」独立成一个概念，代客期间切到客户档，退出代客立刻恢复本人。
+// 🚨 铁律一：**只改价目，不改身份**。isAdmin()/isRealAdmin() 一律走真实身份，
+//    否则代客一开管理员的管理入口就全没了（隐藏商品、类别排序、价格维护都点不到）。
+// 🚨 铁律二：视角只读不写。代客时看到的是客户的档位，管理员仍可在自己的「我的」页
+//    切换到经销商视角自查，两者互不干扰。
+// 🚨 铁律三：退出代客（cancelAdminFor → removeStorageSync('adminFor')）后视角自动复原，
+//    不留残余状态 —— 否则下一次正常开单会顶着上一个客户的价格口径。
+function getAdminFor() {
+  try {
+    const f = wx.getStorageSync('adminFor');
+    return (f && typeof f === 'object') ? f : null;
+  } catch (e) { return null; }
+}
+
+// 当前价目视角：null = 用本账号；对象 = 代客中（按客户授权档）。
+// 返回结构固定为 { role, wholesale, dealer, dealerBrands }，缺项一律补 false / []，
+// 绝不让 undefined 渗进比较逻辑（Number(undefined)=NaN 参与比较恒 false）。
+function getPriceCtx() {
+  const f = getAdminFor();
+  if (!f) return null;
+  const role = String((f.priceRole == null ? '' : f.priceRole) || 'visitor').trim() || 'visitor';
+  const dealer = role === 'dealer' || !!f.priceDealer;
+  return {
+    onBehalf: true,
+    role: role,
+    // 🚨 经销商**本就同时具备成本价权限**（与云端 login 下发
+    //    pricesAuthorized:{wholesale:true, dealer:true} 完全同口径）。
+    //    这里以前只认 f.priceWholesale，于是「只标了 dealer、没标 wholesale」的档案
+    //    在代客时会丢掉成本价 —— 同一个客户自己进来能看成本价，代客却看不到。
+    wholesale: !!f.priceWholesale || role === 'dealer' || role === 'wholesaler' || role === 'admin',
+    dealer: dealer || role === 'admin',
+    dealerBrands: role === 'admin' ? [] : (Array.isArray(f.priceBrands) ? f.priceBrands.slice() : [])
+  };
+}
+
+// 是否代客中（供页面做提示用，不影响权限判定）
+function isOnBehalf() {
+  return !!getPriceCtx();
 }
 
 function isAdmin() {
@@ -66,13 +115,35 @@ function waitReady() {
   return Promise.resolve();
 }
 
+// ══════════════ 是否「已注册」 ══════════════
+// 小程序内「注册」的唯一口径：微信手机号登录成功（getPhone 落 users.registered=true + phone）。
+// 用途：工程商认证等需要「能联系到本人」的动作，未注册一律先拦（前端拦入口 + 云端硬校验）。
+// 🚨 老档案兼容：v1.5.x 之前注册的账号只有 phone、没有 registered 字段，
+//    只认 registered 会把老客户误判成未注册 —— 表现为「以前能认证，更新后反而点不进去」。
+// 🚨 必须 await waitReady() 之后再判：globalData 未落地时 registered 恒 false，
+//    刚注册完的用户会被再挡一次。
+function isRegistered() {
+  const app = getApp();
+  const g = (app && app.globalData) || {};
+  if (g.registered) return true;
+  // 有 11 位手机号 = 走过手机号授权 = 已注册（与云端 applyPriceAuth 判据完全同口径）
+  return /^1\d{10}$/.test(String(g.phone || ''));
+}
+
 // 成本价可见：管理员直通；工程商（wholesale）与经销商（dealer）均可见。
 // 🚨 角色兜底（与云端 login / getProducts 完全同口径）：只要服务端下发的 role 是
 //    工程商 / 经销商，就按有成本价权限渲染。
 //    原因：价目权限单独存在 pricesAuthorized 里，历史数据存在「role 已改、它没同步」的账号，
 //    仅凭 pricesAuthorized 判断会把已授权的工程商渲染成访客（首页挂认证卡、只剩零售价）。
 //    这里是纯加法——本来就有权限的不受影响。
+// 🚨 v1.3.55：代客开单时改用**客户**的授权档，绝不沿用管理员本人（否则代客必然出经销商价）。
 function isCostAuthorized() {
+  const ctx = getPriceCtx();
+  if (ctx) {
+    if (ctx.role === 'admin') return true;
+    if (ctx.role === 'wholesaler' || ctx.role === 'dealer') return true;
+    return !!ctx.wholesale || !!ctx.dealer;
+  }
   if (isRealAdmin()) return true;
   const role = getRole();
   if (role === 'wholesaler' || role === 'dealer') return true;
@@ -86,20 +157,37 @@ function isB2BAuthorized() {
 
 // ⚠️ 这三个用 isRealAdmin()：管理员切到经销商视角时价目放通能力保持不变
 //（切身份是为了换入口/换视角，不该顺手把自己能看的价档弄丢）
+// 🚨 v1.3.55：代客时一律按客户档，管理员本人的权限在这里**不生效**。
 function isWholesaleAuthorized() {
+  const ctx = getPriceCtx();
+  if (ctx) return ctx.role === 'admin' || !!ctx.wholesale;
   return isRealAdmin() || !!getPricesAuthorized().wholesale;
 }
 
 function isDealerAuthorized() {
+  const ctx = getPriceCtx();
+  if (ctx) return ctx.role === 'admin' || !!ctx.dealer;
   return isRealAdmin() || !!getPricesAuthorized().dealer;
 }
 
 function getDealerBrands() {
+  const ctx = getPriceCtx();
+  if (ctx) return ctx.role === 'admin' ? [] : ctx.dealerBrands;
   return getPricesAuthorized().dealerBrands || [];
 }
 
 // 经销商能否看到某商品的「经销商价」：管理员直通全品牌；经销商须该商品品牌在放通列表内
+// 🚨 v1.3.55：代客时按客户的放通品牌判断 —— 客户没被放通的品牌，
+//    即使管理员本人全品牌直通，代客也必须按客户口径不给看经销商价。
 function canSeeDealerPrice(product) {
+  const ctx = getPriceCtx();
+  if (ctx) {
+    if (ctx.role === 'admin') return true;
+    if (!(ctx.role === 'dealer' || ctx.dealer)) return false;
+    const brand = product && product.brand;
+    if (!brand) return false;
+    return ctx.dealerBrands.indexOf(brand) >= 0;
+  }
   if (isRealAdmin()) return true;
   if (!isDealerAuthorized()) return false;
   const brand = product && product.brand;
@@ -107,7 +195,35 @@ function canSeeDealerPrice(product) {
   return getDealerBrands().indexOf(brand) >= 0;
 }
 
+// 「我的」页「隐藏经销商价格」偏好：**账号级**（云端 users.hideDealerPrice 字段，跨设备生效）。
+// 读取优先级：① 登录后同步的 globalData（云端真值）→ ② 本机缓存（冷启动/未登录兜底，
+//   由 refreshProfile 在登录后用云端值覆盖，因此下次冷启动首帧也能用上次云端值，不闪）。
+// 仅控制浏览展示是否画出经销商价，**不**改 canSeeDealerPrice / priceForRole —— 下单默认价仍走经销商价。
+function isDealerPriceHidden() {
+  const app = getApp();
+  const g = (app && app.globalData) || {};
+  if (typeof g.hideDealerPrice === 'boolean') return g.hideDealerPrice;
+  try { return !!wx.getStorageSync(HIDE_DEALER_KEY); } catch (e) { return false; }
+}
+
+// 仅写本机缓存 + globalData（云端写入由调用方经 saveProfile 完成）。
+// 商品卡 / 价格标签同步快读本函数，保证切换即时生效、无需等冷启动。
+function setHideDealerLocal(v) {
+  const b = !!v;
+  try { wx.setStorageSync(HIDE_DEALER_KEY, b); } catch (e) {}
+  const app = getApp();
+  if (app && app.globalData) app.globalData.hideDealerPrice = b;
+}
+
+// 显示层可见性 = 有权看经销商价 且 没勾隐藏。商品卡 / 价格标签据此决定是否渲染经销商行；
+// 下单链路（cart.js / order/pick / order/detail）不调用本函数，故开单默认价不受影响。
+function dealerPriceVisible(product) {
+  return canSeeDealerPrice(product) && !isDealerPriceHidden();
+}
+
 // 取某商品当前用户可见的价格结构（元）。三档价 + 下单默认最低价。
+// 🚨 v1.3.55：走上面四个判断（已含代客视角），所以代客时自动按客户授权档取价，
+//    管理员本人直通三档的特权在代客期间不生效 —— 这正是要修的那个 bug。
 function priceForRole(product) {
   const retail = product.retailPrice;
   const cost = isCostAuthorized() ? product.wholesalePrice : null;          // 成本价
@@ -118,9 +234,14 @@ function priceForRole(product) {
   if (dealer != null) tiers.push({ tier: 'dealer', label: '经销商价', value: dealer });
 
   // 下单默认最低价（取可见档位中最小者）
+  // 🚨 Number(undefined)=NaN，NaN 参与比较恒为 false，顺序反了会漏掉更低的档。
+  //    这里显式兜成 +Infinity：非法值绝不参与「选最低」，否则可能挑出一个虚高的价。
   let lowest = tiers[0];
   for (let i = 1; i < tiers.length; i++) {
-    if (tiers[i].value < lowest.value) lowest = tiers[i];
+    const v = Number(tiers[i].value);
+    if (!isFinite(v)) continue;
+    const lv = Number(lowest.value);
+    if (!isFinite(lv) || v < lv) lowest = tiers[i];
   }
 
   return {
@@ -151,13 +272,21 @@ module.exports = {
   getViewAs,
   setViewAs,
   waitReady,
+  isRegistered,
   isCostAuthorized,
   isB2BAuthorized,
   isWholesaleAuthorized,
   isDealerAuthorized,
   getDealerBrands,
   canSeeDealerPrice,
+  isDealerPriceHidden,
+  setHideDealerLocal,
+  dealerPriceVisible,
   isAdmin,
   priceForRole,
-  quotePrice
+  quotePrice,
+  // v1.3.55 代客价目视角
+  getAdminFor,
+  getPriceCtx,
+  isOnBehalf
 };

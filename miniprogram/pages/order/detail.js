@@ -22,6 +22,17 @@ function r2(n) {
   return Math.round((Number(n) || 0) * 100) / 100;
 }
 
+// 云数据库的 serverDate 回读到端上可能是 Date / ISO 字符串 / {$date:...} 三种形态，
+// 判断「开单跑了多少秒」要能统一取到毫秒，取不到就返回 0（调用方走兜底）。
+function toMs(v) {
+  if (!v) return 0;
+  if (v instanceof Date) return v.getTime();
+  if (typeof v === 'number') return v;
+  if (typeof v === 'string') { const t = new Date(v).getTime(); return isFinite(t) ? t : 0; }
+  if (v.$date) return Number(v.$date) || 0;
+  return 0;
+}
+
 // 整单折扣归一化（与云函数 updateOrderItems / erpApi 完全同口径：0.95 = 95折）
 // 1~10 的小数视为笔误 → 不打折：绝不能把 1.5 当成 1.5%，那是98.5 折几乎白送
 function normDiscount(v) {
@@ -170,6 +181,8 @@ Page({
     erpBillNo: '',
     erpStatusText: '待开单',
     erpError: '',
+    erpTrace: [],
+    erpTraceMs: 0,
     erpLocked: false,      // 已开单 → 锁定改价与折扣
     erpEnabled: false,     // ERP 直连是否已启用
     // 本次开单的经手人（职员编号）。**默认自动带出客户档案上的经手人**，不用手填。
@@ -185,6 +198,7 @@ Page({
     defaultEtypeid: '',
     defaultEtypeName: '',
     pushingErp: false,
+    erpPushSec: 0,         // 开单已进行的秒数（按钮上实时显示，避免「一直转圈」像是卡死）
     cancellingErp: false,// 撤销开单进行中（防重复点击，删除不可逆，必须挡住）
     cancellingShip: false, // 取消发货进行中（防重复点击，回退动作只挡一次）
     clearingMark: false,   // 仅清标记进行中（与撤销互斥，两个按钮各自转圈）
@@ -207,10 +221,17 @@ Page({
 
   onLoad(options) {
     const admin = options.admin === '1';
+    // 入口模式（2026-11-05 老板需求）：admin=1 = 从「订单管理」进入（显示库存数量）；
+    // 不带 = 从「我的订单」进入（不显示库存）。URL 参数只决定**库存这一个显示项**，
+    // 其余管理功能（ERP 卡/改价/编辑）仍以服务端身份为准 —— 伪造 &admin=1 的非管理员
+    // 依然看不到管理侧任何东西。
+    this._adminEntry = admin;
     this.setData({
       orderId: options.orderId || '',
       orderNo: options.orderNo || options.orderId || '',
       admin: admin,
+      // 库存显示项：入口决定初值，load() 里再按「身份 && 入口」校正
+      showStock: admin,
       // 非管理员即订单本人（普通用户列表仅返回本人订单），待发货可自行修改
       owner: !admin
     });
@@ -232,6 +253,14 @@ Page({
       this.setData({ loading: false });
       return;
     }
+    // 🚨 管理员身份以服务端下发的 isAdmin 为准，覆盖 onLoad 里 URL 的 admin=1（URL 可伪造）。
+    //    非管理员即便在链接里加 &admin=1 也看不到「开单到ERP」按钮、改价入口等。
+    // 🚨 身份与「库存显示项」分离（2026-11-06 修正 v1.5.56 事故）：
+    //    管理功能（ERP 卡/改价/编辑/ERP 客户名）一律随**身份**（isAdmin）——
+    //    管理员在「我的订单」里也能核对客户 ERP 信息；唯一随**入口**走的是库存显示
+    //    （showStock = 管理员 && 从「订单管理」进入），「我的订单」不显示也不查库存。
+    const isAdmin = order.isAdmin === true;
+    const showStock = isAdmin && this._adminEntry === true;
     const items = normalize(order.items);
     const subtotal = order.subtotal != null ? order.subtotal : sumAmount(items);
     const discount = normDiscount(order.billDiscount);
@@ -247,6 +276,10 @@ Page({
       discountInput: String(discount),
       discountText: discountLabel(discount),
       hasDiscount: discount < 1,
+      // 🚨 管理功能随身份（服务端权威），库存显示随入口（showStock）
+      admin: isAdmin,
+      owner: !isAdmin,
+      showStock: showStock,
       // 优先用服务端生成的临时链接，确保顾客端可查看（绕开存储 ACL）
       shipImage: order.shipImageUrl || order.shipImage || '',
       shippingNo: order.shippingNo || '',
@@ -269,12 +302,19 @@ Page({
       defaultEtypeName: order.defaultEtypeName || '',
       erpStatusText: erpSynced ? '已开单' : '待开单',
       erpError: order.erpError || '',
+      // 开单分段耗时（云端每完成一步写一次）：排查「开单慢/超时」的唯一现场证据
+      erpTrace: Array.isArray(order.erpTrace) ? order.erpTrace : [],
+      erpTraceMs: Number(order.erpTraceMs) || 0,
       // 客户与收货信息：优先用云端解析结果（档案备注名 → 档案「公司·姓名」→ 代客快照），
       // 云函数未升级时回退到快照本地拼；收货地址是下单时确认的 shipTo
       customerText: order.customerText || (order.forCustomer
         ? ((order.forCustomer.company || '') + (order.forCustomer.name ? ' · ' + order.forCustomer.name : ''))
         : ''),
-      customerErp: order.customerErp || (order.forCustomer && order.forCustomer.erpName) || '',
+      // ERP 客户名（档案绑定）：**仅管理员**核对开单对象用，顾客端一律空
+      //（云端已对非管理员置空；这里挡本地回落——raw 订单里带着 forCustomer.erpName）
+      customerErp: isAdmin
+        ? (order.customerErp || (order.forCustomer && order.forCustomer.erpName) || '')
+        : '',
       customerErpBtypeid: (order.forCustomer && order.forCustomer.erpBtypeid) || '',
       customerLinked: order.customerLinked != null
         ? !!order.customerLinked
@@ -292,8 +332,8 @@ Page({
       // 已开单后禁止改价改折扣：单据已在 ERP 入账，两边金额必须一致
       erpLocked: erpSynced,
       // 编辑入口：管理员可在「待发货 / 已发货」编辑；订单本人仅「待发货」可自行修改
-      canEdit: (this.data.admin && (order.status === 'pending' || order.status === 'shipped')) || (this.data.owner && order.status === 'pending'),
-      editLinkLabel: (this.data.admin && order.status === 'shipped') ? '编辑订单 / 重发' : (this.data.owner ? '修改订单' : '编辑订单'),
+      canEdit: (isAdmin && (order.status === 'pending' || order.status === 'shipped')) || (this.data.owner && order.status === 'pending'),
+      editLinkLabel: (isAdmin && order.status === 'shipped') ? '编辑订单 / 重发' : (this.data.owner ? '修改订单' : '编辑订单'),
       // 库存是异步的，先清空上一轮的结论，避免旧库存配新数量算出错误的缺货
       stockReady: false,
       stockMap: {},
@@ -302,10 +342,11 @@ Page({
       warningText: '',
       loading: false
     });
-    // 管理员才需要知道 ERP 直连是否可用（决定「开单到ERP」按钮点下去的表现）
+    // 管理员才需要知道 ERP 直连是否可用（决定「开单到ERP」按钮点下去的表现）；
+    // 库存查询只在「订单管理」入口发起（showStock）——「我的订单」不查、也不显示。
     if (this.data.admin) {
       this.loadErpFlag();
-      this.loadStock();
+      if (this.data.showStock) this.loadStock();
     }
   },
 
@@ -644,7 +685,9 @@ Page({
           wx.showToast({ title: '请先「仅修改发货照片」上传发货单', icon: 'none' });
           return;
         }
-        await shipOrder({ orderId: this.data.orderId, imageFileID: this.data.shipFileID, shippingNo: this.data.shippingNo });
+        const rs = await shipOrder({ orderId: this.data.orderId, imageFileID: this.data.shipFileID, shippingNo: this.data.shippingNo });
+        // 同上：云函数失败时不抛错，必须自己判，否则「保存成功」是假的
+        if (!rs || rs.success === false) throw new Error((rs && rs.errMsg) || '重新发货失败');
       }
       wx.hideLoading();
       wx.showToast({ title: isReship ? '已重新发货' : '订单已更新', icon: 'success' });
@@ -690,8 +733,9 @@ Page({
       const res = await pushShortage({
         orderId: this.data.orderId,
         orderNo: this.data.orderNo,
-        customer: this.data.orderNo,
-        totalText: '¥' + this.data.total,
+        // 客户名：ERP 客户名优先（customerErp = order.customerErp || forCustomer.erpName），
+        // 其次页面展示名 customerText。历史 bug：这里错传成 orderNo（需求②）。
+        customer: this.data.customerErp || this.data.customerText || '',
         shortages: this.data.shortages
       });
       wx.hideLoading();
@@ -702,7 +746,7 @@ Page({
       wx.hideLoading();
       wx.showModal({
         title: '缺货推送失败',
-        content: String((e && e.message) || e || '未知错误') + '\n\n请到「我的 → 管理员区 → 通知设置」确认企业微信 Webhook 已保存。',
+        content: String((e && e.message) || e || '未知错误') + '\n\n请到「我的 → 管理员区 → 通知设置」确认「缺货告警」对应的企业微信 Webhook 已保存。',
         showCancel: false
       });
     }
@@ -772,8 +816,9 @@ Page({
       return;
     }
 
-    this.setData({ pushingErp: true });
+    this.setData({ pushingErp: true, erpPushSec: 0 });
     wx.showLoading({ title: '提交开单…', mask: true });
+    this._erpEarlyError = '';
     try {
       // 🚨 不再同步 await erpApi 的返回：ERP 登录 + 校验 + 存单首调常 5~20 秒，
       // 同步直调必撞 wx.cloud.callFunction 的 3 秒客户端硬上限（-504003 → "请稍后重试"），
@@ -781,7 +826,14 @@ Page({
       // 改走 fire-and-forget：下发即返回，由 erpApi 在自己实例里独立跑完并回写订单
       // （与 createOrder 自动开单同口径）；这里轮询订单 erpStatus，真正拿到结果再提示。
       // 客户端 3 秒超时是预期的、可忽略的，用 .catch 吞掉未处理拒绝。
-      pushOrderToErp({ orderId: this.data.orderId, billDiscount: this.data.billDiscount, etypeid: this.data.etypeInput }).catch(function () {});
+      // 🚨 立即返回的失败必须抓住（2026-11-03「一直转圈」事故）：
+      //    服务端在鉴权/开关/参数阶段就拒绝时**不会写订单状态**，轮询会空转到超时，
+      //    用户只看到按钮一直转 —— 真因被 .catch(()=>{}) 吞掉了。
+      //    这里把「有返回且 success===false」记下来，轮询下一轮立刻报出去。
+      //    （正常慢请求会撞客户端 3 秒上限走 catch，这是预期的，不在这里处理。）
+      pushOrderToErp({ orderId: this.data.orderId, billDiscount: this.data.billDiscount, etypeid: this.data.etypeInput })
+        .then((r) => { if (r && r.success === false) this._erpEarlyError = String(r.errMsg || '开单请求被服务端拒绝'); })
+        .catch(function () {});
       wx.hideLoading();
       wx.showToast({ title: '开单已提交，正在推送 ERP', icon: 'none' });
       const r = await this.pollErpPush();
@@ -822,19 +874,27 @@ Page({
 
   // 轮询订单 erpStatus：开单走 fire-and-forget，结果由 erpApi 服务端回写到订单，
   // 这里每隔几秒读一次 getOrder，拿到 synced / failed 才给出终态提示。
-  async pollErpPush(maxMs = 45000, gap = 2500) {
+  async pollErpPush(maxMs = 100000, gap = 2500) {
     const deadline = Date.now() + maxMs;
+    const t0 = Date.now();
     while (Date.now() < deadline) {
       if (this._erpHalted) return { ok: false, errMsg: '已离开页面，开单结果请稍后刷新订单查看' };
       await new Promise(function (res) { setTimeout(res, gap); });
+      // 服务端在鉴权/开关阶段就拒绝时不会写任何订单状态 —— 必须在这里立刻报出去，
+      // 否则按钮会一直转到超时，真因（无权限/未启用/凭据失效）永远看不到。
+      if (this._erpEarlyError) return { ok: false, errMsg: this._erpEarlyError };
+      this.setData({ erpPushSec: Math.round((Date.now() - t0) / 1000) });
       let order = null;
       try { order = await getOrder(this.data.orderId); } catch (e) { order = null; }
       if (order) {
+        const pushing = order.erpStatus === 'pushing';
         this.setData({
           erpSynced: order.erpStatus === 'synced',
           erpBillNo: order.erpBillNo || '',
-          erpStatusText: order.erpStatus === 'synced' ? '已开单' : '待开单',
+          erpStatusText: order.erpStatus === 'synced' ? '已开单' : (pushing ? '开单处理中' : '待开单'),
           erpError: order.erpError || '',
+          erpTrace: Array.isArray(order.erpTrace) ? order.erpTrace : [],
+          erpTraceMs: Number(order.erpTraceMs) || 0,
           erpLocked: order.erpStatus === 'synced'
         });
         if (order.erpStatus === 'synced') {
@@ -845,9 +905,26 @@ Page({
         if (order.erpStatus === 'failed') {
           return { ok: false, errMsg: order.erpError || 'ERP 未返回具体原因，请到管家婆核对或重试' };
         }
+        // 服务端已开始跑（erpStatus='pushing'）却迟迟不回来：云函数 60 秒上限，
+        // 超过就一定是被超时掐断了 —— 这时必须明说，而不是让按钮永远转下去。
+        if (pushing) {
+          const started = toMs(order.erpStartedAt);
+          // 只用本次开单写入的时间戳（上一次尝试留下的 pushing 不算，否则一进页面就报「跑了 3 分钟」）
+          const base = (started && started > t0 - 5000) ? started : t0;
+          const sec = Math.round((Date.now() - base) / 1000);
+          if (sec > 75) {
+            return {
+              ok: false,
+              errMsg: '服务端已处理 ' + sec + ' 秒仍未返回结果（云函数上限 60 秒），本次开单大概率已中断。\n\n'
+                + '请先到管家婆核对：\n'
+                + '· 已生成单据 → 说明单在 ERP 里，点「撤销开单」删掉后重开（或直接去发货）；\n'
+                + '· 没有单据 → 稍等片刻再点一次「开单到ERP」。'
+            };
+          }
+        }
       }
     }
-    return { ok: false, timeout: true, errMsg: 'ERP 推送超过 45 秒仍未返回结果（服务端仍在跑）。\n订单状态会继续由服务端回写，请稍后刷新订单页查看；若一直未开单，再到管家婆核对。' };
+    return { ok: false, timeout: true, errMsg: '开单已等待 ' + Math.round(maxMs / 1000) + ' 秒仍未拿到结果。\n订单状态会继续由服务端回写，请稍后刷新订单页查看；若一直未开单，再到管家婆核对。' };
   },
 
   onUnload() {

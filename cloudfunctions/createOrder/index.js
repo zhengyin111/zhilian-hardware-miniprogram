@@ -2,6 +2,7 @@
 // 下单：服务端按账号授权重算单价（防前端篡改），写入 orders 集合。
 // items 结构：[{ productId, unit, quantity, model, ... }]，其中 unit 为产品单位（台/个/条…）
 const cloud = require('wx-server-sdk');
+const crypto = require('crypto');
 cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV });
 const db = cloud.database();
 const _ = db.command;
@@ -94,17 +95,151 @@ async function ensureUniqueOrderNo(orderId, orderNo, prefix) {
   return orderNo;
 }
 
+/* ---------------- 同公司多成员授权聚合（v1.5.1） ---------------- */
+// 代客开单时，公司档案（customers）可由多位微信用户共用：ownerOpenid=主账号，
+// members=成员 openid 数组（含主账号）。取「同公司最高权限」：members 每位注册用户的
+// pricesAuthorized 取并集（wholesale/dealer 任一为 true 即 true；dealerBrands 取并集），
+// role 取最高者；档案预设 perm（管理员在客户管理直接给公司开的价）作为基础权限一并并入。
+// 任何来源都拿不到授权 → 返回 null（零售价，绝不借用管理员授权价）。
+const COMPANY_AUTH_ROLE_RANK = { admin: 4, dealer: 3, wholesaler: 2, registered: 1, visitor: 0 };
+async function aggregateCompanyAuth(cust) {
+  const openids = Array.isArray(cust.members) ? cust.members.slice() : [];
+  if (cust.linkedOpenid && openids.indexOf(cust.linkedOpenid) < 0) openids.push(cust.linkedOpenid);
+  const agg = { wholesale: false, dealer: false, dealerBrands: [], any: false, roleRank: 0 };
+  const bump = function (pa, role) {
+    if (!pa || typeof pa !== 'object') return;
+    if (pa.wholesale) agg.wholesale = true;
+    if (pa.dealer) agg.dealer = true;
+    if (Array.isArray(pa.dealerBrands)) agg.dealerBrands = agg.dealerBrands.concat(pa.dealerBrands);
+    const r = role || 'visitor';
+    const rank = COMPANY_AUTH_ROLE_RANK[r] || 0;
+    if (rank > agg.roleRank) agg.roleRank = rank;
+    agg.any = true;
+  };
+  // 成员用户权限（上限保护：一次最多聚合 50 位，同公司极少超额；超限只取前 50 位）
+  if (openids.length) {
+    const capped = openids.slice(0, 50);
+    try {
+      const us = (await db.collection('users').where(_.or(capped.map(function (o) { return { _openid: o }; }))).get()).data || [];
+      for (const uu of us) bump(uu.pricesAuthorized, uu.role);
+    } catch (e) { /* 查不到成员不阻断，继续看档案 perm */ }
+  }
+  // 档案预设 perm（管理员直接给公司开的价）—— 与成员权限取并集
+  const pr = cust.perm || {};
+  if (pr.role || pr.wholesale || (pr.dealerBrands || []).length) {
+    bump({
+      wholesale: !!pr.wholesale || pr.role === 'dealer' || pr.role === 'wholesaler',
+      dealer: pr.role === 'dealer',
+      dealerBrands: pr.dealerBrands || []
+    }, pr.role);
+  }
+  if (!agg.any) return null;   // 任何来源都没有 → 零售价
+  agg.dealerBrands = Array.from(new Set(agg.dealerBrands));
+  const roleName = Object.keys(COMPANY_AUTH_ROLE_RANK).find(function (k) { return COMPANY_AUTH_ROLE_RANK[k] === agg.roleRank; }) || 'visitor';
+  return { role: roleName, pricesAuthorized: { wholesale: agg.wholesale, dealer: agg.dealer, dealerBrands: agg.dealerBrands } };
+}
+
+/* ---------------- 下单人身份（双主键并集，取最高） ---------------- */
+// 🚨 两条铁律，改之前先看这里：
+//   ① users 在本项目有**两套主键**：云函数写的档案带 _openid，早期手工/脚本写的只有业务字段 openid。
+//      只查一个必然漏人（漏了 → 判成访客 → 少算折扣，顾客被多收钱）。
+//   ② 同一人可能同时存在多条档案（一条 admin、一条 visitor）。必须取**最高角色**，
+//      绝不能 data[0] —— 取到 admin 那条会让 `me.role !== 'admin'` 失守（普通用户拿到代客开单），
+//      取到 visitor 那条会让折扣/授权整段消失。
+//   授权（pricesAuthorized）取**并集**而不是跟随最高角色那条：两条档案里可能只有一条挂了价目授权，
+//   按最高角色取会把它丢掉 —— 顾客少折扣的另一种成因。
+const ROLE_RANK = { admin: 4, dealer: 3, wholesaler: 2, registered: 1, visitor: 0 };
+async function loadBuyer(usersCol, openid) {
+  if (!openid) return {};
+  let docs = [];
+  try {
+    const [a, b] = await Promise.all([
+      usersCol.where({ _openid: openid }).get(),
+      usersCol.where({ openid: openid }).get()
+    ]);
+    const seen = {};
+    (a.data || []).concat(b.data || []).forEach(function (u) {
+      if (u && u._id && !seen[u._id]) { seen[u._id] = 1; docs.push(u); }
+    });
+  } catch (e) {
+    return {};   // 读不到 = 访客态（零售价），绝不放宽授权
+  }
+  if (!docs.length) return {};
+
+  const sorted = docs.slice().sort(function (x, y) {
+    return (ROLE_RANK[y.role] || 0) - (ROLE_RANK[x.role] || 0);
+  });
+  const best = sorted[0];
+
+  const merged = { wholesale: false, dealer: false, dealerBrands: [] };
+  docs.forEach(function (u) {
+    const pa = u.pricesAuthorized || {};
+    if (pa.wholesale) merged.wholesale = true;
+    if (pa.dealer) merged.dealer = true;
+    if (Array.isArray(pa.dealerBrands)) merged.dealerBrands = merged.dealerBrands.concat(pa.dealerBrands);
+    if (pa.showStock) merged.showStock = true;
+  });
+  merged.dealerBrands = Array.from(new Set(merged.dealerBrands));
+
+  // 昵称：最高角色那条可能没填资料，取任一条有昵称的（门禁只问「有没有名字」）
+  let userInfo = (best.userInfo && best.userInfo.nickName) ? best.userInfo : null;
+  if (!userInfo) {
+    for (let i = 0; i < sorted.length; i++) {
+      if (sorted[i].userInfo && sorted[i].userInfo.nickName) { userInfo = sorted[i].userInfo; break; }
+    }
+  }
+  return Object.assign({}, best, {
+    role: best.role || 'visitor',
+    pricesAuthorized: merged,
+    userInfo: userInfo
+  });
+}
+
 exports.main = async (event) => {
   const { OPENID } = cloud.getWXContext();
-  // 报价单提交 / 管理员代客开单等场景经 cloud.callFunction 调用，内层 getWXContext().OPENID 为空，
-  // 调用方须透传 _callerOpenid。兜底链：透传值 → 直接 OPENID → 非空占位串
-  // （避免 where({_openid: undefined}) 抛 QueryParamValueError「查询参数对象值不能均为 undefined」）。
-  const callerOpenid = (event && event._callerOpenid) || OPENID || '　';
+  // 🚨 2026-11-03 安全修复（审计第 2 条）：原来写成
+  //      `const callerOpenid = (event && event._callerOpenid) || OPENID || '　'`
+  //    —— event 由客户端完全控制，而且**排在真实的 OPENID 前面**。
+  //    任何登录用户传一个别人的 openid，就能：
+  //      ① 以别人的身份下单（订单归属、可查性全错）；
+  //      ② 按别人的价目档取价（经销商价 / 成本价）；
+  //      ③ 让「未获取微信名不允许下单」这道门禁查的是别人。
+  //
+  //    正确顺序：**真实 OPENID 永远优先**。客户端调用时 OPENID 必然非空，event 里写什么都不作数；
+  //    只有云函数间调用（报价单转单等，此时 OPENID 为空）才允许透传 _callerOpenid。
+  //    ⚠️ 不要反过来写「event 优先、为空再取 OPENID」——那就是本次要修的那个漏洞。
+  const callerOpenid = OPENID || String((event && event._callerOpenid) || '').trim();
+  if (!callerOpenid) return { success: false, errMsg: '未登录，无法下单' };
   const { items, shipTo, remark } = event;
   if (!items || !items.length) return { success: false, errMsg: '空订单' };
 
+  // ── 幂等：同一个 requestId 只允许建一张单（2026-11-03，审计 P1-5）──
+  // 🚨 场景很具体：云函数已经把单写进库了，但客户端 3 秒上限先到，
+  //    页面走 catch 显示「下单失败」；用户点重试 → 又建一张。两张单、两次 ERP 开单、两次通知。
+  //    前端在进入确认页时生成 requestId 并重复使用，这里按 (下单人 + requestId) 查一次。
+  //    并发下的极小窗口（两个请求同时查不到）不再加锁：能覆盖的正是「超时后重试」这个主场景。
+  const requestId = String((event && event.requestId) || '').slice(0, 64);
+  if (requestId) {
+    try {
+      const dup = await db.collection('orders')
+        .where({ _openid: callerOpenid, requestId: requestId })
+        .limit(1).get();
+      const hit = (dup.data || [])[0];
+      if (hit) {
+        // 直接返回已建好的那张单：前端拿到同样的 orderId，体验上与首次成功一致
+        return { success: true, orderId: hit._id, orderNo: hit.orderNo || '', duplicate: true };
+      }
+    } catch (e) { /* 查重失败不阻断下单：宁可多建一张，也不能让用户下不了单 */ }
+  }
+
   const usersCol = db.collection('users');
-  const me = (await usersCol.where({ _openid: callerOpenid }).get()).data[0] || {};
+  // ── 下单人身份：双主键并集，取最高角色 + 授权并集 ──────────────────
+  // 🚨 原来 `where({_openid}).get().data[0]` 两个坑一起踩：
+  //    ① 只查 _openid：只有业务字段 openid 的老档案（历史上确实存在）永远查不到 → 判成访客；
+  //    ② data[0] 无序：同一人两条档案（一条 admin、一条 visitor）谁在前面全看运气。
+  //       命中 visitor 时顾客被少算折扣（多收钱）；命中 admin 时
+  //       `me.role !== 'admin'` 拦不住 → **普通用户能拿到「代客开单」能力**。
+  const me = await loadBuyer(usersCol, callerOpenid);
   // ── 身份门禁：未获取微信名不允许下单 ─────────────────────────────
   // 订单卡/详情上的客户身份链是「备注名 → 工程商认证名 → 注册名（微信昵称）」，
   // 微信昵称是最后兜底。昵称都拿不到 = 管理员在订单管理里认不出这张单属于谁、也没法对账，
@@ -124,6 +259,27 @@ exports.main = async (event) => {
   // 订单 _openid 仍是管理员（订单归属与权限控制不动），客户信息以 forCustomer 快照展示。
   let forCustomer = null;
   let authSource = me; // 授权来源：默认下单人自己（普通单）
+  // ── 普通用户所属公司快照（多成员公司）───────────────────────────
+  // 若本人是某公司的主账号或成员，把公司档案快照进 forCustomer，使「同公司成员下的单 /
+  // 管理员代开的单」彼此都能在「我的订单」看到（可见性按 members 认领）。
+  // 管理员代客开单走下方 event.forCustomer 分支，本块对管理员跳过。
+  if (!me || me.role !== 'admin') {
+    try {
+      const comp = (await db.collection('customers').where(db.command.or([
+        { linkedOpenid: callerOpenid }, { members: callerOpenid }
+      ])).limit(1).get()).data[0];
+      if (comp) {
+        forCustomer = {
+          customerId: comp._id,
+          company: comp.company || '', name: comp.name || '',
+          phone: comp.phone || '', address: comp.address || '',
+          erpBtypeid: comp.erpBtypeid || '', erpName: comp.erpName || '',
+          erpEtypeid: comp.erpEtypeid || '', erpEtypeName: comp.erpEtypeName || '',
+          linkedOpenid: comp.linkedOpenid || ''
+        };
+      }
+    } catch (e) { /* 查不到公司不影响下单 */ }
+  }
   if (event.forCustomer && event.forCustomer.customerId) {
     if (!me || me.role !== 'admin') return { success: false, errMsg: '仅管理员可代客开单' };
     const c = (await db.collection('customers').doc(event.forCustomer.customerId).get()
@@ -167,11 +323,46 @@ exports.main = async (event) => {
       //   getOrders/getOrder 靠这个字段认领（否则只能反查客户档案，多一次查询且怕档案被改）。
       linkedOpenid: cust.linkedOpenid || ''
     };
-    // 代客单授权只认客户关联的注册用户；查不到/未关联 → authSource 置空 = 零售价（绝不借管理员授权价）
-    authSource = lu || null;
+    // 代客单授权口径（v1.5.1 升级为多成员聚合）：
+    //   公司档案可由多位微信用户共用（members）。旧逻辑只认 linkedOpenid 那一位 →
+    //   ① 主账号被别成员「抢走」、或主账号恰是低权限账号 → 整家公司代客单价掉档；
+    //   ② linkedOpenid 指向的注册用户哪怕没授权，也因 `if (lu)` 短路而完全忽略档案 perm →
+    //      管理员在客户管理开的价在代客单上「未生效」（与截图「授权未生效」同源）。
+    //   现在按「同公司取最高权限」聚合：members 每位注册用户的 pricesAuthorized 并集 +
+    //   档案预设 perm，得到这家公司代客单的统一可见最低价档。聚合不到任何授权来源才回落零售价。
+    authSource = await aggregateCompanyAuth(cust);
   }
-  const auth = (authSource && authSource.pricesAuthorized) || { wholesale: false, dealer: false, dealerBrands: [] };
+  const auth = Object.assign({ wholesale: false, dealer: false, dealerBrands: [] },
+    (authSource && authSource.pricesAuthorized) || {});
+  const myRole = (authSource && authSource.role) || 'visitor';
+  // ── 角色兜底：与 login / getProducts **同一口径**（2026-11-03，审计 P0-13）──
+  // 🚨 原来 createOrder 只读库里的 pricesAuthorized，没有任何角色兜底；而 login 与
+  //    getProducts 都有。历史账号里「role 改成 dealer、pricesAuthorized 没同步」的确实存在：
+  //      · 页面（getProducts）按兜底下发经销价 → 客户看到的是经销价；
+  //      · 下单（本函数）读库里的 false → 按零售价结算 → **客户被多收钱**。
+  //    这里补上同一套「纯加法」兜底。绝不回收已有权限，只补。
+  if (myRole === 'admin' || myRole === 'dealer') {
+    auth.wholesale = true;
+    auth.dealer = true;
+  } else if (myRole === 'wholesaler') {
+    auth.wholesale = true;
+  }
   const dealerBrands = auth.dealerBrands || [];
+  // 🚨 dealerBrands 为空的口径必须与 getProducts 一致：**视为全品牌放通**。
+  //    原来 getProducts 是 dealerAll=true，本函数是 indexOf() 恒 -1 —— 同一个经销商，
+  //    页面上看得到经销价、下单却按零售价扣款。两边相反比两边都错更糟（客户无法理解）。
+  //    取舍理由：多收钱会直接失信、要退款；多看到一档价则可以在授权页补品牌来纠正。
+  const dealerAll = !!auth.dealer && !dealerBrands.length;
+  // ── 赠品行（买赠活动，2026-11-04）──
+  // 业务：卖货有「买 10 送 1」类活动——正常行按价，赠品行 0 元；赠品可以是别的商品（A 送 B）。
+  // ERP 同一订单允许同一商品出现多行且价格不同，0 元明细行按 qty=1/price=0 正常推送。
+  // 🚨 资损红线：0 元行的口子**只开给管理员**。普通客户传 gift 一律拒绝——
+  //    绝不能静默剥掉 gift 再按正价开（客户以为送了货，单里却没有，比报错更糟）。
+  //    整单也不能全是赠品（买赠必须有正价行，否则就是绕过 0 元闸门）。
+  const hasGift = items.some(function (i) { return !!(i && i.gift); });
+  if (hasGift && (!me || me.role !== 'admin')) {
+    return { success: false, errMsg: '赠品行仅管理员可开单。如需买赠，请联系客服由管理员代客下单。' };
+  }
   // 客户价目授权快照：下单时即按客户可见最低价算单价，并把授权快照存进订单，
   // 后续管理员编辑 / 重新发货时新增型号，也按「同一客户权限」取价，保证整单口径一致。
   const ownerAuth = { wholesale: !!auth.wholesale, dealer: !!auth.dealer, dealerBrands: dealerBrands };
@@ -179,15 +370,60 @@ exports.main = async (event) => {
   const productsCol = db.collection('products');
   const calcItems = [];
   for (const it of items) {
+    // ── 数量校验（2026-11-03 审计第 6 条）──
+    // 原来直接把前端给的 quantity 带进乘法：负数/0/字符串都能过，
+    // 「数量 -3」能把整单金额拖成负数，「数量 0」能生成一张 0 元单去开 ERP。
+    // 这里只接受 1~99999 的整数；小数也拒（ERP 明细是按件计的，0.5 台会被服务端四舍五入成 0 或 1）。
+    const qty = Number(it && it.quantity);
+    if (!isFinite(qty) || qty <= 0 || Math.floor(qty) !== qty) {
+      return { success: false, errMsg: '商品「' + ((it && it.model) || (it && it.productId) || '') + '」的数量必须是大于 0 的整数' };
+    }
+    if (qty > 99999) {
+      return { success: false, errMsg: '商品「' + ((it && it.model) || '') + '」数量超出上限（99999）' };
+    }
     // 兼容两种数据形态：产品带显式 id（seed / 导入写入），或只有文档 _id（老数据）
     const p = (await productsCol.where(_.or([{ id: it.productId }, { _id: it.productId }])).get()).data[0];
-    if (!p) continue;
-    // 服务端强制价目 = 当前账号可见的最低价：零售价 / 成本价 / 经销商价（按品牌放通）
-    let price = p.retailPrice;
-    if (auth.wholesale) price = Math.min(price, p.wholesalePrice);
-    if (auth.dealer && p.brand && dealerBrands.indexOf(p.brand) >= 0) {
-      price = Math.min(price, p.dealerPrice);
+    if (!p) {
+      // 🚨 赠品行商品查不到：明确报错，绝不静默丢行——
+      //    静默丢行的表现是「客户收到货没有赠品」，纠纷远比报错难收拾。
+      if (it && it.gift) {
+        return { success: false, errMsg: '赠品「' + ((it && it.model) || (it && it.productId) || '') + '」在商品库中不存在，不能开单。请先在商品管理里确认赠品已入库。' };
+      }
+      continue;
     }
+    // ── 赠品行：单价 0、金额 0，不参与取价（上面 hasGift 已保证管理员 + 有正价行）──
+    // 价档快照照存（对账时能看出这件赠品的原值是多少）。
+    if (it.gift) {
+      calcItems.push({ ...it, gift: true, unitPrice: 0, retailPrice: p.retailPrice, wholesalePrice: p.wholesalePrice, dealerPrice: p.dealerPrice });
+      continue;
+    }
+    // 服务端强制价目 = 当前账号可见的最低价：零售价 / 成本价 / 经销商价（按品牌放通）
+    // 🚨 v1.3.55：这里原来直接 `Math.min(price, p.wholesalePrice)`。
+    //    只要该档价在商品文档里缺失（undefined / null / 非数字），Math.min 就返回 NaN，
+    //    于是 unitPrice 变成 NaN —— 金额、合计、ERP 报文全是 NaN，是不可逆的脏单。
+    //    现在只把**有限数字**放进候选，非法档位直接跳过；一个可用档都没有时报错，
+    //    绝不拿 NaN 去开单。
+    // 🚨 2026-11-03（审计第 6 条）：原来只判 isFinite —— **0 和负数会被当成合法价**。
+    //    零售价被导入成 0 的商品（见 saveProduct/导入链路的同类缺陷）会让整单金额变 0，
+    //    而且下面「没有任何可用价目」的提示语写的是「均缺失或为 0」，代码却根本没挡 0。
+    //    现在只接受 > 0 的有限数；0 与负数一律视为「这一档没有价」。
+    const cand = [];
+    const pushNum = (v) => {
+      if (v === null || v === undefined || v === '') return;   // 缺字段不当 0
+      const n = Number(v);
+      if (isFinite(n) && n > 0) cand.push(n);
+    };
+    pushNum(p.retailPrice);
+    if (auth.wholesale) pushNum(p.wholesalePrice);
+    // 经销价：品牌在放通列表内，或「没配品牌 = 全品牌放通」（与 getProducts 的 dealerAll 同口径）
+    if (auth.dealer && p.brand && (dealerAll || dealerBrands.indexOf(p.brand) >= 0)) pushNum(p.dealerPrice);
+    if (!cand.length) {
+      return {
+        success: false,
+        errMsg: '商品「' + ((p && p.model) || it.productId) + '」没有任何可用价目（零售价/成本价/经销商价均缺失或为 0），不能下单。请先在商品管理里补全价格。'
+      };
+    }
+    const price = Math.min.apply(null, cand);
     calcItems.push({ ...it, unitPrice: price, retailPrice: p.retailPrice, wholesalePrice: p.wholesalePrice, dealerPrice: p.dealerPrice });
   }
   // 一个都没匹配上时报错，并把查不到的型号带回前端，便于定位是「数据没入库」还是「型号对不上」
@@ -195,7 +431,14 @@ exports.main = async (event) => {
     const missing = items.map(function (i) { return i.productId || i.model || '空'; }).join('、');
     return { success: false, errMsg: '商品不存在：云端 products 集合中查不到 ' + missing };
   }
-  const total = calcItems.reduce((s, i) => s + i.unitPrice * i.quantity, 0);
+  // 🚨 整单不能全是赠品：一张 0 元单既没有业务意义，也是绕过资损闸门的通道（买赠必须有正价行）。
+  //    普通行因「商品查不到」被静默跳过只剩赠品行时，同样落进这里被拦。
+  if (hasGift && !calcItems.some(function (i) { return !i.gift; })) {
+    return { success: false, errMsg: '订单不能全部是赠品：买赠活动必须包含至少一行正价商品。' };
+  }
+  // 🚨 金额按「分」累加再除回元，避免 9.9×3 浮点漂移成 29.700000000000003 落库。
+  // ERP 单据侧 erpApi 已逐行 round2，这里保证 orders 集合里的 total 也是干净两位小数。
+  const total = calcItems.reduce((s, i) => s + Math.round(i.unitPrice * i.quantity * 100), 0) / 100;
 
   // 订单编号：BJ + 年月日 + 当日 4 位流水号，如 BJ202610130001。
   // 🚨 原来的 `count(当日单数) + 1` 会造成重号（删单后复用 / 并发竞态），详见 claimOrderNo 注释。
@@ -204,15 +447,26 @@ exports.main = async (event) => {
   const prefix = 'BJ' + dateStr;
   let orderNo = await claimOrderNo(prefix);
 
+  // 是否管理员代客开单（含客户档案快照）→ 决定下方是否推送「客户自助下单」提醒
+  const orderCreatedByAdmin = !!(event && event.forCustomer && event.forCustomer.customerId);
+
+  // 一次性 ERP 推送凭据：erpApi 靠它认定「这次 pushOrder 是 createOrder 发起的」。
+  // 32 位十六进制随机串，随单落库、用一次即被 erpApi 清空（见 erpApi actionPushOrder）。
+  // 🚨 它是 `__internal` 的唯一有效替代：`__internal` 只是客户端也能传的字段，凭它是拦不住伪造的。
+  const erpPushToken = crypto.randomBytes(16).toString('hex');
+
   const res = await db.collection('orders').add({
     data: {
       _openid: callerOpenid,
       orderNo,
+      // 幂等键随单落库，重试时靠它认出「这一单已经建过了」
+      requestId: requestId || '',
       items: calcItems,
       total,
       status: 'pending',
       ownerAuth: ownerAuth,
       ownerRole: (authSource && authSource.role) || 'visitor',
+      erpPushToken: erpPushToken,
       // 收货地址快照：下单时选定（默认地址或手动更换），后续发货/ERP 开单都以这份为准
       shipTo: shipTo ? {
         name: String(shipTo.name || '').slice(0, 30),
@@ -222,7 +476,7 @@ exports.main = async (event) => {
       // 管理员代客开单：客户档案快照（公司/姓名/电话/地址 + ERP 客户编号），
       // 订单列表、详情、发货单、ERP 单据都以这份快照显示客户
       forCustomer: forCustomer,
-      createdByAdmin: !!forCustomer,
+      createdByAdmin: orderCreatedByAdmin,
       // 订单备注：用户/管理员开单时填写，后续注入 ERP 单据「摘要+附加说明」并随推送消息带出
       remark: String(event.remark || '').slice(0, 200),
       createdAt: db.serverDate()
@@ -241,7 +495,8 @@ exports.main = async (event) => {
   try {
     cloud.callFunction({
       name: 'erpApi',
-      data: { __internal: true, action: 'pushOrder', orderId: res._id }
+      // erpPushToken 是这张单的一次性凭据：没有它，erpApi 会把这当成「客户端伪造的内部调用」拒掉。
+      data: { __internal: true, erpPushToken: erpPushToken, action: 'pushOrder', orderId: res._id }
     }).catch(function (e) {
       console.error('[createOrder] ERP 自动开单（异步）异常（不影响下单结果）：', e);
     });
@@ -252,6 +507,22 @@ exports.main = async (event) => {
   // ⚠️ 管理员通知（企微 + 微信订阅消息）已移到 erpApi 的 actionPushOrder 成功分支里推送，
   // 即「订单真正开进 ERP 之后」才通知，而不是在「提交订单」这一步通知——避免没开进 ERP 也收到消息。
   // 「提交订单」只负责落库 + 异步发起 ERP 开单（见上）；推送见 erpApi/index.js actionPushOrder 末尾。
+
+  // 客户自助下单即时提醒：客户自己下的单（orderCreatedByAdmin=false）落库后，立即通知管理员
+  // 「有客户下单了，请尽快开单到 ERP」+ 客户信息 + 型号数量逐行。区别于代客单（管理员在操作不催），
+  // 也区别于 erpApi 开单成功后的「新订单待处理」（开完后的确认）。fire-and-forget，失败不影响下单。
+  if (!orderCreatedByAdmin) {
+    try {
+      cloud.callFunction({
+        name: 'notifyAdmin',
+        data: { action: 'pushCustomerOrder', orderId: res._id }
+      }).catch(function (e) {
+        console.error('[createOrder] 客户下单提醒（异步）异常（不影响下单结果）：', e);
+      });
+    } catch (e) {
+      console.error('[createOrder] 客户下单提醒发起失败（不影响下单结果）：', e);
+    }
+  }
 
   return { success: true, orderId: res._id, orderNo };
 };
