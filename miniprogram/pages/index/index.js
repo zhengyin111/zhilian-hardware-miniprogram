@@ -1096,7 +1096,8 @@ async loadStock(opts) {
       // 定时器没在跑 —— 但库存**不一定**是旧的：v1.5.63 起云端有「按需自愈」接手。
       // 这里必须按实际状态说话，否则用户分不清「数据旧了」和「只是定时器坏了」。
       const ea = Number(ens.at) || 0;
-      const enote = String(ens.note || '').slice(0, 24);
+      // 服务端写的 note 可能是「异常：document.get:fail…」这种原文，一律先过 humanError
+      const enote = String(humanError(String(ens.note || ''), '') || '').slice(0, 30);
       if (ens.phase === 'running') {
         note = '⚠️ 定时同步未运行 · 正在按需补刷…';
       } else if (ea && ens.ok === true) {
@@ -1111,8 +1112,10 @@ async loadStock(opts) {
       // 不能笼统报「没在跑」：定时器明明在跑，去查触发器是白跑一趟，该改的是超时时间。
       note = '⚠️ 后台自动同步 ' + stockTimeText(at) + ' 开始后没跑完（疑似超时）';
     } else if (!ok) {
-      // 跑了但失败（ERP 账号、网络、取数异常…）：必须说「失败」，不能只报时间
-      const why = String((cron && cron.note) || '').slice(0, 24);
+      // 跑了但失败（ERP 账号、网络、取数异常…）：必须说「失败」，不能只报时间。
+      // 🚨 note 是云端原样写的（常带 document.get:fail 这类英文原文），必须过 humanError
+      //    再上界面 —— 状态条只有一行，塞技术原文等于没告诉用户任何事。
+      const why = String(humanError(String((cron && cron.note) || ''), '') || '').slice(0, 30);
       note = '⚠️ 后台自动同步 ' + stockTimeText(at) + ' 失败' + (why ? '：' + why : '');
     } else {
       note = '后台自动同步 ' + stockTimeText(at) + ' · 每小时一次（8:00–19:00）';

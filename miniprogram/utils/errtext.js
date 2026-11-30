@@ -29,6 +29,9 @@ const CODE_HINTS = [
   { re: TIMEOUT_RE, text: '响应超时（客户端 3 秒上限），请稍后重试' },
   { re: /-404011|FUNCTION_NOT_FOUND/i, text: '云函数不存在：可能还没部署（开发工具里右键上传并部署）' },
   { re: /-502005|DATABASE_COLLECTION_NOT_EXIST/i, text: '数据库集合不存在，请先在云开发控制台建好' },
+  // 单条文档不存在（doc().get() 会抛这个，不是返回 null）。后台定时任务最容易撞：
+  // 痕迹文档/任务文档第一次读时还没建出来，整轮同步就死在这一句上。
+  { re: /document\.get:fail|document .*does not exist|DOCUMENT_NOT_EXIST|-502004/i, text: '云端缺少一条配置文档，该步骤无法继续（需在云开发控制台补建）' },
   { re: /-502003|DATABASE_PERMISSION_DENIED/i, text: '数据库权限不足，请检查该集合的权限设置' },
   // 🚨 必须排在 -501000「网络不通」之前：EXCEED_MAX_RESPONSE_SIZE 也带 -501000，
   //    但它不是网络问题，按「网络不通」提示会误导排查方向（2026-10-23 线上实录）。
@@ -82,7 +85,9 @@ function stripNoise(s) {
     .replace(/\(trace:[^)]*\)/gi, '')
     .replace(/更多错误信息请访问[:：]?/g, '')
     .replace(/errCode:\s*-?\d+\s*\|?/gi, '')
-    .replace(/errMsg:\s*/gi, ''), 0);
+    .replace(/errMsg:\s*/gi, '')
+    // 云函数自己加的「异常：」前缀只是分类标签，界面上没有任何信息量
+    .replace(/^异常[:：]\s*/, ''), 0);
 }
 
 function hasCJK(s) { return /[\u4e00-\u9fa5]/.test(String(s || '')); }

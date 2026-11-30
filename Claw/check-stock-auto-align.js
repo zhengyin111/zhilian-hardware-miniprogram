@@ -465,6 +465,96 @@ t('A8 失败原因要落库并回传给界面（不能只说「没在跑」）',
   assert.ok(/skipped: 'night'/.test(ENSURE_BLOCK), '缺「夜里不跑」，凌晨会被打开小程序的人触发全量同步');
 });
 
+// ────────────────────────────────────────────
+// ⑦ 定时同步「读任务文档」必须能容错（v1.5.66：每小时全失败的真凶）
+// ────────────────────────────────────────────
+// 2026-11-30 线上实录：状态条写着「后台自动同步 今天 10:00 失败：异常: document.get:fail doc…」，
+// 快照停在 16 小时前。根因是 getJob 写成
+//     try { return db.collection(JOB_COLL).doc(id).get().then(...) } catch { return null }
+// try/catch 只接同步 throw，**捕不到被拒绝的 Promise**，于是 document.get 的拒绝一路冒到
+// autoStockSync 最外层 —— 而 putJob 排在 getJob 之后，任务文档永远建不出来（自锁）：
+// 越失败越没文档，越没文档越失败。
+console.log('\n⑦ 定时同步读任务文档必须容错（反模式：try 里 return promise）');
+// 剥掉注释后的源码：反模式判据必须只看真代码，注释里引用的示例不能算数
+// （`[^:]` 是为了不把 URL 里的 // 当注释切掉）
+const ERPSrcNoComment = ERPSrc
+  .replace(/\/\*[\s\S]*?\*\//g, '')
+  .replace(/(^|[^:])\/\/[^\n]*/g, '$1');
+const GETJOB_BLOCK = (function () {
+  // 🚨 抽取要容忍 `function getJob` / `async function getJob` 两种形态：
+  //    否则把修复回滚成旧写法时，判据只会报「没找到 getJob」（浅红），
+  //    看起来变红了却根本没验证到「await 后 catch」这件事。
+  const m = ERPSrc.match(/(?:async\s+)?function getJob\s*\(/);
+  if (!m) return '';
+  const a = m.index;
+  const b = ERPSrc.indexOf('// 把任务日志追加到任务上', a);
+  return (b > a) ? ERPSrc.slice(a, b) : ERPSrc.slice(a, a + 800);
+})();
+const AUTO_BLOCK = (function () {
+  const a = ERPSrc.indexOf('async function autoStockSync');
+  const b = ERPSrc.indexOf('// ── 按需自愈同步', a);
+  return (a > -1 && b > a) ? ERPSrc.slice(a, b) : '';
+})();
+
+t('B1 getJob 必须 await 后再 catch（不能 try { return 一个 Promise }）', () => {
+  assert.ok(GETJOB_BLOCK, '没找到 getJob');
+  assert.ok(/await[\s\S]{0,80}\.get\(\)/.test(GETJOB_BLOCK),
+    'getJob 没有 await 就 return 了 Promise —— doc().get() 的拒绝捕不到，定时同步会整轮挂掉');
+  assert.ok(/catch[\s\S]{0,60}return null/.test(GETJOB_BLOCK) || /catch\s*\([^)]*\)\s*\{\s*return null/.test(GETJOB_BLOCK),
+    'getJob 缺少「文档不存在 → 返回 null」的兜底');
+  // 反模式本身：try 直接包住一个返回 Promise 的表达式，看着有 try 实际什么也拦不住。
+  // 🚨 必须先剥注释再判：本次修复的注释里就写着这段反模式示例，直接搜源码会当场假红。
+  assert.ok(!/try\s*\{\s*return\s+db\./.test(ERPSrcNoComment),
+    'erpApi 里还有 `try { return db.… }` 的写法：异步拒绝不会被 try/catch 接住（本项目已踩过一次）');
+});
+
+t('B2 autoStockSync 每一步单独兜底，失败必须如实上报原因', () => {
+  assert.ok(AUTO_BLOCK, '没找到 autoStockSync');
+  // 🚨 判据要「贴着」jobStepStock 写：只找「之前有没有出现过 try {」是假绿 ——
+  //    函数里别处只要有一个 try，把这一步的 try 删掉也照样命中。
+  assert.ok(/try\s*\{\s*r = await jobStepStock\(/.test(AUTO_BLOCK),
+    'jobStepStock 没有被 try 紧贴包住：一步炸掉整轮静默失败');
+  assert.ok(/catch\s*\(e\)\s*\{[\s\S]{0,160}stepErr/.test(AUTO_BLOCK),
+    'catch 里没记录失败原因（stepErr）');
+  assert.ok(/stepErr/.test(AUTO_BLOCK), '失败原因没落到变量里，状态条只能显示「失败」两个字');
+  assert.ok(/errMsg:\s*stepErr/.test(AUTO_BLOCK), '返回值没带 errMsg，前端拿不到原因');
+  assert.ok(/success:\s*!stepErr/.test(AUTO_BLOCK), '出错却仍返回 success:true —— 界面会把「失败」显示成「成功」');
+});
+
+t('B3 状态条上的失败原因必须先过 humanError（禁止把云端原文直接贴出来）', () => {
+  // 之前是 String(cron.note).slice(0,24) → 界面直接出现「异常: document.get:fail doc」
+  assert.ok(!/String\(\(cron && cron\.note\) \|\| ''\)\.slice/.test(idxSrc),
+    '状态条仍把云端原始 note 直接切片显示：用户看到的是 document.get:fail 这种英文原文');
+  assert.ok(/humanError\(String\(\(cron && cron\.note\)/.test(idxSrc),
+    '失败原因没走 humanError 翻译');
+  assert.ok(/humanError\(String\(ens\.note/.test(idxSrc), '按需补刷的失败原因也没翻译');
+});
+
+t('B4 humanError 认得「单条文档不存在」这类库报错', () => {
+  const errtxt = fs.readFileSync(path.join(ROOT, 'miniprogram/utils/errtext.js'), 'utf8');
+  assert.ok(/document\\\.get:fail/.test(errtxt), 'errtext 里没有 document.get:fail 的映射规则');
+  assert.ok(/\^异常\[:：\]/.test(errtxt) || /异常\[:：\]\\s\*/.test(errtxt),
+    'errtext 没剥掉「异常：」前缀，界面上会留着这个没信息量的标签');
+});
+
+t('B1b 运行期验证：文档不存在时 getJob 必须返回 null（而不是把拒绝抛给调用方）', async () => {
+  // 光有静态断言不够 —— 这段代码的 bug 恰恰是「看起来有 try」。
+  // 直接把真实源码摘出来，喂一个「doc().get() 必然拒绝」的假库跑一遍。
+  assert.ok(GETJOB_BLOCK, '没找到 getJob');
+  const mkDb = (impl) => ({ collection: () => ({ doc: () => ({ get: impl }) }) });
+  const load = (db) => new Function('db', 'JOB_COLL', GETJOB_BLOCK + '\n return getJob;')(db, 'erpJobs');
+
+  const bad = load(mkDb(() => Promise.reject(new Error('document.get:fail document does not exist'))));
+  let out;
+  try { out = await bad('stock_auto'); }
+  catch (e) { throw new Error('文档不存在时 getJob 抛错了（拒绝没被 catch 住）：' + e.message); }
+  assert.strictEqual(out, null, '文档不存在应视为「没有任务」，返回 null');
+
+  const good = load(mkDb(() => Promise.resolve({ data: { state: 'running', updatedAt: 1 } })));
+  const job = await good('stock_auto');
+  assert.ok(job && job.state === 'running', '正常读到任务时必须原样返回文档体');
+});
+
 (async function run() {
   for (const [name, fn] of queue) {
     try { await fn(); pass++; console.log('  ✓ ' + name); }

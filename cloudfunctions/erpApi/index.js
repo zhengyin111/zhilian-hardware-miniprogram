@@ -2299,9 +2299,19 @@ async function stepJob(id, patch) {
   return next;
 }
 
-function getJob(id) {
-  try { return db.collection(JOB_COLL).doc(id).get().then(r => (r && r.data) || null); }
-  catch (e) { return Promise.resolve(null); }
+async function getJob(id) {
+  // 🚨 这里曾经写成 `try { return db...get().then(...) } catch (e) { return null }`，
+  //    看着有 try 实际**什么也捕不到**：doc().get() 是异步的，文档不存在时它返回的是
+  //    **被拒绝的 Promise**，而 try/catch 只接同步 throw。于是拒绝一路冒到调用方，
+  //    表现为定时同步每小时都失败、note 里只有一句「异常：document.get:fail doc…」，
+  //    而 erpJobs 里的 stock_auto 文档因为 putJob 在 getJob 之后才执行，**永远建不出来**——
+  //    自锁：越失败越没有文档，越没文档越失败。必须 await 后再 catch。
+  try {
+    const r = await db.collection(JOB_COLL).doc(id).get();
+    return (r && r.data) || null;
+  } catch (e) {
+    return null;   // 文档/集合不存在 = 没有任务，是正常情况，不是错误
+  }
 }
 
 // 把任务日志追加到任务上（每次一条，不覆盖）
@@ -2438,21 +2448,40 @@ async function autoStockSync(cfg) {
   }
   await putJob({ id: JOB_ID, type: 'stock', payload: { page: 0 }, progress: '定时自动同步中…' });
   let last = null;
+  // 🚨 每一步单独兜底（v1.5.66）：定时这一轮里任何一步抛错都不该让「整轮静默失败」——
+  //    以前只要 jobStepStock 里某个库读/写炸了，异常直接冒到最外层 catch，
+  //    快照一动不动、用户只看到一句「异常：document.get:fail…」。现在把错误**落在
+  //    任务文档上并如实上报**：快照保持上一轮已写好的部分，note 里带真实原因。
+  let stepErr = '';
   while (Date.now() - start < BUDGET) {
     const job = await getJob(JOB_ID);
     if (!job || job.state === 'done' || job.state === 'failed') { last = job; break; }
-    const r = await jobStepStock(JOB_ID, job, cfg);
+    let r = null;
+    try {
+      r = await jobStepStock(JOB_ID, job, cfg);
+    } catch (e) {
+      stepErr = (e && e.message) || String(e);
+      try {
+        await stepJob(JOB_ID, {
+          state: 'failed',
+          result: Object.assign({}, (job && job.result) || {}, { errMsg: stepErr })
+        });
+      } catch (e2) { /* 任务状态写不进去也不能再抛 */ }
+      break;
+    }
     last = r;
     if (r && r.done) break;
   }
   const snap = await readStockSnapshot();
   return {
-    success: true, source: 'timer',
+    success: !stepErr, source: 'timer',
     total: (snap && snap.map) ? Object.keys(snap.map).length : 0,
     updatedAt: (snap && snap.updatedAt) || 0,
     completed: !!(last && last.done),
     partial: !!(last && (last.partial || (last.result && last.result.partial))),
-    note: (last && last.result && last.result.errMsg) || ''
+    // 失败时也要把原因带出去，否则状态条只能显示「失败」两个字，等于没说
+    errMsg: stepErr,
+    note: stepErr || (last && last.result && last.result.errMsg) || ''
   };
 }
 
