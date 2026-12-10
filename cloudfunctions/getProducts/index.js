@@ -5,6 +5,128 @@ cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV });
 const db = cloud.database();
 const _ = db.command;
 
+// 型号归一化：库存快照键、价档窄带的库存标识都按它对齐（原来定义在 handle 里，见下方注释）。
+const normKey = (m) => String(m == null ? '' : m).trim().toLowerCase()
+  .replace(/[\s_]+/g, '-').replace(/-{2,}/g, '-').replace(/^-+|-+$/g, '');
+
+// ── 价档窄带「预生成快照」（v1.5.72）─────────────────────────────────
+// 🚨 背景（2026-12-10 数据库读请求超限 OutOfReadRequestQuota）：
+//    增量分支要给授权账号补一条覆盖全表的价档窄带，原来是**每次增量都扫一遍 products 全表**：
+//    100 条/页 × 31 页 ≈ 31 次读。它比增量查询本身贵 10 倍，而管理员（needBand 恒真）
+//    每次冷启动都要付这一趟 —— 这是读请求被放大的第二大来源。
+//    现在把窄带的**原料**预生成成一个文档（config/priceBand），增量时只读 1 次；
+//    只有在「商品在快照之后被改过」或「快照超过 24h」时才重扫一次并顺手重建。
+//    delta 里变更商品本来就会带上最新两档价，且 mergeDelta 在 applyTierBand **之后**执行，
+//    所以「改过的商品」永远以 delta 为准，快照只负责没改过的存量 —— 这正是它能被缓存的前提。
+//
+// 原料行（定死，与前端行格式无关）：[主键, 品牌下标, 成本价|null, 经销商价|null, 库存键]
+//   · 主键用 p.id || p._id，必须与 buildItem / 前端 merge 同口径，否则前端按 id 匹配不上；
+//   · 品牌用下标存：3086 款能省下四成体积；
+//   · 库存键（归一化 model）预先算好：库存标识每轮都变，按调用现算，不落盘。
+const BAND_DOC_ID = 'priceBand';
+const BAND_TTL = 24 * 60 * 60 * 1000;   // 兜底：即便水位判断漏了，一天也会重建一次
+
+async function readBandDoc() {
+  try {
+    const d = (await db.collection('config').doc(BAND_DOC_ID).get()).data;
+    if (!d || !Array.isArray(d.rows) || !d.rows.length) return null;
+    return d;
+  } catch (e) { return null; }
+}
+
+async function saveBandDoc(fresh) {
+  try {
+    await db.collection('config').doc(BAND_DOC_ID).set({
+      data: { rows: fresh.rows, brands: fresh.brands, at: fresh.at, n: fresh.rows.length, complete: true }
+    });
+  } catch (e) { /* 写入失败：本口气已算好，只是下次还得重扫一次 */ }
+}
+
+// 水位：快照建成之后有没有商品被改过。1 次读（limit 1），比扫全表便宜得多。
+// ⚠️ 只查 Date 桶：现行写入口（saveProduct / 改价 / 导入 / 删除 / 隐藏）都写 db.serverDate()；
+//    历史数字型 updatedAt 早已不再变动，忽略无风险。
+// ⚠️ 查不出来（失败）一律当「过期」→ 重扫。宁可多扫一次，也不能下发过期价档。
+async function bandStale(doc) {
+  const at = Number(doc && doc.at) || 0;
+  if (!at || (Date.now() - at) > BAND_TTL) return true;
+  try {
+    const r = await db.collection('products')
+      .where({ updatedAt: _.gt(new Date(at)) })
+      .field({ _id: true }).limit(1).get();
+    return !!((r && r.data && r.data.length));
+  } catch (e) { return true; }
+}
+
+// 扫全表生成原料（原 fetchTierBand 的扫描部分，条件放宽到「所有未删除商品」，
+// 因为这份快照由所有账号共用；隐藏/已删商品的原料行不会被下发，也不会被前端匹配到）。
+async function scanBandRows() {
+  const at = Date.now();        // 水位用**开始时间**：扫描期间被改的商品下次必定触发重建
+  const LIMIT = 100;
+  // 🚨 并发 6（原来是 12）：这条路径只在「刚改过商品」时才跑，跑得稳比跑得快重要 ——
+  //    并发太高会撞 3 秒客户端上限，反而把整次增量打成失败、前端降级成更贵的全量同步。
+  const CONC = 6;
+  const MAX_PAGES = 80;         // 安全阀：最多 8000 条
+  const col = db.collection('products').where({ deletedAt: _.exists(false) });
+  const rows = [];
+  const brands = [];
+  const brandIdx = {};
+  let complete = false;
+  for (let start = 0; start < MAX_PAGES; start += CONC) {
+    const jobs = [];
+    for (let i = start; i < Math.min(start + CONC, MAX_PAGES); i++) {
+      jobs.push(col
+        .field({ _id: true, id: true, model: true, brand: true, wholesalePrice: true, dealerPrice: true })
+        .orderBy('_id', 'asc').skip(i * LIMIT).limit(LIMIT).get());
+    }
+    const parts = await Promise.all(jobs);
+    let got = 0;
+    parts.forEach(function (r) {
+      const d = (r && r.data) || [];
+      got += d.length;
+      for (let k = 0; k < d.length; k++) {
+        const p = d[k];
+        if (!p) continue;
+        const key = p.id || p._id;
+        if (!key) continue;
+        const b = p.brand || '';
+        if (brandIdx[b] == null) { brandIdx[b] = brands.length; brands.push(b); }
+        const w = (p.wholesalePrice != null && isFinite(Number(p.wholesalePrice))) ? Number(p.wholesalePrice) : null;
+        const dl = (p.dealerPrice != null && isFinite(Number(p.dealerPrice))) ? Number(p.dealerPrice) : null;
+        rows.push([key, brandIdx[b], w, dl, normKey(p.model)]);
+      }
+    });
+    if (got < LIMIT * CONC) { complete = true; break; }   // 不满一批 = 已到末尾
+  }
+  return { rows: rows, brands: brands, complete: complete, at: at };
+}
+
+// 把共用原料按**本账号该看的档位**裁成窄带（口径与旧 fetchTierBand 逐条同源）：
+// 行格式 [主键, 成本价|null, 经销商价|null, 库存标识 'in'|'out'|'']。
+function materializeBand(fresh, env) {
+  const rows = (fresh && fresh.rows) || [];
+  const brands = (fresh && fresh.brands) || [];
+  const out = [];
+  for (let i = 0; i < rows.length; i++) {
+    const r = rows[i];
+    if (!r || !r[0]) continue;
+    const brand = brands[r[1]] || '';
+    let w = null, dl = null;
+    if (env.bandNeedCost && r[2] != null) w = r[2];
+    if (env.bandNeedDealer && r[3] != null) {
+      // 经销商价按品牌放通（管理员全品牌）——与 buildItem 逐字同口径
+      const ok = env.isAdmin || env.dealerAll || (env.auth.dealer && brand && env.dealerBrands.indexOf(brand) >= 0);
+      if (ok) dl = r[3];
+    }
+    let st = '';
+    if (env.bandNeedStock && env.stockMap) {
+      const rec = env.stockMap[r[4]];
+      st = (rec && Number(rec.qty) > 0) ? 'in' : 'out';
+    }
+    out.push([r[0], w, dl, st]);
+  }
+  return out;
+}
+
 async function handle(event) {
   const t0 = Date.now();   // 总耗时：诊断用（是否贴着函数超时线在跑）
   const { OPENID } = cloud.getWXContext();
@@ -57,9 +179,9 @@ async function handle(event) {
     usersErr = String((e && e.message) || e);
   }
 
-  // 型号归一化：库存快照键（buildItem 与下方 stock 后处理都要用），提到这里避免重复定义。
-  const normKey = (m) => String(m == null ? '' : m).trim().toLowerCase()
-    .replace(/[\s_]+/g, '-').replace(/-{2,}/g, '-').replace(/^-+|-+$/g, '');
+  // 型号归一化：库存快照键（buildItem 与下方 stock 后处理都要用）。
+  // 🚨 已提到模块顶层（v1.5.72）：价档窄带的预生成快照也要用它算库存键，两处必须逐字一致，
+  //    分两份写迟早会漂移 → 库存标识整片对不上。
 
   // 3. 库存快照（仅 showStock 用户）—— **提前加载**：增量分支的「价档窄带」也要用它。
   //    原来这段在商品列表分支之后，导致增量分支拿不到库存 → 窄带里库存标识全空。
@@ -100,51 +222,28 @@ async function handle(event) {
   const bandNeedStock = !!(showStock && !isAdmin);
   const needBand = bandNeedCost || bandNeedDealer || bandNeedStock;
   const fetchTierBand = async function () {
-    const sm = stockMap;
-    const LIMIT = 100;
-    const CONC = 12;        // 并发片数：单片只回 6 个字段，负载轻，可以比全量的 6 高
-    const MAX_PAGES = 80;   // 安全阀：最多 8000 条
-    // 🚨 同款 where 覆盖坑：软删 + 隐藏两个条件必须**一次** where 组合，不能链式。
-    //    非管理员看不到隐藏商品，窄带也不该带它们的价档（防「隐藏=不存在」被价档泄露）。
-    const bandConds = [{ deletedAt: _.exists(false) }];
-    if (!isAdmin) bandConds.push({ visHidden: _.neq(1) });
-    const col = db.collection('products').where(_.and(bandConds));
-    const rows = [];
-    for (let start = 0; start < MAX_PAGES; start += CONC) {
-      const jobs = [];
-      for (let i = start; i < Math.min(start + CONC, MAX_PAGES); i++) {
-        jobs.push(col
-          .field({ _id: true, id: true, model: true, brand: true, wholesalePrice: true, dealerPrice: true })
-          .orderBy('_id', 'asc').skip(i * LIMIT).limit(LIMIT).get());
+    // 🚨 v1.5.72：这里是读请求爆炸的第二处。原来**每次增量**都扫一遍 products 全表（31 次读）。
+    //    现在优先读预生成快照（1 次读），只有商品在快照之后被改过才重扫并重建。
+    //    ⚠️ 任何一环出问题（文档不存在/无权限/损坏）都退回逐次扫全表 ——
+    //      优化绝不能变成「价档丢了」：授权用户看到空价档比慢更严重。
+    const env = {
+      bandNeedCost: bandNeedCost, bandNeedDealer: bandNeedDealer, bandNeedStock: bandNeedStock,
+      isAdmin: isAdmin, dealerAll: dealerAll, auth: auth, dealerBrands: dealerBrands, stockMap: stockMap
+    };
+    try {
+      const doc = await readBandDoc();
+      if (doc && !(await bandStale(doc))) {
+        return materializeBand(doc, env);
       }
-      const parts = await Promise.all(jobs);
-      let got = 0;
-      parts.forEach(function (r) {
-        const d = (r && r.data) || [];
-        got += d.length;
-        for (let k = 0; k < d.length; k++) {
-          const p = d[k];
-          const key = p.id || p._id;
-          let w = null, dl = null;
-          if (bandNeedCost && p.wholesalePrice != null && isFinite(Number(p.wholesalePrice))) {
-            w = Number(p.wholesalePrice);
-          }
-          if (bandNeedDealer && p.dealerPrice != null && isFinite(Number(p.dealerPrice))) {
-            // 经销商价按品牌放通（管理员全品牌）——与 buildItem 逐字同口径
-            const ok = isAdmin || dealerAll || (auth.dealer && p.brand && dealerBrands.indexOf(p.brand) >= 0);
-            if (ok) dl = Number(p.dealerPrice);
-          }
-          let st = '';
-          if (bandNeedStock && sm) {
-            const rec = sm[normKey(p.model)];
-            st = (rec && Number(rec.qty) > 0) ? 'in' : 'out';
-          }
-          rows.push([key, w, dl, st]);
-        }
-      });
-      if (got < LIMIT * CONC) break;   // 不满一批 = 已到末尾
+      // 快照过期/缺失 → 重扫一次（只在「刚改过商品」时发生），顺带重建给后面的调用用
+      const fresh = await scanBandRows();
+      if (fresh.complete && fresh.rows.length) await saveBandDoc(fresh);
+      return materializeBand(fresh, env);
+    } catch (e) {
+      console.warn('[getProducts] 价档快照不可用，退回扫全表：' + ((e && e.message) || String(e)));
+      const fallback = await scanBandRows();
+      return materializeBand(fallback, env);
     }
-    return rows;
   };
 
   // 单品瘦身（列表模式）：增量与全量共用同一份，保证前端 merge 主键一致。

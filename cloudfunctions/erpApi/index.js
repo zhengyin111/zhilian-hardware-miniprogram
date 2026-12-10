@@ -1653,6 +1653,8 @@ async function upsertGoodsMap(m, mm) {
     const added = await db.collection('erpGoods').add({ data: Object.assign({ model: m }, patch) });
     if (!added || !added._id) throw new Error('写入映射表失败（未返回 _id）');
   }
+  // 映射变了 → 「编号→model」反查表必须重算（否则新映射的型号要等 2 小时才出库存）
+  invalidateErpMap();
 }
 
 // 记「ERP 里没有这个商品」：不写这个标记，每次同步都会把这几千个型号重新查一遍，
@@ -1668,7 +1670,42 @@ async function markGoodsMissing(m) {
 }
 
 // 构造「ERP 编号(pusercode) → 我们的 model」反查表，供库存快照按 model 建键。
-async function loadErpCodeToModel() {
+//
+// 🚨🚨 v1.5.72（2026-12-10 数据库读请求超限）：这份表原来在**每推进一页库存时都重翻一遍
+//    erpGoods 全表**（fetchAll 分页，1867 条 ≈ 19 次读）。一轮同步 10 页 = 190 次读，
+//    定时 12 轮/天 ≈ 2300 次读/天；前端接力刷新时每页也各翻一遍 —— 这是「数据库读请求数」
+//    被放大的第一大来源（套餐 20 万次调用额度就是被读请求烧光的）。
+//    表的内容只跟 erpGoods 映射有关：改映射时由 upsertGoodsMap 显式失效，
+//    所以可以安全缓存 —— 内存一份（热容器命中最快）+ erpStock/erpMapIndex 一份小文档
+//    （约 50KB，冷容器 1 次读，替代 19 次全表读）。
+const ERP_MAP_DOC_ID = 'erpMapIndex';
+const ERP_MAP_TTL = 2 * 60 * 60 * 1000;   // 2 小时：映射最大陈旧 2 小时（改映射时会立即失效）
+let _erpMapCache = null;
+let _erpMapAt = 0;
+let _erpMapNeedRebuild = false;
+
+// 映射写入口调用：下次取表必须重扫（只清内存不够 —— 持久化那份还是旧的，会把它读回来）
+function invalidateErpMap() {
+  _erpMapCache = null;
+  _erpMapAt = 0;
+  _erpMapNeedRebuild = true;
+}
+
+async function loadErpCodeToModel(force) {
+  const now = Date.now();
+  if (!force && _erpMapCache && (now - _erpMapAt) < ERP_MAP_TTL) return _erpMapCache;
+  // ① 缓存文档：1 次读替代 19 次全表读（冷容器也走这条）
+  if (!force && !_erpMapNeedRebuild) {
+    try {
+      const d = (await db.collection('erpStock').doc(ERP_MAP_DOC_ID).get()).data;
+      if (d && d.map && typeof d.map === 'object' && Number(d.at) && (now - Number(d.at)) < ERP_MAP_TTL) {
+        _erpMapCache = d.map;
+        _erpMapAt = Number(d.at);
+        return _erpMapCache;
+      }
+    } catch (e) { /* 还没有缓存文档 → 走重建 */ }
+  }
+  // ② 重建：整条库存链路上**唯一**还会翻 erpGoods 全表的地方
   const out = {};
   try {
     const goods = await fetchAll(db.collection('erpGoods'), {});
@@ -1679,6 +1716,16 @@ async function loadErpCodeToModel() {
       if (m && ck) out[ck] = m;
     });
   } catch (e) {}
+  _erpMapCache = out;
+  _erpMapAt = now;
+  _erpMapNeedRebuild = false;
+  // ③ 回写缓存文档：写不进去不影响本次结果（下次重建一次而已）
+  try {
+    await db.createCollection('erpStock');
+    await db.collection('erpStock').doc(ERP_MAP_DOC_ID).set({
+      data: { map: out, at: now, n: Object.keys(out).length }
+    });
+  } catch (e) { /* 忽略 */ }
   return out;
 }
 
@@ -2218,9 +2265,11 @@ async function readStockSnapshot() {
   }
 }
 
-async function writeStockSnapshot(map, total) {
+async function writeStockSnapshot(map, total, prevMap) {
   try { await db.createCollection('erpStock'); } catch (e) { /* 已存在 */ }
-  const prev = await readStockSnapshot();
+  // 🚨 v1.5.72：prevMap 传入 = 调用方已在**内存里**合过前一份快照，这里跳过这次大文档读。
+  //    定时任务一轮 10 页，原来是每页读一次 300KB 快照（10 次大读）+ 每页写一次（10 次大写）。
+  const prev = prevMap ? { map: prevMap } : await readStockSnapshot();
   // 🚩 合并而非覆盖：分页接力时每次只取到一部分，整体覆盖会把上一轮已取到的型号抹掉，
   //   表现为「刷新很多次库存反而不全」。这里以 key 为粒度合并，updatedAt 取本轮。
   const merged = Object.assign({}, prev.map || {}, map || {});
@@ -2327,7 +2376,9 @@ async function appendJobLog(id, line) {
 // 前端循环调用 jobStep 直到返回 done=true，全程界面可读可操作。
 
 // 库存任务：一次推进一页
-async function jobStepStock(id, job, cfg) {
+// ctx（可选，v1.5.72）：{ acc, flushed } —— 定时任务在**同一个调用**里连跑多页时，
+//   把各页结果累积在内存里，整轮只读一次快照、只写一次快照（见下方 accMode 注释）。
+async function jobStepStock(id, job, cfg, ctx) {
   const page = (job.payload && Number(job.payload.page)) || 0;
   // 🚨 跨页累计「缺页」计数：单页失败不再终止整个刷新，但要把缺了几页如实带到最终结果，
   //    让前端提示「部分型号可能未取到」，而不是假报「已同步」。
@@ -2389,10 +2440,20 @@ async function jobStepStock(id, job, cfg) {
       progress: patch.progress, log: patch.log, result: done ? patch.result : null, partial: done, partialPages: failedPages.length
     };
   }
+  // 🚨 v1.5.72：原来这里是「每页都翻 erpGoods 全表 + 每页都读一次整份快照 + 每页都写一次」。
+  //    一轮 10 页 = 190 次读 + 10 次 300KB 大读 + 10 次大写 —— 数据库读请求数就是这么爆的。
+  //    现在：反查表走缓存（loadErpCodeToModel 内部，1 次读 / 2 小时）；
+  //    定时任务（带 ctx.acc）在内存里累积，整轮只落一次盘；
+  //    前端接力（每页一次独立调用、没有 ctx）保持按页合并写 —— 那种模式下内存留不住东西。
   const erpCodeToModel = await loadErpCodeToModel();
   const map = buildStockMap(list, erpCodeToModel);
-  const snap = await writeStockSnapshot(map, 0);
-  const mergedCount = Object.keys(snap.map || {}).length;
+  const accMode = !!(ctx && ctx.acc);
+  if (accMode) {
+    Object.assign(ctx.acc, map);
+    ctx.gotPages = (Number(ctx.gotPages) || 0) + 1;   // 成功取到页数（决定本轮末尾要不要落盘）
+  }
+  const snapRead = accMode ? null : await writeStockSnapshot(map, 0);
+  const mergedCount = accMode ? Object.keys(ctx.acc).length : Object.keys(snapRead.map || {}).length;
   // 「取完了没」只看两件事：**本轮已取的档案条数 vs ERP 档案总数**，以及是否撞到安全阀。
   const erpTotal = Number(list.itemCount) || 0;
   const fetched = page * PAGE + list.length;
@@ -2404,6 +2465,12 @@ async function jobStepStock(id, job, cfg) {
     (erpTotal || '?') + ' 条，已取 ' + fetched + '，累计快照 ' + mergedCount + ' 款';
   const log = (job.log || []).concat([line]);
   const partial = failedPages.length > 0 || capped;
+  // 本轮取完 → 把内存里累积的库存落一次盘（accMode 下这是整轮**唯一**的写入）
+  let snap = snapRead;
+  if (done && accMode) {
+    snap = await writeStockSnapshot(ctx.acc, 0, {});
+    ctx.flushed = true;
+  }
   const patch = {
     log: log.slice(-30),
     progress: done
@@ -2416,7 +2483,7 @@ async function jobStepStock(id, job, cfg) {
   if (done) {
     patch.state = 'done';
     patch.result = {
-      total: mergedCount, pages: page + 1, updatedAt: snap.updatedAt,
+      total: mergedCount, pages: page + 1, updatedAt: snap ? snap.updatedAt : 0,
       erpTotal: erpTotal, fetched: fetched,
       partial: partial, partialPages: failedPages.length,
       // 撞上限说明「不是取全了，是取数被截断了」，前端必须如实提示，绝不能假报「已同步」
@@ -2448,6 +2515,13 @@ async function autoStockSync(cfg) {
   }
   await putJob({ id: JOB_ID, type: 'stock', payload: { page: 0 }, progress: '定时自动同步中…' });
   let last = null;
+  // 🚨 v1.5.72：整轮**开头读一次快照**、**结尾写一次快照**（原来是每页各读写一次）。
+  //    acc 先把上一轮已取到的型号当基线——合并写入语义与 writeStockSnapshot 完全一致。
+  const ctx = { acc: {}, flushed: false, gotPages: 0 };
+  try {
+    const prev = await readStockSnapshot();
+    ctx.acc = Object.assign({}, prev.map || {});
+  } catch (e) { ctx.acc = {}; }
   // 🚨 每一步单独兜底（v1.5.66）：定时这一轮里任何一步抛错都不该让「整轮静默失败」——
   //    以前只要 jobStepStock 里某个库读/写炸了，异常直接冒到最外层 catch，
   //    快照一动不动、用户只看到一句「异常：document.get:fail…」。现在把错误**落在
@@ -2458,7 +2532,7 @@ async function autoStockSync(cfg) {
     if (!job || job.state === 'done' || job.state === 'failed') { last = job; break; }
     let r = null;
     try {
-      r = await jobStepStock(JOB_ID, job, cfg);
+      r = await jobStepStock(JOB_ID, job, cfg, ctx);
     } catch (e) {
       stepErr = (e && e.message) || String(e);
       try {
@@ -2471,6 +2545,19 @@ async function autoStockSync(cfg) {
     }
     last = r;
     if (r && r.done) break;
+  }
+  // 🚨 v1.5.72：没跑到 done（预算用完 / 中途失败 / 被别的触发接管）也必须把本轮已取到的落盘。
+  //    整轮不写 = 这一小时白跑，下一小时从头再翻一遍 ERP + 再写一次（读请求直接翻倍）。
+  //    合并语义安全：acc 的基线就是上一轮快照，没取到的型号保持原值。
+  //    ⚠️ 但**一页都没取到就不许写**：acc 里装的还是上一轮的原值，写回去只会把 updatedAt
+  //       刷成「刚刚」，让界面把「一直没同步成功」显示成「刚更新过」——那是更坏的谎报。
+  if (!ctx.flushed && ctx.gotPages > 0 && Object.keys(ctx.acc).length) {
+    try {
+      await writeStockSnapshot(ctx.acc, 0, {});
+      ctx.flushed = true;
+    } catch (e) {
+      if (!stepErr) stepErr = (e && e.message) || String(e);
+    }
   }
   const snap = await readStockSnapshot();
   return {
