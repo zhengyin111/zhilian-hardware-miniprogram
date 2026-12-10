@@ -1720,8 +1720,11 @@ async function loadErpCodeToModel(force) {
   _erpMapAt = now;
   _erpMapNeedRebuild = false;
   // ③ 回写缓存文档：写不进去不影响本次结果（下次重建一次而已）
+  // 🚨 建集合与写文档**必须各自独立 try**：erpStock 早就在了，createCollection 必抛
+  //    「已存在」→ 放在同一个 try 里会把后面的 set 一起跳过 → 缓存文档永远写不进去，
+  //    每个冷容器都要重翻一遍 erpGoods 全表（19 读），缓存等于白做。
+  try { await db.createCollection('erpStock'); } catch (e) { /* 已存在 */ }
   try {
-    await db.createCollection('erpStock');
     await db.collection('erpStock').doc(ERP_MAP_DOC_ID).set({
       data: { map: out, at: now, n: Object.keys(out).length }
     });

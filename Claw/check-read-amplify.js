@@ -52,7 +52,15 @@ const FETCH_BAND_SRC = slice(GP_C, 'const fetchTierBand = async function', 'cons
 // ── 假库：只回答「文档 / 分页查询」，并把每次读都记到 counter 上 ──
 function mkErpEnv(state) {
   const db = {
-    createCollection: async function () { },
+    // 🚨 必须与真实环境**同行为**：集合已存在时 createCollection 会抛错（-501001）。
+    //    之前这里写成「永远成功」，于是「建集合与写文档塞在同一个 try 里 → set 被跳过」
+    //    这种 bug 在守门里完全隐形（R8 假绿），线上却每个冷容器都重翻一遍全表。
+    //    线上 erpStock 早就存在，所以默认就按「已存在」模拟。
+    createCollection: async function (name) {
+      const cols = state.cols || (state.cols = { erpStock: 1, config: 1 });
+      if (cols[name]) throw new Error('collection.create:fail -501001 collection already exists');
+      cols[name] = 1;
+    },
     collection: function (name) {
       return {
         doc: function (id) {
