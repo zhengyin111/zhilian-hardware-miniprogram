@@ -29,8 +29,12 @@ const SEARCH_DEBOUNCE = 180;
 // 15:00 云端明明刷过了，页面还停在 14:2x。于是状态条上那个时间**只对手动刷新有反应**。
 // v1.5.7 加了自动对齐，但初版把它锁死在「整点后第 2~9 分钟」的窄窗口里，窗口一错过就整小时追不上。
 // 现在改成**按时间差轮询**（见 tickStockAutoAlign）：回到首页立即补一次 + 之后每 5 分钟补一次 +
-// 本整点刷新没捕获就立刻补 —— 后台整点刷新一定会在 5 分钟内反映到状态条，且相对时间每分钟本地重算。
-const STOCK_TICK_MS = 60 * 1000;
+// 本整点刷新没捕获就立刻补 —— 后台整点刷新一定会在 5 分钟内反映到状态条，相对时间每个 tick 本地重算。
+// 🚨 v1.5.76：60s → 120s。2026-12-14 线上日志实测：首页 tick **逐分钟**打一次 stockAll
+//    （快照落后本整点时这个节奏会一直持续），前台开一小时就是 60 次读。
+//    翻倍到 2 分钟后同场景读请求直接减半；代价只是状态条「x 分钟前」每 2 分钟才重算一次。
+//    这是唯一能在「用户开着页面不动」时继续烧额度的路径，不能再回到 60s。
+const STOCK_TICK_MS = 2 * 60 * 1000;
 const STOCK_SYNC_HOUR_FROM = 8;   // 与云端触发器 8~19 点保持一致（其余时段读也是旧值，不浪费请求）
 const STOCK_SYNC_HOUR_TO = 19;
 // 快照超过这个时长没动（白天）→ 前端自驱补刷一次（v1.5.17）。
@@ -1008,8 +1012,10 @@ async loadStock(opts) {
       || !this._stockLastSilentAt
       || (Date.now() - this._stockLastSilentAt) >= 5 * 60 * 1000;
     if (!needSync) return;
-    // 两次静默读取至少隔 60s（与 setInterval 节奏一致），避免把云函数打爆
-    if (this.data.stockAt && this._stockLastSilentAt && (Date.now() - this._stockLastSilentAt) < 60 * 1000) return;
+    // 两次静默读取至少隔一个 tick（2 分钟）—— 与 setInterval 绑死，**别再写死 60s**：
+    // 这个数才是「真花钱的那道闸」，比上面那条 5 分钟兜底更紧。写死 60s 就等于每分钟读一次库，
+    // 而且快照一见落后就无限持续（2026-12-14 线上就是每分钟一次）。
+    if (this.data.stockAt && this._stockLastSilentAt && (Date.now() - this._stockLastSilentAt) < STOCK_TICK_MS) return;
     this._stockLastSilentAt = Date.now();
     this.loadStock({ silent: true });
   },

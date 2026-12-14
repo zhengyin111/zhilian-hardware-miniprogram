@@ -247,10 +247,38 @@ t('3 分钟内不重复请求（窗口内最多 3 次尝试）', () => at(2026, 
   await new Promise((r) => setTimeout(r, 0));
   await new Promise((r) => setTimeout(r, 0));
   assert.strictEqual(ERP.calls, 1);
-  page.tickStockAutoAlign();                       // 一分钟后（tick 粒度）再试
+  page.tickStockAutoAlign();                       // 立刻再试（远小于一个 tick）
   await new Promise((r) => setTimeout(r, 0));
   assert.strictEqual(ERP.calls, 1, '3 分钟内又读了一次 = 会每分钟打云函数');
 }));
+
+// 🚨 v1.5.76：上面那条只断「窗口内不重复」，**断不出闸到底多宽** —— 把闸改回写死 60s 它照样绿，
+//    而线上就是「每分钟一次读」把额度烧穿的。所以这里把闸的宽度两头都钉死：
+//    90 秒前读过 → 不许读；130 秒前读过 → 必须读。改窄/改宽都会红。
+t('静默读闸 = 2 分钟：快照落后（本该补），但 90 秒前刚读过 → 不许读', () => at(2026, 10, 30, 9, 3, async () => {
+  const page = makePage({ stockAt: ts(2026, 10, 30, 8, 30), erpRes: { success: true, map: { a: { qty: 1 } }, updatedAt: ts(2026, 10, 30, 8, 30) } });
+  page._stockLastSilentAt = Date.now() - 90 * 1000;   // 90 秒前（> 60s，< 120s）
+  page.tickStockAutoAlign();
+  await new Promise((r) => setTimeout(r, 0));
+  assert.strictEqual(ERP.calls, 0, '90 秒就放行 = 闸还是 60s，前台一小时会打 60 次');
+}));
+t('静默读闸 = 2 分钟：快照落后，130 秒前读过 → 必须补读', () => at(2026, 10, 30, 9, 3, async () => {
+  const page = makePage({ stockAt: ts(2026, 10, 30, 8, 30), erpRes: { success: true, map: { a: { qty: 1 } }, updatedAt: ts(2026, 10, 30, 8, 30) } });
+  page._stockLastSilentAt = Date.now() - 130 * 1000;  // 130 秒前（> 2 分钟）
+  page.tickStockAutoAlign();
+  await new Promise((r) => setTimeout(r, 0));
+  await new Promise((r) => setTimeout(r, 0));
+  assert.strictEqual(ERP.calls, 1, '超过闸宽还不读 = 状态条会一直停在旧时间');
+}));
+t('静默读闸不许写死数字（必须跟 STOCK_TICK_MS 走）', () => {
+  // 只断源码形状：写死 60*1000 的那一版在线上就是每分钟一次读，且这里不会红。
+  const src = fs.readFileSync(INDEX_JS, 'utf8');
+  const gate = src.match(/\(Date\.now\(\) - this\._stockLastSilentAt\) < ([^)]+)\) return;/);
+  assert.ok(gate, '找不到静默读闸');
+  assert.ok(/STOCK_TICK_MS/.test(gate[1]), '闸写死了：' + gate[1] + '（应引用 STOCK_TICK_MS）');
+  const tick = src.match(/const STOCK_TICK_MS = ([^;]+);/);
+  assert.ok(tick && /2 \* 60 \* 1000/.test(tick[1]), 'tick 间隔被改动：' + (tick && tick[1]));
+});
 
 // ────────────────────────────────────────────
 // ④ 读回来的处理
