@@ -809,6 +809,20 @@ function emptyVsfData() {
   return v;
 }
 
+// 🚨 v1.5.74：集合建一次就够了，别在热路径上反复「建一个早就存在的集合」。
+//    createCollection 对已存在的集合**必抛**「已存在」——原来 readStockSnapshot /
+//    writeStockSnapshot / putJob / stepJob 每次调用都要白往返一次注定失败的建集合请求：
+//    stockAll 每次 1 次、定时同步一轮 10+ 次、前端每页接力 2 次。白往返既加延迟（都挤在
+//    3 秒客户端上限里）也可能计入调用次数。这里内存化：本容器成功过一次就不再调。
+//    ⚠️ 仍保留「失败也置位」：集合真不存在时后续 set 会自己抛错（writeStockSnapshot 有兜），
+//       而无限重试建集合只会把每次调用都拖慢。
+const _collReady = {};
+async function ensureColl(name) {
+  if (_collReady[name]) return;
+  try { await db.createCollection(name); } catch (e) { /* 已存在 / 无权限 */ }
+  _collReady[name] = true;
+}
+
 async function fetchAll(col, field) {
   const LIMIT = 100; let out = [];
   for (let skip = 0; skip <= 20000; skip += LIMIT) {
@@ -1680,56 +1694,136 @@ async function markGoodsMissing(m) {
 //    （约 50KB，冷容器 1 次读，替代 19 次全表读）。
 const ERP_MAP_DOC_ID = 'erpMapIndex';
 const ERP_MAP_TTL = 2 * 60 * 60 * 1000;   // 2 小时：映射最大陈旧 2 小时（改映射时会立即失效）
-let _erpMapCache = null;
+let _erpMapCache = null;      // { codeToModel, mapped, at }
 let _erpMapAt = 0;
 let _erpMapNeedRebuild = false;
+let _erpMapStaleMarked = false;   // 本容器是否已把持久化文档标记失效（批量写映射时只标一次）
 
-// 映射写入口调用：下次取表必须重扫（只清内存不够 —— 持久化那份还是旧的，会把它读回来）
+// 映射写入口调用：下次取表必须重扫，且**必须让别的容器也知道**。
+// 🚨 v1.5.74：原实现只清本容器的内存变量，持久化文档原封不动 ——
+//    别的容器（尤其定时任务那个）读到仍是旧文档、at 还是新鲜的，于是继续用旧映射，
+//    最长 2 小时内「刚配好映射的型号不出库存」。注释里承诺的「改完立刻生效」并不成立。
+//    现在顺带把文档 at 置 0：读侧见 at=0 判不新鲜 → 重建；重建成功后再把标志复位。
 function invalidateErpMap() {
   _erpMapCache = null;
   _erpMapAt = 0;
   _erpMapNeedRebuild = true;
+  if (_erpMapStaleMarked) return;      // 一次批量写可能调几百次，只标一次
+  _erpMapStaleMarked = true;
+  // update 对不存在的文档是**静默 0 行**（不报错）：正好，没文档时读侧本来也走重建
+  try {
+    Promise.resolve(db.collection('erpStock').doc(ERP_MAP_DOC_ID).update({ data: { at: 0 } }))
+      .catch(function () { /* 文档不存在 / 写失败：不影响，读侧会重建 */ });
+  } catch (e) { /* 同步 throw 兜住 */ }
 }
 
-async function loadErpCodeToModel(force) {
+// 从缓存文档判「能不能直接命中」。任何可疑迹象一律返回 null → 走重建。
+// 🚨 空表绝不算命中：一旦把空映射当有效缓存，所有「ERP 编号→型号」的键都没了，
+//    前端按 model 查库存全部落空 —— 表现就是「全站已映射型号的库存突然全部消失」。
+function erpMapFromDoc(d, now) {
+  if (!d || !d.map || typeof d.map !== 'object') return null;
+  const at = Number(d.at) || 0;
+  if (!at || (now - at) >= ERP_MAP_TTL) return null;
+  const codeToModel = d.map;
+  const n = Object.keys(codeToModel).length;
+  if (!n) return null;
+  // 文档自述有 n 条、实际只剩不到八成 = 这份文档被截断写过，不能信
+  if (Number(d.n) > 0 && n < Number(d.n) * 0.8) return null;
+  const mapped = (d.mapped && typeof d.mapped === 'object' && Object.keys(d.mapped).length)
+    ? d.mapped
+    : mappedFromCodeToModel(codeToModel);   // 老文档没有 mapped 字段 → 就地反推，不必重建
+  return { codeToModel: codeToModel, mapped: mapped, at: at };
+}
+
+// 从「编号→型号」反推「已映射型号集合」：
+// 口径与原来的 mapped 完全一致（凡有 erpCode/ptypeid 的 model 才算映射成功）。
+function mappedFromCodeToModel(c2m) {
+  const out = {};
+  Object.keys(c2m || {}).forEach(function (k) {
+    const m = c2m[k];
+    if (m) out[normModelKey(m)] = true;
+  });
+  return out;
+}
+
+// 取映射表（唯一入口）。返回 { codeToModel, mapped, at, degraded }：
+//   degraded=true 表示「这次没读到映射表」，调用方必须**如实失败**而不是拿空表继续
+//   （空 mapped 会被前端当成「所有商品都未映射」，满屏标红，比慢更糟）。
+async function loadErpMap(force) {
   const now = Date.now();
-  if (!force && _erpMapCache && (now - _erpMapAt) < ERP_MAP_TTL) return _erpMapCache;
+  if (!force && _erpMapCache && (now - _erpMapAt) < ERP_MAP_TTL) {
+    return Object.assign({}, _erpMapCache, { degraded: false });
+  }
   // ① 缓存文档：1 次读替代 19 次全表读（冷容器也走这条）
   if (!force && !_erpMapNeedRebuild) {
     try {
       const d = (await db.collection('erpStock').doc(ERP_MAP_DOC_ID).get()).data;
-      if (d && d.map && typeof d.map === 'object' && Number(d.at) && (now - Number(d.at)) < ERP_MAP_TTL) {
-        _erpMapCache = d.map;
-        _erpMapAt = Number(d.at);
-        return _erpMapCache;
+      const hit = erpMapFromDoc(d, now);
+      if (hit) {
+        _erpMapCache = hit;
+        _erpMapAt = hit.at;
+        return Object.assign({}, hit, { degraded: false });
       }
     } catch (e) { /* 还没有缓存文档 → 走重建 */ }
   }
   // ② 重建：整条库存链路上**唯一**还会翻 erpGoods 全表的地方
-  const out = {};
+  // 🚨 v1.5.74：读失败绝不能当「映射表是空的」缓存下来。
+  //    原写法把 fetchAll 的异常吞成 out={}，然后照样 at=now 落盘 ——
+  //    一次网络抖动就毒化 2 小时：所有「编号→型号」键消失，前端按 model 取库存全落空，
+  //    用户看到的是「库存原来好好的，忽然所有型号都没数字了」，而重试也没用（缓存写着呢）。
+  let goods = null;
+  let readErr = '';
   try {
-    const goods = await fetchAll(db.collection('erpGoods'), {});
-    (goods || []).forEach(function (g) {
-      const m = (g.model || '').trim();
-      const code = (g.erpCode || g.ptypeid || '').toString().trim();
-      const ck = normModelKey(code);
-      if (m && ck) out[ck] = m;
-    });
-  } catch (e) {}
-  _erpMapCache = out;
+    goods = await fetchAll(db.collection('erpGoods'), {});
+  } catch (e) {
+    goods = null;
+    readErr = (e && e.message) || String(e);
+  }
+  if (!goods) {
+    _erpMapCache = null;    // 失败结果不进缓存：下次调用必须重试
+    _erpMapAt = 0;
+    return { codeToModel: {}, mapped: {}, at: 0, degraded: true, errMsg: readErr || '映射表读取失败' };
+  }
+  const c2m = {};
+  const mapped = {};
+  (goods || []).forEach(function (g) {
+    const m = (g.model || '').trim();
+    const code = (g.erpCode || g.ptypeid || '').toString().trim();
+    const ck = normModelKey(code);
+    if (m && ck) {
+      c2m[ck] = m;
+      mapped[normModelKey(m)] = true;   // 有编号才算「映射成功」，与 stockAll 原口径一致
+    }
+  });
+  const n = Object.keys(c2m).length;
+  if (!n) {
+    // erpGoods 里一条可用映射都没有 = 从没配过（正常态）。**不落盘**：
+    // 若此时真有一份旧缓存文档，用空表覆盖它等于把历史映射全抹掉。
+    _erpMapCache = null;
+    _erpMapAt = 0;
+    _erpMapNeedRebuild = false;
+    return { codeToModel: {}, mapped: {}, at: now, degraded: false, empty: true };
+  }
+  _erpMapCache = { codeToModel: c2m, mapped: mapped, at: now };
   _erpMapAt = now;
   _erpMapNeedRebuild = false;
+  _erpMapStaleMarked = false;    // 新文档写好后，下次失效要重新标记
   // ③ 回写缓存文档：写不进去不影响本次结果（下次重建一次而已）
-  // 🚨 建集合与写文档**必须各自独立 try**：erpStock 早就在了，createCollection 必抛
-  //    「已存在」→ 放在同一个 try 里会把后面的 set 一起跳过 → 缓存文档永远写不进去，
-  //    每个冷容器都要重翻一遍 erpGoods 全表（19 读），缓存等于白做。
-  try { await db.createCollection('erpStock'); } catch (e) { /* 已存在 */ }
+  // 🚨 建集合与写文档**必须各自独立 try**（v1.5.73 的教训：集合已存在必抛，
+  //    放在同一个 try 里会把后面的 set 一起跳过 → 缓存文档永远写不进去）。
+  await ensureColl('erpStock');
   try {
     await db.collection('erpStock').doc(ERP_MAP_DOC_ID).set({
-      data: { map: out, at: now, n: Object.keys(out).length }
+      data: { map: c2m, mapped: mapped, at: now, n: n }
     });
   } catch (e) { /* 忽略 */ }
-  return out;
+  return { codeToModel: c2m, mapped: mapped, at: now, degraded: false };
+}
+
+// 兼容旧调用点（只关心「编号→型号」那些）
+async function loadErpCodeToModel(force) {
+  const r = await loadErpMap(force);
+  return r.codeToModel || {};
 }
 
 // 库存快照建键：除按 ERP 编号(pusercode) 建键外，若 erpGoods 里有「编号→我们的 model」映射，
@@ -2258,7 +2352,7 @@ async function writeCronState(patch) {
 
 async function readStockSnapshot() {
   // 集合可能没建：没建就当作「还没有快照」，不能因此让整个调用失败
-  try { await db.createCollection('erpStock'); } catch (e) { /* 已存在 */ }
+  await ensureColl('erpStock');
   try {
     const d = (await db.collection('erpStock').doc(STOCK_SNAPSHOT_ID).get()).data;
     if (!d || !d.map || !Object.keys(d.map).length) return { map: {}, updatedAt: 0 };
@@ -2269,7 +2363,7 @@ async function readStockSnapshot() {
 }
 
 async function writeStockSnapshot(map, total, prevMap) {
-  try { await db.createCollection('erpStock'); } catch (e) { /* 已存在 */ }
+  await ensureColl('erpStock');
   // 🚨 v1.5.72：prevMap 传入 = 调用方已在**内存里**合过前一份快照，这里跳过这次大文档读。
   //    定时任务一轮 10 页，原来是每页读一次 300KB 快照（10 次大读）+ 每页写一次（10 次大写）。
   const prev = prevMap ? { map: prevMap } : await readStockSnapshot();
@@ -2306,7 +2400,7 @@ const JOB_COLL = 'erpJobs';
 const JOB_TTL = 10 * 60 * 1000;   // 任务 10 分钟没进展就作废，避免僵尸任务
 
 async function putJob(job) {
-  try { await db.createCollection(JOB_COLL); } catch (e) { /* 已存在 */ }
+  await ensureColl(JOB_COLL);
   const now = Date.now();
   const doc = {
     type: job.type,
@@ -2333,7 +2427,7 @@ async function putJob(job) {
 
 //推进任务一步。返回更新后的任务文档。
 async function stepJob(id, patch) {
-  try { await db.createCollection(JOB_COLL); } catch (e) { /* 已存在 */ }
+  await ensureColl(JOB_COLL);
   let cur = null;
   try {
     cur = (await db.collection(JOB_COLL).doc(id).get()).data;
@@ -2473,8 +2567,7 @@ async function jobStepStock(id, job, cfg, ctx) {
   if (done && accMode) {
     snap = await writeStockSnapshot(ctx.acc, 0, {});
     ctx.flushed = true;
-  }
-  const patch = {
+  }  const patch = {
     log: log.slice(-30),
     progress: done
       ? ('✅ 完成，共 ' + mergedCount + ' 款' +
@@ -2554,19 +2647,24 @@ async function autoStockSync(cfg) {
   //    合并语义安全：acc 的基线就是上一轮快照，没取到的型号保持原值。
   //    ⚠️ 但**一页都没取到就不许写**：acc 里装的还是上一轮的原值，写回去只会把 updatedAt
   //       刷成「刚刚」，让界面把「一直没同步成功」显示成「刚更新过」——那是更坏的谎报。
+  // 🚨 v1.5.74：本轮**写过盘的话就别再读一遍整份快照**（300KB 大文档读）。
+  //    原来结尾无条件 readStockSnapshot()，等于每轮多付一次大读，只为拿 total/updatedAt。
+  let written = null;
   if (!ctx.flushed && ctx.gotPages > 0 && Object.keys(ctx.acc).length) {
     try {
-      await writeStockSnapshot(ctx.acc, 0, {});
+      const w = await writeStockSnapshot(ctx.acc, 0, {});
+      written = { total: (w && w.total) || Object.keys(ctx.acc).length, updatedAt: (w && w.updatedAt) || 0 };
       ctx.flushed = true;
     } catch (e) {
       if (!stepErr) stepErr = (e && e.message) || String(e);
     }
   }
-  const snap = await readStockSnapshot();
+  const snap = written || await readStockSnapshot();
   return {
     success: !stepErr, source: 'timer',
-    total: (snap && snap.map) ? Object.keys(snap.map).length : 0,
-    updatedAt: (snap && snap.updatedAt) || 0,
+    total: written ? written.total
+      : ((snap && snap.map) ? Object.keys(snap.map).length : 0),
+    updatedAt: written ? written.updatedAt : ((snap && snap.updatedAt) || 0),
     completed: !!(last && last.done),
     partial: !!(last && (last.partial || (last.result && last.result.partial))),
     // 失败时也要把原因带出去，否则状态条只能显示「失败」两个字，等于没说
@@ -5474,33 +5572,44 @@ exports.main = async (event) => {
         // 已映射型号集合（model 口径）：erpGoods 里有 erpCode/ptypeid 才算「映射成功、能拉库存」。
         // 与 erpSync 的 mapped 口径一致：缺这俩字段的映射记录不算数。
         // 前端据此把「未映射」标成红色，和「已映射但还没刷到数字」区分开（需求4）。
-        // 同时构造「ERP 编号(pusercode) → 我们的 model」反查表，供下方按 model 补键。
-        let mapped = {};
-        const erpCodeToModel = {};
-        try {
-          // 只取 join 需要的三列：映射表可能上千条，整文档拉全量会把 stockAll
-          // 拖过 callFunction 约 3 秒的客户端上限（超时后前端拿不到 mapped，一片红「未映射」）。
-          const goods = await fetchAll(db.collection('erpGoods'), { model: true, erpCode: true, ptypeid: true });
-          (goods || []).forEach(function (g) {
-            const m = (g.model || '').trim();
-            const code = (g.erpCode || g.ptypeid || '').toString().trim();
-            const ck = normModelKey(code);
-            if (m && ck) erpCodeToModel[ck] = m;
-            if (m && (g.erpCode || g.ptypeid)) mapped[normModelKey(m)] = true;
-          });
-        } catch (e) {}
+        // 同时用「ERP 编号(pusercode) → 我们的 model」反查表，供下方按 model 补键。
+        //
+        // 🚨🚨 v1.5.74：这里原来**每次调用**都用 fetchAll(erpGoods) 翻一遍全表
+        //    （1867 条 ≈ 19 次读），而它是**比库存同步更猛的高频路径**：
+        //    管理员身份下首页每 5 分钟对齐一次、每次切回首页（60s 节流）也会调一次
+        //    → 一天几千次读。上一轮修读放大只看了 jobStepStock / fetchTierBand，
+        //    漏了这里；守门里也没有对应判据 —— 这才是真正的假绿。
+        //    映射表只跟 erpGoods 有关，改映射时 invalidateErpMap 会显式失效，所以可以缓存：
+        //    冷容器 1 次小文档读，热容器 0 次。
+        const em = await loadErpMap();
+        if (em.degraded) {
+          // 🚨 读不到映射表就**如实失败**，绝不能拿空 mapped 继续往下走：
+          //    前端把「mapped 里没有这个型号」判成「未映射」，会把整页商品标红「未映射」，
+          //    比「这次读慢一点」糟得多，而且用户完全无从判断这是错误。
+          return {
+            success: false,
+            errMsg: '映射表读取失败（' + (em.errMsg || '未知原因') + '），本次不下发库存，避免误标「未映射」'
+          };
+        }
+        const erpCodeToModel = em.codeToModel || {};
+        const mapped = em.mapped || {};
         // 动态补 model 键：旧快照只有 pusercode 键，前端列表按库的 model 取库存会落空，
         // 表现为「已映射产品首页库存错/0/不显示」。这里读快照后用最新 erpGoods 反查把每条
         // 按 model 再建一个键（不覆盖已有键），前端无需重拉快照即可正确命中——
         // 这是「已映射产品首页库存错」的根治，因为首页只读快照、从不主动重拉。
+        //
+        // 🚨 v1.5.74：只下发**已映射型号**那套键（原本是两套键全发）。
+        //    前端三个消费点（services/stock.js mergeStock / index.js 按库存排序 /
+        //    order 页的 stock 接口）一律按 normModel(model) 查，pusercode 键**从来不被使用**，
+        //    却占了整包一半体积（2003 + 1216 键 → 1216 键，约 -62%）。
+        //    这直接降低「300KB JSON 卡住 3 秒客户端上限」的概率（历史上「只能出来 500 款 /
+        //    云端调用失败」有一部分就出在这）。
+        //    ⚠️ 未映射型号本来就不显示库存数字（前端查的是 model 键，pusercode 键它也查不到），
+        //       所以行为不变。
         const src = snapshot.map || {};
         const outMap = {};
         Object.keys(src).forEach(function (k) {
-          outMap[k] = src[k];
-          if (erpCodeToModel[k]) {
-            const mk = normModelKey(erpCodeToModel[k]);
-            if (!outMap[mk]) outMap[mk] = src[k];
-          }
+          if (mapped[k] === true) outMap[k] = src[k];
         });
         const cron = await readCronState();
         // 按需自愈的痕迹：让界面能说清「定时器没跑，但按需同步接住了」

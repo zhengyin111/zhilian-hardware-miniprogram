@@ -48,6 +48,10 @@ const AUTO_SYNC_SRC = slice(ERP_C, 'async function autoStockSync', 'const ENSURE
 const BAND_SRC = slice(GP_C, 'const normKey =', 'async function handle(event)');
 // ⑤ fetchTierBand（handle 内的闭包，只做静态判据）
 const FETCH_BAND_SRC = slice(GP_C, 'const fetchTierBand = async function', 'const buildItem =');
+// ⑥ stockAll 整段（v1.5.74：这里曾是比库存同步更猛的全表读来源，上一轮完全漏掉）
+const STOCK_ALL_SRC = slice(ERP_C, "case 'stockAll': {", "case 'stockRefresh': {");
+// ⑦ ensureColl（建集合内存化）
+const ENSURE_COLL_SRC = slice(ERP_C, 'const _collReady = {}', 'async function fetchAll');
 
 // ── 假库：只回答「文档 / 分页查询」，并把每次读都记到 counter 上 ──
 function mkErpEnv(state) {
@@ -57,6 +61,7 @@ function mkErpEnv(state) {
     //    这种 bug 在守门里完全隐形（R8 假绿），线上却每个冷容器都重翻一遍全表。
     //    线上 erpStock 早就存在，所以默认就按「已存在」模拟。
     createCollection: async function (name) {
+      state.createCalls = (state.createCalls || 0) + 1;
       const cols = state.cols || (state.cols = { erpStock: 1, config: 1 });
       if (cols[name]) throw new Error('collection.create:fail -501001 collection already exists');
       cols[name] = 1;
@@ -69,14 +74,23 @@ function mkErpEnv(state) {
               if (name === 'erpStock' && id === 'erpMapIndex' && state.doc) return { data: state.doc };
               throw new Error('document.get:fail document does not exist');
             },
-            set: async function (arg) { state.writes++; state.doc = arg.data; }
+            set: async function (arg) { state.writes++; state.doc = arg.data; },
+            // v1.5.74：invalidateErpMap 用 update 把持久化文档 at 置 0（跨容器失效）。
+            // 真实环境对不存在的文档是**静默 updated:0**（不报错），这里必须同行为。
+            update: async function (arg) {
+              state.updates = (state.updates || 0) + 1;
+              if (!state.doc) return { stats: { updated: 0 } };
+              state.doc = Object.assign({}, state.doc, arg.data);
+              return { stats: { updated: 1 } };
+            }
           };
         }
       };
     }
   };
   const fetchAll = async function () {
-    state.fullScans++;
+    state.fullScans++;                 // 失败也算一次尝试（调用方据此判断「重试了」）
+    if (state.failScan) throw new Error('collection.get:fail -502005 database collection not exists');
     const out = [];
     for (let i = 0; i < 1867; i++) out.push({ model: 'M' + i, erpCode: 'C' + i });
     return out;
@@ -84,15 +98,27 @@ function mkErpEnv(state) {
   return { db: db, fetchAll: fetchAll };
 }
 
-function loadErpMapModule(state) {
-  const env = mkErpEnv(state);
-  const fn = new Function('db', 'fetchAll', 'normModelKey',
-    ERP_MAP_SRC + '\n return { loadErpCodeToModel: loadErpCodeToModel, invalidateErpMap: invalidateErpMap };');
-  return fn(env.db, env.fetchAll, function (x) { return String(x == null ? '' : x).trim().toLowerCase(); });
+// ensureColl 是模块级函数（在切片之外），运行期注入一个行为等价的桩；
+// 「桩本身是否已经被内存化」由静态断言 R27/R28 单独守。
+function mkEnsureColl(db) {
+  const ready = {};
+  return async function (name) {
+    if (ready[name]) return;
+    try { await db.createCollection(name); } catch (e) { /* 已存在 */ }
+    ready[name] = true;
+  };
 }
 
-function loadBandModule(db, cmd) {
-  const fn = new Function('db', '_', BAND_SRC + '\n return { materializeBand: materializeBand, bandStale: bandStale, normKey: normKey };');
+function loadErpMapModule(state) {
+  const env = mkErpEnv(state);
+  const fn = new Function('db', 'fetchAll', 'normModelKey', 'ensureColl',
+    ERP_MAP_SRC + '\n return { loadErpCodeToModel: loadErpCodeToModel, invalidateErpMap: invalidateErpMap, loadErpMap: loadErpMap };');
+  return fn(env.db, env.fetchAll, function (x) { return String(x == null ? '' : x).trim().toLowerCase(); }, mkEnsureColl(env.db));
+}
+
+function loadBandModule(db, cmd, src) {
+  const body = src || BAND_SRC;
+  const fn = new Function('db', '_', body + '\n return { materializeBand: materializeBand, bandStale: bandStale, normKey: normKey };');
   return fn(db, cmd);
 }
 
@@ -164,6 +190,99 @@ const m1 = loadErpMapModule(st1);
   ok('R9 运行期：invalidateErpMap 之后必须重扫（改映射要立刻出库存）',
     st3.fullScans === 1, '翻了 ' + st3.fullScans + ' 次（应为 1：命中缓存 + 失效后重扫）');
 
+  // ── v1.5.74 新增：缓存毒化 / 跨容器失效 / 空表 ─────────────────
+  // 读失败绝不能把「空映射」当结果缓存下来（一次抖动毒化 2 小时，全站库存建键消失）
+  // ⚠️ 必须把缓存文档置为**过期**（at=0）：给一份新鲜文档的话会直接命中缓存，
+  //    压根走不到重建，这条断言就测不到失败路径（第一次写就是踩了这个坑）。
+  const staleDoc = { map: { c1: 'M1' }, mapped: { m1: true }, at: 0, n: 1 };
+  const stBad = { fullScans: 0, writes: 0, doc: staleDoc, failScan: true };
+  const mBad = loadErpMapModule(stBad);
+  const rBad = await mBad.loadErpMap();
+  ok('R23 运行期：映射表读失败 → 标记 degraded，且绝不落盘（不覆盖既有缓存文档）',
+    rBad.degraded === true && stBad.writes === 0 && stBad.doc === staleDoc,
+    'degraded=' + rBad.degraded + ' writes=' + stBad.writes);
+
+  const rBad2 = await mBad.loadErpMap();
+  ok('R24 运行期：读失败的结果不进缓存 → 下次调用必须重试（不能「失败一次，2 小时不再试」）',
+    stBad.fullScans === 2 && rBad2.degraded === true, '翻了 ' + stBad.fullScans + ' 次');
+
+  // 文档里是空表 → 不算命中，必须重建
+  const stEmpty = { fullScans: 0, writes: 0, doc: { map: {}, mapped: {}, at: Date.now(), n: 0 } };
+  const mEmpty = loadErpMapModule(stEmpty);
+  const rEmpty = await mEmpty.loadErpMap();
+  ok('R25 运行期：缓存文档是空表 → 不算命中，必须重建（否则全站已映射型号库存全部消失）',
+    stEmpty.fullScans === 1 && !rEmpty.degraded && Object.keys(rEmpty.codeToModel).length === 1867,
+    '翻了 ' + stEmpty.fullScans + ' 次 / 键数 ' + Object.keys(rEmpty.codeToModel || {}).length);
+
+  // 文档自述 1000 条、实际只剩 200 条（被截断写过）→ 不可信
+  const truncDoc = { map: {}, mapped: {}, at: Date.now(), n: 1000 };
+  for (let i = 0; i < 200; i++) truncDoc.map['c' + i] = 'M' + i;
+  const stTrunc = { fullScans: 0, writes: 0, doc: truncDoc };
+  const mTrunc = loadErpMapModule(stTrunc);
+  await mTrunc.loadErpMap();
+  ok('R26 运行期：缓存文档被截断（实际条数 < 自述 n 的八成）→ 判不可信并重建',
+    stTrunc.fullScans === 1, '翻了 ' + stTrunc.fullScans + ' 次');
+
+  // 跨容器失效：A 容器改映射 → 持久化文档 at 置 0 → B 容器（新实例）必须重扫
+  const stA = { fullScans: 0, writes: 0, doc: null };
+  const mA = loadErpMapModule(stA);
+  await mA.loadErpCodeToModel();          // A 建好缓存文档
+  mA.invalidateErpMap();                  // A 改了映射
+  await new Promise(function (r) { setTimeout(r, 0); });   // 等 update 的 Promise 落地
+  const docAfterInvalidate = stA.doc;     // update 之后是新对象（at=0）
+  // B 是另一个容器：只有持久化文档（含 A 置的 at=0），没有 A 的内存缓存
+  const stB = { fullScans: 0, writes: 0, doc: docAfterInvalidate };
+  const mB = loadErpMapModule(stB);
+  await mB.loadErpCodeToModel();
+  ok('R27 运行期：别的容器能看到失效标记（at 置 0）→ 必须重扫，不能继续用旧映射',
+    stB.fullScans === 1, 'B 容器翻了 ' + stB.fullScans + ' 次（0 = 跨容器失效没生效）');
+
+  // 批量写映射（一次导入可能几百条）只许标记一次，不能每条都写一次文档
+  const stBulk = { fullScans: 0, writes: 0, updates: 0, doc: docAfterInvalidate };
+  const mBulk = loadErpMapModule(stBulk);
+  mBulk.invalidateErpMap();
+  mBulk.invalidateErpMap();
+  mBulk.invalidateErpMap();
+  mBulk.invalidateErpMap();
+  await new Promise(function (r) { setTimeout(r, 0); });
+  ok('R28 运行期：批量改映射只把持久化文档标记一次（4 次 invalidate → 1 次 update）',
+    stBulk.updates === 1, '实际 update ' + stBulk.updates + ' 次');
+
+  // ── stockAll 不许再翻全表（v1.5.74）────────────────────────────
+  ok('R29 stockAll 不得出现 fetchAll(erpGoods)（它是首页每 5 分钟一次的高频路径）',
+    STOCK_ALL_SRC.length > 0 && !/fetchAll\(\s*db\.collection\('erpGoods'\)/.test(STOCK_ALL_SRC)
+    && /await loadErpMap\(\)/.test(STOCK_ALL_SRC),
+    STOCK_ALL_SRC.length === 0 ? '切片没取到（锚点变了）' : '仍在全表读，或没走 loadErpMap');
+
+  ok('R30 stockAll 读不到映射表必须如实失败，不许拿空 mapped 继续下发',
+    /if \(em\.degraded\)[\s\S]{0,300}success: false/.test(STOCK_ALL_SRC),
+    '空 mapped 会让前端把整页商品标成「未映射」');
+
+  // 传输体积：只下发已映射型号那套键（前端三个消费点都按 model 查，pusercode 键从不使用）
+  ok('R37 stockAll 只下发已映射型号的键（两套键全发 = 白传一半体积，逼近 3 秒上限）',
+    /if \(mapped\[k\] === true\) outMap\[k\] = src\[k\];/.test(STOCK_ALL_SRC),
+    '又把 pusercode 键全发出去了');
+
+  // ── 建集合不许在热路径上反复白调 ──────────────────────────────
+  ok('R31 ensureColl 已内存化（成功建过一次就不再调）',
+    /if \(_collReady\[name\]\) return;/.test(ENSURE_COLL_SRC), '没有内存标志 = 每次调用都白往返一次必失败的建集合');
+
+  ok('R32 热路径（快照读写 / 任务文档）不再裸调 createCollection',
+    !/try \{ await db\.createCollection\('erpStock'\); \} catch/.test(ERP_C)
+    && !/try \{ await db\.createCollection\(JOB_COLL\); \} catch/.test(ERP_C),
+    '仍有性能路径每次调用都打一次必失败的 createCollection');
+
+  ok('R33 价档快照落盘前先保障 config 集合存在（否则 set 静默失败，优化等于没做）',
+    /async function saveBandDoc[\s\S]{0,400}createCollection\('config'\)/.test(GP_C),
+    'config 不存在时写不进去且无任何报错');
+
+  // 快照版本：行格式变了（v2 加了隐藏标记位），旧快照必须判不可用，否则隐藏商品照发
+  ok('R36 价档快照带版本号，读取时版本不符一律重建（防旧行格式绕过新防护）',
+    /const BAND_DOC_VERSION = 2;/.test(GP_C)
+    && /if \(Number\(d\.v\) !== BAND_DOC_VERSION\) return null;/.test(GP_C)
+    && /v: BAND_DOC_VERSION,/.test(GP_C),
+    '没有版本门：部署后旧快照会被继续使用，隐藏商品价档照常下发');
+
   // ────────────────────────────────────────────
   // ② 价档窄带：不许每次增量都扫全表
   // ────────────────────────────────────────────
@@ -182,7 +301,7 @@ const m1 = loadErpMapModule(st1);
   ok('R13 只有扫完整了才重建快照（半份快照会永久少价档）',
     /if \(fresh\.complete && fresh\.rows\.length\) await saveBandDoc\(fresh\);/.test(GP_C));
   ok('R14 水位查询只看 1 条（不能为了「不扫全表」又引入一次全表 count）',
-    /updatedAt: _\.gt\(new Date\(at\)\)[\s\S]{0,120}\.field\(\{ _id: true \}\)\.limit\(1\)\.get\(\)/.test(GP_C));
+    /updatedAt: _\.gt\(new Date\(at(?: - \d+)?\)\)[\s\S]{0,120}\.field\(\{ _id: true \}\)\.limit\(1\)\.get\(\)/.test(GP_C));
 
   // 运行期：快照新鲜判定 + 按权限裁档
   const bandState = { queries: 0, throwQuery: false };
@@ -272,6 +391,23 @@ const m1 = loadErpMapModule(st1);
     r5.every(function (r) { return r[1] === null && r[2] === null && r[3] === ''; }),
     JSON.stringify(r5[0]));
 
+  // 隐藏商品（第 6 位=1）：共用快照里有它们的价档，服务端必须自己过滤掉
+  const docH = {
+    brands: ['锐捷'],
+    rows: [
+      ['h1', 0, 100, 120, 'rg-a', 1],
+      ['v1', 0, 200, 220, 'rg-b', 0]
+    ]
+  };
+  const envNonAdminH = { bandNeedCost: true, bandNeedDealer: true, bandNeedStock: true, isAdmin: false, dealerAll: false, auth: { dealer: false }, dealerBrands: [], stockMap: {} };
+  const rH = band.materializeBand(docH, envNonAdminH);
+  ok('R34 运行期：隐藏商品的价档对非管理员整行不下发（共用快照必须服务端过滤）',
+    rH.length === 1 && rH[0][0] === 'v1', JSON.stringify(rH));
+
+  const envAdminH = Object.assign({}, envNonAdminH, { isAdmin: true });
+  ok('R35 运行期：管理员仍能看到隐藏商品的价档（这些商品要能维护）',
+    band.materializeBand(docH, envAdminH).length === 2);
+
   // ────────────────────────────────────────────
   // ③ 反向注入：把修复改回去，必须变红（否则断言是哑的）
   // ────────────────────────────────────────────
@@ -294,10 +430,12 @@ const m1 = loadErpMapModule(st1);
   // ⚠️ 这条必须**异步结算**，不能塞进上面的同步 red()：async 函数返回 Promise（恒真），
   //    套进 red() 会变成「永远是绿的假断言」——正是本项目反复踩过的假绿形态。
   const oldNoCache = ERP_MAP_SRC
-    .replace(/if \(!force && _erpMapCache && \(now - _erpMapAt\) < ERP_MAP_TTL\) return _erpMapCache;/, '')
+    .replace(/if \(!force && _erpMapCache && \(now - _erpMapAt\) < ERP_MAP_TTL\) \{[\s\S]{0,120}?\n  \}/, '')
+    .replace(/if \(!force && _erpMapCache && \(now - _erpMapAt\) < ERP_MAP_TTL\) return[^\n]*\n/, '')
     // 两级缓存都要拆掉：只拆内存那份时，第一次重建已经把文档缓存写进去了，
     // 第二次照样命中 → 注入「不变红」，看起来像断言失效，其实是注入没到位。
     .replace(/if \(!force && !_erpMapNeedRebuild\) \{/, 'if (false) {');
+  ok('注入前置：R6 的注入真的改到源码了', oldNoCache !== ERP_MAP_SRC, '内存缓存那段没匹配上');
   await (async function () {
     const st = { fullScans: 0, writes: 0, doc: null };
     const m = loadErpMapModuleFrom(oldNoCache, st);
@@ -322,6 +460,59 @@ const m1 = loadErpMapModule(st1);
   red('R4b', function (s) { return /ctx\.gotPages > 0 && Object\.keys/.test(s); },
     AUTO_SYNC_SRC.replace('ctx.gotPages > 0 && ', ''));
 
+  // ── v1.5.74 新判据的反向注入 ───────────────────────────────────
+  // 注入：映射表读失败被吞成「空表」（这正是原 bug 的形态）
+  const oldSwallow = ERP_MAP_SRC.replace(/goods = null;\s*\n\s*readErr =/, 'goods = [];\n    readErr = ');
+  ok('注入前置：R23 的注入真的改到源码了', oldSwallow !== ERP_MAP_SRC, '正则没匹配上，注入无效');
+  await (async function () {
+    const st = { fullScans: 0, writes: 0, doc: null, failScan: true };
+    const m = loadErpMapModuleFrom(oldSwallow, st);
+    const r = await m.loadErpMap();
+    ok('R23 注入后变红（读失败被当成空表 → degraded 丢失）',
+      r.degraded !== true, 'degraded=' + r.degraded + ' → 断言是哑的');
+  })();
+
+  // 注入：invalidateErpMap 只清内存、不标记持久化文档（原来的写法）
+  const oldInvalidate = ERP_MAP_SRC.replace(
+    "Promise.resolve(db.collection('erpStock').doc(ERP_MAP_DOC_ID).update({ data: { at: 0 } }))",
+    'Promise.resolve()');
+  ok('注入前置：R27 的注入真的改到源码了', oldInvalidate !== ERP_MAP_SRC, '正则没匹配上，注入无效');
+  await (async function () {
+    const stA2 = { fullScans: 0, writes: 0, doc: null };
+    const mA2 = loadErpMapModuleFrom(oldInvalidate, stA2);
+    await mA2.loadErpCodeToModel();
+    mA2.invalidateErpMap();
+    await new Promise(function (r) { setTimeout(r, 0); });
+    const stB2 = { fullScans: 0, writes: 0, doc: stA2.doc };
+    const mB2 = loadErpMapModuleFrom(oldInvalidate, stB2);
+    await mB2.loadErpCodeToModel();
+    ok('R27 注入后变红（失效只清本容器 → 别的容器继续用旧映射）',
+      stB2.fullScans !== 1, 'B 容器翻了 ' + stB2.fullScans + ' 次');
+  })();
+
+  // 注入：stockAll 改回全表读
+  const oldStockAll = STOCK_ALL_SRC.replace('await loadErpMap()', "await fetchAll(db.collection('erpGoods'), {})");
+  ok('注入前置：R29 的注入真的改到源码了', oldStockAll !== STOCK_ALL_SRC, '正则没匹配上，注入无效');
+  red('R29', function (s) {
+    return s.length > 0 && !/fetchAll\(\s*db\.collection\('erpGoods'\)/.test(s);
+  }, oldStockAll);
+
+  // 注入：ensureColl 去掉内存标志（每次调用都白调一次必失败的建集合）
+  red('R31', function (s) { return /if \(_collReady\[name\]\) return;/.test(s); },
+    ENSURE_COLL_SRC.replace('if (_collReady[name]) return;', ''));
+
+  // 注入：价档快照不建 config 集合（set 静默失败 = 优化白做）
+  red('R33', function (s) { return /async function saveBandDoc[\s\S]{0,400}createCollection\('config'\)/.test(s); },
+    GP_C.replace("createCollection('config')", "createCollection('config_typo')"));
+
+  // 注入：隐藏商品行不过滤（共用快照把隐藏商品的价档发给所有人）
+  const BAND_SRC_NO_FILTER = BAND_SRC.replace('if (r[5] === 1 && !env.isAdmin) continue;', '');
+  ok('注入前置：R34 的注入真的改到源码了', BAND_SRC_NO_FILTER !== BAND_SRC, '正则没匹配上，注入无效');
+  const bandBroken = loadBandModule(fakeDb, cmd, BAND_SRC_NO_FILTER);
+  ok('R34 注入后变红（去掉隐藏行过滤 → 非管理员拿到隐藏商品价档）',
+    bandBroken.materializeBand(docH, envNonAdminH).length !== 1,
+    '去掉过滤后仍只回 1 行 → 断言是哑的');
+
   console.log('\n───────────────────────');  console.log('通过 ' + pass + ' / 失败 ' + fail);
   process.exit(fail ? 1 : 0);
 })();
@@ -329,7 +520,7 @@ const m1 = loadErpMapModule(st1);
 // 从任意源码文本装载映射模块（反向注入用）
 function loadErpMapModuleFrom(src, state) {
   const env = mkErpEnv(state);
-  const fn = new Function('db', 'fetchAll', 'normModelKey',
-    src + '\n return { loadErpCodeToModel: loadErpCodeToModel, invalidateErpMap: invalidateErpMap };');
-  return fn(env.db, env.fetchAll, function (x) { return String(x == null ? '' : x).toLowerCase(); });
+  const fn = new Function('db', 'fetchAll', 'normModelKey', 'ensureColl',
+    src + '\n return { loadErpCodeToModel: loadErpCodeToModel, invalidateErpMap: invalidateErpMap, loadErpMap: loadErpMap };');
+  return fn(env.db, env.fetchAll, function (x) { return String(x == null ? '' : x).trim().toLowerCase(); }, mkEnsureColl(env.db));
 }

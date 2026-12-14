@@ -19,25 +19,46 @@ const normKey = (m) => String(m == null ? '' : m).trim().toLowerCase()
 //    delta 里变更商品本来就会带上最新两档价，且 mergeDelta 在 applyTierBand **之后**执行，
 //    所以「改过的商品」永远以 delta 为准，快照只负责没改过的存量 —— 这正是它能被缓存的前提。
 //
-// 原料行（定死，与前端行格式无关）：[主键, 品牌下标, 成本价|null, 经销商价|null, 库存键]
+// 原料行（定死，与前端行格式无关）：[主键, 品牌下标, 成本价|null, 经销商价|null, 库存键, 隐藏标记0|1]
 //   · 主键用 p.id || p._id，必须与 buildItem / 前端 merge 同口径，否则前端按 id 匹配不上；
 //   · 品牌用下标存：3086 款能省下四成体积；
-//   · 库存键（归一化 model）预先算好：库存标识每轮都变，按调用现算，不落盘。
+//   · 库存键（归一化 model）预先算好：库存标识每轮都变，按调用现算，不落盘；
+//   · 隐藏标记（v1.5.74）：这份快照**所有账号共用**，所以扫描条件必须放宽到全部未删除商品；
+//     于是「隐藏商品」的价档也会进快照 —— 不能只靠「前端内存里没有这个 id 所以匹配不上」兜底，
+//     服务端就该不下发。第 6 位记 visHidden，materializeBand 里对非管理员整行丢掉。
 const BAND_DOC_ID = 'priceBand';
+const BAND_DOC_VERSION = 2;   // 行格式版本：v2 = 行尾多了「隐藏标记」位。旧快照必须重建
 const BAND_TTL = 24 * 60 * 60 * 1000;   // 兜底：即便水位判断漏了，一天也会重建一次
+let _configColReady = false;
 
 async function readBandDoc() {
   try {
     const d = (await db.collection('config').doc(BAND_DOC_ID).get()).data;
     if (!d || !Array.isArray(d.rows) || !d.rows.length) return null;
+    // 行里存的是品牌**下标**，brands 表缺了就会把所有品牌解析成 ''（经销商价整片不给，
+    // 不是越权但等于功能坏了）→ 当作不可用，重建。
+    if (!Array.isArray(d.brands)) return null;
+    // 🚨 版本对不上必须重建：v1 的行没有第 6 位（隐藏标记），拿来做非管理员过滤等于不过滤，
+    //    隐藏商品的价档会照常下发。宁可重扫一次，也不能让防护形同虚设。
+    if (Number(d.v) !== BAND_DOC_VERSION) return null;
     return d;
   } catch (e) { return null; }
 }
 
 async function saveBandDoc(fresh) {
+  // 🚨 config 集合不存在时 set 会**静默失败**（这里 catch 吞掉）→ 快照永远写不进去、
+  //    每次增量都重扫全表 = 优化彻底失效，且没有任何报错可看。建集合用独立 try（v1.5.73 教训）。
+  if (!_configColReady) {
+    try { await db.createCollection('config'); } catch (e) { /* 已存在 */ }
+    _configColReady = true;
+  }
   try {
     await db.collection('config').doc(BAND_DOC_ID).set({
-      data: { rows: fresh.rows, brands: fresh.brands, at: fresh.at, n: fresh.rows.length, complete: true }
+      data: {
+        v: BAND_DOC_VERSION,
+        rows: fresh.rows, brands: fresh.brands, at: fresh.at,
+        n: fresh.rows.length, complete: true
+      }
     });
   } catch (e) { /* 写入失败：本口气已算好，只是下次还得重扫一次 */ }
 }
@@ -50,8 +71,13 @@ async function bandStale(doc) {
   const at = Number(doc && doc.at) || 0;
   if (!at || (Date.now() - at) > BAND_TTL) return true;
   try {
+    // 🚨 v1.5.74：水位比较要留**时钟余量**。at 是云函数本地 Date.now()，
+    //    而 updatedAt 是数据库服务器的 serverDate()。云函数时钟比 DB 快几秒时，
+    //    「扫描开始之后被改的商品」时间戳会小于 at，水位查不出来 → 快照被判「新鲜」→
+    //    价格停在旧值（最长 24 小时，只靠 BAND_TTL 兜底）。往回放宽 5 秒覆盖这点偏差，
+    //    代价只是「扫描前 5 秒内改过的商品」会多触发一次重建（改价是低频操作）。
     const r = await db.collection('products')
-      .where({ updatedAt: _.gt(new Date(at)) })
+      .where({ updatedAt: _.gt(new Date(at - 5000)) })
       .field({ _id: true }).limit(1).get();
     return !!((r && r.data && r.data.length));
   } catch (e) { return true; }
@@ -75,7 +101,7 @@ async function scanBandRows() {
     const jobs = [];
     for (let i = start; i < Math.min(start + CONC, MAX_PAGES); i++) {
       jobs.push(col
-        .field({ _id: true, id: true, model: true, brand: true, wholesalePrice: true, dealerPrice: true })
+        .field({ _id: true, id: true, model: true, brand: true, wholesalePrice: true, dealerPrice: true, visHidden: true })
         .orderBy('_id', 'asc').skip(i * LIMIT).limit(LIMIT).get());
     }
     const parts = await Promise.all(jobs);
@@ -92,7 +118,7 @@ async function scanBandRows() {
         if (brandIdx[b] == null) { brandIdx[b] = brands.length; brands.push(b); }
         const w = (p.wholesalePrice != null && isFinite(Number(p.wholesalePrice))) ? Number(p.wholesalePrice) : null;
         const dl = (p.dealerPrice != null && isFinite(Number(p.dealerPrice))) ? Number(p.dealerPrice) : null;
-        rows.push([key, brandIdx[b], w, dl, normKey(p.model)]);
+        rows.push([key, brandIdx[b], w, dl, normKey(p.model), (p.visHidden === 1 ? 1 : 0)]);
       }
     });
     if (got < LIMIT * CONC) { complete = true; break; }   // 不满一批 = 已到末尾
@@ -109,6 +135,10 @@ function materializeBand(fresh, env) {
   for (let i = 0; i < rows.length; i++) {
     const r = rows[i];
     if (!r || !r[0]) continue;
+    // 🚨 v1.5.74：隐藏商品（visHidden=1）对非管理员**整行不下发**。
+    //    共用快照的扫描条件放宽到了全部未删除商品，隐藏商品的价档也在里面；
+    //    只靠「前端内存里没有这个 id 匹配不上」是防御纵深不足 —— 服务端就该不给。
+    if (r[5] === 1 && !env.isAdmin) continue;
     const brand = brands[r[1]] || '';
     let w = null, dl = null;
     if (env.bandNeedCost && r[2] != null) w = r[2];
