@@ -43,7 +43,10 @@ const ERP_MAP_SRC = slice(ERP_C, 'const ERP_MAP_DOC_ID', 'function buildStockMap
 // ② jobStepStock 整块（分页循环）
 const JOB_STEP_SRC = slice(ERP_C, 'async function jobStepStock', 'async function autoStockSync');
 // ③ autoStockSync 整块
-const AUTO_SYNC_SRC = slice(ERP_C, 'async function autoStockSync', 'const ENSURE_DOC_ID');
+// ⚠️ 结束锚点不能用注释/常量名（注释已被 strip 掉、常量会被重命名）——v1.5.75 就因为
+//    删掉了 ENSURE_DOC_ID 这个锚点，切片一路吃到文件末尾，把 exports.main 也装进了
+//    new Function。这里锚在「自愈那一节的第一个常量」上。
+const AUTO_SYNC_SRC = slice(ERP_C, 'async function autoStockSync', 'const STOCK_ENSURE_TTL');
 // ④ getProducts 的价档工具（normKey / readBandDoc / saveBandDoc / bandStale / materializeBand / scanBandRows）
 const BAND_SRC = slice(GP_C, 'const normKey =', 'async function handle(event)');
 // ⑤ fetchTierBand（handle 内的闭包，只做静态判据）
@@ -52,6 +55,18 @@ const FETCH_BAND_SRC = slice(GP_C, 'const fetchTierBand = async function', 'cons
 const STOCK_ALL_SRC = slice(ERP_C, "case 'stockAll': {", "case 'stockRefresh': {");
 // ⑦ ensureColl（建集合内存化）
 const ENSURE_COLL_SRC = slice(ERP_C, 'const _collReady = {}', 'async function fetchAll');
+// ⑧ 快照读（v1.5.75：一次读要把 map + cron + ensure 全带出来，且冷容器不许白建集合）
+// ⑨ 痕迹写入（单字段 update，绝不能 set 整份 —— 会抹掉 map）
+// ⑩ 快照写入
+// ⚠️ 这三个函数都是 async：拿「下一个 async function 的名字」当结束锚点，切片尾部会剩下
+//    一个孤零零的 `async`（`async function x` 的前半截），装进 new Function 就是
+//    「ReferenceError: async is not defined」。所以统一走 sliceAsync（把尾巴的 async 剪掉）。
+function sliceAsync(src, start, nextStart) {
+  return slice(src, start, nextStart).replace(/\s*async\s*$/, '');
+}
+const SNAP_READ_SRC = sliceAsync(ERP_C, 'async function readStockSnapshot', 'async function writeTraceField');
+const TRACE_WRITE_SRC = sliceAsync(ERP_C, 'async function writeTraceField', 'async function writeStockSnapshot');
+const SNAP_WRITE_SRC = sliceAsync(ERP_C, 'async function writeStockSnapshot', 'const JOB_COLL');
 
 // ── 假库：只回答「文档 / 分页查询」，并把每次读都记到 counter 上 ──
 function mkErpEnv(state) {
@@ -111,9 +126,9 @@ function mkEnsureColl(db) {
 
 function loadErpMapModule(state) {
   const env = mkErpEnv(state);
-  const fn = new Function('db', 'fetchAll', 'normModelKey', 'ensureColl',
+  const fn = new Function('db', 'fetchAll', 'normModelKey', 'ensureColl', 'rdInc',
     ERP_MAP_SRC + '\n return { loadErpCodeToModel: loadErpCodeToModel, invalidateErpMap: invalidateErpMap, loadErpMap: loadErpMap };');
-  return fn(env.db, env.fetchAll, function (x) { return String(x == null ? '' : x).trim().toLowerCase(); }, mkEnsureColl(env.db));
+  return fn(env.db, env.fetchAll, function (x) { return String(x == null ? '' : x).trim().toLowerCase(); }, mkEnsureColl(env.db), function () {});
 }
 
 function loadBandModule(db, cmd, src) {
@@ -263,10 +278,73 @@ const m1 = loadErpMapModule(st1);
     /if \(mapped\[k\] === true\) outMap\[k\] = src\[k\];/.test(STOCK_ALL_SRC),
     '又把 pusercode 键全发出去了');
 
+  // ── v1.5.75：一次 stockAll 到底读几次库 ───────────────────────
+  // 痕迹（cron / ensure）原来各是一个 config 小文档 → 首页每次白付 2 次读。
+  // 它们现在住进 erpStock/snapshot（stockAll 本来就整份读），固定读 3 次 → 1 次。
+  ok('R38 stockAll 不再单独读痕迹文档（cron/ensure 从快照对象里取）',
+    STOCK_ALL_SRC.length > 0
+    && !/readCronState\(\)/.test(STOCK_ALL_SRC)
+    && !/readEnsureState\(\)/.test(STOCK_ALL_SRC)
+    && /const cron = snapshot\.cron;/.test(STOCK_ALL_SRC)
+    && /const ens = snapshot\.ensure;/.test(STOCK_ALL_SRC),
+    '仍在为痕迹多读两次小文档 = 首页每次多 2 次读');
+
+  ok('R39 stockAll 把本次真实读次数上报（返回体 rd + 日志各一行）',
+    /rdReset\(\)/.test(STOCK_ALL_SRC)
+    && /const rd = rdGet\(\);/.test(STOCK_ALL_SRC)
+    && /fromCache: true, rd: rd,/.test(STOCK_ALL_SRC)
+    && /console\.log\('\[stockAll\] rd=' \+ rd/.test(STOCK_ALL_SRC),
+    '没有 rd：控制台只能看环境级日汇总，没人能回答「一次 stockAll 读几次」');
+
+  ok('R40 readStockSnapshot 一次读带出 map + cron + ensure，且冷容器不再白建集合',
+    /d\.cron && typeof d\.cron === 'object'/.test(SNAP_READ_SRC)
+    && /d\.ensure && typeof d\.ensure === 'object'/.test(SNAP_READ_SRC)
+    && !/ensureColl\('erpStock'\)/.test(SNAP_READ_SRC),
+    '仍在读路径里 createCollection（集合早就存在，必抛 = 每个冷容器白付一次请求）');
+
+  // 痕迹写入只能 update 单字段；set 必须被「文档确实不存在」这条判据包住
+  const iSetGuard = TRACE_WRITE_SRC.indexOf('if (!exists)');
+  const iSetCall = TRACE_WRITE_SRC.indexOf('ref.set(');
+  ok('R41 痕迹只 update 单字段写进快照（set 整份会把 300KB 的 map 抹掉）',
+    /ref\.update\(\{ data: payload \}\)/.test(TRACE_WRITE_SRC)
+    && iSetGuard > -1 && iSetCall > iSetGuard,
+    'iGuard=' + iSetGuard + ' iSet=' + iSetCall + '（set 不在 !exists 分支里 = 会抹掉 map）');
+
+  ok('R41b 快照写入改用 update（否则会把同文档里的 cron/ensure 清掉）',
+    /ref\.update\(\{ data: payload \}\)/.test(SNAP_WRITE_SRC)
+    && /if \(!exists\)/.test(SNAP_WRITE_SRC),
+    '仍旧 set 整份 = 每写一次库存，定时同步痕迹就变「从没跑过」');
+
+  ok('R42 writeTraceField 判 updated:0 后再 get 分清「文档不存在」和「内容没变」',
+    /stats && r\.stats\.updated/.test(TRACE_WRITE_SRC)
+    && /const d = await ref\.get\(\);/.test(TRACE_WRITE_SRC),
+    '判 0 就直接 set = 内容没变时把 map 抹掉（update 静默 0 行的经典坑）');
+
+  // 运行期：真源码跑 stockAll，数读了几次库（这是唯一能回答「一次调用几次读」的判据）
+  const hotSnap = {
+    map: { m1: { qty: 7 } }, total: 1, updatedAt: Date.now(),
+    cron: { at: Date.now(), ok: true, phase: 'done', total: 1 },
+    ensure: { at: Date.now(), ok: true, phase: 'done' }
+  };
+  const hHot = loadStockAllHarness({ snapshot: hotSnap, src: STOCK_ALL_SRC });
+  const rHot = await hHot.run();
+  ok('R43 运行期：热容器一次 stockAll = 1 次库读（修复前 3 次：快照 + stockCron + stockEnsure）',
+    rHot && rHot.rd === 1 && hHot.state.gets === 1,
+    'rd=' + (rHot && rHot.rd) + ' 实际 get ' + hHot.state.gets + ' 次');
+
+  ok('R44 运行期：痕迹随快照一起下发（cron / ensure 都有值，不再显示「从没跑过」）',
+    rHot && rHot.cron && rHot.cron.ok === true && rHot.ensure && rHot.ensure.phase === 'done',
+    JSON.stringify(rHot && rHot.cron));
+
+  // 冷容器 / 文档不存在：只许 1 次失败读，不许额外建集合试图
+  const hCold = loadStockAllHarness({ snapshot: null, src: STOCK_ALL_SRC });
+  const rCold = await hCold.run();
+  ok('R45 运行期：还没快照时也只用 1 次读（不额外 createCollection、不额外读痕迹）',
+    rCold && rCold.rd === 1, 'rd=' + (rCold && rCold.rd));
+
   // ── 建集合不许在热路径上反复白调 ──────────────────────────────
   ok('R31 ensureColl 已内存化（成功建过一次就不再调）',
     /if \(_collReady\[name\]\) return;/.test(ENSURE_COLL_SRC), '没有内存标志 = 每次调用都白往返一次必失败的建集合');
-
   ok('R32 热路径（快照读写 / 任务文档）不再裸调 createCollection',
     !/try \{ await db\.createCollection\('erpStock'\); \} catch/.test(ERP_C)
     && !/try \{ await db\.createCollection\(JOB_COLL\); \} catch/.test(ERP_C),
@@ -497,6 +575,35 @@ const m1 = loadErpMapModule(st1);
     return s.length > 0 && !/fetchAll\(\s*db\.collection\('erpGoods'\)/.test(s);
   }, oldStockAll);
 
+  // 注入：把「痕迹从快照里取」改回「各读一个小文档」（v1.5.75 之前的写法）
+  const oldTrace = STOCK_ALL_SRC.replace('const cron = snapshot.cron;', 'const cron = await readCronState();');
+  ok('注入前置：R38 的注入真的改到源码了', oldTrace !== STOCK_ALL_SRC, '正则没匹配上，注入无效');
+  red('R38', function (s) { return !/readCronState\(\)/.test(s); }, oldTrace);
+  // 运行期也要红：多出来的那次小文档读必须被 rd 数出来
+  const hOld = loadStockAllHarness({ snapshot: hotSnap, src: oldTrace });
+  const rOld = await hOld.run();
+  ok('R43 注入后变红（痕迹改回单独读 → 一次 stockAll 变 2 次读）',
+    rOld.rd !== 1, 'rd=' + rOld.rd + '（仍是 1 = 这条运行期断言是哑的）');
+
+  // 注入：readStockSnapshot 改回「先 ensureColl 再 get」（冷容器白付一次必失败的建集合）
+  const oldSnapRead = SNAP_READ_SRC.replace(
+    'async function readStockSnapshot() {',
+    "async function readStockSnapshot() {\n  await ensureColl('erpStock');");
+  ok('注入前置：R40 的注入真的改到源码了', oldSnapRead !== SNAP_READ_SRC, '正则没匹配上，注入无效');
+  red('R40', function (s) { return !/ensureColl\('erpStock'\)/.test(s); }, oldSnapRead);
+
+  // 注入：快照写入改回 set 整份（会把同文档的 cron/ensure 清掉）
+  const oldSnapWrite = SNAP_WRITE_SRC.replace(
+    /const r = await ref\.update\(\{ data: payload \}\);/, 'await ref.set({ data: payload });\n    const r = null;');
+  ok('注入前置：R41b 的注入真的改到源码了', oldSnapWrite !== SNAP_WRITE_SRC, '正则没匹配上，注入无效');
+  red('R41b', function (s) { return /ref\.update\(\{ data: payload \}\)/.test(s); }, oldSnapWrite);
+
+  // 注入：rd 不上报（控制台又变成「只能看环境级日汇总」）
+  const oldNoRd = STOCK_ALL_SRC.replace('fromCache: true, rd: rd,', 'fromCache: true,');
+  ok('注入前置：R39 的注入真的改到源码了', oldNoRd !== STOCK_ALL_SRC, '正则没匹配上，注入无效');
+  red('R39', function (s) { return /fromCache: true, rd: rd,/.test(s); }, oldNoRd);
+
+
   // 注入：ensureColl 去掉内存标志（每次调用都白调一次必失败的建集合）
   red('R31', function (s) { return /if \(_collReady\[name\]\) return;/.test(s); },
     ENSURE_COLL_SRC.replace('if (_collReady[name]) return;', ''));
@@ -520,7 +627,55 @@ const m1 = loadErpMapModule(st1);
 // 从任意源码文本装载映射模块（反向注入用）
 function loadErpMapModuleFrom(src, state) {
   const env = mkErpEnv(state);
-  const fn = new Function('db', 'fetchAll', 'normModelKey', 'ensureColl',
+  const fn = new Function('db', 'fetchAll', 'normModelKey', 'ensureColl', 'rdInc',
     src + '\n return { loadErpCodeToModel: loadErpCodeToModel, invalidateErpMap: invalidateErpMap, loadErpMap: loadErpMap };');
-  return fn(env.db, env.fetchAll, function (x) { return String(x == null ? '' : x).trim().toLowerCase(); }, mkEnsureColl(env.db));
+  return fn(env.db, env.fetchAll, function (x) { return String(x == null ? '' : x).trim().toLowerCase(); }, mkEnsureColl(env.db), function () {});
+}
+
+// ── stockAll 运行期夹具（v1.5.75）──────────────────────────────
+// 目标：把「首页每 5 分钟调一次」的那个 action 真跑起来，数它到底读了几次库。
+// 这是本守门里**唯一**能直接回答「一次 stockAll 花几次读」的判据 —— 控制台只能看到
+// 整个环境一天的汇总，函数级/action 级的读数没人替你统计，只能自己数。
+// ⚠️ readStockSnapshot 用**真源码**装载（不是桩），否则「只读 1 次」是自证。
+function loadStockAllHarness(opts) {
+  const state = { gets: 0, docReads: 0 };
+  const snapshotDoc = opts.snapshot;
+  const db = {
+    collection: function () {
+      return {
+        doc: function () {
+          return {
+            get: async function () {
+              state.gets++;
+              if (!snapshotDoc) throw new Error('document.get:fail document does not exist');
+              return { data: snapshotDoc };
+            },
+            set: async function () { },
+            update: async function () { return { stats: { updated: 1 } }; }
+          };
+        }
+      };
+    }
+  };
+  function rdInc(n) { state.docReads += (Number(n) || 1); }
+  const snapGetter = new Function('db', 'rdInc', 'STOCK_SNAPSHOT_ID',
+    SNAP_READ_SRC + '\n return readStockSnapshot;')(db, rdInc, 'snapshot');
+  const body = opts.src
+    .replace("case 'stockAll': {", 'async function run() {');
+  const fn = new Function('readStockSnapshot', 'loadErpMap', 'normModelKey', 'STOCK_TTL',
+    'rdReset', 'rdInc', 'rdGet', 'readCronState', 'console', body + '\n return run;');
+  const loadErpMap = async function () {
+    return { codeToModel: { k1: 'M1' }, mapped: { m1: true }, degraded: false };
+  };
+  const run = fn(
+    snapGetter, loadErpMap,
+    function (x) { return String(x == null ? '' : x).trim().toLowerCase(); },
+    30 * 60 * 1000,
+    function () { state.docReads = 0; }, rdInc,
+    function () { return state.docReads; },
+    // 只有反向注入时才用得上的旧读法：它自己记一次读，好证明断言能抓到「回退成 3 读」
+    async function () { state.gets++; state.docReads++; return { at: 1, ok: true, phase: 'done' }; },
+    { log: function () { } }
+  );
+  return { run: run, state: state };
 }

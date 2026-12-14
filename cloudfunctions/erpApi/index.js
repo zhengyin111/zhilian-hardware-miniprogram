@@ -823,6 +823,16 @@ async function ensureColl(name) {
   _collReady[name] = true;
 }
 
+// ── 数据库读计数（v1.5.75）────────────────────────────────────────
+// 为什么要有：读放大是这套系统唯一能把额度烧到停服的故障（2026-12-10 那次 20 万次
+// 调用额度一天耗尽，其中 88% 是「数据库请求数」）。控制台只能看到「整个环境一天读了
+// 多少」，看不到「一次 stockAll 读了几次」—— 所以让它自己上报：返回体带 rd，日志也打一行。
+// 口径：每次 db 读（doc().get / 分页 get）都 +1；写不算、建集合不算。
+let _dbReads = 0;
+function rdReset() { _dbReads = 0; }
+function rdInc(n) { _dbReads += (Number(n) || 1); }
+function rdGet() { return _dbReads; }
+
 async function fetchAll(col, field) {
   const LIMIT = 100; let out = [];
   for (let skip = 0; skip <= 20000; skip += LIMIT) {
@@ -831,6 +841,7 @@ async function fetchAll(col, field) {
     //    漏页的后果是「刚映射完的型号下一轮又被当成未映射」——看起来就是永远映射不完。
     const q = field ? col.field(field) : col;
     const res = await q.orderBy('_id', 'asc').skip(skip).limit(LIMIT).get();
+    rdInc(1);
     out = out.concat(res.data);
     if (res.data.length < LIMIT) break;
   }
@@ -1758,6 +1769,7 @@ async function loadErpMap(force) {
   if (!force && !_erpMapNeedRebuild) {
     try {
       const d = (await db.collection('erpStock').doc(ERP_MAP_DOC_ID).get()).data;
+      rdInc(1);
       const hit = erpMapFromDoc(d, now);
       if (hit) {
         _erpMapCache = hit;
@@ -2324,42 +2336,85 @@ async function queryVchcodeByBillNo(billNo, cookie, cfg) {
 const STOCK_SNAPSHOT_ID = 'snapshot';
 const STOCK_TTL = 30 * 60 * 1000;   // 30 分钟：库存不会按分钟变，过期只影响「新鲜度」提示
 
-// ── 定时任务的「执行痕迹」（v1.5.22）────────────────────────────
-// 🚨 为什么必须单独记一笔：快照的 updatedAt 只能证明「有东西写过库」，
-//    它无法区分「定时器跑的」和「有人点了刷新」。定时器坏掉时，界面上看到的
-//    就是「时间永远等于上次手动刷新」，用户只能反复反馈同一句话，而我们没有任何
-//    一手证据 —— 之前几轮修复都是靠猜。
-//    这里每次定时触发都留一行痕迹（成功/失败/被跳过都记），前端就能如实回答
+// ── 执行痕迹（v1.5.22 建立，v1.5.75 并进快照）────────────────────────
+// 🚨 为什么必须留痕迹：快照的 updatedAt 只能证明「有东西写过库」，区分不了
+//    「定时器跑的」和「有人点了刷新」。定时器坏掉时界面只能反复说同一句话，
+//    而我们没有任何一手证据 —— 之前几轮修复都是靠猜。
+//    每次定时触发都留一行（成功/失败/被跳过都记），前端才能如实回答
 //    「后台最后一次自动同步是什么时候」。
-// ⚠️ 这是**独立的小文档**（几十字节的纯标量），与 snapshot 那个大对象完全不同：
-//    首页 stockAll 多读它一次是安全的；绝不能把痕迹合并进 snapshot。
-const CRON_DOC_ID = 'stockCron';
+//
+// 🚨🚨 v1.5.75 改了存放位置：上一版这里写着「绝不能把痕迹合并进 snapshot」，该判断已作废。
+//    理由是当时只考虑「为了读痕迹而单独读一次 300KB 大文档」不划算；但实际调用方是
+//    stockAll —— 它**本来就整份读 snapshot 拿 map**，痕迹只是顺手带出来的两个小字段。
+//    于是：痕迹原来占 config/stockCron + config/stockEnsure 各 1 次读，首页每次白付 2 次。
+//    现在 cron / ensure 是 snapshot 文档里的两个字段 → stockAll 固定读 3 次降到 1 次。
+//    ⚠️ 写痕迹只能 update 单字段（writeTraceField），**绝不能 set 整份文档**：
+//       set 会把 300KB 的 map 抹掉，也就是首页全部库存数字。
+//    ⚠️ 历史文档 config/stockCron、config/stockEnsure 保留但不再读写（几十字节，无害）。
 
-async function readCronState() {
-  try {
-    const d = (await db.collection('config').doc(CRON_DOC_ID).get()).data;
-    return (d && typeof d === 'object') ? d : null;
-  } catch (e) { return null; }
-}
+
+// ── 数据库读计数：定义在 ensureColl / fetchAll 旁边（靠近读操作本身），见文件前部。
 
 async function writeCronState(patch) {
   // 痕迹写不进去绝不能影响同步本身，也不许抛错给触发器（否则整轮同步白跑）
-  try {
-    await db.collection('config').doc(CRON_DOC_ID).set({ data: Object.assign({ at: Date.now() }, patch || {}) });
-  } catch (e) { /* 忽略 */ }
+  await writeTraceField('cron', Object.assign({ at: Date.now() }, patch || {}));
 }
 
 
+// 读一次大快照文档，把 map / 执行痕迹（cron、ensure）**一起**带出来。
+// 🚨 v1.5.75：这里原来先 ensureColl('erpStock') 再 get —— 集合早就存在，
+//    那次 createCollection 注定抛「已存在」，纯属每个冷容器白付一次请求。
+//    读不到就是「还没快照」（catch 里返回空），建集合的事交给写路径。
+// 🚨 也不要在这里「为空就提前 return」：cron/ensure 与 map 是同一份文档，
+//    map 空（还没同步过）时痕迹照样要带出去，否则界面把「跑过但没数据」说成「从没跑过」。
 async function readStockSnapshot() {
-  // 集合可能没建：没建就当作「还没有快照」，不能因此让整个调用失败
-  await ensureColl('erpStock');
   try {
     const d = (await db.collection('erpStock').doc(STOCK_SNAPSHOT_ID).get()).data;
-    if (!d || !d.map || !Object.keys(d.map).length) return { map: {}, updatedAt: 0 };
-    return { map: d.map || {}, updatedAt: d.updatedAt || 0, total: d.total || 0 };
+    rdInc(1);
+    if (!d) return { map: {}, updatedAt: 0, exists: false, cron: null, ensure: null };
+    return {
+      map: d.map || {},
+      updatedAt: d.updatedAt || 0,
+      total: d.total || 0,
+      exists: true,
+      cron: (d.cron && typeof d.cron === 'object') ? d.cron : null,
+      ensure: (d.ensure && typeof d.ensure === 'object') ? d.ensure : null
+    };
   } catch (e) {
-    return { map: {}, updatedAt: 0 };
+    rdInc(1);   // 文档不存在/读失败：这次请求也已经花掉了
+    return { map: {}, updatedAt: 0, exists: false, cron: null, ensure: null };
   }
+}
+
+// 把执行痕迹写进大快照文档的单个字段。
+// 🚨 只能 update 单字段：set 会把整份文档（含 300KB 的 map）覆盖没 → 首页库存全空。
+// 🚨 update 对「不存在的文档」是**静默 0 行**（不报错）→ 必须判 0 再决定要不要 set 建，
+//    而且判 0 之后还要 get 一次分清「文档不存在」和「内容一字未变」—— 后者也返回 0，
+//    这时候去 set 正好把 map 抹掉（这就是这条铁律的由来，别再简化掉这次 get）。
+async function writeTraceField(field, data) {
+  await ensureColl('erpStock');
+  const ref = db.collection('erpStock').doc(STOCK_SNAPSHOT_ID);
+  const payload = {};
+  payload[field] = data || {};
+  try {
+    const r = await ref.update({ data: payload });
+    const n = (r && r.stats && r.stats.updated) || 0;
+    if (n) return;
+    let exists = false;
+    try {
+      const d = await ref.get();
+      rdInc(1);
+      exists = !!(d && d.data);
+    } catch (e) {
+      rdInc(1);
+      exists = false;
+    }
+    if (!exists) {
+      const init = { map: {}, total: 0, updatedAt: 0 };
+      init[field] = data || {};
+      await ref.set({ data: init });
+    }
+  } catch (e) { /* 痕迹写不进去绝不能影响同步本身（同 v1.5.22 口径） */ }
 }
 
 async function writeStockSnapshot(map, total, prevMap) {
@@ -2375,10 +2430,27 @@ async function writeStockSnapshot(map, total, prevMap) {
     total: total || Object.keys(merged).length,
     updatedAt: Date.now()
   };
-  // ⚠️ 用set 整体覆盖而不是 update：文档首次写入时 update 是**静默 0 行**（不报错），
-  //    表现为「刷新成功了但下次还是没数据」。参考 notifyAdmin / clearErpMark 的同类教训。
+  // 🚨 v1.5.75：从 set 改成 update + 判 0 兜底。
+  //    原来必须用 set 是因为「首次写入时 update 静默 0 行」；但现在这份文档里还住着
+  //    cron / ensure 两个痕迹字段，set 会把它们清掉（表现为「定时同步忽然显示从没跑过」）。
+  //    所以：update 只动 map/total/updatedAt；只有真·文档不存在时才 set 建一份完整的。
+  //    updatedAt 每次都变 → 正常情况下 stats.updated 必然 ≥1，不会误入兜底分支。
+  const ref = db.collection('erpStock').doc(STOCK_SNAPSHOT_ID);
   try {
-    await db.collection('erpStock').doc(STOCK_SNAPSHOT_ID).set({ data: payload });
+    const r = await ref.update({ data: payload });
+    const n = (r && r.stats && r.stats.updated) || 0;
+    if (!n) {
+      let exists = false;
+      try {
+        const d = await ref.get();
+        rdInc(1);
+        exists = !!(d && d.data);
+      } catch (e) {
+        rdInc(1);
+        exists = false;
+      }
+      if (!exists) await ref.set({ data: payload });
+    }
   } catch (e) {
     throw new Error('库存快照写入失败：' + ((e && e.message) || String(e)));
   }
@@ -2681,7 +2753,8 @@ async function autoStockSync(cfg) {
 // 现在补一条不依赖触发器的路：管理员打开小程序 → 首页发现快照过期 → 直接让云端
 // 自己把这一轮跑完。与「前端接力」相比：用户切后台/退出小程序都不会中断（跑在云
 // 函数里），且带**租约**，多台设备同时打开也只有一轮在跑，不会把 ERP 打爆。
-const ENSURE_DOC_ID = 'stockEnsure';
+// ⚠️ v1.5.75 起痕迹存在 erpStock/snapshot 的 ensure 字段（见 writeTraceField），
+//    历史文档 config/stockEnsure 不再读写。
 const STOCK_ENSURE_TTL = 20 * 60 * 1000;       // 快照 20 分钟内算新鲜，不重复跑
 const STOCK_ENSURE_LEASE_MS = 3 * 60 * 1000;   // 租约：一轮最长 60 秒，3 分钟足够
 const STOCK_ENSURE_RETRY_MS = 10 * 60 * 1000;  // 失败后 10 分钟内不重试（同一故障别反复打 ERP）
@@ -2693,18 +2766,11 @@ function bjHour(now) {
   return new Date((Number(now) || Date.now()) + 8 * 3600 * 1000).getUTCHours();
 }
 
-async function readEnsureState() {
-  try {
-    const d = (await db.collection('config').doc(ENSURE_DOC_ID).get()).data;
-    return (d && typeof d === 'object') ? d : null;
-  } catch (e) { return null; }
-}
-
+// 🚨 v1.5.75：痕迹并进 erpStock/snapshot（cron 字段 + ensure 字段），不再单读 config 小文档。
+//    读写都走 writeTraceField —— 单字段 update，绝不 set 整份（会抹掉 map）。
 async function writeEnsureState(data) {
   // 痕迹写不进去绝不能影响同步本身（同 writeCronState 的口径）
-  try {
-    await db.collection('config').doc(ENSURE_DOC_ID).set({ data: data || {} });
-  } catch (e) { /* 忽略 */ }
+  await writeTraceField('ensure', data || {});
 }
 
 // 返回结构里刻意带 skipped 原因：前端据此区分「本来就很新」「夜里不跑」
@@ -2718,7 +2784,9 @@ async function ensureStockNow(cfg, caller) {
   const h = bjHour(now);
   if (h < 8 || h > 19) return { success: true, skipped: 'night' };
 
-  const st = await readEnsureState();
+  // 🚨 v1.5.75：租约/退避状态就在刚读到的那份快照里（ensure 字段），不再多读一次——
+  //    ensureStockNow 本来就是靠 readStockSnapshot 判「新鲜度」才进来的，白读一次纯浪费。
+  const st = snap0.ensure;
   if (st) {
     if (Number(st.until) > now) {
       return { success: true, skipped: 'busy', until: Number(st.until), phase: String(st.phase || '') };
@@ -5568,6 +5636,10 @@ exports.main = async (event) => {
         //    timeout 更早生效），而拉 ERP 全量档案要 3~8 次 HTTPS 往返，实测十几秒。
         //    把它挂在首屏链路上必然 -504003 超时（用户已遇到）。
         //    所以：刷新动作独立成stockRefresh（可慢慢跑），列表只读快照（秒开）。
+        //
+        // 🚨 v1.5.75：本 action 现在每次都传 rd（本次真实读库次数）。它是全系统最热的
+        //    路径（onShow + 5 分钟 tick），读几次直接决定额度烧多快，必须能一眼看见。
+        rdReset();
         const snapshot = await readStockSnapshot();
         // 已映射型号集合（model 口径）：erpGoods 里有 erpCode/ptypeid 才算「映射成功、能拉库存」。
         // 与 erpSync 的 mapped 口径一致：缺这俩字段的映射记录不算数。
@@ -5611,12 +5683,21 @@ exports.main = async (event) => {
         Object.keys(src).forEach(function (k) {
           if (mapped[k] === true) outMap[k] = src[k];
         });
-        const cron = await readCronState();
+        // 🚨 v1.5.75：痕迹就在这份快照里（cron / ensure 两个字段），不再各读一个小文档。
+        //    原来固定 3 次读（快照 + stockCron + stockEnsure），现在热容器 **1 次**：
+        //    最热路径上每次都省 2 次，一天几千次调用就是几千次读。
+        const cron = snapshot.cron;
         // 按需自愈的痕迹：让界面能说清「定时器没跑，但按需同步接住了」
         // 还是「按需同步也失败了（原因 xxx）」，而不是一句笼统的「没在跑」。
-        const ens = await readEnsureState();
+        const ens = snapshot.ensure;
+        const rd = rdGet();
+        // 把这次调用真的读了几次库写进日志：控制台只能看到「整个环境一天读了多少」，
+        // 有了这一行，「一次 stockAll 读几次」才有据可查（守门也用这个口径做反向注入）。
+        try {
+          console.log('[stockAll] rd=' + rd + ' keys=' + Object.keys(outMap).length);
+        } catch (e) { /* 日志失败不影响返回 */ }
         return {
-          success: true, fromCache: true,
+          success: true, fromCache: true, rd: rd,
           map: outMap, mapped: mapped, updatedAt: snapshot.updatedAt || 0,
           stale: !snapshot.updatedAt || (Date.now() - snapshot.updatedAt) > STOCK_TTL,
           // 定时任务的执行痕迹（v1.5.22）：null = 从没跑过。
