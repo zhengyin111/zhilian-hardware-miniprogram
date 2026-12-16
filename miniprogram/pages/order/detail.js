@@ -248,7 +248,9 @@ Page({
 
   async load() {
     this.setData({ loading: true });
-    const order = await getOrder(this.data.orderId);
+    // 🚨 v1.5.78：微信订单中心跳回只带订单号（Path 里 ${商品订单号} 占位符），
+    //    没有 orderId。两个都传，服务端按 orderId → orderNo 依次查。
+    const order = await getOrder(this.data.orderId, this.data.orderNo);
     if (!order) {
       this.setData({ loading: false });
       return;
@@ -267,6 +269,10 @@ Page({
     const total = order.total != null ? order.total : r2(subtotal * discount);
     const erpSynced = order.erpStatus === 'synced';
     this.setData({
+      // 🚨 v1.5.78：回填真实主键。微信订单中心跳回只带订单号，URL 里没有 orderId；
+      //    若不回填，后面 10 处写操作（发货/改价/开单/取消…）都会传空 orderId → 全部写坏。
+      orderId: order.orderId || order._id || this.data.orderId,
+      orderNo: order.orderNo || this.data.orderNo,
       status: order.status || 'pending',
       statusText: STATUS_TEXT[order.status] || order.status || '待发货',
       items: items,
@@ -885,7 +891,7 @@ Page({
       if (this._erpEarlyError) return { ok: false, errMsg: this._erpEarlyError };
       this.setData({ erpPushSec: Math.round((Date.now() - t0) / 1000) });
       let order = null;
-      try { order = await getOrder(this.data.orderId); } catch (e) { order = null; }
+      try { order = await getOrder(this.data.orderId, this.data.orderNo); } catch (e) { order = null; }
       if (order) {
         const pushing = order.erpStatus === 'pushing';
         this.setData({

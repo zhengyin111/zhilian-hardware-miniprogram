@@ -193,17 +193,36 @@ async function resolveIsAdmin(openid) {
 
 exports.main = async (event) => {
   const { OPENID } = cloud.getWXContext();
-  const { orderId } = event;
-  if (!OPENID || !orderId) return { success: false, order: null, errMsg: '缺参数' };
+  const orderId = String((event && event.orderId) || '').trim();
+  // 🚨 v1.5.78：支持按「订单号」查单。
+  //    微信「订单管理-订单信息录入」要求登记商品详情页 Path，Path 里必须带
+  //    `${商品订单号}` 占位符 —— 微信跳回小程序时只会带**商户订单号**，
+  //    不会带我们库里的 _id。原来只认 orderId（= 库主键），微信跳回来必然
+  //    「订单不存在」→ 闭环断掉，Path 登记了也白登记。
+  //    所以这里按 orderId → orderNo 的顺序依次尝试。
+  const orderNo = String((event && event.orderNo) || '').trim();
+  if (!OPENID || (!orderId && !orderNo)) return { success: false, order: null, errMsg: '缺参数' };
 
   const isAdmin = await resolveIsAdmin(OPENID);
 
   let order;
-  try {
-    const res = await db.collection('orders').doc(orderId).get();
-    order = res.data;
-  } catch (e) {
-    return { success: false, order: null, errMsg: '订单不存在' };
+  if (orderId) {
+    try {
+      const res = await db.collection('orders').doc(orderId).get();
+      order = res.data;
+    } catch (e) {
+      order = null;
+    }
+  }
+  // orderId 没命中（或压根没给）→ 按订单号查一次。
+  // ⚠️ 订单号是精确匹配 + limit(1)，走索引；不扫全表。
+  if (!order && orderNo) {
+    try {
+      const res = await db.collection('orders').where({ orderNo }).limit(1).get();
+      order = (res && res.data && res.data[0]) || null;
+    } catch (e) {
+      order = null;
+    }
   }
   if (!order) return { success: false, order: null, errMsg: '订单不存在' };
 
