@@ -156,16 +156,16 @@ ok('R1 jobStepStock 带 ctx 时不再按页写整份快照',
   '每页都「读整份快照 + 写整份快照」= 一轮 10 页 10 次大读 + 10 次大写');
 
 ok('R2 本轮取完时把内存累积落一次盘（accMode 下整轮唯一一次写）',
-  /if \(done && accMode\) \{[\s\S]{0,120}writeStockSnapshot\(ctx\.acc, 0, \{\}\)/.test(JOB_STEP_SRC),
+  /if \(done && accMode\) \{[\s\S]{0,120}writeStockSnapshot\(ctx\.acc, 0, \{\}, ctx\.trace\)/.test(JOB_STEP_SRC),
   '没在 done 时写盘 = 整轮白跑');
 
 ok('R3 autoStockSync 整轮复用同一个 ctx（不再每页各建一份累积）',
-  /const ctx = \{ acc: \{\}, flushed: false, gotPages: 0 \};/.test(AUTO_SYNC_SRC)
+  /const ctx = \{ acc: \{\}, flushed: false, gotPages: 0, trace: null \};/.test(AUTO_SYNC_SRC)
   && /r = await jobStepStock\(JOB_ID, job, cfg, ctx\);/.test(AUTO_SYNC_SRC),
   '没把 ctx 传进 jobStepStock，accumulate 等于没接上');
 
 ok('R4 没跑到 done（预算用完/中途失败）也要落盘，否则下一轮从头重扫',
-  /if \(!ctx\.flushed && ctx\.gotPages > 0 && Object\.keys\(ctx\.acc\)\.length\)[\s\S]{0,200}writeStockSnapshot\(ctx\.acc, 0, \{\}\)/.test(AUTO_SYNC_SRC),
+  /if \(!ctx\.flushed && ctx\.gotPages > 0 && Object\.keys\(ctx\.acc\)\.length\)[\s\S]{0,200}writeStockSnapshot\(ctx\.acc, 0, \{\}, ctx\.trace\)/.test(AUTO_SYNC_SRC),
   '整轮不写 = 读请求翻倍');
 
 ok('R4b 一页都没取到就不许写快照（否则 updatedAt 被刷成「刚刚」，把失败谎报成刚更新）',
@@ -174,7 +174,7 @@ ok('R4b 一页都没取到就不许写快照（否则 updatedAt 被刷成「刚�
   '缺少「成功取到页」的计数：全页失败时仍会把上一轮原值写回去并刷新时间');
 
 ok('R5 writeStockSnapshot 支持传入 prev（调用方已在内存合过，跳过这次大读）',
-  /async function writeStockSnapshot\(map, total, prevMap\)[\s\S]{0,400}prevMap \? \{ map: prevMap \} : await readStockSnapshot\(\)/.test(ERP_C),
+  /async function writeStockSnapshot\(map, total, prevMap, trace\)[\s\S]{0,400}prevMap \? \{ map: prevMap \} : await readStockSnapshot\(\)/.test(ERP_C),
   '没有 prev 参数 = 每页还要读一次 300KB 快照');
 
 // 运行期：同一容器内连调两次，只允许翻一次 erpGoods 全表
@@ -310,10 +310,47 @@ const m1 = loadErpMapModule(st1);
     && iSetGuard > -1 && iSetCall > iSetGuard,
     'iGuard=' + iSetGuard + ' iSet=' + iSetCall + '（set 不在 !exists 分支里 = 会抹掉 map）');
 
-  ok('R41b 快照写入改用 update（否则会把同文档里的 cron/ensure 清掉）',
-    /ref\.update\(\{ data: payload \}\)/.test(SNAP_WRITE_SRC)
-    && /if \(!exists\)/.test(SNAP_WRITE_SRC),
-    '仍旧 set 整份 = 每写一次库存，定时同步痕迹就变「从没跑过」');
+  // 🚨 v1.5.77 翻案（2026-12-16 线上事故）：R41b 在 v1.5.75 时判「必须 update」，
+  //    直接把快照写入推成 document.update.fail —— 型号键含点号（DC5.5）时 update 当嵌套路径
+  //    解析，整份写被拒，快照停更两天。正解 = set 整体写 + 显式把 cron/ensure 带回 payload。
+  ok('R41b 快照写入必须 set 整体写（update 遇点号型号键 document.update.fail）',
+    /await ref\.set\(\{ data: payload \}\)/.test(SNAP_WRITE_SRC)
+    && !/ref\.update\(/.test(SNAP_WRITE_SRC),
+    '写成 update = 快照里 DC5.5 这类点号键触发 document.update.fail（v1.5.75 事故）');
+
+  ok('R41c set 前把 cron/ensure 合并进 payload（否则每次写库存就清掉同步痕迹）',
+    /payload\.cron = t\.cron/.test(SNAP_WRITE_SRC)
+    && /payload\.ensure = t\.ensure/.test(SNAP_WRITE_SRC)
+    && /if \(!t\) \{[\s\S]{0,120}readStockSnapshot\(\)/.test(SNAP_WRITE_SRC),
+    'set 会清空没写出的字段：不带回痕迹 = 定时同步成功却显示「从没跑过」');
+
+  // 📌 不再断言注释内容：切片走 strip 后注释全被去掉，注释断言必然假绿/假红。
+  //    防「改回 update」靠 R41b 的强判据 + R41e/R41g 的运行期点心号键注入，而非读注释。
+
+  // 运行期：用真源码跑一遍写快照，假库的 update 对点号键抛错（贴近线上真库行为），
+  // set 则把 map 当一个整体字段写进去。这样「set → 点号键安全」不是靠读注释自证。
+  const wSnap = loadSnapWriteHarness(SNAP_WRITE_SRC);
+  const traceIn = { cron: { at: 11, ok: true }, ensure: { phase: 'done' } };
+  const wOut = await wSnap.run({ 'DC5.5': 3, 'XS12-050100L': 9 }, 2, {}, traceIn);
+  const wDoc = wSnap.state.doc;
+  ok('R41e 运行期：点号键型号随 set 整份写入，不被当嵌套路径拒绝',
+    wDoc && wDoc.map && wDoc.map['DC5.5'] === 3 && wDoc.map['XS12-050100L'] === 9
+    && wSnap.state.setCalls === 1 && wSnap.state.updateCalls === 0,
+    'update=' + wSnap.state.updateCalls + ' set=' + wSnap.state.setCalls
+    + ' map=' + JSON.stringify(wDoc && wDoc.map));
+
+  ok('R41f 运行期：写快照后 cron/ensure 痕迹仍在（set 没清掉同文档字段）',
+    wDoc && wDoc.cron && wDoc.cron.ok === true && wDoc.ensure && wDoc.ensure.phase === 'done',
+    JSON.stringify(wDoc && { cron: wDoc.cron, ensure: wDoc.ensure }));
+
+  // 反向注入的 update 版必须真的抛 document.update.fail（证明 R41e 的假库不是摆设）
+  const badSnapWrite = SNAP_WRITE_SRC.replace(
+    /await ref\.set\(\{ data: payload \}\);/, 'await ref.update({ data: payload });');
+  const wBad = loadSnapWriteHarness(badSnapWrite);
+  let badThrew = false;
+  try { await wBad.run({ 'DC5.5': 3 }, 1, {}, traceIn); } catch (e) { badThrew = /update\.fail/.test(String(e && e.message)); }
+  ok('R41g 反向注入自证：改回 update → 点号键触发 document.update.fail 变红',
+    badThrew, '假库 update 未抛点号键错误，R41e 是假绿');
 
   ok('R42 writeTraceField 判 updated:0 后再 get 分清「文档不存在」和「内容没变」',
     /stats && r\.stats\.updated/.test(TRACE_WRITE_SRC)
@@ -592,11 +629,17 @@ const m1 = loadErpMapModule(st1);
   ok('注入前置：R40 的注入真的改到源码了', oldSnapRead !== SNAP_READ_SRC, '正则没匹配上，注入无效');
   red('R40', function (s) { return !/ensureColl\('erpStock'\)/.test(s); }, oldSnapRead);
 
-  // 注入：快照写入改回 set 整份（会把同文档的 cron/ensure 清掉）
+  // 注入：快照写入改回 update（v1.5.75 事故复发：点号键 → document.update.fail）
   const oldSnapWrite = SNAP_WRITE_SRC.replace(
-    /const r = await ref\.update\(\{ data: payload \}\);/, 'await ref.set({ data: payload });\n    const r = null;');
+    /await ref\.set\(\{ data: payload \}\);/, 'await ref.update({ data: payload });');
   ok('注入前置：R41b 的注入真的改到源码了', oldSnapWrite !== SNAP_WRITE_SRC, '正则没匹配上，注入无效');
-  red('R41b', function (s) { return /ref\.update\(\{ data: payload \}\)/.test(s); }, oldSnapWrite);
+  red('R41b', function (s) { return /await ref\.set\(\{ data: payload \}\)/.test(s); }, oldSnapWrite);
+
+  // 注入：set 时不带回痕迹（定时同步成功却显示「从没跑过」）
+  const oldNoTrace = SNAP_WRITE_SRC.replace('if (t && t.cron) payload.cron = t.cron;', '')
+    .replace('if (t && t.ensure) payload.ensure = t.ensure;', '');
+  ok('注入前置：R41c 的注入真的改到源码了', oldNoTrace !== SNAP_WRITE_SRC, '正则没匹配上，注入无效');
+  red('R41c', function (s) { return /payload\.cron = t\.cron/.test(s); }, oldNoTrace);
 
   // 注入：rd 不上报（控制台又变成「只能看环境级日汇总」）
   const oldNoRd = STOCK_ALL_SRC.replace('fromCache: true, rd: rd,', 'fromCache: true,');
@@ -678,4 +721,55 @@ function loadStockAllHarness(opts) {
     { log: function () { } }
   );
   return { run: run, state: state };
+}
+
+// ── 写快照运行期夹具（v1.5.77）──────────────────────────────
+// 假库的 update 严格模拟线上：data 里任何对象的键含点号 → 抛 document.update.fail
+// （wx-server-sdk 把 map 里的 `DC5.5` 当 `map.DC5.5` 嵌套路径解析，整份更新被拒）。
+// set 则把整个 data 当一个文档值写入，不解析里面的键 —— 这是 v1.5.77 修复的核心机制。
+function loadSnapWriteHarness(src) {
+  const state = { doc: null, setCalls: 0, updateCalls: 0, gets: 0 };
+  function hasDottedKey(obj) {
+    if (!obj || typeof obj !== 'object') return false;
+    for (const k of Object.keys(obj)) {
+      if (k.indexOf('.') > -1) return true;
+      if (hasDottedKey(obj[k])) return true;
+    }
+    return false;
+  }
+  const db = {
+    createCollection: async function () { },
+    collection: function () {
+      return {
+        doc: function () {
+          return {
+            get: async function () { state.gets++; return { data: state.doc }; },
+            set: async function (arg) { state.setCalls++; state.doc = JSON.parse(JSON.stringify(arg.data)); },
+            update: async function (arg) {
+              state.updateCalls++;
+              // 线上真库行为：点号键在参数解析阶段就被拒（早于文档存在性判断），
+              // 所以必须放在 !state.doc 之前 —— 否则注入版会因「文档不存在」提前返回，
+              // 点号键那条错误永远走不到，R41g 就变成假绿。
+              if (hasDottedKey(arg.data)) throw new Error('document.update.fail');
+              if (!state.doc) return { stats: { updated: 0 } };
+              state.doc = Object.assign({}, state.doc, arg.data);
+              return { stats: { updated: 1 } };
+            }
+          };
+        }
+      };
+    }
+  };
+  function rdInc() { }
+  async function ensureColl() { }
+  const readStockSnapshot = async function () {
+    state.gets++;
+    const d = state.doc;
+    if (!d) return { map: {}, updatedAt: 0, exists: false, cron: null, ensure: null };
+    return { map: d.map || {}, updatedAt: d.updatedAt || 0, exists: true, cron: d.cron || null, ensure: d.ensure || null };
+  };
+  const fn = new Function('db', 'rdInc', 'ensureColl', 'readStockSnapshot', 'STOCK_SNAPSHOT_ID',
+    src + '\n return writeStockSnapshot;');
+  const write = fn(db, rdInc, ensureColl, readStockSnapshot, 'snapshot');
+  return { run: write, state: state };
 }

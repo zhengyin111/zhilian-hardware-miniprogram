@@ -2417,11 +2417,18 @@ async function writeTraceField(field, data) {
   } catch (e) { /* 痕迹写不进去绝不能影响同步本身（同 v1.5.22 口径） */ }
 }
 
-async function writeStockSnapshot(map, total, prevMap) {
+// ⚠️ trace（可选）= 调用方在此之前读快照时顺手带出的 cron/ensure 痕迹。
+//    v1.5.77：写回必须用 set 整体覆盖，而 set 会清空未写出的字段 —— 所以要把痕迹一起写回去，
+//    否则「定时同步成功一次 → 界面立刻显示从没跑过」。没有 trace 就先读一次快照拿痕迹。
+async function writeStockSnapshot(map, total, prevMap, trace) {
   await ensureColl('erpStock');
   // 🚨 v1.5.72：prevMap 传入 = 调用方已在**内存里**合过前一份快照，这里跳过这次大文档读。
   //    定时任务一轮 10 页，原来是每页读一次 300KB 快照（10 次大读）+ 每页写一次（10 次大写）。
-  const prev = prevMap ? { map: prevMap } : await readStockSnapshot();
+  let prev = prevMap ? { map: prevMap } : await readStockSnapshot();
+  // 无 prevMap 时 prev 就是刚读到的快照，它的 cron/ensure 直接拿来当痕迹，不必再读第二次。
+  if (!trace && prev && (prev.cron || prev.ensure)) {
+    trace = { cron: prev.cron, ensure: prev.ensure };
+  }
   // 🚩 合并而非覆盖：分页接力时每次只取到一部分，整体覆盖会把上一轮已取到的型号抹掉，
   //   表现为「刷新很多次库存反而不全」。这里以 key 为粒度合并，updatedAt 取本轮。
   const merged = Object.assign({}, prev.map || {}, map || {});
@@ -2430,27 +2437,24 @@ async function writeStockSnapshot(map, total, prevMap) {
     total: total || Object.keys(merged).length,
     updatedAt: Date.now()
   };
-  // 🚨 v1.5.75：从 set 改成 update + 判 0 兜底。
-  //    原来必须用 set 是因为「首次写入时 update 静默 0 行」；但现在这份文档里还住着
-  //    cron / ensure 两个痕迹字段，set 会把它们清掉（表现为「定时同步忽然显示从没跑过」）。
-  //    所以：update 只动 map/total/updatedAt；只有真·文档不存在时才 set 建一份完整的。
-  //    updatedAt 每次都变 → 正常情况下 stats.updated 必然 ≥1，不会误入兜底分支。
+  // 🚨🚨 v1.5.77：写回必须用 set，绝不能用 update ——
+  //    2026-12-16 线上事故：v1.5.75 改成 update 后快照停在 12/14 10:00 整整两天，
+  //    定时任务每整点都失败，报错 `document.update.fail`。根因：快照 map 的键是 ERP 型号，
+  //    含 `DC5.5` 这种**带点号**的键；wx-server-sdk 的 update 会把 `map` 里的点号当
+  //    **嵌套路径分隔符**解析（等价于 `map.DC5.5`），整份更新被数据库拒绝。
+  //    `set` 是把 map 当**一个整体字段值**写，不解析里面的键 —— 所以 v1.5.74 之前一直正常。
+  //    📌 代价：set 会清空没写出的字段 → cron/ensure 必须显式带回来（见下方 trace 合并）。
+  //       绝不因为「痕迹重要」就把这里改回 update；正确解法永远是「set + 带痕迹」。
+  let t = trace || null;
+  if (!t) {
+    const snap = await readStockSnapshot();
+    t = { cron: snap.cron, ensure: snap.ensure };
+  }
+  if (t && t.cron) payload.cron = t.cron;
+  if (t && t.ensure) payload.ensure = t.ensure;
   const ref = db.collection('erpStock').doc(STOCK_SNAPSHOT_ID);
   try {
-    const r = await ref.update({ data: payload });
-    const n = (r && r.stats && r.stats.updated) || 0;
-    if (!n) {
-      let exists = false;
-      try {
-        const d = await ref.get();
-        rdInc(1);
-        exists = !!(d && d.data);
-      } catch (e) {
-        rdInc(1);
-        exists = false;
-      }
-      if (!exists) await ref.set({ data: payload });
-    }
+    await ref.set({ data: payload });
   } catch (e) {
     throw new Error('库存快照写入失败：' + ((e && e.message) || String(e)));
   }
@@ -2637,7 +2641,7 @@ async function jobStepStock(id, job, cfg, ctx) {
   // 本轮取完 → 把内存里累积的库存落一次盘（accMode 下这是整轮**唯一**的写入）
   let snap = snapRead;
   if (done && accMode) {
-    snap = await writeStockSnapshot(ctx.acc, 0, {});
+    snap = await writeStockSnapshot(ctx.acc, 0, {}, ctx.trace);
     ctx.flushed = true;
   }  const patch = {
     log: log.slice(-30),
@@ -2685,10 +2689,12 @@ async function autoStockSync(cfg) {
   let last = null;
   // 🚨 v1.5.72：整轮**开头读一次快照**、**结尾写一次快照**（原来是每页各读写一次）。
   //    acc 先把上一轮已取到的型号当基线——合并写入语义与 writeStockSnapshot 完全一致。
-  const ctx = { acc: {}, flushed: false, gotPages: 0 };
+  const ctx = { acc: {}, flushed: false, gotPages: 0, trace: null };
   try {
     const prev = await readStockSnapshot();
     ctx.acc = Object.assign({}, prev.map || {});
+    // v1.5.77：把这次读到的 cron/ensure 留住 —— 末尾 set 快照时要一起写回，否则痕迹被清掉。
+    ctx.trace = { cron: prev.cron, ensure: prev.ensure };
   } catch (e) { ctx.acc = {}; }
   // 🚨 每一步单独兜底（v1.5.66）：定时这一轮里任何一步抛错都不该让「整轮静默失败」——
   //    以前只要 jobStepStock 里某个库读/写炸了，异常直接冒到最外层 catch，
@@ -2724,7 +2730,7 @@ async function autoStockSync(cfg) {
   let written = null;
   if (!ctx.flushed && ctx.gotPages > 0 && Object.keys(ctx.acc).length) {
     try {
-      const w = await writeStockSnapshot(ctx.acc, 0, {});
+      const w = await writeStockSnapshot(ctx.acc, 0, {}, ctx.trace);
       written = { total: (w && w.total) || Object.keys(ctx.acc).length, updatedAt: (w && w.updatedAt) || 0 };
       ctx.flushed = true;
     } catch (e) {
