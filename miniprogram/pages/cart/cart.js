@@ -273,6 +273,11 @@ Page({
     this.refresh();
   },
 
+  // 空态行动按钮：回首页挑产品（首页是 tabBar 页，必须 switchTab 而非 navigateTo）
+  goBrowse() {
+    wx.switchTab({ url: '/pages/index/index' });
+  },
+
   goQuote() {
     if (!this.data.items.length) return;
     // 转发报价单：购物车里已有项目名称（编辑态=报价单原名；普通态=顶部输入框已填的）

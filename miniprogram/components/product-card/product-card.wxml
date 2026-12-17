@@ -8,7 +8,7 @@
   <view class="pc-top tap-bg" bindtap="onTap" hover-stay-time="80" hover-class="tap-bg-pressed">
     <view class="pc-thumb">
       <image wx:if="{{product.thumb || product.images.length}}" class="pc-img" src="{{product.thumb || product.images[0]}}" mode="aspectFill" lazy-load />
-      <view wx:else class="pc-placeholder">{{product.model}}</view>
+      <view wx:else class="pc-placeholder" aria-label="暂无商品图片"><view class="pc-ph-icon"></view></view>
     </view>
     <view class="pc-info">
       <!-- 型号行：型号 + 单位（若有）+ 紧跟其后的库存标记（仅管理员可见） -->

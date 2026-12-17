@@ -108,7 +108,8 @@
 
 /* 客户主行：ERP 映射名优先，字号比订单号大一级，扫列表时最先看到的就是它 */
 .o-cust { display: flex; align-items: center; gap: 12rpx; flex-wrap: wrap; }
-.o-cust-name { font-size: 30rpx; font-weight: 700; color: #15803D; }
+/* 客户名用中性深灰，不再占用绿色——绿色在本项目语义里专属于「零售价」，避免扫列表时误读 */
+.o-cust-name { font-size: 30rpx; font-weight: 700; color: #1F2937; }
 .o-cust-bad .o-cust-name { color: #B45309; }
 .o-cust-warn { font-size: 22rpx; color: #B91C1C; background: #FEE2E2; border-radius: var(--radius-pill); padding: 3rpx 14rpx; }
 /* 订单备注（需求①）：管理员的订单管理里红字突出显示 */

@@ -92,7 +92,17 @@
 /* 拖拽态 */
 .cart-item.dragging { position: relative; z-index: 20; box-shadow: 0 8rpx 24rpx rgba(0,0,0,0.12); }
 .cart-item.ci-target { box-shadow: inset 0 0 0 3rpx var(--color-cost); }
-.empty { text-align: center; color: #8A8A93; font-size: 26rpx; padding: 100rpx 0; }
+/* 空态：居中图标 + 标题 + 说明 + 行动按钮，给用户明确下一步（不再是一句悬空提示） */
+.empty { display: flex; flex-direction: column; align-items: center; padding: 120rpx 40rpx 100rpx; }
+.empty-icon { font-size: 64rpx; line-height: 1; margin-bottom: 24rpx; opacity: .55; }
+.empty-title { font-size: 30rpx; font-weight: 600; color: #4B5563; margin-bottom: 12rpx; }
+.empty-tip { font-size: 24rpx; color: #9CA3AF; text-align: center; line-height: 1.5; margin-bottom: 40rpx; }
+.empty-go {
+  font-size: 28rpx; color: #FFFFFF; background: var(--color-primary);
+  border-radius: var(--radius-pill); padding: 14rpx 56rpx; line-height: 1.4;
+  border: none;
+}
+.empty-go::after { border: none; }
 
 /* ── 报价单项目名称栏（常驻顶部） ── */
 .quote-wrap { flex-shrink: 0; margin: 16rpx 16rpx 0; }

@@ -2,7 +2,7 @@
   <!-- 报价单项目名称栏（常驻顶部）：
        普通态 —— 填项目名称，点「存为报价单」直接保存；
        编辑态 —— 报价单列表点开时进入，购物车即该单编辑器，保存回写原单、不新增。 -->
-  <view class="quote-wrap">
+  <view class="quote-wrap" wx:if="{{items.length}}">
     <view class="quote-bar {{quoteEdit ? 'qe-mode' : ''}}">
       <text wx:if="{{quoteEdit}}" class="qb-tag">报价单</text>
       <input class="qb-input" value="{{quoteNote}}" bindinput="onQuoteNote"
@@ -116,7 +116,12 @@
       </view>
       <view class="ci-del tap-scale" hover-class="tap-scale-pressed" hover-stay-time="80" data-key="{{item.key}}" bindtap="removeItem">删除</view>
     </view>
-    <view wx:if="{{items.length === 0}}" class="empty">购物车是空的，去产品逛逛吧</view>
+    <view wx:if="{{items.length === 0}}" class="empty">
+      <view class="empty-icon">🛒</view>
+      <view class="empty-title">购物车还是空的</view>
+      <view class="empty-tip">去挑几款产品，回来就能转发报价单或下单</view>
+      <button class="empty-go" bindtap="goBrowse">去逛逛</button>
+    </view>
   </scroll-view>
 
   <view class="footer safe-bottom" wx:if="{{items.length}}">

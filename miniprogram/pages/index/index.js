@@ -1124,7 +1124,7 @@ async loadStock(opts) {
       const why = String(humanError(String((cron && cron.note) || ''), '') || '').slice(0, 30);
       note = '⚠️ 后台自动同步 ' + stockTimeText(at) + ' 失败' + (why ? '：' + why : '');
     } else {
-      note = '后台自动同步 ' + stockTimeText(at) + ' · 每小时一次（8:00–19:00）';
+      note = '后台自动同步 ' + stockTimeText(at) + ' · 每小时';
     }
     const warn = missed || !ok || phase === 'start';
     const patch = {};
