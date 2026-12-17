@@ -1,11 +1,8 @@
 .mine { padding: 24rpx; display: flex; flex-direction: column; gap: 20rpx; }
-/* 个人资料主卡：纵向分区，头像行 + 若干「分隔线 + 功能区」。
-   原来这四块是独立 card，各自带白底和间距；合并后由一张卡承载，卡内用 1px 分隔线。 */
-.profile { display: flex; flex-direction: column; gap: 0; }
-.profile-top { display: flex; align-items: center; gap: 24rpx; }
-/* 卡内分区：顶部 1px 分隔线 + 上下留白；条件块的 wx:if 挂在本节点上，
-   不成立时连同分隔线一起消失，不会出现悬空横线。 */
-.profile-sec { margin-top: 24rpx; padding-top: 24rpx; border-top: 1px solid #F0F1F3; }
+/* 个人资料主卡：头像 + 右侧信息区横向排布；身份 / 经销价开关 / 认证三块
+   直接压进头像旁的信息区，与昵称、管理员、手机号同在一列，不再分段、无分隔线。 */
+.profile { display: block; }
+.profile-top { display: flex; align-items: flex-start; gap: 24rpx; }
 .avatar, .avatar-ph {
   width: 100rpx; height: 100rpx; border-radius: var(--radius-pill);
   display: flex; align-items: center; justify-content: center;
@@ -35,20 +32,20 @@
   font-size: 22rpx; color: #fff; background: #2563EB;
   padding: 2rpx 10rpx; border-radius: var(--radius-card); line-height: 1.4;
 }
-.profile-body { display: flex; flex-direction: column; gap: 8rpx; }
-/* 身份切换区（仅真实管理员）：并入主卡后去掉独立蓝底，靠蓝色按钮/文字强调即可 */
-.identity { display: flex; flex-direction: column; gap: 10rpx; }
-.id-row { display: flex; align-items: center; gap: 16rpx; }
-.id-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6rpx; }
-.id-label { font-size: 22rpx; color: #8A8A93; }
-.id-name { font-size: 30rpx; font-weight: 600; color: #1D4ED8; }
-.id-btn {
-  flex-shrink: 0; font-size: 26rpx; color: #fff; background: #2563EB;
-  padding: 12rpx 28rpx; border-radius: var(--radius-pill); line-height: 1.4;
+/* 头像右侧信息区：昵称/角色/手机号 + 三块紧凑信息行，统一小间距 */
+.profile-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8rpx; }
+/* 信息区里的紧凑行：左侧文字自适应，右侧控件固定，长文本省略不撑破卡片 */
+.pb-line { display: flex; align-items: center; justify-content: space-between; gap: 16rpx; min-height: 36rpx; }
+.pb-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2rpx; }
+.pb-k { font-size: 22rpx; color: #8A8A93; }
+.pb-val { font-size: 24rpx; font-weight: 600; color: #1D4ED8; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pb-sub { font-size: 22rpx; color: #A1A1AA; line-height: 30rpx; }
+.pb-btn {
+  flex-shrink: 0; font-size: 22rpx; color: #fff; background: #2563EB;
+  padding: 8rpx 22rpx; border-radius: var(--radius-pill); line-height: 1.4;
 }
-.id-tip { font-size: 22rpx; color: #6B7280; line-height: 32rpx; }
-/* 经销商视角提示保持一点蓝色，提醒「当前是非管理员视角」 */
-.id-tip.is-dealer { color: #2563EB; }
+.pb-warn { font-size: 22rpx; color: #2563EB; line-height: 32rpx; }
+.pb-switch { flex-shrink: 0; transform: scale(0.85); transform-origin: right center; }
 .nick { font-size: 32rpx; font-weight: 600; color: #18191C; }
 .role { font-size: 24rpx; color: #8A8A93; }
 .menu { padding: 0 24rpx; }
@@ -60,13 +57,6 @@
 .menu-item.admin { color: #2563EB; font-weight: 500; }
 .arrow { color: #C0C4CC; font-size: 36rpx; }
 .tip { font-size: 24rpx; color: #8A8A93; line-height: 36rpx; }
-/* 显示设置（隐藏经销商价格）开关卡片 */
-.settings { display: flex; flex-direction: column; gap: 4rpx; }
-.set-row { display: flex; align-items: center; justify-content: space-between; gap: 24rpx; }
-.set-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4rpx; }
-.set-title { font-size: 30rpx; color: #18191C; }
-.set-sub { font-size: 22rpx; color: #8A8A93; line-height: 30rpx; }
-.set-switch { flex-shrink: 0; transform: scale(0.9); }
 /* 微信授权（注册）卡片 */
 .reg { display: flex; flex-direction: column; gap: 16rpx; }
 .reg-tip { font-size: 24rpx; color: #8A8A93; line-height: 34rpx; }
@@ -107,18 +97,15 @@
   padding: 14rpx 32rpx; border-radius: var(--radius-pill); line-height: 1.4;
 }
 /* 资料区：已绑定的脱敏手机号 */
-.phone-tag { margin-top: 6rpx; font-size: 24rpx; color: #15803D; }
+.phone-tag { font-size: 24rpx; color: #15803D; }
 /* 微信同步引导卡的样式（.wxsync*）已随卡片整体移除 —— 不再有手动同步头像昵称的入口 */
-/* 已认证信息卡 */
-.cert { display: flex; flex-direction: column; gap: 12rpx; }
+/* 认证信息：并进头像旁信息区的一行，公司/姓名按序紧凑排列 */
+.pb-cert { flex-wrap: wrap; justify-content: flex-start; gap: 12rpx; }
 .cert-badge {
-  align-self: flex-start; font-size: 24rpx; font-weight: 600; color: #15803D;
-  background: #DCFCE7; padding: 6rpx 18rpx; border-radius: var(--radius-card);
+  flex-shrink: 0; font-size: 22rpx; font-weight: 600; color: #15803D;
+  background: #DCFCE7; padding: 4rpx 14rpx; border-radius: var(--radius-card);
 }
-.cert-line { display: flex; align-items: center; gap: 16rpx; font-size: 28rpx; color: #18191C; }
-.cert-k { color: #8A8A93; width: 80rpx; flex-shrink: 0; }
-.cert-v { color: #18191C; font-weight: 500; }
-.cert-foot { font-size: 22rpx; color: #8A8A93; line-height: 32rpx; }
+.cert-mini { font-size: 22rpx; color: #4B5563; line-height: 32rpx; }
 .openid { display: flex; flex-direction: column; gap: 8rpx; }
 .oid-label { font-size: 22rpx; color: #8A8A93; }
 .oid-value { font-size: 22rpx; color: #4B5563; word-break: break-all; line-height: 32rpx; }

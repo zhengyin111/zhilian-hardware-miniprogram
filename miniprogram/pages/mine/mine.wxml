@@ -1,10 +1,9 @@
 <view class="mine">
-  <!-- 个人资料主卡：头像/昵称 + 身份切换 + 显示设置 + 认证信息 合并为一张卡，
-       卡内用分隔线分区。原来这是 4 张独立卡，身份信息散在页面三处、重复又零碎。
-       各分区仍保留原 wx:if 条件（realIsAdmin / showDealerToggle / certified），
-       条件不成立时整段（含分隔线）都不渲染，不会出现悬空分隔线。 -->
+  <!-- 个人资料主卡：头像 + 右侧信息区。身份切换 / 隐藏经销价 / 认证信息三块内容
+       直接排进头像旁的信息区，跟昵称、管理员、手机号同在一张卡里，不再分段、不再有
+       卡内分隔线，卡片高度压到最矮。各块的 wx:if（realIsAdmin / showDealerToggle /
+       certified）与按钮、开关绑定全部原样保留。 -->
   <view class="profile card">
-    <!-- ① 头部：头像 + 昵称 + 角色 + 脱敏手机号 -->
     <view class="profile-top">
       <view class="avatar-wrap {{registered ? 'tappable' : ''}} tap-bg" bindtap="{{registered ? 'goEdit' : ''}}" hover-stay-time="80" hover-class="tap-bg-pressed">
         <image wx:if="{{avatarUrl}}" src="{{avatarUrl}}" mode="aspectFill" class="avatar" />
@@ -17,40 +16,33 @@
         <text class="nick">{{nickName}}</text>
         <text class="role" bindlongpress="onRevealClaim">{{roleText}}</text>
         <text wx:if="{{phoneMask}}" class="phone-tag">{{phoneMask}}</text>
-      </view>
-    </view>
 
-    <!-- ② 身份切换（仅真实管理员）：切到经销商后本卡仍在，保证任何情况下都能切回 -->
-    <view wx:if="{{realIsAdmin}}" class="profile-sec identity">
-      <view class="id-row">
-        <view class="id-main">
-          <text class="id-label">当前身份</text>
-          <text class="id-name">{{identityLabel}}</text>
+        <!-- ① 身份切换（仅真实管理员）：切成经销商后本卡仍在，随时可切回 -->
+        <view wx:if="{{realIsAdmin}}" class="pb-line">
+          <view class="pb-text">
+            <text class="pb-k">当前身份</text>
+            <text class="pb-val">{{identityLabel}}</text>
+          </view>
+          <view class="pb-btn tap-bg" bindtap="switchIdentity" hover-stay-time="80" hover-class="tap-bg-pressed">{{identityBtn}}</view>
         </view>
-        <view class="id-btn tap-bg" bindtap="switchIdentity" hover-stay-time="80" hover-class="tap-bg-pressed">{{identityBtn}}</view>
-      </view>
-      <text class="id-tip is-dealer" wx:if="{{viewAs === 'dealer'}}">经销商身份下不显示管理入口（订单 / 商品 / 客户 / ERP / 通知），价格仍按你的管理员权限显示。</text>
-      <text class="id-tip" wx:else>切换到经销商身份，可自查经销商看到的价格与界面；随时可切回。</text>
-    </view>
+        <text wx:if="{{realIsAdmin && viewAs === 'dealer'}}" class="pb-warn">经销商视角：不显示管理入口，价格仍按管理员权限</text>
 
-    <!-- ③ 显示设置：隐藏经销商价格（仅经销商 / 管理员可见）。
-         仅影响浏览展示，开单仍按经销商价走，不受影响。 -->
-    <view wx:if="{{showDealerToggle}}" class="profile-sec settings">
-      <view class="set-row">
-        <view class="set-text">
-          <text class="set-title">隐藏经销商价格</text>
-          <text class="set-sub">仅浏览时隐藏，开单仍按经销商价计算</text>
+        <!-- ② 隐藏经销商价格（仅经销商 / 管理员）：仅浏览时隐藏，开单按经销价 -->
+        <view wx:if="{{showDealerToggle}}" class="pb-line">
+          <view class="pb-text">
+            <text class="pb-k">隐藏经销商价格</text>
+            <text class="pb-sub">仅浏览时隐藏，开单按经销价</text>
+          </view>
+          <switch class="pb-switch" checked="{{hideDealerPrice}}" bindchange="onToggleHideDealer" color="#2563EB" aria-label="隐藏经销商价格" />
         </view>
-        <switch class="set-switch" checked="{{hideDealerPrice}}" bindchange="onToggleHideDealer" color="#2563EB" />
-      </view>
-    </view>
 
-    <!-- ④ 认证信息（工程商 / 经销商 / 管理员）：手机号不在本卡展示 -->
-    <view wx:if="{{certified}}" class="profile-sec cert">
-      <text class="cert-badge">已认证 · {{roleText}}</text>
-      <view class="cert-line" wx:if="{{company}}"><text class="cert-k">公司</text><text class="cert-v">{{company}}</text></view>
-      <view class="cert-line" wx:if="{{realName}}"><text class="cert-k">姓名</text><text class="cert-v">{{realName}}</text></view>
-      <text class="cert-foot">认证信息已同步至管理后台（手机号不对外展示）</text>
+        <!-- ③ 认证信息（工程商 / 经销商 / 管理员）：压成一行，手机号不展示 -->
+        <view wx:if="{{certified}}" class="pb-line pb-cert">
+          <text class="cert-badge">已认证 · {{roleText}}</text>
+          <text wx:if="{{company}}" class="cert-mini">{{company}}</text>
+          <text wx:if="{{realName}}" class="cert-mini">{{realName}}</text>
+        </view>
+      </view>
     </view>
   </view>
 
