@@ -43,7 +43,7 @@ function threeColumn(src) {
     && !body.includes('{{company}}') && !body.includes('{{realName}}');
   // 操作列含切换按钮 + 隐藏价格开关
   const actionsOk = actions.includes('pa-switch-btn') && actions.includes('pa-price-label')
-    && actions.includes('隐藏价格') && actions.includes('onToggleHideDealer');
+    && actions.includes('隐藏成本价格') && actions.includes('onToggleHideDealer');
   // 不再有独立卡 / 旧紧凑行
   const noStandalone = !/class="identity card"/.test(src)
     && !/class="settings card"/.test(src) && !/class="cert card"/.test(src)

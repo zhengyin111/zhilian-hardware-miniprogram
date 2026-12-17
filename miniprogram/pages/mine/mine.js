@@ -1,5 +1,5 @@
 // pages/mine/mine.js
-const { getRole, isB2BAuthorized, isAdmin, isRealAdmin, isDealerAuthorized, isDealerPriceHidden, setHideDealerLocal, getViewAs, setViewAs, waitReady, isRegistered } = require('../../utils/auth');
+const { getRole, isB2BAuthorized, isAdmin, isRealAdmin, isDealerPriceHidden, setHideDealerLocal, getViewAs, setViewAs, waitReady, isRegistered } = require('../../utils/auth');
 const { claimAdmin, saveProfile, bindPhone } = require('../../services/user');
 const { confirm } = require('../../utils/modal');
 
@@ -21,7 +21,8 @@ function isDefaultNick(n) {
   return !n || n === DEFAULT_NICK || n === LEGACY_DEFAULT_NICK;
 }
 
-// 「隐藏经销商价格」偏好：账号级（云端 users.hideDealerPrice）。
+// 「隐藏成本价格」偏好：账号级（云端字段名沿用 users.hideDealerPrice，避免数据迁移）。
+// 语义已扩展为「按身份藏可见最低价档」，字段名不变只是历史兼容。
 // 这里读的是 auth 的统一入口（优先 globalData 云端同步值，兜底本机缓存），保持一致。
 function readHideDealerPref() {
   try { return isDealerPriceHidden(); } catch (e) { return false; }
@@ -73,10 +74,10 @@ Page({
     fillUploading: false,      // 弹窗头像上传中，防重复提交
     agreed: false,             // 协议勾选：未勾选不允许点「微信手机号一键登录」
     profileComplete: false,    // 头像 + 昵称是否都已填（用于「我的」页常驻「去完善」卡片显隐）
-    // 「隐藏经销商价格」开关：仅经销商 / 管理员可见（二者都能看到经销商价才会需要隐藏）。
-    // 仅控制浏览展示，不动开单默认价（auth.dealerPriceVisible 与 priceForRole 解耦）。
-    showDealerToggle: false,   // 是否展示该开关（经销商 / 管理员为 true）
-    hideDealerPrice: false,    // 当前是否勾选隐藏
+    // 「隐藏成本价格」开关：有底价可藏的身份可见（工程商 / 经销商 / 管理员），访客不显示。
+    // 仅控制浏览展示，不动开单默认价（与 priceForRole 解耦）。
+    showDealerToggle: false,   // 是否展示该开关
+    hideDealerPrice: false,    // 当前是否勾选隐藏（云端字段名沿用）
     // 「微信快捷登录」后弹出的手机号授权弹窗显隐
     showPhonePopup: false
   },
@@ -145,8 +146,9 @@ Page({
     const avatarInitial = (!isDefaultNick(rawNick) && rawNick) ? (Array.from(rawNick)[0] || '') : '';
     this.setData({
       roleText,
-      // 仅经销商 / 管理员（二者均可见经销商价）才显示「隐藏经销商价格」开关
-      showDealerToggle: isDealerAuthorized(),
+      // 「隐藏成本价格」开关：凡有底价可藏的身份都显示（工程商藏成本价 / 经销商·管理员藏经销价）。
+      // 访客只有零售价、无底价可藏，不显示开关 —— 用 isB2BAuthorized（能看成本价）作为口径。
+      showDealerToggle: isB2BAuthorized(),
       // 🚨 readHideDealerPref 是本文件的**模块级函数**，不是 Page 的方法。
       //    写成 this.readHideDealerPref() 会抛 TypeError，而这一整行 setData 就整块作废 ——
       //    表现极隐蔽：页面上半部分用默认值渲染（昵称「微信用户」、角色「访客」），
@@ -523,9 +525,10 @@ Page({
     this.renderProfile();
   },
 
-  /* ===== 显示设置：隐藏经销商价格（仅经销商 / 管理员可见） =====
-     账号级偏好：仅控制浏览展示（商品卡 / 商品详情页是否画出经销商价），
-     不改下单默认价 —— 开单仍按经销商价走（auth.dealerPriceVisible 与 priceForRole 解耦）。
+  /* ===== 显示设置：隐藏成本价格（工程商 / 经销商 / 管理员可见） =====
+     账号级偏好：仅控制浏览展示，按身份藏掉可见最低价档
+     （工程商藏成本价 / 经销商·管理员藏经销价），零售价永远不藏。
+     不改下单默认价 —— 开单仍按 priceForRole 的真实最低价走（与展示层解耦）。
      切换：先本机即时生效（商品卡同步快读），再异步写云端；云端失败则回滚本机。 */
   async onToggleHideDealer(e) {
     const v = !!(e && e.detail && e.detail.value);
@@ -541,7 +544,7 @@ Page({
         this.setData({ hideDealerPrice: !v });
         wx.showToast({ title: '保存失败，已撤销', icon: 'none' });
       } else {
-        wx.showToast({ title: v ? '已隐藏经销商价（开单不受影响）' : '已显示经销商价', icon: 'none' });
+        wx.showToast({ title: v ? '已隐藏成本价（开单不受影响）' : '已显示成本价', icon: 'none' });
       }
     } catch (err) {
       setHideDealerLocal(!v);

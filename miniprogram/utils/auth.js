@@ -11,7 +11,8 @@
    ⚠️ 真实身份一律走 getRealRole()，切换入口据此显隐，保证任何视角下都能切回来。 */
 const VIEW_AS_KEY = 'viewAsRole';
 const VIEW_AS_DEALER = 'dealer';
-// 「我的」页可勾选的显示偏好：隐藏经销商价格（仅影响浏览展示，不动下单默认价）
+// 「我的」页可勾选的显示偏好：隐藏成本价格（仅影响浏览展示，不动下单默认价）。
+// 字段名/存储键沿用 hideDealerPrice 仅为历史兼容，语义已扩展为「按身份藏可见最低价档」。
 const HIDE_DEALER_KEY = 'hideDealerPrice';
 
 function getRealRole() {
@@ -195,10 +196,10 @@ function canSeeDealerPrice(product) {
   return getDealerBrands().indexOf(brand) >= 0;
 }
 
-// 「我的」页「隐藏经销商价格」偏好：**账号级**（云端 users.hideDealerPrice 字段，跨设备生效）。
+// 「我的」页「隐藏成本价格」偏好：**账号级**（云端字段名沿用 users.hideDealerPrice，跨设备生效）。
 // 读取优先级：① 登录后同步的 globalData（云端真值）→ ② 本机缓存（冷启动/未登录兜底，
 //   由 refreshProfile 在登录后用云端值覆盖，因此下次冷启动首帧也能用上次云端值，不闪）。
-// 仅控制浏览展示是否画出经销商价，**不**改 canSeeDealerPrice / priceForRole —— 下单默认价仍走经销商价。
+// 仅控制浏览展示是否画出可见最低价档，**不**改 priceForRole —— 下单默认价仍走真实最低价。
 function isDealerPriceHidden() {
   const app = getApp();
   const g = (app && app.globalData) || {};
@@ -219,6 +220,19 @@ function setHideDealerLocal(v) {
 // 下单链路（cart.js / order/pick / order/detail）不调用本函数，故开单默认价不受影响。
 function dealerPriceVisible(product) {
   return canSeeDealerPrice(product) && !isDealerPriceHidden();
+}
+
+// 「隐藏成本价格」新口径（2026-12-17）：按身份藏掉「当前身份能看到的最低价档」。
+//   工程商可见最低档 = 成本价(b2b)；经销商 / 管理员可见最低档 = 经销商价(dealer)。
+//   零售价(retail)是公开底价、永不隐藏 —— 访客没有「底价」可藏，所以开关也不对访客开放。
+// tier 传 priceForRole().tiers 里的 tier 值（retail / b2b / dealer）。
+// 🚨 本函数只用于浏览展示层过滤，绝不能进 priceForRole / 下单链路：
+//    下单默认价始终取真实可见最低档，勾了隐藏也照常按该价开单。
+function isLowestPriceHidden(product, tier) {
+  if (tier === 'retail') return false;
+  if (!isDealerPriceHidden()) return false;
+  const pr = priceForRole(product);
+  return !!pr && pr.orderTier === tier;
 }
 
 // 取某商品当前用户可见的价格结构（元）。三档价 + 下单默认最低价。
@@ -282,6 +296,7 @@ module.exports = {
   isDealerPriceHidden,
   setHideDealerLocal,
   dealerPriceVisible,
+  isLowestPriceHidden,
   isAdmin,
   priceForRole,
   quotePrice,

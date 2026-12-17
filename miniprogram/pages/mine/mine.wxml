@@ -1,8 +1,7 @@
 <view class="mine">
-  <!-- 个人资料主卡：三栏横排（头像｜昵称/角色/手机号｜切换按钮+隐藏价格开关）。
-       对齐用户给的目标样式：已认证徽章紧贴昵称、身份块简化成右上角胶囊按钮、
-       隐藏经销商价格缩成「隐藏价格」文字+开关，公司/姓名移到编辑页展示不让卡片变高。
-       各块 wx:if（realIsAdmin / showDealerToggle / certified）与事件绑定全部原样保留。 -->
+  <!-- 个人资料主卡：三栏横排（头像｜昵称/角色/手机号｜切换按钮+隐藏成本价开关）。
+       已认证徽章紧贴昵称、身份块简化成右上角胶囊按钮、公司/姓名移到编辑页不让卡片变高。
+       「隐藏成本价格」开关：工程商/经销商/管理员可见，按身份藏掉其可见最低价档；访客不显示。 -->
   <view class="profile card">
     <view class="profile-top">
       <!-- 左：头像（圆角方形）+ 右下角编辑角标 -->
@@ -28,8 +27,8 @@
       <view class="profile-actions">
         <view wx:if="{{realIsAdmin}}" class="pa-switch-btn tap-bg" bindtap="switchIdentity" hover-stay-time="80" hover-class="tap-bg-pressed">{{identityBtn}}</view>
         <view wx:if="{{showDealerToggle}}" class="pa-price-row">
-          <text class="pa-price-label">隐藏价格</text>
-          <switch class="pa-switch" checked="{{hideDealerPrice}}" bindchange="onToggleHideDealer" color="#2563EB" aria-label="隐藏经销商价格" />
+          <text class="pa-price-label">隐藏成本价格</text>
+          <switch class="pa-switch" checked="{{hideDealerPrice}}" bindchange="onToggleHideDealer" color="#2563EB" aria-label="隐藏成本价格" />
         </view>
       </view>
     </view>

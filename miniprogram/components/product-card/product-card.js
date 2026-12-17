@@ -1,5 +1,5 @@
 // components/product-card/product-card.js
-const { priceForRole, dealerPriceVisible } = require('../../utils/auth');
+const { priceForRole, isLowestPriceHidden } = require('../../utils/auth');
 const { changeCartQty, getQty, setCartQty } = require('../../utils/cart');
 
 // 库存展示分级：0 缺货（红）/ 1~9 偏低（橙）/ ≥10 充足（绿）/ 未取到（灰）
@@ -54,11 +54,11 @@ Component({
         if (!t) return null;
         return { label: label || t.label, value: '¥' + t.value, tier: tier, active: tier === pr.orderTier };
       };
+      // 「隐藏成本价格」：按身份藏掉可见最低价档——工程商藏成本价、经销商/管理员藏经销价；
+      // 零售价永不藏。priceForRole 内部三档仍照常算，下单默认价（开单）完全不受影响。
       const retail = mk('retail', '零售价');
-      const cost = mk('b2b', '成本价');
-      // 显示层可见性 = 有权看 且 没勾「隐藏经销商价格」。勾了隐藏则经销商行不渲染，
-      // 但 priceForRole 内部 dealer 仍照常计算，下单默认价（开单）不受影响。
-      const dealer = dealerPriceVisible(p) ? mk('dealer', '经销商价') : null;
+      const cost = !isLowestPriceHidden(p, 'b2b') ? mk('b2b', '成本价') : null;
+      const dealer = !isLowestPriceHidden(p, 'dealer') ? mk('dealer', '经销商价') : null;
       const ds = (p.unit || '');
       const key = p.id + '_' + ds;
       // 🚨 商品卡只显示「参数」（一句话，p.summary），**不再拼详细参数**：
