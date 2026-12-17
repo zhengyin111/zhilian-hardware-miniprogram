@@ -1,10 +1,10 @@
 .mine { padding: 24rpx; display: flex; flex-direction: column; gap: 20rpx; }
-/* 个人资料主卡：头像 + 右侧信息区横向排布；身份 / 经销价开关 / 认证三块
-   直接压进头像旁的信息区，与昵称、管理员、手机号同在一列，不再分段、无分隔线。 */
+/* 个人资料主卡：三栏横排（头像｜昵称/角色/手机号｜切换按钮+隐藏价格开关），
+   对齐目标截图。头像用圆角方形而非正圆；认证徽章紧贴昵称、操作列整体右对齐。 */
 .profile { display: block; }
 .profile-top { display: flex; align-items: flex-start; gap: 24rpx; }
 .avatar, .avatar-ph {
-  width: 100rpx; height: 100rpx; border-radius: var(--radius-pill);
+  width: 112rpx; height: 112rpx; border-radius: var(--radius-card);
   display: flex; align-items: center; justify-content: center;
   flex-shrink: 0; overflow: hidden;
 }
@@ -32,22 +32,24 @@
   font-size: 22rpx; color: #fff; background: #2563EB;
   padding: 2rpx 10rpx; border-radius: var(--radius-card); line-height: 1.4;
 }
-/* 头像右侧信息区：昵称/角色/手机号 + 三块紧凑信息行，统一小间距 */
-.profile-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8rpx; }
-/* 信息区里的紧凑行：左侧文字自适应，右侧控件固定，长文本省略不撑破卡片 */
-.pb-line { display: flex; align-items: center; justify-content: space-between; gap: 16rpx; min-height: 36rpx; }
-.pb-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2rpx; }
-.pb-k { font-size: 22rpx; color: #8A8A93; }
-.pb-val { font-size: 24rpx; font-weight: 600; color: #1D4ED8; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pb-sub { font-size: 22rpx; color: #A1A1AA; line-height: 30rpx; }
-.pb-btn {
-  flex-shrink: 0; font-size: 22rpx; color: #fff; background: #2563EB;
-  padding: 8rpx 22rpx; border-radius: var(--radius-pill); line-height: 1.4;
+/* 中间信息区：昵称+已认证徽章同排 / 角色 / 脱敏手机号，三行紧凑排列 */
+.profile-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10rpx; }
+.pb-identity { display: flex; align-items: center; gap: 14rpx; min-width: 0; }
+.nick {
+  font-size: 32rpx; font-weight: 600; color: #18191C;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-.pb-warn { font-size: 22rpx; color: #2563EB; line-height: 32rpx; }
-.pb-switch { flex-shrink: 0; transform: scale(0.85); transform-origin: right center; }
-.nick { font-size: 32rpx; font-weight: 600; color: #18191C; }
 .role { font-size: 24rpx; color: #8A8A93; }
+/* 右侧操作列：切换按钮在上、隐藏价格开关在下，整体右对齐 */
+.profile-actions { flex-shrink: 0; display: flex; flex-direction: column; align-items: flex-end; gap: 32rpx; }
+.pa-switch-btn {
+  font-size: 26rpx; color: #fff; background: #2563EB;
+  padding: 12rpx 28rpx; border-radius: var(--radius-pill); line-height: 1.4;
+}
+.pa-price-row { display: flex; align-items: center; gap: 12rpx; }
+.pa-price-label { font-size: 24rpx; color: #6B7280; }
+.pa-switch { transform: scale(0.85); transform-origin: right center; }
+.pa-warn { display: block; margin-top: 20rpx; font-size: 22rpx; color: #2563EB; line-height: 32rpx; }
 .menu { padding: 0 24rpx; }
 .menu-item {
   display: flex; align-items: center; justify-content: space-between;
@@ -99,13 +101,11 @@
 /* 资料区：已绑定的脱敏手机号 */
 .phone-tag { font-size: 24rpx; color: #15803D; }
 /* 微信同步引导卡的样式（.wxsync*）已随卡片整体移除 —— 不再有手动同步头像昵称的入口 */
-/* 认证信息：并进头像旁信息区的一行，公司/姓名按序紧凑排列 */
-.pb-cert { flex-wrap: wrap; justify-content: flex-start; gap: 12rpx; }
+/* 已认证徽章：紧贴昵称右侧的浅绿小章 */
 .cert-badge {
   flex-shrink: 0; font-size: 22rpx; font-weight: 600; color: #15803D;
   background: #DCFCE7; padding: 4rpx 14rpx; border-radius: var(--radius-card);
 }
-.cert-mini { font-size: 22rpx; color: #4B5563; line-height: 32rpx; }
 .openid { display: flex; flex-direction: column; gap: 8rpx; }
 .oid-label { font-size: 22rpx; color: #8A8A93; }
 .oid-value { font-size: 22rpx; color: #4B5563; word-break: break-all; line-height: 32rpx; }

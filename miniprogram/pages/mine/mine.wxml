@@ -1,10 +1,11 @@
 <view class="mine">
-  <!-- 个人资料主卡：头像 + 右侧信息区。身份切换 / 隐藏经销价 / 认证信息三块内容
-       直接排进头像旁的信息区，跟昵称、管理员、手机号同在一张卡里，不再分段、不再有
-       卡内分隔线，卡片高度压到最矮。各块的 wx:if（realIsAdmin / showDealerToggle /
-       certified）与按钮、开关绑定全部原样保留。 -->
+  <!-- 个人资料主卡：三栏横排（头像｜昵称/角色/手机号｜切换按钮+隐藏价格开关）。
+       对齐用户给的目标样式：已认证徽章紧贴昵称、身份块简化成右上角胶囊按钮、
+       隐藏经销商价格缩成「隐藏价格」文字+开关，公司/姓名移到编辑页展示不让卡片变高。
+       各块 wx:if（realIsAdmin / showDealerToggle / certified）与事件绑定全部原样保留。 -->
   <view class="profile card">
     <view class="profile-top">
+      <!-- 左：头像（圆角方形）+ 右下角编辑角标 -->
       <view class="avatar-wrap {{registered ? 'tappable' : ''}} tap-bg" bindtap="{{registered ? 'goEdit' : ''}}" hover-stay-time="80" hover-class="tap-bg-pressed">
         <image wx:if="{{avatarUrl}}" src="{{avatarUrl}}" mode="aspectFill" class="avatar" />
         <!-- 占位头像：品牌色圆 + 昵称首字；没有昵称时落人像剪影（wxss 背景图）。
@@ -12,38 +13,28 @@
         <view wx:else class="avatar-ph {{avatarInitial ? 'has-initial' : ''}}">{{avatarInitial}}</view>
         <text wx:if="{{registered}}" class="avatar-edit-badge">编辑</text>
       </view>
+
+      <!-- 中：昵称 + 已认证徽章同排 / 角色 / 脱敏手机号 -->
       <view class="profile-body">
-        <text class="nick">{{nickName}}</text>
+        <view class="pb-identity">
+          <text class="nick">{{nickName}}</text>
+          <text wx:if="{{certified}}" class="cert-badge">已认证</text>
+        </view>
         <text class="role" bindlongpress="onRevealClaim">{{roleText}}</text>
         <text wx:if="{{phoneMask}}" class="phone-tag">{{phoneMask}}</text>
+      </view>
 
-        <!-- ① 身份切换（仅真实管理员）：切成经销商后本卡仍在，随时可切回 -->
-        <view wx:if="{{realIsAdmin}}" class="pb-line">
-          <view class="pb-text">
-            <text class="pb-k">当前身份</text>
-            <text class="pb-val">{{identityLabel}}</text>
-          </view>
-          <view class="pb-btn tap-bg" bindtap="switchIdentity" hover-stay-time="80" hover-class="tap-bg-pressed">{{identityBtn}}</view>
-        </view>
-        <text wx:if="{{realIsAdmin && viewAs === 'dealer'}}" class="pb-warn">经销商视角：不显示管理入口，价格仍按管理员权限</text>
-
-        <!-- ② 隐藏经销商价格（仅经销商 / 管理员）：仅浏览时隐藏，开单按经销价 -->
-        <view wx:if="{{showDealerToggle}}" class="pb-line">
-          <view class="pb-text">
-            <text class="pb-k">隐藏经销商价格</text>
-            <text class="pb-sub">仅浏览时隐藏，开单按经销价</text>
-          </view>
-          <switch class="pb-switch" checked="{{hideDealerPrice}}" bindchange="onToggleHideDealer" color="#2563EB" aria-label="隐藏经销商价格" />
-        </view>
-
-        <!-- ③ 认证信息（工程商 / 经销商 / 管理员）：压成一行，手机号不展示 -->
-        <view wx:if="{{certified}}" class="pb-line pb-cert">
-          <text class="cert-badge">已认证 · {{roleText}}</text>
-          <text wx:if="{{company}}" class="cert-mini">{{company}}</text>
-          <text wx:if="{{realName}}" class="cert-mini">{{realName}}</text>
+      <!-- 右：身份切换按钮 + 隐藏价格开关（仅管理员视角显示，条件原样保留） -->
+      <view class="profile-actions">
+        <view wx:if="{{realIsAdmin}}" class="pa-switch-btn tap-bg" bindtap="switchIdentity" hover-stay-time="80" hover-class="tap-bg-pressed">{{identityBtn}}</view>
+        <view wx:if="{{showDealerToggle}}" class="pa-price-row">
+          <text class="pa-price-label">隐藏价格</text>
+          <switch class="pa-switch" checked="{{hideDealerPrice}}" bindchange="onToggleHideDealer" color="#2563EB" aria-label="隐藏经销商价格" />
         </view>
       </view>
     </view>
+    <!-- 经销商视角提示：只在切成经销商时出现，正常态不渲染，避免撑高卡片 -->
+    <text wx:if="{{realIsAdmin && viewAs === 'dealer'}}" class="pa-warn">经销商视角：不显示管理入口，价格仍按管理员权限</text>
   </view>
 
   <!-- 🚨 2026-11-03：登录后不再自动展开「用微信头像和昵称」那张卡（用户明确要求去掉红框）。
