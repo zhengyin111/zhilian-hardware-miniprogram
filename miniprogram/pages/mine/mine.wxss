@@ -1,5 +1,11 @@
 .mine { padding: 24rpx; display: flex; flex-direction: column; gap: 20rpx; }
-.profile { display: flex; align-items: center; gap: 24rpx; }
+/* 个人资料主卡：纵向分区，头像行 + 若干「分隔线 + 功能区」。
+   原来这四块是独立 card，各自带白底和间距；合并后由一张卡承载，卡内用 1px 分隔线。 */
+.profile { display: flex; flex-direction: column; gap: 0; }
+.profile-top { display: flex; align-items: center; gap: 24rpx; }
+/* 卡内分区：顶部 1px 分隔线 + 上下留白；条件块的 wx:if 挂在本节点上，
+   不成立时连同分隔线一起消失，不会出现悬空横线。 */
+.profile-sec { margin-top: 24rpx; padding-top: 24rpx; border-top: 1px solid #F0F1F3; }
 .avatar, .avatar-ph {
   width: 100rpx; height: 100rpx; border-radius: var(--radius-pill);
   display: flex; align-items: center; justify-content: center;
@@ -30,17 +36,19 @@
   padding: 2rpx 10rpx; border-radius: var(--radius-card); line-height: 1.4;
 }
 .profile-body { display: flex; flex-direction: column; gap: 8rpx; }
-/* 身份切换卡（仅真实管理员） */
-.identity { display: flex; flex-direction: column; gap: 10rpx; background: #EBF2FF; }
+/* 身份切换区（仅真实管理员）：并入主卡后去掉独立蓝底，靠蓝色按钮/文字强调即可 */
+.identity { display: flex; flex-direction: column; gap: 10rpx; }
 .id-row { display: flex; align-items: center; gap: 16rpx; }
 .id-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6rpx; }
-.id-label { font-size: 22rpx; color: #7C93C4; }
+.id-label { font-size: 22rpx; color: #8A8A93; }
 .id-name { font-size: 30rpx; font-weight: 600; color: #1D4ED8; }
 .id-btn {
   flex-shrink: 0; font-size: 26rpx; color: #fff; background: #2563EB;
   padding: 12rpx 28rpx; border-radius: var(--radius-pill); line-height: 1.4;
 }
-.id-tip { font-size: 22rpx; color: #5C7BB5; line-height: 32rpx; }
+.id-tip { font-size: 22rpx; color: #6B7280; line-height: 32rpx; }
+/* 经销商视角提示保持一点蓝色，提醒「当前是非管理员视角」 */
+.id-tip.is-dealer { color: #2563EB; }
 .nick { font-size: 32rpx; font-weight: 600; color: #18191C; }
 .role { font-size: 24rpx; color: #8A8A93; }
 .menu { padding: 0 24rpx; }
