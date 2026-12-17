@@ -14,7 +14,7 @@
           <text wx:if="{{idxLoading}}" class="st st-load">正在读取商品库…</text>
           <text wx:elif="{{idxError}}" class="st st-err">{{idxError}}</text>
           <text wx:else class="st st-ok">已载入 {{idxTotal}} 款商品，可导入</text>
-          <text wx:if="{{idxError || (!idxLoading && !idxTotal)}}" class="st-btn" bindtap="retryIndex">重试</text>
+          <text wx:if="{{idxError || (!idxLoading && !idxTotal)}}" class="st-btn tap-scale" bindtap="retryIndex" hover-stay-time="80" hover-class="tap-scale-pressed">重试</text>
         </view>
 
         <button class="btn-main" bindtap="exportPrices" disabled="{{idxLoading || !idxTotal || libError}}">
@@ -30,7 +30,7 @@
         <button class="btn-ghost" bindtap="chooseLocalFile" disabled="{{parsing || libError}}">
           从本机选择文件（电脑）
         </button>
-        <text class="paste-link" bindtap="openPaste">或：直接粘贴表格数据 ›</text>
+        <text class="paste-link tap-scale" bindtap="openPaste" hover-stay-time="80" hover-class="tap-scale-pressed">或：直接粘贴表格数据 ›</text>
 
         <view wx:if="{{libError}}" class="warn">表格解析库未加载，文件导入不可用；请联系开发确认代码内含 pages/admin/vendor/xlsx.full.min.js。</view>
       </view>
@@ -65,7 +65,7 @@
     <block wx:if="{{step === 'preview'}}">
       <view class="filebar">
         <text class="fb-name">{{fileName}}</text>
-        <text class="fb-reset" bindtap="backToIdle">重新选择</text>
+        <text class="fb-reset tap-scale" bindtap="backToIdle" hover-stay-time="80" hover-class="tap-scale-pressed">重新选择</text>
       </view>
 
       <view class="stat">
@@ -119,7 +119,7 @@
       <view wx:if="{{notFound.length}}" class="card card-warn">
         <view class="sec-head">
           <text class="sec-t">商品库里没有这些型号（{{notFound.length}}，会跳过）</text>
-          <text class="sec-copy" bindtap="copyPreviewProblems">复制</text>
+          <text class="sec-copy tap-scale" bindtap="copyPreviewProblems" hover-stay-time="80" hover-class="tap-scale-pressed">复制</text>
         </view>
         <view wx:for="{{notFound}}" wx:key="row" class="nf-row">
           <text class="nf-row-n">第 {{item.row}} 行</text>

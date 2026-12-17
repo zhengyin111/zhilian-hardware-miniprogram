@@ -1,7 +1,7 @@
 <view class="page">
   <view wx:if="{{!isAdmin}}" class="diag">
     <text class="diag-t">首页弹窗配置仅管理员可见。</text>
-    <text class="diag-b" bindtap="goBack">返回</text>
+    <text class="diag-b tap-scale" bindtap="goBack" hover-stay-time="80" hover-class="tap-scale-pressed">返回</text>
   </view>
 
   <block wx:if="{{isAdmin}}">
@@ -47,14 +47,14 @@
         </view>
         <view class="item-ops">
           <switch checked="{{item.enabled}}" color="#2563EB" data-i="{{index}}" bindchange="onItemToggle" />
-          <view class="op" data-i="{{index}}" bindtap="openEdit">编辑</view>
-          <view class="op op-danger" data-i="{{index}}" bindtap="delItem">删除</view>
+          <view class="op tap-bg" data-i="{{index}}" bindtap="openEdit" hover-stay-time="80" hover-class="tap-bg-pressed">编辑</view>
+          <view class="op op-danger tap-bg" data-i="{{index}}" bindtap="delItem" hover-stay-time="80" hover-class="tap-bg-pressed">删除</view>
         </view>
       </view>
     </view>
 
     <view class="foot">
-      <view class="add" bindtap="openAdd">＋ 新增弹窗</view>
+      <view class="add tap-bg" bindtap="openAdd" hover-stay-time="80" hover-class="tap-bg-pressed">＋ 新增弹窗</view>
     </view>
   </block>
 
@@ -69,7 +69,7 @@
         <view class="field">
           <text class="field-l">弹窗图片</text>
           <view class="up-row">
-            <view class="up-box" bindtap="chooseImage">
+            <view class="up-box tap-bg" bindtap="chooseImage" hover-stay-time="80" hover-class="tap-bg-pressed">
               <image wx:if="{{edit.image}}" class="up-img" src="{{edit.image}}" mode="aspectFill" />
               <text wx:else class="up-empty">{{uploading ? '上传中…' : '＋ 上传'}}</text>
             </view>
@@ -77,8 +77,8 @@
               <text class="up-tip">竖图，建议 3:4（如 750×1000）</text>
               <text class="up-tip">PNG / JPG，≤2MB</text>
               <view class="up-ops">
-                <text wx:if="{{edit.image}}" class="up-op" bindtap="previewImage">预览</text>
-                <text wx:if="{{edit.image}}" class="up-op up-op-danger" bindtap="removeImage">移除</text>
+                <text wx:if="{{edit.image}}" class="up-op tap-scale" bindtap="previewImage" hover-stay-time="80" hover-class="tap-scale-pressed">预览</text>
+                <text wx:if="{{edit.image}}" class="up-op up-op-danger tap-scale" bindtap="removeImage" hover-stay-time="80" hover-class="tap-scale-pressed">移除</text>
               </view>
             </view>
           </view>
@@ -154,7 +154,7 @@
 
           <!-- 选了「指定商品详情」才出现：活动弹窗要能把人直接送到那一款商品上，
                否则「买过就不弹」和「点进去就能买」连不起来。 -->
-          <view wx:if="{{productPath && edit.target === productPath}}" class="prod-row" bindtap="openProductPick">
+          <view wx:if="{{productPath && edit.target === productPath}}" class="prod-row tap-bg" bindtap="openProductPick" hover-stay-time="80" hover-class="tap-bg-pressed">
             <view class="prod-main">
               <text class="prod-label">跳转到商品</text>
               <text wx:if="{{edit.productId}}" class="prod-v">{{edit.productModel || edit.productName || '已选商品'}}</text>
@@ -213,7 +213,7 @@
             <picker mode="date" value="{{edit.startText}}" bindchange="onStartDate">
               <view class="date-pick">{{edit.startText || '不限'}}</view>
             </picker>
-            <text wx:if="{{edit.startText}}" class="date-clear" bindtap="clearStart">清除</text>
+            <text wx:if="{{edit.startText}}" class="date-clear tap-scale" bindtap="clearStart" hover-stay-time="80" hover-class="tap-scale-pressed">清除</text>
           </view>
         </view>
 
@@ -223,7 +223,7 @@
             <picker mode="date" value="{{edit.endText}}" bindchange="onEndDate">
               <view class="date-pick">{{edit.endText || '不限'}}</view>
             </picker>
-            <text wx:if="{{edit.endText}}" class="date-clear" bindtap="clearEnd">清除</text>
+            <text wx:if="{{edit.endText}}" class="date-clear tap-scale" bindtap="clearEnd" hover-stay-time="80" hover-class="tap-scale-pressed">清除</text>
           </view>
         </view>
 
@@ -236,8 +236,8 @@
       </scroll-view>
 
       <view class="sheet-foot">
-        <view class="btn btn-ghost" bindtap="closeEdit">取消</view>
-        <view class="btn btn-primary {{saving ? 'btn-off' : ''}}" bindtap="submitEdit">{{saving ? '保存中…' : '保存'}}</view>
+        <view class="btn btn-ghost tap-bg" bindtap="closeEdit" hover-stay-time="80" hover-class="tap-bg-pressed">取消</view>
+        <view class="btn btn-primary {{saving ? 'btn-off' : ''}} tap-bg" bindtap="submitEdit" hover-stay-time="80" hover-class="tap-bg-pressed">{{saving ? '保存中…' : '保存'}}</view>
       </view>
     </view>
   </view>
@@ -245,17 +245,17 @@
   <!-- ══════════ 商品选择层 ══════════
        商品库几千款，只能搜索，不能列表全拉（管理员的商品查询要带三档价，是最重的一次调用）。
        搜索走 popupMeta.searchProducts，按型号/名称窄查，最多返回 20 条。 -->
-  <view wx:if="{{selShow}}" class="ps-mask" bindtap="closeProductPick">
+  <view wx:if="{{selShow}}" class="ps-mask" bindtap="closeProductPick" aria-label="关闭商品选择">
     <view class="ps" catchtap="noop">
       <view class="ps-h">
         <text class="ps-t">选择商品</text>
-        <text class="ps-x" bindtap="closeProductPick">✕</text>
+        <text class="ps-x tap-scale" bindtap="closeProductPick" hover-stay-time="80" hover-class="tap-scale-pressed" aria-label="关闭商品选择">✕</text>
       </view>
 
       <view class="ps-search">
         <input class="ps-i" placeholder="输入型号或名称，至少 2 个字" value="{{kw}}"
                confirm-type="search" bindinput="onKw" bindconfirm="onKwConfirm" />
-        <view class="ps-go" bindtap="onKwConfirm">搜索</view>
+        <view class="ps-go tap-bg" bindtap="onKwConfirm" hover-stay-time="80" hover-class="tap-bg-pressed">搜索</view>
       </view>
 
       <view wx:if="{{searchErr}}" class="ps-err">{{searchErr}}</view>
@@ -265,7 +265,7 @@
         <view wx:elif="{{searchHint}}" class="ps-empty">{{searchHint}}</view>
         <view wx:elif="{{results.length === 0}}" class="ps-empty">输入关键词后开始搜索</view>
 
-        <view wx:for="{{results}}" wx:key="id" class="ps-item" data-i="{{index}}" bindtap="pickProduct">
+        <view wx:for="{{results}}" wx:key="id" class="ps-item tap-bg" data-i="{{index}}" bindtap="pickProduct" hover-stay-time="80" hover-class="tap-bg-pressed">
           <view class="ps-main">
             <view class="ps-line">
               <text class="ps-model">{{item.model || '（无型号）'}}</text>

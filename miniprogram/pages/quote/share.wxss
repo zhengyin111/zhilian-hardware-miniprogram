@@ -2,7 +2,7 @@
 .card-preview { display: flex; flex-direction: column; gap: 16rpx; }
 .cp-head { display: flex; align-items: center; gap: 16rpx; }
 .cp-logo {
-  width: 80rpx; height: 80rpx; border-radius: 16rpx; background: #2563EB;
+  width: 80rpx; height: 80rpx; border-radius: var(--radius-card); background: #2563EB;
   color: #fff; font-size: 36rpx; display: flex; align-items: center; justify-content: center;
 }
 .cp-title { display: flex; flex-direction: column; gap: 4rpx; }

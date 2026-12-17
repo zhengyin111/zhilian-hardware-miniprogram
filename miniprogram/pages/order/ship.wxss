@@ -5,7 +5,7 @@
 .value { font-size: 28rpx; color: #4B5563; }
 .upload { display: flex; flex-direction: column; gap: 16rpx; }
 .upload-box {
-  width: 100%; min-height: 360rpx; border-radius: 12rpx; overflow: hidden;
+  width: 100%; min-height: 360rpx; border-radius: var(--radius-sm); overflow: hidden;
   background: #F5F6F8; display: flex; align-items: center; justify-content: center;
 }
 .preview-img { width: 100%; }
@@ -22,7 +22,7 @@
 .addr-head { display: flex; align-items: center; justify-content: space-between; }
 .addr-copy {
   flex-shrink: 0; font-size: 22rpx; color: #2563EB; background: #EBF2FF;
-  padding: 6rpx 18rpx; border-radius: 999rpx; line-height: 1.5;
+  padding: 6rpx 18rpx; border-radius: var(--radius-pill); line-height: 1.5;
 }
 .addr-body { display: flex; flex-direction: column; gap: 6rpx; }
 .ad-l1 { font-size: 28rpx; color: #1c1e24; font-weight: 600; }
@@ -33,27 +33,27 @@
 /* ── 复制兜底浮层 ── */
 .copy-mask { position: fixed; inset: 0; background: rgba(0,0,0,.45); z-index: 100; display: flex; align-items: flex-end; }
 .copy-sheet {
-  width: 100%; background: #fff; border-radius: 24rpx 24rpx 0 0;
+  width: 100%; background: #fff; border-radius: var(--radius-pill) var(--radius-pill) 0 0;
   padding: 32rpx 32rpx calc(32rpx + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 18rpx;
 }
 .cs-title { font-size: 26rpx; color: #6B7078; }
 /* 文本区用 textarea（只有它支持 selection 自动全选）；auto-height 让它随内容长高 */
 .cs-text {
   font-size: 30rpx; color: #18191C; line-height: 1.6; background: #F7F8FA;
-  border-radius: 12rpx; padding: 20rpx; word-break: break-all;
+  border-radius: var(--radius-sm); padding: 20rpx; word-break: break-all;
   width: auto; max-height: 420rpx;
 }
 /* 「怎么办」：把修复路径直接摊开，省得再来回问一次 */
 .cs-fix {
-  font-size: 22rpx; color: #92400E; background: #FFFBEB; border-radius: 8rpx;
+  font-size: 22rpx; color: #92400E; background: #FFFBEB; border-radius: var(--radius-sm);
   padding: 12rpx 16rpx; line-height: 1.5; word-break: break-all;
 }
 .cs-err {
-  font-size: 22rpx; color: #B91C1C; background: #FEF2F2; border-radius: 8rpx;
+  font-size: 22rpx; color: #B91C1C; background: #FEF2F2; border-radius: var(--radius-sm);
   padding: 12rpx 16rpx; line-height: 1.5; word-break: break-all;
 }
 .cs-btns { display: flex; gap: 20rpx; }
-.cs-btn { flex: 1; text-align: center; height: 80rpx; line-height: 80rpx; border-radius: 12rpx; font-size: 28rpx; }
+.cs-btn { flex: 1; text-align: center; height: 80rpx; line-height: 80rpx; border-radius: var(--radius-sm); font-size: 28rpx; }
 .cs-btn.ghost { background: #F3F4F6; color: #4B5563; }
 .cs-btn.primary { background: #2563EB; color: #fff; font-weight: 600; }
 /* 查看详情 / 重新选取 两个入口 */

@@ -12,7 +12,7 @@
   <view wx:if="{{shipTo}}" class="addr card">
     <view class="addr-head">
       <text class="label">收货信息</text>
-      <text class="addr-copy" bindtap="copyShipTo">复制地址</text>
+      <text class="addr-copy tap-scale" bindtap="copyShipTo" hover-stay-time="80" hover-class="tap-scale-pressed">复制地址</text>
     </view>
     <view class="addr-body">
       <text class="ad-l1">{{shipTo.name}}{{shipTo.phone ? ' · ' + shipTo.phone : ''}}</text>
@@ -27,7 +27,7 @@
 
   <view class="upload card">
     <text class="label">发货单照片<text class="req">*</text></text>
-    <view class="upload-box" bindtap="onUploadTap">
+    <view class="upload-box tap-bg" bindtap="onUploadTap" hover-stay-time="80" hover-class="tap-bg-pressed">
       <image wx:if="{{previewUrl}}" src="{{previewUrl}}" mode="widthFix" class="preview-img" />
       <view wx:else class="upload-ph">
         <text class="cam">📷</text>
@@ -59,8 +59,8 @@
     <text wx:if="{{copyFix}}" class="cs-fix" user-select="true">怎么办：{{copyFix}}</text>
     <text wx:if="{{copyErr}}" class="cs-err" user-select="true">失败原因：{{copyErr}}</text>
     <view class="cs-btns">
-      <view class="cs-btn ghost" bindtap="closeCopy">关闭</view>
-      <view class="cs-btn primary" bindtap="retryCopy">再试一次</view>
+      <view class="cs-btn ghost tap-bg" bindtap="closeCopy" hover-stay-time="80" hover-class="tap-bg-pressed">关闭</view>
+      <view class="cs-btn primary tap-bg" bindtap="retryCopy" hover-stay-time="80" hover-class="tap-bg-pressed">再试一次</view>
     </view>
   </view>
 </view>

@@ -2,7 +2,7 @@
   <!-- 管理员切到「经销商视角」时 isAdmin() 变 false，页面会整片空白且没有任何解释 -->
   <view wx:if="{{viewAsDealer}}" class="diag diag-warn">
     <text class="diag-t">当前是「经销商视角」，管理功能已隐藏。</text>
-    <text class="diag-btn" catchtap="backToAdmin">切回管理员</text>
+    <text class="diag-btn tap-scale" catchtap="backToAdmin" hover-stay-time="80" hover-class="tap-scale-pressed">切回管理员</text>
   </view>
 
   <!-- 读取失败提示：只在云函数没通时出现，专门解释「列表为什么是空的」。
@@ -20,50 +20,50 @@
 
   <!-- 顶部操作。「下载模板」与「上传商品」是同一个页面（上传页里自带模板下载），重复入口已移除 -->
   <view class="actions">
-    <view class="act" bindtap="goUpload">
+    <view class="act tap-bg" bindtap="goUpload" hover-stay-time="80" hover-class="tap-bg-pressed">
       <text class="act-ico">⤒</text>
       <text class="act-t">上传商品</text>
     </view>
     <!-- 价格维护：1900+ 款逐行点开改价不现实，改走「导出价格表 → 电脑改 → 传回来」闭环 -->
-    <view wx:if="{{isAdmin}}" class="act act-primary" bindtap="goPrices">
+    <view wx:if="{{isAdmin}}" class="act act-primary tap-bg" bindtap="goPrices" hover-stay-time="80" hover-class="tap-bg-pressed">
       <text class="act-ico">¥</text>
       <text class="act-t">价格维护</text>
     </view>
-    <view class="act {{goodsSyncing ? 'act-off' : ''}}" bindtap="syncErpGoods">
+    <view class="act {{goodsSyncing ? 'act-off' : ''}} tap-bg" bindtap="syncErpGoods" hover-stay-time="80" hover-class="tap-bg-pressed">
       <text class="act-ico">⇄</text>
       <text class="act-t">{{goodsSyncing ? '映射中…' : '批量映射'}}</text>
     </view>
-    <view class="act act-primary" bindtap="goAdd">
+    <view class="act act-primary tap-bg" bindtap="goAdd" hover-stay-time="80" hover-class="tap-bg-pressed">
       <text class="act-ico">＋</text>
       <text class="act-t">新增商品</text>
     </view>
-    <view class="act" bindtap="goBatchImages">
+    <view class="act tap-bg" bindtap="goBatchImages" hover-stay-time="80" hover-class="tap-bg-pressed">
       <text class="act-ico">▦</text>
       <text class="act-t">批量传图</text>
     </view>
     <!-- 首页运营弹窗（v1.5.24）：图片 / 文案 / 跳转目标 / 人群 / 有效期都在这里配，
          改完不用发版。频控与排队规则写在该页顶部。 -->
-    <view wx:if="{{isAdmin}}" class="act" bindtap="goHomePopup">
+    <view wx:if="{{isAdmin}}" class="act tap-bg" bindtap="goHomePopup" hover-stay-time="80" hover-class="tap-bg-pressed">
       <text class="act-ico">◳</text>
       <text class="act-t">首页弹窗</text>
     </view>
-    <view wx:if="{{isAdmin}}" class="act {{selectMode ? 'act-danger' : ''}}" bindtap="toggleSelectMode">
+    <view wx:if="{{isAdmin}}" class="act {{selectMode ? 'act-danger' : ''}} tap-bg" bindtap="toggleSelectMode" hover-stay-time="80" hover-class="tap-bg-pressed">
       <text class="act-ico">{{selectMode ? '✕' : '☑'}}</text>
       <text class="act-t">{{selectMode ? '退出多选' : '批量删除'}}</text>
     </view>
-    <view wx:if="{{isAdmin}}" class="act act-warn" bindtap="cleanDirty">
+    <view wx:if="{{isAdmin}}" class="act act-warn tap-bg" bindtap="cleanDirty" hover-stay-time="80" hover-class="tap-bg-pressed">
       <text class="act-ico">🧹</text>
       <text class="act-t">清理脏数据</text>
     </view>
     <!-- 清测试数据：删早期写死在云函数里的 80 个演示/种子型号（RG-EG2100S、SW-CABLE-01…）。
          它们曾由 initData 在库空时反复插回 → 「删了又出现」。按型号精确匹配，不碰真实商品。 -->
-    <view wx:if="{{isAdmin}}" class="act act-warn" bindtap="purgeSeed">
+    <view wx:if="{{isAdmin}}" class="act act-warn tap-bg" bindtap="purgeSeed" hover-stay-time="80" hover-class="tap-bg-pressed">
       <text class="act-ico">🧪</text>
       <text class="act-t">清测试数据</text>
     </view>
     <!-- 彻底清除已删类别（v1.1.6）：内置类别已从代码移除，这里把云端 deleted 列表里的
          类别连商品一起删掉（先 dryRun 预览商品数与类别清单，确认后才真删）。 -->
-    <view wx:if="{{isAdmin}}" class="act act-danger" bindtap="purgeRemovedCats">
+    <view wx:if="{{isAdmin}}" class="act act-danger tap-bg" bindtap="purgeRemovedCats" hover-stay-time="80" hover-class="tap-bg-pressed">
       <text class="act-ico">🗑</text>
       <text class="act-t">彻底清除已删类别</text>
     </view>
@@ -71,50 +71,50 @@
   <!-- 批量映射进度 / 结果：常驻显示，失败原因能直接复制给技术 -->
   <view wx:if="{{goodsSyncLog}}" class="sync-log">
     <text class="sl-b" user-select="true">{{goodsSyncLog}}</text>
-    <text class="sl-copy" bindtap="copyGoodsLog">复制</text>
+    <text class="sl-copy tap-scale" bindtap="copyGoodsLog" hover-stay-time="80" hover-class="tap-scale-pressed">复制</text>
   </view>
 
   <!-- 搜索 -->
   <view class="search">
     <text class="search-ico">🔍</text>
     <input class="search-input" placeholder="搜索型号 / 品牌 / 参数" value="{{keyword}}" bindinput="onKeyword" bindconfirm="onKeywordConfirm" confirm-type="search" />
-    <text wx:if="{{keyword}}" class="search-clear" catchtap="clearKeyword">✕</text>
+    <text wx:if="{{keyword}}" class="search-clear tap-scale" catchtap="clearKeyword" hover-stay-time="80" hover-class="tap-scale-pressed" aria-label="清空搜索">✕</text>
   </view>
 
   <!-- 品牌横列：点品牌 → 左侧类别只显示该品牌下的类别 -->
   <scroll-view class="brand-strip" scroll-x="true">
-    <view class="bs-item {{brandFilter==='all' ? 'bs-on' : ''}}" data-b="all" bindtap="setBrand">全部品牌</view>
-    <view wx:for="{{brands}}" wx:key="*this" class="bs-item {{brandFilter===item ? 'bs-on' : ''}}" data-b="{{item}}" bindtap="setBrand">{{item}}</view>
-    <view wx:if="{{isAdmin}}" class="bs-item bs-manage" bindtap="openBrandManage">品牌管理</view>
+    <view class="bs-item {{brandFilter==='all' ? 'bs-on' : ''}} tap-bg" data-b="all" bindtap="setBrand" hover-stay-time="80" hover-class="tap-bg-pressed">全部品牌</view>
+    <view wx:for="{{brands}}" wx:key="*this" class="bs-item {{brandFilter===item ? 'bs-on' : ''}} tap-bg" data-b="{{item}}" bindtap="setBrand" hover-stay-time="80" hover-class="tap-bg-pressed">{{item}}</view>
+    <view wx:if="{{isAdmin}}" class="bs-item bs-manage tap-bg" bindtap="openBrandManage" hover-stay-time="80" hover-class="tap-bg-pressed">品牌管理</view>
   </scroll-view>
 
   <!-- ERP 映射分段 -->
   <view class="seg">
-    <view class="seg-i {{erpFilter==='all' ? 'seg-on' : ''}}" data-f="all" bindtap="setErp">全部<text class="seg-n">{{products.length}}</text></view>
-    <view class="seg-i {{erpFilter==='mapped' ? 'seg-on' : ''}}" data-f="mapped" bindtap="setErp">已映射<text class="seg-n">{{erpMappedCount}}</text></view>
-    <view class="seg-i {{erpFilter==='unmapped' ? 'seg-on' : ''}}" data-f="unmapped" bindtap="setErp">未映射<text class="seg-n">{{erpUnmappedCount}}</text></view>
-    <view wx:if="{{erpMissingCount}}" class="seg-i {{erpFilter==='missing' ? 'seg-on' : ''}}" data-f="missing" bindtap="setErp">ERP无此商品<text class="seg-n">{{erpMissingCount}}</text></view>
-    <view wx:if="{{hiddenCount}}" class="seg-i {{erpFilter==='hidden' ? 'seg-on' : ''}}" data-f="hidden" bindtap="setErp">已隐藏<text class="seg-n">{{hiddenCount}}</text></view>
+    <view class="seg-i {{erpFilter==='all' ? 'seg-on' : ''}} tap-bg" data-f="all" bindtap="setErp" hover-stay-time="80" hover-class="tap-bg-pressed">全部<text class="seg-n">{{products.length}}</text></view>
+    <view class="seg-i {{erpFilter==='mapped' ? 'seg-on' : ''}} tap-bg" data-f="mapped" bindtap="setErp" hover-stay-time="80" hover-class="tap-bg-pressed">已映射<text class="seg-n">{{erpMappedCount}}</text></view>
+    <view class="seg-i {{erpFilter==='unmapped' ? 'seg-on' : ''}} tap-bg" data-f="unmapped" bindtap="setErp" hover-stay-time="80" hover-class="tap-bg-pressed">未映射<text class="seg-n">{{erpUnmappedCount}}</text></view>
+    <view wx:if="{{erpMissingCount}}" class="seg-i {{erpFilter==='missing' ? 'seg-on' : ''}} tap-bg" data-f="missing" bindtap="setErp" hover-stay-time="80" hover-class="tap-bg-pressed">ERP无此商品<text class="seg-n">{{erpMissingCount}}</text></view>
+    <view wx:if="{{hiddenCount}}" class="seg-i {{erpFilter==='hidden' ? 'seg-on' : ''}} tap-bg" data-f="hidden" bindtap="setErp" hover-stay-time="80" hover-class="tap-bg-pressed">已隐藏<text class="seg-n">{{hiddenCount}}</text></view>
   </view>
 
   <!-- v1.3.54 用户端可见性操作条：这两个入口放在筛选条正下方，
        因为它们都是**跨商品批量**动作（藏掉所有未映射 / 全部恢复），
        放在多选态里会让人误以为要先勾选。 -->
   <view wx:if="{{isAdmin}}" class="vis-bar">
-    <view class="vb-item" bindtap="hideUnmapped">
+    <view class="vb-item tap-bg" bindtap="hideUnmapped" hover-stay-time="80" hover-class="tap-bg-pressed">
       <text class="vb-t">隐藏未映射商品</text>
       <text class="vb-s">用户端看不到这些</text>
     </view>
-    <view class="vb-item" bindtap="showAllHidden">
+    <view class="vb-item tap-bg" bindtap="showAllHidden" hover-stay-time="80" hover-class="tap-bg-pressed">
       <text class="vb-t">恢复全部隐藏</text>
       <text class="vb-s">{{hiddenCount ? hiddenCount + ' 款待恢复' : '当前无隐藏'}}</text>
     </view>
-    <view class="vb-item" bindtap="openDelByModel">
+    <view class="vb-item tap-bg" bindtap="openDelByModel" hover-stay-time="80" hover-class="tap-bg-pressed">
       <text class="vb-t">按型号删除</text>
       <text class="vb-s">粘贴型号清单</text>
     </view>
     <!-- v1.3.55 排序口径：管理员在这里定，全店用户按同一口径排，用户端不给排序入口。 -->
-    <view class="vb-item" bindtap="openSortSetting">
+    <view class="vb-item tap-bg" bindtap="openSortSetting" hover-stay-time="80" hover-class="tap-bg-pressed">
       <text class="vb-t">排序设置</text>
       <text class="vb-s">{{sortByText}}</text>
     </view>
@@ -125,17 +125,17 @@
     <view class="sheet" catchtap="noop">
       <view class="sheet-h">
         <text>首页排序方式</text>
-        <view class="sheet-add" bindtap="closeSortSetting">完成</view>
+        <view class="sheet-add tap-bg" bindtap="closeSortSetting" hover-stay-time="80" hover-class="tap-bg-pressed">完成</view>
       </view>
       <view class="sort-src">排序方式由管理员统一设定，<text class="sort-src-b">所有用户看到同样的顺序</text>；用户端不再提供切换入口。</view>
       <scroll-view class="sheet-list" scroll-y="true">
         <view
           wx:for="{{sortOptions}}"
           wx:key="key"
-          class="sort-row {{sortBy === item.key ? 'sort-row-on' : ''}}"
+          class="sort-row {{sortBy === item.key ? 'sort-row-on' : ''}} tap-bg"
           data-k="{{item.key}}"
           bindtap="setSortBy"
-        >
+         hover-stay-time="80" hover-class="tap-bg-pressed">
           <view class="sort-row-main">
             <text class="sort-row-t">{{item.label}}</text>
             <text class="sort-row-d">{{item.desc}}</text>
@@ -149,7 +149,7 @@
         </view>
       </scroll-view>
       <view class="sheet-foot">
-        <view class="sf-btn sf-main" bindtap="applySortBy">保存并应用</view>
+        <view class="sf-btn sf-main tap-bg" bindtap="applySortBy" hover-stay-time="80" hover-class="tap-bg-pressed">保存并应用</view>
       </view>
     </view>
   </view>
@@ -158,11 +158,11 @@
   <view class="home">
     <view class="cats-wrap">
       <scroll-view class="cats" scroll-y="true">
-        <view class="cat-item {{activeCat==='all' ? 'cat-active' : ''}}" data-c="all" bindtap="setCat">
+        <view class="cat-item {{activeCat==='all' ? 'cat-active' : ''}} tap-bg" data-c="all" bindtap="setCat" hover-stay-time="80" hover-class="tap-bg-pressed">
           <text class="cat-name">全部类别</text>
-          <view wx:if="{{isAdmin}}" class="cat-add" catchtap="openCatManage">＋</view>
+          <view wx:if="{{isAdmin}}" class="cat-add tap-bg" catchtap="openCatManage" hover-stay-time="80" hover-class="tap-bg-pressed" aria-label="新增分类">＋</view>
         </view>
-        <view wx:for="{{cats}}" wx:key="id" class="cat-item {{activeCat===item.id ? 'cat-active' : ''}}" data-c="{{item.id}}" bindtap="setCat">
+        <view wx:for="{{cats}}" wx:key="id" class="cat-item {{activeCat===item.id ? 'cat-active' : ''}} tap-bg" data-c="{{item.id}}" bindtap="setCat" hover-stay-time="80" hover-class="tap-bg-pressed">
           <text class="cat-name">{{item.name}}</text>
         </view>
         <view wx:if="{{brandFilter !== 'all' && cats.length === 0}}" class="cats-empty">该品牌暂无类别</view>
@@ -174,7 +174,7 @@
         <view wx:if="{{loading}}" class="loading">读取中…</view>
 
         <block wx:elif="{{list.length}}">
-          <view class="card {{selectMode ? 'card-sel' : ''}} {{selectedMap[item.id] ? 'card-on' : ''}} {{item.visHidden === 1 ? 'card-hidden' : ''}}" wx:for="{{list}}" wx:key="id" data-id="{{item.id}}" bindtap="onCardTap">
+          <view class="card {{selectMode ? 'card-sel' : ''}} {{selectedMap[item.id] ? 'card-on' : ''}} {{item.visHidden === 1 ? 'card-hidden' : ''}} tap-bg" wx:for="{{list}}" wx:key="id" data-id="{{item.id}}" bindtap="onCardTap" hover-stay-time="80" hover-class="tap-bg-pressed">
             <view class="cb-col"><view class="checkbox {{selectedMap[item.id] ? 'cb-on' : ''}}"><text wx:if="{{selectedMap[item.id]}}" class="cb-tick">✓</text></view></view>
             <view class="card-img">
               <image wx:if="{{item.images[0]}}" class="card-img-el" src="{{item.images[0]}}" mode="aspectFill" />
@@ -224,21 +224,21 @@
   <!-- 多选态底部批量操作条：全选 / 已选计数 / 置顶 / 取消置顶 / 隐藏 / 显示 / 删除 -->
   <!-- 🚨 元素已到 7 个，必须横向可滚动 + 压字号：不能让「删除」被挤出屏幕看不见 -->
   <view wx:if="{{selectMode}}" class="batch-bar safe-bottom">
-    <view class="bb-all {{selectAll ? 'bb-on' : ''}}" catchtap="toggleSelectAll">{{selectAll ? '取消全选' : '全选'}}</view>
+    <view class="bb-all {{selectAll ? 'bb-on' : ''}} tap-bg" catchtap="toggleSelectAll" hover-stay-time="80" hover-class="tap-bg-pressed">{{selectAll ? '取消全选' : '全选'}}</view>
     <text class="bb-count">已选 {{selectedCount}} 款</text>
-    <view class="bb-pin" catchtap="pinSelected">置顶</view>
-    <view class="bb-unpin" catchtap="unpinSelected">取消置顶</view>
-    <view class="bb-hide" catchtap="hideSelected">隐藏</view>
-    <view class="bb-show" catchtap="showSelected">显示</view>
-    <view class="bb-del" catchtap="batchDelete">删除</view>
+    <view class="bb-pin tap-bg" catchtap="pinSelected" hover-stay-time="80" hover-class="tap-bg-pressed">置顶</view>
+    <view class="bb-unpin tap-bg" catchtap="unpinSelected" hover-stay-time="80" hover-class="tap-bg-pressed">取消置顶</view>
+    <view class="bb-hide tap-bg" catchtap="hideSelected" hover-stay-time="80" hover-class="tap-bg-pressed">隐藏</view>
+    <view class="bb-show tap-bg" catchtap="showSelected" hover-stay-time="80" hover-class="tap-bg-pressed">显示</view>
+    <view class="bb-del tap-bg" catchtap="batchDelete" hover-stay-time="80" hover-class="tap-bg-pressed">删除</view>
   </view>
 
   <!-- 按型号批量删除弹层（v1.3.54）：粘贴型号 → 匹配预览 → 二次确认 → 删除 -->
   <view wx:if="{{showDelByModel}}" class="mask" catchtap="closeDelByModel">
-    <view class="sheet" catchtap="stopTap">
+    <view class="sheet tap-bg" catchtap="stopTap" hover-stay-time="80" hover-class="tap-bg-pressed">
       <view class="sheet-h">
         <text>按型号批量删除</text>
-        <view class="sheet-add sheet-add-on" bindtap="closeDelByModel">完成</view>
+        <view class="sheet-add sheet-add-on tap-bg" bindtap="closeDelByModel" hover-stay-time="80" hover-class="tap-bg-pressed">完成</view>
       </view>
       <view class="cat-src">一行一个型号，也支持逗号、顿号分隔。点「匹配预览」看清会删哪些，确认后才真正删除。</view>
       <view class="field">
@@ -248,7 +248,7 @@
         <textarea class="field-ta" style="height:200rpx;line-height:200rpx" auto-height="{{false}}" placeholder="例如：&#10;AP-740&#10;S2910&#10;RG-S2910" value="{{delModelText}}" bindinput="onDelModelInput" maxlength="5000" />
       </view>
       <view class="delm-ops">
-        <view class="delm-btn" bindtap="matchDelModels">匹配预览</view>
+        <view class="delm-btn tap-bg" bindtap="matchDelModels" hover-stay-time="80" hover-class="tap-bg-pressed">匹配预览</view>
       </view>
       <scroll-view class="sheet-list" scroll-y="true">
         <block wx:if="{{delModelPreview}}">
@@ -270,23 +270,23 @@
         <view wx:else class="delm-empty">粘贴型号后点「匹配预览」。对不上的型号会列出来，不会被猜着删。</view>
       </scroll-view>
       <view class="delm-foot">
-        <view class="delm-cancel" bindtap="closeDelByModel">取消</view>
-        <view class="delm-go {{delModelPreview && delModelPreview.hits.length ? '' : 'delm-go-off'}}" bindtap="confirmDelByModel">删除</view>
+        <view class="delm-cancel tap-bg" bindtap="closeDelByModel" hover-stay-time="80" hover-class="tap-bg-pressed">取消</view>
+        <view class="delm-go {{delModelPreview && delModelPreview.hits.length ? '' : 'delm-go-off'}} tap-bg" bindtap="confirmDelByModel" hover-stay-time="80" hover-class="tap-bg-pressed">删除</view>
       </view>
     </view>
   </view>
 
   <!-- 品牌管理弹层（新增 / 编辑 / 删除） -->
   <view wx:if="{{showBrandManage}}" class="mask" catchtap="closeBrandManage">
-    <view class="sheet" catchtap="stopTap">
+    <view class="sheet tap-bg" catchtap="stopTap" hover-stay-time="80" hover-class="tap-bg-pressed">
       <block wx:if="{{!brandEdit}}">
         <view class="sheet-h">
           <text>品牌管理</text>
           <view class="sheet-h-ops">
             <!-- 排序：进入后每行换成 ↑ ↓ ⠿，退出恢复「编辑/删除」（与类别管理同款交互，
                  排序模式下不给编辑入口，避免拖动时误触进表单） -->
-            <view class="sheet-add {{brandSortMode ? 'sheet-add-on' : ''}}" bindtap="toggleBrandSortMode">{{brandSortMode ? '完成排序' : '排序'}}</view>
-            <view wx:if="{{!brandSortMode}}" class="sheet-add" bindtap="openBrandAdd">＋新增</view>
+            <view class="sheet-add {{brandSortMode ? 'sheet-add-on' : ''}} tap-bg" bindtap="toggleBrandSortMode" hover-stay-time="80" hover-class="tap-bg-pressed">{{brandSortMode ? '完成排序' : '排序'}}</view>
+            <view wx:if="{{!brandSortMode}}" class="sheet-add tap-bg" bindtap="openBrandAdd" hover-stay-time="80" hover-class="tap-bg-pressed">＋新增</view>
           </view>
         </view>
         <view wx:if="{{brandSortMode}}" class="cat-src cat-src-sort">排序中：长按右侧 ⠿ 拖动，或点 ↑ ↓ 微调；松手即保存，首页品牌横列同步。</view>
@@ -310,8 +310,8 @@
                 data-name="{{item.name}}">⠿</text>
             </view>
             <view wx:else class="mg-ops">
-              <text class="mg-op" catchtap="openBrandEdit" data-name="{{item.name}}">编辑</text>
-              <text class="mg-op mg-del" catchtap="deleteBrand" data-name="{{item.name}}">删除</text>
+              <text class="mg-op tap-scale" catchtap="openBrandEdit" data-name="{{item.name}}" hover-stay-time="80" hover-class="tap-scale-pressed">编辑</text>
+              <text class="mg-op mg-del tap-scale" catchtap="deleteBrand" data-name="{{item.name}}" hover-stay-time="80" hover-class="tap-scale-pressed">删除</text>
             </view>
           </view>
           <view wx:if="{{!brandList.length}}" class="cat-empty">还没有品牌。点右上角「＋新增」创建一个。</view>
@@ -333,9 +333,9 @@
               <text class="logo-tip">首页按原始比例显示，与品牌名并排</text>
               <text class="logo-tip logo-tip-warn">极扁的长条图（宽高比 &gt; 3.3）会显得很小</text>
               <view class="logo-ops">
-                <text class="logo-op" bindtap="chooseBrandLogo">{{brandEdit.logo ? '更换' : '选择图片'}}</text>
-                <text wx:if="{{brandEdit.logo}}" class="logo-op" bindtap="previewBrandLogo">预览</text>
-                <text wx:if="{{brandEdit.logo}}" class="logo-op logo-op-del" bindtap="removeBrandLogo">移除</text>
+                <text class="logo-op tap-scale" bindtap="chooseBrandLogo" hover-stay-time="80" hover-class="tap-scale-pressed">{{brandEdit.logo ? '更换' : '选择图片'}}</text>
+                <text wx:if="{{brandEdit.logo}}" class="logo-op tap-scale" bindtap="previewBrandLogo" hover-stay-time="80" hover-class="tap-scale-pressed">预览</text>
+                <text wx:if="{{brandEdit.logo}}" class="logo-op logo-op-del tap-scale" bindtap="removeBrandLogo" hover-stay-time="80" hover-class="tap-scale-pressed">移除</text>
               </view>
             </view>
           </view>
@@ -351,7 +351,7 @@
         <view class="field">
           <text class="field-l">logo 底色</text>
           <view class="palette">
-            <view wx:for="{{brandColors}}" wx:key="*this" class="swatch {{brandEdit.color===item ? 'sw-on' : ''}}" style="background:{{item}}" data-color="{{item}}" bindtap="onBrandEditColor"></view>
+            <view wx:for="{{brandColors}}" wx:key="*this" class="swatch {{brandEdit.color===item ? 'sw-on' : ''}} tap-bg" style="background:{{item}}" data-color="{{item}}" bindtap="onBrandEditColor" hover-stay-time="80" hover-class="tap-bg-pressed" aria-label="选择颜色 {{item}}"></view>
           </view>
         </view>
         <view class="sheet-foot">
@@ -365,23 +365,23 @@
 
   <!-- 类别管理弹层（新增 / 编辑 / 删除） -->
   <view wx:if="{{showCatManage}}" class="mask" catchtap="closeCatManage">
-    <view class="sheet" catchtap="stopTap">
+    <view class="sheet tap-bg" catchtap="stopTap" hover-stay-time="80" hover-class="tap-bg-pressed">
       <block wx:if="{{!catEdit}}">
         <view class="sheet-h">
           <text>类别管理</text>
           <view class="sheet-h-ops">
-            <view class="sheet-add {{catSelectMode ? 'sheet-add-on' : ''}}" bindtap="toggleCatSelectMode">{{catSelectMode ? '退出批量' : '批量删除'}}</view>
+            <view class="sheet-add {{catSelectMode ? 'sheet-add-on' : ''}} tap-bg" bindtap="toggleCatSelectMode" hover-stay-time="80" hover-class="tap-bg-pressed">{{catSelectMode ? '退出批量' : '批量删除'}}</view>
             <!-- 排序：进入后每行出拖动手柄 + 上移下移，退出恢复普通点选 -->
-            <view wx:if="{{!catSelectMode}}" class="sheet-add {{catSortMode ? 'sheet-add-on' : ''}}" bindtap="toggleCatSortMode">{{catSortMode ? '完成排序' : '排序'}}</view>
-            <view wx:if="{{!catSelectMode && !catSortMode}}" class="sheet-add" bindtap="openCatAdd">＋新增</view>
+            <view wx:if="{{!catSelectMode}}" class="sheet-add {{catSortMode ? 'sheet-add-on' : ''}} tap-bg" bindtap="toggleCatSortMode" hover-stay-time="80" hover-class="tap-bg-pressed">{{catSortMode ? '完成排序' : '排序'}}</view>
+            <view wx:if="{{!catSelectMode && !catSortMode}}" class="sheet-add tap-bg" bindtap="openCatAdd" hover-stay-time="80" hover-class="tap-bg-pressed">＋新增</view>
           </view>
         </view>
         <!-- 说明类别来源：内置预设（写在小程序里）+ 云端新增（管理员加的），避免误以为是脏数据 -->
         <view class="cat-src">共 {{catViewList.length}} 个类别{{catBrandFilter !== 'all' ? '（' + catBrandFilter + '）' : ''}} · 删除即彻底移除（首页与管理页同步消失，不可恢复）；误删请用「＋新增」重建</view>
         <!-- 品牌筛选：只筛本弹层的展示/勾选/排序范围，主列表与全局顺序不受影响 -->
         <scroll-view class="cat-fbar" scroll-x="true" show-scrollbar="{{false}}">
-          <view class="bs-item {{catBrandFilter === 'all' ? 'bs-on' : ''}}" data-b="all" bindtap="onCatFilterBrand">全部</view>
-          <view wx:for="{{catBrands}}" wx:key="*this" class="bs-item {{catBrandFilter === item ? 'bs-on' : ''}}" data-b="{{item}}" bindtap="onCatFilterBrand">{{item}}</view>
+          <view class="bs-item {{catBrandFilter === 'all' ? 'bs-on' : ''}} tap-bg" data-b="all" bindtap="onCatFilterBrand" hover-stay-time="80" hover-class="tap-bg-pressed">全部</view>
+          <view wx:for="{{catBrands}}" wx:key="*this" class="bs-item {{catBrandFilter === item ? 'bs-on' : ''}} tap-bg" data-b="{{item}}" bindtap="onCatFilterBrand" hover-stay-time="80" hover-class="tap-bg-pressed">{{item}}</view>
         </scroll-view>
         <view wx:if="{{catSortMode}}" class="cat-src cat-src-sort">排序中：长按右侧 ⠿ 拖动，或点 ↑ ↓ 微调；松手自动保存到首页顺序。</view>
         <view wx:if="{{catSortMode && catBrandFilter !== 'all'}}" class="cat-src">当前只调「{{catBrandFilter}}」的顺序，其他品牌不受影响。</view>
@@ -389,9 +389,9 @@
         <view wx:if="{{!catCloudVer}}" class="cat-src cat-src-warn">⚠️ 云端类别服务是旧版（无版本号）：删除可能不生效，请通知技术重新部署 categoryMeta 云函数</view>
         <scroll-view class="sheet-list" scroll-y="true">
           <view wx:for="{{catViewList}}" wx:key="id"
-            class="manage-row cat-row {{catSelectedMap[item.id] ? 'manage-row-on' : ''}} {{catSortMode ? 'cat-row-sort' : ''}} {{catDragId === item.id ? 'cat-row-drag' : ''}}"
+            class="manage-row cat-row {{catSelectedMap[item.id] ? 'manage-row-on' : ''}} {{catSortMode ? 'cat-row-sort' : ''}} {{catDragId === item.id ? 'cat-row-drag' : ''}} tap-bg"
             style="{{catDragId === item.id && catDragDy ? 'transform:translateY(' + catDragDy + 'px)' : ''}}"
-            data-id="{{item.id}}" bindtap="onCatRowTap">
+            data-id="{{item.id}}" bindtap="onCatRowTap" hover-stay-time="80" hover-class="tap-bg-pressed">
             <view wx:if="{{catSelectMode}}" class="cat-cb"><view class="checkbox {{catSelectedMap[item.id] ? 'cb-on' : ''}}"><text wx:if="{{catSelectedMap[item.id]}}" class="cb-tick">✓</text></view></view>
             <text class="mg-ico">{{item.icon || '📦'}}</text>
             <view class="mg-body">
@@ -399,24 +399,24 @@
               <text class="mg-sub">{{item.brand || '未归属品牌'}}</text>
             </view>
             <view wx:if="{{catSortMode}}" class="cat-sort-ops">
-              <text class="cat-move" catchtap="moveCat" data-id="{{item.id}}" data-dir="-1">↑</text>
-              <text class="cat-move" catchtap="moveCat" data-id="{{item.id}}" data-dir="1">↓</text>
+              <text class="cat-move tap-scale" catchtap="moveCat" data-id="{{item.id}}" data-dir="-1" hover-stay-time="80" hover-class="tap-scale-pressed">↑</text>
+              <text class="cat-move tap-scale" catchtap="moveCat" data-id="{{item.id}}" data-dir="1" hover-stay-time="80" hover-class="tap-scale-pressed">↓</text>
               <text class="cat-handle"
                 catchtouchstart="onCatDragStart" catchtouchmove="onCatDragMove" catchtouchend="onCatDragEnd" catchtouchcancel="onCatDragEnd"
                 data-id="{{item.id}}">⠿</text>
             </view>
             <view wx:if="{{!catSelectMode && !catSortMode}}" class="mg-ops">
-              <text class="mg-op" catchtap="openCatEdit" data-id="{{item.id}}">编辑</text>
-              <text class="mg-op mg-del" catchtap="deleteCat" data-id="{{item.id}}">删除</text>
+              <text class="mg-op tap-scale" catchtap="openCatEdit" data-id="{{item.id}}" hover-stay-time="80" hover-class="tap-scale-pressed">编辑</text>
+              <text class="mg-op mg-del tap-scale" catchtap="deleteCat" data-id="{{item.id}}" hover-stay-time="80" hover-class="tap-scale-pressed">删除</text>
             </view>
           </view>
           <view wx:if="{{!catViewList.length}}" class="cat-empty">{{catBrandFilter === 'all' ? '当前没有类别。点右上角「＋新增」创建一个。' : '该品牌暂无类别，可点「＋新增」创建。'}}</view>
         </scroll-view>
 
         <view wx:if="{{catSelectMode}}" class="cat-batch">
-          <view class="bb-all {{catSelectAll ? 'bb-on' : ''}}" catchtap="toggleCatSelectAll">{{catSelectAll ? '取消全选' : (catBrandFilter === 'all' ? '全选' : '全选本品牌')}}</view>
+          <view class="bb-all {{catSelectAll ? 'bb-on' : ''}} tap-bg" catchtap="toggleCatSelectAll" hover-stay-time="80" hover-class="tap-bg-pressed">{{catSelectAll ? '取消全选' : (catBrandFilter === 'all' ? '全选' : '全选本品牌')}}</view>
           <text class="bb-count">已选 {{catSelectedCount}} 个</text>
-          <view class="bb-del" catchtap="batchDeleteCats">删除</view>
+          <view class="bb-del tap-bg" catchtap="batchDeleteCats" hover-stay-time="80" hover-class="tap-bg-pressed">删除</view>
         </view>
       </block>
       <block wx:else>

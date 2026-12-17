@@ -2,7 +2,7 @@
 .pt-row {
   display: flex; align-items: center; justify-content: space-between;
   padding: 12rpx 16rpx;
-  border-radius: 10rpx;
+  border-radius: var(--radius-sm);
   background: #F5F6F8;
   border: 2rpx solid transparent;
   box-sizing: border-box;

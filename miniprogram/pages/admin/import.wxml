@@ -20,7 +20,7 @@
         <button class="btn-ghost" bindtap="chooseLocalFile" disabled="{{parsing || libError}}">
           从本机选择文件
         </button>
-        <text class="es-paste-link" bindtap="openPaste">或：直接粘贴表格数据 ›</text>
+        <text class="es-paste-link tap-scale" bindtap="openPaste" hover-stay-time="80" hover-class="tap-scale-pressed">或：直接粘贴表格数据 ›</text>
 
         <view class="es-steps">
           <text class="es-step">① 手机：把《产品上传模版》转发到微信会话后，用上方按钮选取</text>
@@ -56,7 +56,7 @@
     <block wx:if="{{step === 'preview'}}">
       <view class="card file-bar">
         <text class="fb-name">{{fileName}}</text>
-        <text class="fb-re" bindtap="resetFile">重新选择</text>
+        <text class="fb-re tap-scale" bindtap="resetFile" hover-stay-time="80" hover-class="tap-scale-pressed">重新选择</text>
       </view>
 
       <view class="card stat">
@@ -87,11 +87,11 @@
       <view class="card mode">
         <text class="mode-title">导入方式</text>
         <view class="mode-grid">
-          <view class="mode-chip {{mode === 'add' ? 'on' : ''}}" data-mode="add" bindtap="onModeChange">
+          <view class="mode-chip {{mode === 'add' ? 'on' : ''}} tap-bg" data-mode="add" bindtap="onModeChange" hover-stay-time="80" hover-class="tap-bg-pressed">
             <text class="mc-name">增加</text>
             <text class="mc-desc">仅新增不存在的；重复项跳过</text>
           </view>
-          <view class="mode-chip {{mode === 'overwrite' ? 'on' : ''}}" data-mode="overwrite" bindtap="onModeChange">
+          <view class="mode-chip {{mode === 'overwrite' ? 'on' : ''}} tap-bg" data-mode="overwrite" bindtap="onModeChange" hover-stay-time="80" hover-class="tap-bg-pressed">
             <text class="mc-name">覆盖</text>
             <text class="mc-desc">重复项整条更新</text>
           </view>

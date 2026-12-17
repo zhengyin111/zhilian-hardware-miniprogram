@@ -51,7 +51,7 @@
         </view>
       </view>
       <view class="ci-main">
-        <view class="ci-top" catchtap="goDetail" data-id="{{item.productId}}">
+        <view class="ci-top tap-bg" catchtap="goDetail" data-id="{{item.productId}}" hover-stay-time="80" hover-class="tap-bg-pressed">
           <view class="ci-thumb">
             <image wx:if="{{item.image}}" src="{{item.image}}" mode="aspectFill" class="ci-img" />
             <view wx:else class="ci-ph">{{item.model}}</view>
@@ -74,9 +74,9 @@
                 <text class="ci-price">¥0.00</text>
               </view>
               <view class="stepper">
-                <view class="step-btn tap-scale" hover-class="tap-scale-pressed" hover-stay-time="80" data-key="{{item.key}}" data-delta="-1" bindtap="changeQty">−</view>
+                <view class="step-btn tap-scale" hover-class="tap-scale-pressed" hover-stay-time="80" data-key="{{item.key}}" data-delta="-1" bindtap="changeQty" aria-label="减少数量">−</view>
                 <input class="step-input" type="number" value="{{item.quantity}}" data-key="{{item.key}}" bindblur="setQty" bindconfirm="setQty" catchtap="onQtyTap" />
-                <view class="step-btn tap-scale" hover-class="tap-scale-pressed" hover-stay-time="80" data-key="{{item.key}}" data-delta="1" bindtap="changeQty">＋</view>
+                <view class="step-btn tap-scale" hover-class="tap-scale-pressed" hover-stay-time="80" data-key="{{item.key}}" data-delta="1" bindtap="changeQty" aria-label="增加数量">＋</view>
               </view>
             </view>
             <view wx:if="{{isAdmin}}" class="ci-line gift-toggle-row">
@@ -103,9 +103,9 @@
               <text wx:if="{{item.orderLabel === '经销商价'}}" class="ci-default">默认</text>
             </view>
             <view class="stepper">
-              <view class="step-btn tap-scale" hover-class="tap-scale-pressed" hover-stay-time="80" data-key="{{item.key}}" data-delta="-1" bindtap="changeQty">−</view>
+              <view class="step-btn tap-scale" hover-class="tap-scale-pressed" hover-stay-time="80" data-key="{{item.key}}" data-delta="-1" bindtap="changeQty" aria-label="减少数量">−</view>
               <input class="step-input" type="number" value="{{item.quantity}}" data-key="{{item.key}}" bindblur="setQty" bindconfirm="setQty" catchtap="onQtyTap" />
-              <view class="step-btn tap-scale" hover-class="tap-scale-pressed" hover-stay-time="80" data-key="{{item.key}}" data-delta="1" bindtap="changeQty">＋</view>
+              <view class="step-btn tap-scale" hover-class="tap-scale-pressed" hover-stay-time="80" data-key="{{item.key}}" data-delta="1" bindtap="changeQty" aria-label="增加数量">＋</view>
             </view>
           </view>
           <view wx:if="{{isAdmin}}" class="ci-line gift-toggle-row">

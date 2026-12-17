@@ -4,34 +4,34 @@
     <view class="search-bar2">
       <text class="s-ico">🔍</text>
       <input class="s-input" placeholder="搜索订单号 / 型号" value="{{keyword}}" bindinput="onSearch" confirm-type="search" />
-      <view wx:if="{{keyword}}" class="s-clear" catchtap="clearSearch">✕</view>
+      <view wx:if="{{keyword}}" class="s-clear tap-bg" catchtap="clearSearch" hover-stay-time="80" hover-class="tap-bg-pressed" aria-label="清空搜索">✕</view>
     </view>
     <view class="seg-bar">
-      <view class="seg {{statusFilter === 'all' ? 'seg-on' : ''}}" data-f="all" bindtap="setFilter">全部</view>
+      <view class="seg {{statusFilter === 'all' ? 'seg-on' : ''}} tap-bg" data-f="all" bindtap="setFilter" hover-stay-time="80" hover-class="tap-bg-pressed">全部</view>
       <!-- 管理员才需要按「开单」维度筛：待开单/已开单与发货状态是两条独立流水。
            红色角标 = 待办数量（有几张单等着我做这件事），是管理员最需要的信息。
            0 时不显示，避免整排都是红点变成噪音。 -->
-      <view wx:if="{{admin}}" class="seg {{statusFilter === 'unpaid' ? 'seg-on' : ''}}" data-f="unpaid" bindtap="setFilter">
+      <view wx:if="{{admin}}" class="seg {{statusFilter === 'unpaid' ? 'seg-on' : ''}} tap-bg" data-f="unpaid" bindtap="setFilter" hover-stay-time="80" hover-class="tap-bg-pressed">
         <text>待开单</text>
         <text wx:if="{{countWaitBill > 0}}" class="seg-badge">{{countWaitBill > 99 ? '99+' : countWaitBill}}</text>
       </view>
-      <view wx:if="{{admin}}" class="seg {{statusFilter === 'paid' ? 'seg-on' : ''}}" data-f="paid" bindtap="setFilter">已开单</view>
-      <view class="seg {{statusFilter === 'pending' ? 'seg-on' : ''}}" data-f="pending" bindtap="setFilter">
+      <view wx:if="{{admin}}" class="seg {{statusFilter === 'paid' ? 'seg-on' : ''}} tap-bg" data-f="paid" bindtap="setFilter" hover-stay-time="80" hover-class="tap-bg-pressed">已开单</view>
+      <view class="seg {{statusFilter === 'pending' ? 'seg-on' : ''}} tap-bg" data-f="pending" bindtap="setFilter" hover-stay-time="80" hover-class="tap-bg-pressed">
         <text>待发货</text>
         <text wx:if="{{countWaitShip > 0}}" class="seg-badge">{{countWaitShip > 99 ? '99+' : countWaitShip}}</text>
       </view>
-      <view class="seg {{statusFilter === 'shipped' ? 'seg-on' : ''}}" data-f="shipped" bindtap="setFilter">已发货</view>
+      <view class="seg {{statusFilter === 'shipped' ? 'seg-on' : ''}} tap-bg" data-f="shipped" bindtap="setFilter" hover-stay-time="80" hover-class="tap-bg-pressed">已发货</view>
     </view>
   </view>
 
   <!-- 按日期分组折叠。默认全部折叠、只展开最近一天，这里给一个一键反转 -->
   <view wx:if="{{canToggleAll}}" class="fold-bar">
     <text class="fold-tip">共 {{dayGroups.length}} 天</text>
-    <text class="fold-btn" bindtap="toggleAllDays">{{allCollapsed ? '全部展开' : '全部折叠'}}</text>
+    <text class="fold-btn tap-scale" bindtap="toggleAllDays" hover-stay-time="80" hover-class="tap-scale-pressed">{{allCollapsed ? '全部展开' : '全部折叠'}}</text>
   </view>
 
   <block wx:for="{{dayGroups}}" wx:key="date">
-    <view class="day-head" bindtap="toggleDay" data-date="{{item.date}}">
+    <view class="day-head tap-bg" bindtap="toggleDay" data-date="{{item.date}}" hover-stay-time="80" hover-class="tap-bg-pressed">
       <text class="day-label">{{item.label}}</text>
       <text class="day-count">{{item.orders.length}} 单</text>
       <!-- 三角用 CSS 边框绘制，不用 ▸/▾ 字符：那两个是 Unicode 的 small 字形变体，
@@ -46,11 +46,11 @@
            被塞进购物车等于打断动线；要改数量请在详情页点「退回购物车编辑」。 -->
       <view
         wx:for="{{item.orders}}" wx:for-item="o" wx:key="orderId"
-        class="o-card card o-clickable"
+        class="o-card card o-clickable tap-bg"
         data-id="{{o.orderId}}"
         data-no="{{o.orderNo}}"
         bindtap="goDetail"
-      >
+       hover-stay-time="80" hover-class="tap-bg-pressed">
         <view class="o-head">
           <text class="o-no">订单号 {{o.orderNo}}</text>
           <!-- 双状态：左开单（ERP）、右发货。两个维度都对所有角色显示 ——
@@ -94,8 +94,8 @@
              写清楚「已开单不能删除」反而是一次说明。
              🚨 catchtap 必须加：卡片根节点有 bindtap=goDetail，不阻止冒泡会「删着删着跳进详情」。 -->
         <view class="o-delfoot">
-          <view wx:if="{{o.canDelete}}" class="o-del {{deletingId === o.orderId ? 'is-busy' : ''}}"
-                data-id="{{o.orderId}}" data-no="{{o.orderNo}}" catchtap="onDeleteOrder">
+          <view wx:if="{{o.canDelete}}" class="o-del {{deletingId === o.orderId ? 'is-busy' : ''}} tap-bg"
+                data-id="{{o.orderId}}" data-no="{{o.orderNo}}" catchtap="onDeleteOrder" hover-stay-time="80" hover-class="tap-bg-pressed">
             {{deletingId === o.orderId ? '删除中…' : '删除订单'}}
           </view>
           <text wx:else class="o-delnote">{{o.deleteReason}}</text>

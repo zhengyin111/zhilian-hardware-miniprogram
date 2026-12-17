@@ -1,7 +1,7 @@
 <view class="mine">
   <!-- 个人资料区 -->
   <view class="profile card">
-    <view class="avatar-wrap {{registered ? 'tappable' : ''}}" bindtap="{{registered ? 'goEdit' : ''}}">
+    <view class="avatar-wrap {{registered ? 'tappable' : ''}} tap-bg" bindtap="{{registered ? 'goEdit' : ''}}" hover-stay-time="80" hover-class="tap-bg-pressed">
       <image wx:if="{{avatarUrl}}" src="{{avatarUrl}}" mode="aspectFill" class="avatar" />
       <!-- 占位头像：品牌色圆 + 昵称首字；没有昵称时落人像剪影（wxss 背景图）。
            不要退回「我」字方块——灰色方块比灰头像更像「没登录」，是观感落差的主要来源。 -->
@@ -24,7 +24,7 @@
   <!-- 隐私授权前置：未同意隐私协议时先引导，否则 getPhoneNumber 直接 fail 且连弹框都没有 -->
   <view wx:if="{{privacyNeedAuth}}" class="privacy-tip card">
     <text class="pt-text">使用小程序前，请先阅读并同意《隐私保护指引》。</text>
-    <view class="pt-btn" bindtap="onAgreePrivacy">同意并继续</view>
+    <view class="pt-btn tap-bg" bindtap="onAgreePrivacy" hover-stay-time="80" hover-class="tap-bg-pressed">同意并继续</view>
   </view>
 
   <!-- 身份切换（仅真实管理员可见）：切到经销商后本卡仍在，保证任何情况下都能切回 -->
@@ -34,7 +34,7 @@
         <text class="id-label">当前身份</text>
         <text class="id-name">{{identityLabel}}</text>
       </view>
-      <view class="id-btn" bindtap="switchIdentity">{{identityBtn}}</view>
+      <view class="id-btn tap-bg" bindtap="switchIdentity" hover-stay-time="80" hover-class="tap-bg-pressed">{{identityBtn}}</view>
     </view>
     <text class="id-tip" wx:if="{{viewAs === 'dealer'}}">经销商身份下不显示管理入口（订单 / 商品 / 客户 / ERP / 通知），价格仍按你的管理员权限显示。</text>
     <text class="id-tip" wx:else>切换到经销商身份，可自查经销商看到的价格与界面；随时可切回。</text>
@@ -71,7 +71,7 @@
     <text class="reg-opt-title">登录后需勾选协议并确认手机号完成注册，同屏可顺带设置头像和昵称。不登录也能浏览、加购。</text>
     <view class="reg-privacy">
       <text class="rp-text">登录前请阅读</text>
-      <text class="rp-link" bindtap="onOpenPrivacyContract">《隐私保护指引》</text>
+      <text class="rp-link tap-scale" bindtap="onOpenPrivacyContract" hover-stay-time="80" hover-class="tap-scale-pressed">《隐私保护指引》</text>
     </view>
   </view>
 
@@ -81,7 +81,7 @@
        ③ 手机号一键登录（getPhoneNumber）—— 微信身份 + 手机号，二者缺一不可注册。
        头像 / 昵称与手机号**同一次提交**，登录成功后不再有二次弹卡。 -->
   <view wx:if="{{showPhonePopup}}" class="popup-mask" bindtap="onClosePhonePopup">
-    <view class="popup" catchtap="onPopupNoop">
+    <view class="popup tap-bg" catchtap="onPopupNoop" hover-stay-time="80" hover-class="tap-bg-pressed">
       <text class="popup-title">手机号快捷登录</text>
       <text class="popup-sub">身份验证 + 手机号，二者缺一不可完成注册</text>
 
@@ -92,7 +92,7 @@
              背景交给按钮自己（透明），圆由外层决定，任何客户端都不会再变形。 -->
         <view class="pp-row">
           <view class="pp-avatar">
-            <button class="fill-avatar" open-type="chooseAvatar" bindtap="onPopupAvatarTap" bindchooseavatar="onPopupChooseAvatar">
+            <button class="fill-avatar" open-type="chooseAvatar" bindtap="onPopupAvatarTap" bindchooseavatar="onPopupChooseAvatar" aria-label="更换头像">
               <image wx:if="{{fillAvatarUrl}}" src="{{fillAvatarUrl}}" mode="aspectFill" class="fill-avatar-img" />
               <view wx:else class="avatar-ph"></view>
             </button>
@@ -118,10 +118,10 @@
               bindgetphonenumber="onPopupGetPhone" loading="{{saving}}">手机号快捷登录</button>
       <button wx:else class="btn-primary popup-phone-btn is-off" bindtap="onRemindAgree">手机号快捷登录</button>
 
-      <view class="agree-row" bindtap="onToggleAgree">
+      <view class="agree-row tap-bg" bindtap="onToggleAgree" hover-stay-time="80" hover-class="tap-bg-pressed">
         <view class="agree-box {{agreed ? 'on' : ''}}">{{agreed ? '✓' : ''}}</view>
         <text class="agree-text">我已阅读并同意</text>
-        <text class="agree-link" catchtap="onOpenPrivacyContract">《隐私保护指引》</text>
+        <text class="agree-link tap-scale" catchtap="onOpenPrivacyContract" hover-stay-time="80" hover-class="tap-scale-pressed">《隐私保护指引》</text>
       </view>
     </view>
   </view>
@@ -141,7 +141,7 @@
 
   <!-- 已登录但头像/昵称还不完整：常驻「去完善」入口 → 进资料编辑页（头像 / 昵称 / 公司 / 联系人）。
        跳过 / 老用户也能反复补齐，解决「拿不到头像昵称」痛点。 -->
-  <view wx:if="{{registered && !profileComplete}}" class="fill-entry card" bindtap="onOpenProfileFill">
+  <view wx:if="{{registered && !profileComplete}}" class="fill-entry card tap-bg" bindtap="onOpenProfileFill" hover-stay-time="80" hover-class="tap-bg-pressed">
     <view class="fe-text">
       <text class="fe-title">完善头像和昵称</text>
       <text class="fe-sub">点这里去设置，方便订单沟通和后台识别</text>
@@ -158,34 +158,34 @@
   </view>
 
   <view class="menu card">
-    <view class="menu-item" bindtap="goOrders">
+    <view class="menu-item tap-bg" bindtap="goOrders" hover-stay-time="80" hover-class="tap-bg-pressed">
       <text>我的订单</text><text class="arrow">›</text>
     </view>
-    <view class="menu-item" bindtap="goQuotes">
+    <view class="menu-item tap-bg" bindtap="goQuotes" hover-stay-time="80" hover-class="tap-bg-pressed">
       <text>我的报价单</text><text class="arrow">›</text>
     </view>
-    <view class="menu-item" bindtap="goAddresses">
+    <view class="menu-item tap-bg" bindtap="goAddresses" hover-stay-time="80" hover-class="tap-bg-pressed">
       <text>地址管理（收货地址）</text><text class="arrow">›</text>
     </view>
-    <view class="menu-item" bindtap="goCompany">
+    <view class="menu-item tap-bg" bindtap="goCompany" hover-stay-time="80" hover-class="tap-bg-pressed">
       <text>我的公司（多人协作）</text><text class="arrow">›</text>
     </view>
-    <view wx:if="{{!certified}}" class="menu-item" bindtap="goApply">
+    <view wx:if="{{!certified}}" class="menu-item tap-bg" bindtap="goApply" hover-stay-time="80" hover-class="tap-bg-pressed">
       <text>工程商认证</text><text class="arrow">›</text>
     </view>
-    <view wx:if="{{isAdmin}}" class="menu-item admin" bindtap="goAdminOrders">
+    <view wx:if="{{isAdmin}}" class="menu-item admin tap-bg" bindtap="goAdminOrders" hover-stay-time="80" hover-class="tap-bg-pressed">
       <text>订单管理（改价 / 开单 / 发货）</text><text class="arrow">›</text>
     </view>
-    <view wx:if="{{isAdmin}}" class="menu-item admin" bindtap="goAdminProducts">
+    <view wx:if="{{isAdmin}}" class="menu-item admin tap-bg" bindtap="goAdminProducts" hover-stay-time="80" hover-class="tap-bg-pressed">
       <text>商品管理（上传 / 编辑 / 品牌 / ERP映射）</text><text class="arrow">›</text>
     </view>
-    <view wx:if="{{isAdmin}}" class="menu-item admin" bindtap="goAdminCustomers">
+    <view wx:if="{{isAdmin}}" class="menu-item admin tap-bg" bindtap="goAdminCustomers" hover-stay-time="80" hover-class="tap-bg-pressed">
       <text>客户与授权 / ERP映射（建档 / 代客开单 / 按品牌放通）</text><text class="arrow">›</text>
     </view>
-    <view wx:if="{{isAdmin}}" class="menu-item admin" bindtap="goAdminNotify">
+    <view wx:if="{{isAdmin}}" class="menu-item admin tap-bg" bindtap="goAdminNotify" hover-stay-time="80" hover-class="tap-bg-pressed">
       <text>通知设置（新订单提醒）</text><text class="arrow">›</text>
     </view>
-    <view wx:if="{{isAdmin}}" class="menu-item admin" bindtap="goAdminErp">
+    <view wx:if="{{isAdmin}}" class="menu-item admin tap-bg" bindtap="goAdminErp" hover-stay-time="80" hover-class="tap-bg-pressed">
       <text>ERP对接设置（商品 / 账号）</text><text class="arrow">›</text>
     </view>
   </view>

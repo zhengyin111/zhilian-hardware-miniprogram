@@ -5,7 +5,7 @@
         与底部操作条 catchtap 形成重叠热区，正是「有时跳有时不跳」的根因。 -->
 <view class="pc-card">
   <!-- 上排：图片（左） + 型号 / 简介 / 参数（右）—— 点这里进商品详情 -->
-  <view class="pc-top" bindtap="onTap">
+  <view class="pc-top tap-bg" bindtap="onTap" hover-stay-time="80" hover-class="tap-bg-pressed">
     <view class="pc-thumb">
       <image wx:if="{{product.thumb || product.images.length}}" class="pc-img" src="{{product.thumb || product.images[0]}}" mode="aspectFill" lazy-load />
       <view wx:else class="pc-placeholder">{{product.model}}</view>
@@ -46,7 +46,7 @@
        行1 = 成本 + 零售（左对齐）；行2 = 经销价（左）+ 加号（右下，与经销价底部齐平）。
        🚨 拦截必须挂在 .pc-bottom 这一整块上：价格区红框内任意位置（含缝隙与内边距）
            都不再跳转；步进器/加减按钮自带 catchtap 先接住，互不干扰。 -->
-  <view class="pc-bottom" catchtap="onPriceTap">
+  <view class="pc-bottom tap-bg" catchtap="onPriceTap" hover-stay-time="80" hover-class="tap-bg-pressed" aria-label="调整数量">
     <view class="pc-line pc-line1">
       <view wx:if="{{cost}}" class="pc-price pc-b2b {{cost.active ? 'pc-active' : ''}}">
         <text class="price-tag">{{cost.label}}</text>
@@ -66,12 +66,12 @@
         <text class="pc-price-num">{{dealer.value}}</text>
         <text wx:if="{{dealer.active}}" class="pc-default">默认</text>
       </view>
-      <view class="pc-action" catchtap="onPriceTap">
-        <view wx:if="{{cartQty === 0}}" class="pc-add" catchtap="onAdd">＋</view>
+      <view class="pc-action tap-bg" catchtap="onPriceTap" hover-stay-time="80" hover-class="tap-bg-pressed" aria-label="调整数量">
+        <view wx:if="{{cartQty === 0}}" class="pc-add tap-bg" catchtap="onAdd" hover-stay-time="80" hover-class="tap-bg-pressed" aria-label="增加数量">＋</view>
         <view wx:else class="pc-stepper">
-          <view class="pc-step" catchtap="onMinus">−</view>
+          <view class="pc-step tap-bg" catchtap="onMinus" hover-stay-time="80" hover-class="tap-bg-pressed" aria-label="减少数量">−</view>
           <input class="pc-qty-input" type="number" value="{{cartQty}}" bindblur="onQtyCommit" bindconfirm="onQtyCommit" />
-          <view class="pc-step" catchtap="onAdd">＋</view>
+          <view class="pc-step tap-bg" catchtap="onAdd" hover-stay-time="80" hover-class="tap-bg-pressed" aria-label="增加数量">＋</view>
         </view>
       </view>
     </view>

@@ -9,7 +9,7 @@ page { height: 100%; overflow: hidden; }
    末尾元素会被裁掉一截 —— 用占位块代替内边距，保证能滚到底 */
 .scroll-tail { height: 32rpx; flex-shrink: 0; }
 .gallery {
-  height: 480rpx; border-radius: 16rpx; overflow: hidden;
+  height: 480rpx; border-radius: var(--radius-card); overflow: hidden;
   background: #F0F2F5; display: flex; align-items: center; justify-content: center;
   margin-bottom: 20rpx;
   /* 右下角「查看大图」角标的定位基准 */
@@ -20,8 +20,8 @@ page { height: 100%; overflow: hidden; }
 /* 多图时在左上角标注「当前/总数」，让用户知道还有别的图可滑 */
 .gallery-count {
   position: absolute; left: 16rpx; top: 16rpx;
-  padding: 4rpx 14rpx; border-radius: 999rpx;
-  background: rgba(0, 0, 0, .5); color: #fff; font-size: 20rpx; line-height: 1.2;
+  padding: 4rpx 14rpx; border-radius: var(--radius-pill);
+  background: rgba(0, 0, 0, .5); color: #fff; font-size: 22rpx; line-height: 1.2;
 }
 .gallery-ph { font-size: 40rpx; color: #8A8A93; }
 /* 主图右下角的「查看大图」角标：只是提示「这图能点开」。
@@ -29,61 +29,61 @@ page { height: 100%; overflow: hidden; }
 .gallery-zoom {
   position: absolute; right: 16rpx; bottom: 16rpx;
   display: flex; align-items: center; gap: 8rpx;
-  padding: 6rpx 18rpx 6rpx 12rpx; border-radius: 999rpx;
+  padding: 6rpx 18rpx 6rpx 12rpx; border-radius: var(--radius-pill);
   background: rgba(0, 0, 0, .5);
 }
 /* 放大镜图标：纯 CSS 画，不引字体/图片 —— 避免为一个小角标多打一份资源包体积 */
 .gz-ico {
-  width: 20rpx; height: 20rpx; border: 3rpx solid #fff; border-radius: 50%;
+  width: 20rpx; height: 20rpx; border: 3rpx solid #fff; border-radius: var(--radius-pill);
   position: relative; box-sizing: border-box;
 }
 .gz-ico::after {
   content: ''; position: absolute; right: -9rpx; bottom: -5rpx;
-  width: 12rpx; height: 3rpx; background: #fff; border-radius: 2rpx;
+  width: 12rpx; height: 3rpx; background: #fff; border-radius: var(--radius-sm);
   transform: rotate(45deg);
 }
-.gz-txt { font-size: 20rpx; color: #fff; line-height: 1.2; }
+.gz-txt { font-size: 22rpx; color: #fff; line-height: 1.2; }
 .info { display: flex; flex-direction: column; gap: 12rpx; margin-bottom: 20rpx; }
 /* 型号与「复制型号+参数」同排：型号可能很长，必须 min-width:0 才肯换行，不能被复制按钮顶出去 */
 .info-head { display: flex; align-items: flex-start; gap: 16rpx; }
 .info-head .name { flex: 1; min-width: 0; }
-.name { font-size: 34rpx; font-weight: 700; color: #18191C; word-break: break-all; }
+.name { font-size: 36rpx; font-weight: 700; color: #18191C; word-break: break-all; }
 .copy-chip {
   flex-shrink: 0; font-size: 22rpx; color: #2563EB; background: #EBF2FF;
-  padding: 8rpx 18rpx; border-radius: 999rpx; line-height: 1.4;
+  padding: 8rpx 18rpx; border-radius: var(--radius-pill); line-height: 1.4;
 }
 /* 「参数」= 一句话卖点（原「简介」），标签 + 内容两栏，与下方「详细参数」区分开 */
 .param-line { display: flex; gap: 16rpx; align-items: flex-start; }
 .pl-label {
   flex-shrink: 0; font-size: 22rpx; color: #8A8A93; background: #F5F6F8;
-  padding: 4rpx 12rpx; border-radius: 6rpx; line-height: 1.5;
+  padding: 4rpx 12rpx; border-radius: var(--radius-sm); line-height: 1.5;
 }
 .pl-value { flex: 1; min-width: 0; font-size: 26rpx; color: #6B7078; line-height: 1.5; word-break: break-all; }
 
 /* 复制兜底浮层：剪贴板接口失败时给用户一条能走通的路 */
 .copy-mask { position: fixed; inset: 0; background: rgba(0,0,0,.45); z-index: 100; display: flex; align-items: flex-end; }
 .copy-sheet {
-  width: 100%; background: #fff; border-radius: 24rpx 24rpx 0 0;
+  width: 100%; background: #fff; border-radius: var(--radius-pill) var(--radius-pill) 0 0;
   padding: 32rpx 32rpx calc(32rpx + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 18rpx;
 }
 .cs-title { font-size: 26rpx; color: #6B7078; }
 /* 文本区用 textarea（只有它支持 selection 自动全选）；auto-height 让它随内容长高 */
 .cs-text {
   font-size: 30rpx; color: #18191C; line-height: 1.6; background: #F7F8FA;
-  border-radius: 12rpx; padding: 20rpx; word-break: break-all;
+  border-radius: var(--radius-sm); padding: 20rpx; word-break: break-all;
   width: auto; max-height: 420rpx;
 }
 /* 「怎么办」：把修复路径直接摊开，省得再来回问一次 */
 .cs-fix {
-  font-size: 22rpx; color: #92400E; background: #FFFBEB; border-radius: 8rpx;
+  font-size: 22rpx; color: #92400E; background: #FFFBEB; border-radius: var(--radius-sm);
   padding: 12rpx 16rpx; line-height: 1.5; word-break: break-all;
 }
 .cs-err {
-  font-size: 22rpx; color: #B91C1C; background: #FEF2F2; border-radius: 8rpx;
+  font-size: 22rpx; color: #B91C1C; background: #FEF2F2; border-radius: var(--radius-sm);
   padding: 12rpx 16rpx; line-height: 1.5; word-break: break-all;
 }
 .cs-btns { display: flex; gap: 20rpx; }
-.cs-btn { flex: 1; text-align: center; height: 80rpx; line-height: 80rpx; border-radius: 12rpx; font-size: 28rpx; }
+.cs-btn { flex: 1; text-align: center; height: 80rpx; line-height: 80rpx; border-radius: var(--radius-sm); font-size: 28rpx; }
 .cs-btn.ghost { background: #F3F4F6; color: #4B5563; }
 .cs-btn.primary { background: #2563EB; color: #fff; font-weight: 600; }
 .params { display: flex; flex-direction: column; gap: 14rpx; }
@@ -95,12 +95,12 @@ page { height: 100%; overflow: hidden; }
 /* 管理员编辑入口条 */
 .edit-bar {
   display: flex; align-items: center; justify-content: space-between;
-  margin-bottom: 20rpx; padding: 16rpx 24rpx; background: #EBF2FF; border-radius: 12rpx;
+  margin-bottom: 20rpx; padding: 16rpx 24rpx; background: #EBF2FF; border-radius: var(--radius-sm);
 }
 .edit-hint { font-size: 24rpx; color: #2563EB; }
 .edit-btn {
   font-size: 26rpx; color: #fff; background: #2563EB;
-  padding: 8rpx 28rpx; border-radius: 999rpx;
+  padding: 8rpx 28rpx; border-radius: var(--radius-pill);
 }
 /* 编辑表单 */
 .edit-card { display: flex; flex-direction: column; gap: 22rpx; margin-bottom: 20rpx; }
@@ -109,27 +109,27 @@ page { height: 100%; overflow: hidden; }
 .edit-label { width: 96rpx; flex-shrink: 0; font-size: 26rpx; color: #4B5563; }
 .edit-input {
   flex: 1; height: 72rpx; line-height: 72rpx; padding: 0 20rpx;
-  font-size: 26rpx; color: #18191C; background: #F5F6F8; border-radius: 10rpx;
+  font-size: 26rpx; color: #18191C; background: #F5F6F8; border-radius: var(--radius-sm);
 }
 .edit-textarea {
   width: 100%; min-height: 140rpx; padding: 16rpx 20rpx; box-sizing: border-box;
-  font-size: 26rpx; color: #18191C; background: #F5F6F8; border-radius: 10rpx;
+  font-size: 26rpx; color: #18191C; background: #F5F6F8; border-radius: var(--radius-sm);
 }
 .param-edit-row { display: flex; align-items: center; gap: 12rpx; margin-bottom: 12rpx; }
 .pe-label, .pe-value {
   height: 64rpx; line-height: 64rpx; padding: 0 16rpx; box-sizing: border-box;
-  font-size: 24rpx; color: #18191C; background: #F5F6F8; border-radius: 10rpx;
+  font-size: 24rpx; color: #18191C; background: #F5F6F8; border-radius: var(--radius-sm);
 }
 .pe-label { flex: 0 0 38%; }
 .pe-value { flex: 1; }
 .pe-del {
-  flex-shrink: 0; width: 56rpx; height: 56rpx; border-radius: 50%;
+  flex-shrink: 0; width: 56rpx; height: 56rpx; border-radius: var(--radius-pill);
   background: #FDECEC; color: #EF4444; font-size: 26rpx;
   display: flex; align-items: center; justify-content: center;
 }
 .param-add {
   align-self: flex-start; margin-top: 4rpx; font-size: 24rpx; color: #2563EB;
-  padding: 8rpx 20rpx; background: #EBF2FF; border-radius: 10rpx;
+  padding: 8rpx 20rpx; background: #EBF2FF; border-radius: var(--radius-sm);
 }
 .footer {
   display: flex; gap: 20rpx; padding: 16rpx 24rpx;
@@ -145,7 +145,7 @@ page { height: 100%; overflow: hidden; }
   z-index: 1000; display: flex; align-items: flex-end;
 }
 .sheet {
-  width: 100%; background: #fff; border-radius: 24rpx 24rpx 0 0;
+  width: 100%; background: #fff; border-radius: var(--radius-card) var(--radius-card) 0 0;
   padding: 32rpx; display: flex; flex-direction: column; gap: 24rpx;
 }
 .sheet-title { font-size: 32rpx; font-weight: 600; }
@@ -153,13 +153,13 @@ page { height: 100%; overflow: hidden; }
 .qty-label { font-size: 28rpx; }
 .stepper { display: flex; align-items: center; gap: 20rpx; }
 .step-btn {
-  width: 56rpx; height: 56rpx; border-radius: 50%;
+  width: 56rpx; height: 56rpx; border-radius: var(--radius-pill);
   background: #F5F6F8; display: flex; align-items: center; justify-content: center;
   font-size: 36rpx; color: #18191C;
 }
 .step-input {
   width: 96rpx; height: 56rpx; line-height: 56rpx; text-align: center;
-  font-size: 30rpx; color: #18191C; background: #F5F6F8; border-radius: 10rpx;
+  font-size: 30rpx; color: #18191C; background: #F5F6F8; border-radius: var(--radius-sm);
 }
 .sheet-btns { display: flex; gap: 20rpx; }
 .sheet-btn { flex: 1; }

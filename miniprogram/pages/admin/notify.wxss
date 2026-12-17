@@ -3,10 +3,10 @@
 /* 已保存状态：一眼确认配置是否真的落库，避免「以为存了其实没存」 */
 .saved-row {
   display: flex; align-items: center; gap: 10rpx;
-  padding: 12rpx 16rpx; background: #F5F6F8; border-radius: 12rpx;
+  padding: 12rpx 16rpx; background: #F5F6F8; border-radius: var(--radius-sm);
 }
 .saved-dot {
-  width: 14rpx; height: 14rpx; border-radius: 50%;
+  width: 14rpx; height: 14rpx; border-radius: var(--radius-pill);
   background: #C9CDD4; flex-shrink: 0;
 }
 .saved-dot.on { background: #16A34A; }
@@ -19,24 +19,24 @@
 .sec-title { font-size: 28rpx; font-weight: 600; color: #18191C; }
 .sec-guide {
   font-size: 22rpx; color: #4B5563; line-height: 34rpx;
-  background: #F5F6F8; padding: 14rpx 16rpx; border-radius: 10rpx;
+  background: #F5F6F8; padding: 14rpx 16rpx; border-radius: var(--radius-sm);
 }
-.sec-note { font-size: 20rpx; color: #8A8A93; line-height: 30rpx; }
+.sec-note { font-size: 22rpx; color: #8A8A93; line-height: 30rpx; }
 
 /* 按通知类型分组的 Webhook 行 */
 .wh-row {
   display: flex; flex-direction: column; gap: 10rpx;
-  padding: 16rpx; background: #FAFBFC; border: 2rpx solid #EEF0F3; border-radius: 12rpx;
+  padding: 16rpx; background: #FAFBFC; border: 2rpx solid #EEF0F3; border-radius: var(--radius-sm);
 }
 .wh-head { display: flex; align-items: center; gap: 10rpx; }
-.wh-name { font-size: 25rpx; font-weight: 600; color: #18191C; flex: 1; }
+.wh-name { font-size: 26rpx; font-weight: 600; color: #18191C; flex: 1; }
 
 /* 步骤引导与「找不到入口」排查清单 */
 .guide { display: flex; flex-direction: column; gap: 8rpx; }
 .guide-line { font-size: 22rpx; color: #4B5563; line-height: 34rpx; }
 .warn {
   display: flex; flex-direction: column; gap: 8rpx;
-  background: #FFF7ED; border: 2rpx solid #FDE1C2; border-radius: 10rpx;
+  background: #FFF7ED; border: 2rpx solid #FDE1C2; border-radius: var(--radius-sm);
   padding: 16rpx;
 }
 .warn-title { font-size: 22rpx; font-weight: 600; color: #B45309; line-height: 32rpx; }
@@ -45,7 +45,7 @@
 .cfg-input {
   width: 100%; box-sizing: border-box;
   font-size: 24rpx; color: #18191C; background: #F5F6F8;
-  padding: 16rpx 20rpx; border-radius: 10rpx; min-height: 80rpx;
+  padding: 16rpx 20rpx; border-radius: var(--radius-sm); min-height: 80rpx;
 }
 /* textarea 是原生组件，层级高于普通节点：若不限制高度，长地址换行展开后会
    盖住下方按钮，真机上表现为「按钮点不动」。限高 + 内部滚动规避。 */
@@ -60,11 +60,11 @@
 .state-chips { display: flex; gap: 12rpx; flex-shrink: 0; }
 .state-chip {
   font-size: 24rpx; color: #4B5563; background: #F5F6F8;
-  padding: 10rpx 26rpx; border-radius: 999rpx; border: 2rpx solid transparent;
+  padding: 10rpx 26rpx; border-radius: var(--radius-pill); border: 2rpx solid transparent;
 }
 .state-chip.on { color: #2563EB; background: #EBF2FF; border-color: #2563EB; font-weight: 600; }
 
 .test-result {
   font-size: 24rpx; color: #18191C; line-height: 38rpx; white-space: pre-wrap;
-  background: #F5F6F8; padding: 16rpx 20rpx; border-radius: 10rpx;
+  background: #F5F6F8; padding: 16rpx 20rpx; border-radius: var(--radius-sm);
 }

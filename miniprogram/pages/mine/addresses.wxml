@@ -2,7 +2,7 @@
   <!-- 搜索：地址攒多了靠翻找太慢，直接搜联系人 / 手机号 / 地址关键词 -->
   <view class="search-wrap">
     <input class="search" value="{{kw}}" bindinput="onKw" placeholder="搜联系人 / 手机号 / 地址关键词" placeholder-class="search-ph" />
-    <text wx:if="{{kw}}" class="search-clear" bindtap="clearKw">×</text>
+    <text wx:if="{{kw}}" class="search-clear tap-scale" bindtap="clearKw" hover-stay-time="80" hover-class="tap-scale-pressed" aria-label="清空搜索">×</text>
   </view>
 
   <view wx:if="{{loading}}" class="empty">加载中…</view>
@@ -10,7 +10,7 @@
   <view wx:elif="{{!rows.length}}" class="empty">没搜到匹配的地址</view>
 
   <view wx:for="{{rows}}" wx:key="_id" class="addr card">
-    <view class="addr-main" bindtap="openEdit" data-id="{{item._id}}">
+    <view class="addr-main tap-bg" bindtap="openEdit" data-id="{{item._id}}" hover-stay-time="80" hover-class="tap-bg-pressed">
       <view class="row1">
         <text class="name">{{item.name}}</text>
         <text class="phone" wx:if="{{item.phone}}">{{item.phone}}</text>
@@ -31,7 +31,7 @@
 
   <!-- 新增/编辑弹层 -->
   <view wx:if="{{showForm}}" class="mask" bindtap="closeForm">
-    <view class="sheet" catchtap="stopBubble">
+    <view class="sheet tap-bg" catchtap="stopBubble" hover-stay-time="80" hover-class="tap-bg-pressed">
       <view class="sheet-t">{{form.id ? '编辑地址' : '新增地址'}}</view>
       <view class="f-row">
         <text class="f-label">联系人</text>

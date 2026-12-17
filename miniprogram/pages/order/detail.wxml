@@ -22,7 +22,7 @@
     <text class="label">备注</text>
     <view class="remark-body">
       <text class="remark-txt" user-select="true">{{remark}}</text>
-      <text class="remark-copy" bindtap="copyRemark">复制</text>
+      <text class="remark-copy tap-scale" bindtap="copyRemark" hover-stay-time="80" hover-class="tap-scale-pressed">复制</text>
     </view>
   </view>
 
@@ -44,7 +44,7 @@
       <text class="st-l1">{{shipTo.name}}{{shipTo.phone ? ' · ' + shipTo.phone : ''}}</text>
       <text class="st-l2">{{shipTo.address}}</text>
       <text wx:if="{{shipTo.from}}" class="st-src">来源：{{shipTo.from}}</text>
-      <text class="st-copy" bindtap="copyShipTo">复制地址</text>
+      <text class="st-copy tap-scale" bindtap="copyShipTo" hover-stay-time="80" hover-class="tap-scale-pressed">复制地址</text>
     </view>
   </view>
   <view wx:elif="{{admin}}" class="erp card shipto-card">
@@ -58,7 +58,7 @@
   <view wx:if="{{admin && erpError}}" class="erperr card">
     <view class="erperr-head">
       <text class="erperr-t">ERP 提示</text>
-      <text class="erperr-copy" bindtap="copyErpError">复制</text>
+      <text class="erperr-copy tap-scale" bindtap="copyErpError" hover-stay-time="80" hover-class="tap-scale-pressed">复制</text>
     </view>
     <text class="erperr-m" user-select="true">{{erpError}}</text>
     <view wx:if="{{erpTrace.length}}" class="erperr-trace">
@@ -77,7 +77,7 @@
   <view class="prod card">
     <view class="prod-head">
       <text class="label">产品明细</text>
-      <text wx:if="{{canEdit && !editMode}}" class="edit-link" bindtap="enterEdit">{{editLinkLabel}}</text>
+      <text wx:if="{{canEdit && !editMode}}" class="edit-link tap-scale" bindtap="enterEdit" hover-stay-time="80" hover-class="tap-scale-pressed">{{editLinkLabel}}</text>
     </view>
 
     <view class="col-head">
@@ -122,14 +122,14 @@
         <text class="c-cat">{{item.categoryName || '—'}}</text>
         <text wx:if="{{showStock}}" class="c-stock {{item.short ? 'st-short' : ''}}">{{item.stockText}}</text>
         <view class="c-qty">
-          <text class="q-btn" data-idx="{{index}}" data-delta="{{-1}}" bindtap="stepQty">−</text>
+          <text class="q-btn tap-scale" data-idx="{{index}}" data-delta="{{-1}}" bindtap="stepQty" hover-stay-time="80" hover-class="tap-scale-pressed" aria-label="减少数量">−</text>
           <input class="q-num-input" type="number" value="{{item.quantity}}" data-idx="{{index}}" bindblur="onQtyEdit" bindconfirm="onQtyEdit" />
-          <text class="q-btn" data-idx="{{index}}" data-delta="{{1}}" bindtap="stepQty">+</text>
+          <text class="q-btn tap-scale" data-idx="{{index}}" data-delta="{{1}}" bindtap="stepQty" hover-stay-time="80" hover-class="tap-scale-pressed" aria-label="增加数量">+</text>
         </view>
         <text class="c-amt">¥{{item.amount}}</text>
-        <text class="c-del" data-idx="{{index}}" bindtap="removeItem">删除</text>
+        <text class="c-del tap-scale" data-idx="{{index}}" bindtap="removeItem" hover-stay-time="80" hover-class="tap-scale-pressed">删除</text>
       </view>
-      <view class="add-row" bindtap="addItem">+ 添加型号</view>
+      <view class="add-row tap-bg" bindtap="addItem" hover-stay-time="80" hover-class="tap-bg-pressed">+ 添加型号</view>
 
       <!-- 整单折扣：0.95 = 95折。直接对应管家婆销售订单的「整单折扣」。 -->
       <view class="disc-row">
@@ -139,7 +139,7 @@
         </view>
         <view class="disc-r">
           <input class="disc-input" type="digit" value="{{discountInput}}" bindinput="onDiscountInput" bindblur="onDiscountInput" />
-          <text wx:if="{{hasDiscount}}" class="disc-clear" bindtap="resetDiscount">清除</text>
+          <text wx:if="{{hasDiscount}}" class="disc-clear tap-scale" bindtap="resetDiscount" hover-stay-time="80" hover-class="tap-scale-pressed">清除</text>
         </view>
       </view>
 
@@ -172,7 +172,7 @@
   <block wx:if="{{shipImage}}">
     <view class="ship-photo card">
       <text class="label">发货单照片</text>
-      <image src="{{shipImage}}" mode="widthFix" class="ship-img" bindtap="previewImage" />
+      <image src="{{shipImage}}" mode="widthFix" class="ship-img tap-scale" bindtap="previewImage"  hover-stay-time="80" hover-class="tap-scale-pressed" aria-label="查看发货凭证大图"/>
     </view>
     <view wx:if="{{shippingNo}}" class="track card">
       <text class="label">物流单号</text>
@@ -221,7 +221,7 @@
       <input class="etype-input" value="{{etypeInput}}" bindinput="onEtypeInput"
              placeholder="{{defaultEtypeid ? '留空 = 用默认经手人' : '留空即可'}}" placeholder-class="etype-ph" />
     </view>
-    <view wx:if="{{!erpSynced && etypeFromCustomer}}" class="etype-fix" bindtap="useCustomerEtype">改错了？点这里恢复客户档案上的经手人</view>
+    <view wx:if="{{!erpSynced && etypeFromCustomer}}" class="etype-fix tap-bg" bindtap="useCustomerEtype" hover-stay-time="80" hover-class="tap-bg-pressed">改错了？点这里恢复客户档案上的经手人</view>
     <view class="acts">
       <button class="btn-primary act-main" disabled="{{pushingErp}}" loading="{{pushingErp}}" bindtap="pushToErp">
         {{erpSynced ? '已开单 · ' + erpBillNo : (pushingErp ? ('开单中 ' + erpPushSec + 's') : '开单到ERP')}}
@@ -259,7 +259,7 @@
       <view wx:if="{{opMsg}}" class="op op-{{opLevel}}">
         <view class="op-head">
           <text class="op-msg" user-select="true">{{opMsg}}</text>
-          <text class="op-copy" bindtap="copyOpLog">复制</text>
+          <text class="op-copy tap-scale" bindtap="copyOpLog" hover-stay-time="80" hover-class="tap-scale-pressed">复制</text>
         </view>
         <view wx:if="{{opLog.length}}" class="op-log">
           <text wx:for="{{opLog}}" wx:key="index" class="op-log-line" user-select="true">{{index + 1}}. {{item}}</text>
@@ -311,8 +311,8 @@
     <text wx:if="{{copyFix}}" class="cs-fix" user-select="true">怎么办：{{copyFix}}</text>
     <text wx:if="{{copyErr}}" class="cs-err" user-select="true">失败原因：{{copyErr}}</text>
     <view class="cs-btns">
-      <view class="cs-btn ghost" bindtap="closeCopy">关闭</view>
-      <view class="cs-btn primary" bindtap="retryCopy">再试一次</view>
+      <view class="cs-btn ghost tap-bg" bindtap="closeCopy" hover-stay-time="80" hover-class="tap-bg-pressed">关闭</view>
+      <view class="cs-btn primary tap-bg" bindtap="retryCopy" hover-stay-time="80" hover-class="tap-bg-pressed">再试一次</view>
     </view>
   </view>
 </view>

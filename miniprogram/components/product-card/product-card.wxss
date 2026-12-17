@@ -2,7 +2,7 @@
   display: flex;
   flex-direction: column;
   background: #fff;
-  border-radius: 16rpx;
+  border-radius: var(--radius-card);
   padding: 12rpx;
   gap: 6rpx;
   /* 基线高度 230rpx（3 行参数 + 1 行型号 + 价格两行 84rpx + 内外边距），
@@ -24,7 +24,7 @@
 }
 .pc-thumb {
   width: 104rpx; height: 104rpx;
-  border-radius: 12rpx;
+  border-radius: var(--radius-sm);
   background: #F0F2F5;
   overflow: hidden;
   flex-shrink: 0;
@@ -32,7 +32,7 @@
 }
 .pc-img { width: 100%; height: 100%; }
 .pc-placeholder {
-  font-size: 20rpx; color: #8A8A93; text-align: center; padding: 8rpx;
+  font-size: 22rpx; color: #8A8A93; text-align: center; padding: 8rpx;
 }
 /* 价格区：整卡底部、固定两行、永不换行。
    height 固定（2×40 + 4 间距 = 84rpx）→ 每张卡价格区等高；
@@ -94,8 +94,8 @@
   min-width: 40rpx;
   box-sizing: border-box;
   text-align: center;
-  font-size: 16rpx; color: #6B7280;
-  background: #F3F4F6; border-radius: 6rpx;
+  font-size: 22rpx; color: #6B7280;
+  background: #F3F4F6; border-radius: var(--radius-sm);
   padding: 1rpx 1rpx; line-height: 1.6;
   white-space: nowrap; overflow: hidden;
   position: relative;
@@ -110,14 +110,14 @@
   align-items: baseline;
   gap: 3rpx;
   padding: 1rpx 8rpx;
-  border-radius: 6rpx;
-  font-size: 18rpx;
+  border-radius: var(--radius-sm);
+  font-size: 22rpx;
   line-height: 1.6;
   background: #F0F2F5;
   color: #6B7280;
 }
-.pc-stock-label { font-size: 18rpx; opacity: 0.75; }
-.pc-stock-num { font-size: 21rpx; font-weight: 700; }
+.pc-stock-label { font-size: 22rpx; opacity: 0.75; }
+.pc-stock-num { font-size: 22rpx; font-weight: 700; }
 .pc-stock-ok { background: #ECFDF5; color: #047857; }
 .pc-stock-low { background: #FFF7ED; color: #C2410C; }
 .pc-stock-out { background: #FEF2F2; color: #DC2626; }
@@ -131,8 +131,8 @@
   display: inline-flex;
   align-items: center;
   padding: 1rpx 10rpx;
-  border-radius: 6rpx;
-  font-size: 18rpx;
+  border-radius: var(--radius-sm);
+  font-size: 22rpx;
   line-height: 1.6;
 }
 .pc-flag-in { background: #ECFDF5; color: #047857; }
@@ -144,7 +144,7 @@
    无 summary 时才显示下方 product.params 小标签。两者互斥渲染，避免超出固定卡高。
    3 行 ≈ 87rpx，与 .pc-card 230rpx 总高对齐（型号 28 + 参数 87 + 价区 84 + 边距 24 + 间距 6）。 */
 .pc-summary {
-  font-size: 20rpx; color: #6B7280; margin-top: 6rpx; line-height: 1.35;
+  font-size: 22rpx; color: #6B7280; margin-top: 6rpx; line-height: 1.35;
   flex: 1; min-height: 0;
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3;
   overflow: hidden; word-break: break-all;
@@ -158,8 +158,8 @@
 }
 .pc-spec {
   flex-shrink: 0;
-  font-size: 16rpx; color: #6B7280; line-height: 1.35;
-  background: #F3F4F6; border-radius: 6rpx;
+  font-size: 22rpx; color: #6B7280; line-height: 1.35;
+  background: #F3F4F6; border-radius: var(--radius-sm);
   padding: 1rpx 8rpx; white-space: nowrap;
 }
 /* 价格行：固定 40rpx 高、不换行、底部对齐（align-items:flex-end → 经销价文字底边与加号圆底同一基准线）。
@@ -173,8 +173,8 @@
 .pc-line2 { justify-content: space-between; }
 .pc-price { display: inline-flex; align-items: baseline; gap: 6rpx; min-width: 0; overflow: hidden; }
 .price-tag {
-  font-size: 20rpx; line-height: 1.5;
-  padding: 0 8rpx; border-radius: 6rpx;
+  font-size: 22rpx; line-height: 1.5;
+  padding: 0 8rpx; border-radius: var(--radius-sm);
   background: var(--color-retail-bg); color: var(--color-retail);
 }
 .pc-price-num { font-size: 22rpx; font-weight: 700; color: var(--color-retail); }
@@ -190,7 +190,7 @@
 /* 默认下单价（可见最低价）加粗 + 角标 */
 .pc-price.pc-active .pc-price-num { font-weight: 800; }
 /* 「默认」角标：缩小到与价格同高，省空间（两字小方块，不再占满一行高度） */
-.pc-default { font-size: 16rpx; color: #fff; background: var(--color-primary); padding: 0 6rpx; border-radius: 6rpx; margin-left: 4rpx; align-self: center; line-height: 1.4; }
+.pc-default { font-size: 22rpx; color: #fff; background: var(--color-primary); padding: 0 6rpx; border-radius: var(--radius-sm); margin-left: 4rpx; align-self: center; line-height: 1.4; }
 
 /* 列表加减步进器：始终贴右（margin-left:auto 钉在行右端）。
    左侧价档过长被裁切时，加号/步进器永不被挤掉。padding 归零让按钮完整落在 40rpx 行内。
@@ -208,7 +208,7 @@
   padding: 0;
 }
 .pc-add {
-  width: 36rpx; height: 36rpx; border-radius: 50%;
+  width: 36rpx; height: 36rpx; border-radius: var(--radius-pill);
   background: var(--color-primary); color: #fff;
   font-size: 26rpx; font-weight: 600;
   display: flex; align-items: center; justify-content: center;
@@ -217,7 +217,7 @@
 }
 .pc-stepper { display: flex; align-items: center; gap: 6rpx; }
 .pc-step {
-  width: 34rpx; height: 34rpx; border-radius: 50%;
+  width: 34rpx; height: 34rpx; border-radius: var(--radius-pill);
   background: #F0F2F5; color: var(--color-text);
   font-size: 24rpx;
   display: flex; align-items: center; justify-content: center;
@@ -225,8 +225,8 @@
 /* 中间数字可直接点击编辑数量 */
 .pc-qty-input {
   width: 44rpx; height: 32rpx; line-height: 32rpx;
-  font-size: 20rpx; color: var(--color-text);
+  font-size: 22rpx; color: var(--color-text);
   text-align: center;
-  background: #F7F8FA; border-radius: 8rpx;
+  background: #F7F8FA; border-radius: var(--radius-sm);
   padding: 0;
 }

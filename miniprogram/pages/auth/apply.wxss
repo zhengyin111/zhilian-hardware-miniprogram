@@ -20,7 +20,7 @@
 .gate-btn { width: 100%; margin-top: 36rpx; }
 .gate-f { margin-top: 20rpx; font-size: 22rpx; color: #9CA3AF; line-height: 1.5; text-align: center; }
 /* 已认证卡里的资料回显：左键右值，超过一行靠右省略由 .gi-v 承接 */
-.gate-info { width: 100%; margin-top: 32rpx; padding: 8rpx 24rpx; background: #F7F8FA; border-radius: 16rpx; }
+.gate-info { width: 100%; margin-top: 32rpx; padding: 8rpx 24rpx; background: #F7F8FA; border-radius: var(--radius-card); }
 .gi-row { display: flex; align-items: flex-start; padding: 16rpx 0; }
 .gi-k { flex: none; width: 96rpx; font-size: 24rpx; color: #8A8A93; }
 .gi-v { flex: 1; min-width: 0; font-size: 26rpx; color: #18191C; word-break: break-all; }

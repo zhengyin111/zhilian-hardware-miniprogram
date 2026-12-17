@@ -77,7 +77,9 @@ ok(!!cmpJson && JSON.parse(cmpJson).component === true, 'A9 组件 json 声明 c
 //    现在的实现把 bindtap 挂在 swiper 里的 <image> 上（外加右下角「查看大图」角标），
 //    而不是外层 .gallery —— 外层挂 tap 会和 swiper 的滑动手势抢事件，那样才是错的。
 ok(/class="gallery"[\s\S]{0,700}?bindtap="openViewer"/.test(pageWxml), 'B1 主图可点开大图（openViewer 挂在主图区域内）');
-ok(/class="gallery-zoom"/.test(pageWxml) && /查看大图/.test(pageWxml), 'B2 主图右下角有「查看大图」角标（否则用户不知道能点）');
+// 2026-12-17 P1：class 上追加了 tap-scale / tap-bg 反馈类，判据按 class 令牌匹配，
+// 不再钉死「class=\"gallery-zoom\"」这种整串写法（否则补按压反馈会把守门误判成功能丢失）。
+ok(/class="[^"]*\bgallery-zoom\b/.test(pageWxml) && /查看大图/.test(pageWxml), 'B2 主图右下角有「查看大图」角标（否则用户不知道能点）');
 ok(/<image-viewer[\s\S]{0,260}?show="\{\{viewerShow\}\}"[\s\S]{0,120}?images="\{\{product\.images\}\}"/.test(pageWxml),
   'B3 浮层拿到 viewerShow + 全量图片数组');
 ok(/<image-viewer[\s\S]{0,320}?bind:close="closeViewer"/.test(pageWxml), 'B4 浮层关闭事件绑回页面');
@@ -141,7 +143,8 @@ ok(/if\s*\(r\.ok\)[\s\S]{0,200}?保存到相册|已保存到相册/.test(cmpCode
   ok(['left', 'top', 'right', 'bottom'].every(function (k) { return body.indexOf(k) >= 0; }),
     'D9 浮层四边铺满（left/top/right/bottom 都写，避免落到内容尺寸）');
 })();
-ok(/class="iv-close"/.test(cmpWxml), 'D10 有显式关闭按钮（不依赖「点图关闭」这个隐含手势）');
+// 同上：按压反馈类追加到 class 后，按令牌识别关闭按钮。
+ok(/class="[^"]*\biv-close\b/.test(cmpWxml), 'D10 有显式关闭按钮（不依赖「点图关闭」这个隐含手势）');
 
 console.log((fail ? '❌ ' : '✅ ') + 'check-image-viewer: ' + pass + ' 通过 / ' + fail + ' 失败');
 fails.forEach(function (f) { console.log('  ✖ ' + f); });

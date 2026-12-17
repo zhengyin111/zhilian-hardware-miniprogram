@@ -35,7 +35,7 @@
         <input class="f-v" placeholder="默认 00001" value="{{apiKtypeid}}" bindinput="onApiKtype" />
       </view>
       <!-- 默认经手人：只能从管家婆职员表里选（编号是开单报文唯一凭据，手填错=每张单业绩算错人） -->
-      <view class="field field-tap" bindtap="openEtypePicker">
+      <view class="field field-tap tap-bg" bindtap="openEtypePicker" hover-stay-time="80" hover-class="tap-bg-pressed">
         <text class="f-k">默认经手人</text>
         <view class="f-v f-v-tap {{apiEtypeid ? 'f-v-ok' : ''}}">
           {{apiEtypeid ? (apiEtypeName || apiEtypeid) + '（' + apiEtypeid + '）' : '从管家婆职员表选择（选填）'}}
@@ -44,7 +44,7 @@
       <text class="f-hint f-hint-strong">客户档案上的经手人读不到时，<b>所有单统一用这个编号</b>（包括帮同事开的代客单）—— 业绩也会记到这位头上。从职员表选择，编号姓名一起带出，不会配错。别选你自己，除非你接受这一点。</text>
       <text class="f-hint">⚠️ 它会对每一张单生效，<b>包括帮同事开的代客单</b> —— 那些单的业绩也会记到这个编号头上。别填你自己，除非你接受这一点。个别单要指定别人的，在订单详情页单独填，不必动这里。</text>
       <text class="f-hint">留空 = 单据不带经手人，业绩不归属任何人。</text>
-      <view class="field field-tap" bindtap="openEtypePicker">
+      <view class="field field-tap tap-bg" bindtap="openEtypePicker" hover-stay-time="80" hover-class="tap-bg-pressed">
         <text class="f-k">经手人姓名</text>
         <view class="f-v f-v-tap {{apiEtypeid ? 'f-v-ok' : ''}}">{{apiEtypeName || '选人后自动带出（也可点这里重选）'}}</view>
       </view>
@@ -128,9 +128,9 @@
       <scroll-view scroll-y class="etype-list">
         <view wx:if="{{!etypeOptions.length && !etypeLoading && !etypeErr}}" class="f-hint">没有匹配的职员</view>
         <view wx:for="{{etypeOptions}}" wx:key="etypeid"
-              class="etype-row {{item.stop ? 'etype-stop' : ''}}"
+              class="etype-row {{item.stop ? 'etype-stop' : ''}} tap-bg"
               data-id="{{item.etypeid}}" data-name="{{item.etypeName}}" data-stop="{{item.stop}}"
-              bindtap="pickEtype">
+              bindtap="pickEtype" hover-stay-time="80" hover-class="tap-bg-pressed">
           <text class="etype-name">{{item.etypeName || '（无名）'}}</text>
           <text class="etype-id">{{item.etypeid}}</text>
           <text wx:if="{{item.stop}}" class="etype-stoptag">停用</text>

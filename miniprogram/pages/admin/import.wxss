@@ -3,16 +3,16 @@
 
 /* 空状态 */
 .empty-state { display: flex; flex-direction: column; align-items: center; gap: 20rpx; padding: 48rpx 32rpx; }
-.es-title { font-size: 34rpx; font-weight: 700; color: #18191C; }
+.es-title { font-size: 36rpx; font-weight: 700; color: #18191C; }
 .es-sub { font-size: 24rpx; color: #4B5563; text-align: center; line-height: 36rpx; }
-.es-tip { font-size: 20rpx; color: #8A8A93; text-align: center; line-height: 30rpx; margin-top: 8rpx; }
+.es-tip { font-size: 22rpx; color: #8A8A93; text-align: center; line-height: 30rpx; margin-top: 8rpx; }
 /* 主/次按钮之间留出与卡片一致的间距 */
 .empty-state .btn-ghost { margin-top: -8rpx; }
 
 /* 下载模版：浅蓝引导按钮 */
 .btn-template {
   width: 100%; box-sizing: border-box;
-  padding: 22rpx 0; border-radius: 16rpx;
+  padding: 22rpx 0; border-radius: var(--radius-card);
   background: #EBF2FF; color: #2563EB;
   font-size: 28rpx; font-weight: 600; border: none;
 }
@@ -35,7 +35,7 @@
 /* 开发者工具环境提示 */
 .es-warn {
   font-size: 22rpx; color: #B45309; background: #FFF7E6;
-  border-radius: 12rpx; padding: 16rpx; line-height: 32rpx;
+  border-radius: var(--radius-sm); padding: 16rpx; line-height: 32rpx;
   width: 100%; box-sizing: border-box; text-align: left;
 }
 
@@ -45,7 +45,7 @@
 .pp-sub { font-size: 22rpx; color: var(--color-text-2); line-height: 32rpx; }
 .pp-input {
   width: 100%; min-height: 240rpx; box-sizing: border-box;
-  background: #F5F6F8; border-radius: 12rpx;
+  background: #F5F6F8; border-radius: var(--radius-sm);
   padding: 20rpx; font-size: 22rpx; line-height: 34rpx; color: #18191C;
 }
 .pp-actions { display: flex; gap: 16rpx; }
@@ -66,7 +66,7 @@
 /* 冲突列表 */
 .conflict { padding: 24rpx; display: flex; flex-direction: column; gap: 10rpx; }
 .cf-title { font-size: 24rpx; color: #4B5563; margin-bottom: 4rpx; }
-.cf-row { font-size: 24rpx; color: var(--color-cost); background: var(--color-cost-bg); padding: 8rpx 16rpx; border-radius: 8rpx; }
+.cf-row { font-size: 24rpx; color: var(--color-cost); background: var(--color-cost-bg); padding: 8rpx 16rpx; border-radius: var(--radius-sm); }
 
 /* 模版示例数据提醒 */
 .sample-warn { padding: 24rpx; display: flex; flex-direction: column; gap: 8rpx; background: #FEF3F2; }
@@ -82,14 +82,14 @@
 .mode-grid { display: flex; gap: 16rpx; }
 .mode-chip {
   flex: 1; display: flex; flex-direction: column; gap: 6rpx;
-  padding: 24rpx; border-radius: 16rpx; background: #F5F6F8;
+  padding: 24rpx; border-radius: var(--radius-card); background: #F5F6F8;
   border: 2rpx solid transparent; box-sizing: border-box;
 }
 .mode-chip.on { background: #EBF2FF; border-color: #2563EB; }
 .mc-name { font-size: 28rpx; font-weight: 600; color: #18191C; }
 .mode-chip.on .mc-name { color: #2563EB; }
-.mc-desc { font-size: 20rpx; color: #8A8A93; line-height: 28rpx; }
-.mode-warn { font-size: 20rpx; color: var(--color-cost); line-height: 30rpx; }
+.mc-desc { font-size: 22rpx; color: #8A8A93; line-height: 28rpx; }
+.mode-warn { font-size: 22rpx; color: var(--color-cost); line-height: 30rpx; }
 
 /* 完成 */
 .done { padding: 28rpx 24rpx; display: flex; flex-direction: column; gap: 16rpx; }
@@ -106,8 +106,8 @@
 .gen-desc { font-size: 22rpx; color: #8A8A93; line-height: 32rpx; }
 .gen-prog { display: flex; flex-direction: column; gap: 8rpx; }
 .gen-prog-t { font-size: 22rpx; color: #4B5563; }
-.gen-bar { height: 14rpx; background: #F0F1F4; border-radius: 8rpx; overflow: hidden; }
-.gen-bar-f { height: 100%; background: #2563EB; border-radius: 8rpx; transition: width .2s ease; }
+.gen-bar { height: 14rpx; background: #F0F1F4; border-radius: var(--radius-sm); overflow: hidden; }
+.gen-bar-f { height: 100%; background: #2563EB; border-radius: var(--radius-sm); transition: width .2s ease; }
 .gen-ok { font-size: 24rpx; color: #16A34A; font-weight: 600; }
 
 .safe-bottom { margin-top: 24rpx; }

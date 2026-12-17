@@ -7,7 +7,7 @@
       <input class="csearch-input" value="{{keyword}}" bindinput="onKeyword"
              placeholder="搜公司 / 姓名 / 电话" placeholder-class="csearch-ph" />
       <!-- 搜索词是「上次留下的」最容易坑人：数字还在、列表空着，却看不出是被搜索挡住了 -->
-      <text wx:if="{{keyword}}" class="csearch-clear" catchtap="clearKeyword">✕</text>
+      <text wx:if="{{keyword}}" class="csearch-clear tap-scale" catchtap="clearKeyword" hover-stay-time="80" hover-class="tap-scale-pressed" aria-label="清空搜索">✕</text>
     </view>
     <button wx:if="{{tab === 'archive'}}" class="add-btn" bindtap="openAdd">＋新增</button>
     <button wx:if="{{tab === 'archive'}}" class="add-btn add-btn-2" bindtap="openImport">批量</button>
@@ -15,43 +15,43 @@
 
   <!-- Tab 切换：注册客户 / 手动新增客户 两类分列 -->
   <view class="tabs">
-    <view class="tab {{tab === 'reg' ? 'on' : ''}}" data-tab="reg" bindtap="switchTab">注册客户 {{counts.reg.all}}
+    <view class="tab {{tab === 'reg' ? 'on' : ''}} tap-bg" data-tab="reg" bindtap="switchTab" hover-stay-time="80" hover-class="tap-bg-pressed">注册客户 {{counts.reg.all}}
       <!-- 徽标上的数字是**全量口径**，所以点它必须清掉搜索词再进分栏，否则会「显示 1 条却空空如也」 -->
       <text wx:if="{{pendingCertCount > 0}}" class="badge-red" catchtap="gotoPending">待认证 {{pendingCertCount}}</text>
     </view>
-    <view class="tab {{tab === 'archive' ? 'on' : ''}}" data-tab="archive" bindtap="switchTab">手动新增 {{counts.archive.all}}</view>
+    <view class="tab {{tab === 'archive' ? 'on' : ''}} tap-bg" data-tab="archive" bindtap="switchTab" hover-stay-time="80" hover-class="tap-bg-pressed">手动新增 {{counts.archive.all}}</view>
   </view>
 
   <view class="hint">注册客户 = 自己注册的账号；手动新增 = 你在后台建的档案。手动客户「合并」后从手动列表消失，信息转成注册客户的备注。</view>
   <!-- 账号数对不上时说明「少的那几个是谁、为什么不在列表里」，点一下可看完整名单 -->
-  <view wx:if="{{diagText}}" class="diag {{diagWarn ? '' : 'diag-ok'}}" bindtap="showExcluded">{{diagText}}</view>
+  <view wx:if="{{diagText}}" class="diag {{diagWarn ? '' : 'diag-ok'}} tap-bg" bindtap="showExcluded" hover-stay-time="80" hover-class="tap-bg-pressed">{{diagText}}</view>
 
   <!-- ERP 客户映射：从「ERP 对接」页合并而来。按公司名精确匹配管家婆客户档案 -->
   <view class="erp-bar">
     <view class="erp-bar-t">ERP 客户映射：只有映射成功的客户才能在 ERP 开单</view>
-    <view class="erp-bar-b {{custImporting ? 'off' : ''}}" bindtap="syncErpCust">{{custImporting ? '匹配中…' : '一键匹配 ERP 客户'}}</view>
+    <view class="erp-bar-b {{custImporting ? 'off' : ''}} tap-bg" bindtap="syncErpCust" hover-stay-time="80" hover-class="tap-bg-pressed">{{custImporting ? '匹配中…' : '一键匹配 ERP 客户'}}</view>
     <!-- 经手人（业绩归属）：帮同事代开单时，业绩要算在这位经手人头上、不算在开单人头上。
          它跟着客户走，所以要先把每家客户在 ERP 里指定的经手人读回来存下。 -->
-    <view class="erp-bar-b erp-bar-b2 {{custImporting ? 'off' : ''}}" bindtap="syncHandlers">{{custImporting ? '处理中…' : '同步经手人（业绩归属）'}}</view>
-    <view class="erp-bar-b" bindtap="openEtypeOverview">经手人总览</view>
+    <view class="erp-bar-b erp-bar-b2 {{custImporting ? 'off' : ''}} tap-bg" bindtap="syncHandlers" hover-stay-time="80" hover-class="tap-bg-pressed">{{custImporting ? '处理中…' : '同步经手人（业绩归属）'}}</view>
+    <view class="erp-bar-b tap-bg" bindtap="openEtypeOverview" hover-stay-time="80" hover-class="tap-bg-pressed">经手人总览</view>
     <!-- 同步读不到经手人时用：把 ERP 客户档案实际返回的列名+值整行摊开（只读）。
          单位信息列表页明明有「默认经手人」列，我们却读不到 ⇒ 问列的姿势不对，
          让 ERP 自己把列交出来，按真实列名补代码，不再瞎猜。 -->
-    <view class="erp-bar-b erp-bar-b2 {{custImporting ? 'off' : ''}}" bindtap="probeCustQuery">{{custImporting ? '处理中…' : '诊断客户档案列名（只读）'}}</view>
+    <view class="erp-bar-b erp-bar-b2 {{custImporting ? 'off' : ''}} tap-bg" bindtap="probeCustQuery" hover-stay-time="80" hover-class="tap-bg-pressed">{{custImporting ? '处理中…' : '诊断客户档案列名（只读）'}}</view>
     <view class="erp-bar-n">给客户开单时自动带上该客户在 ERP 里指定的经手人，业绩不会被算到代开单的人头上。</view>
   </view>
   <view wx:if="{{custImportLog}}" class="card importlog">
     <text class="il-t">匹配结果</text>
     <text class="il-b" user-select="true">{{custImportLog}}</text>
-    <text class="il-copy" bindtap="copyCustLog">复制</text>
+    <text class="il-copy tap-scale" bindtap="copyCustLog" hover-stay-time="80" hover-class="tap-scale-pressed">复制</text>
   </view>
 
   <!-- ============ 注册客户（自己注册的） ============ -->
   <block wx:if="{{tab === 'reg'}}">
     <scroll-view scroll-x class="filters" wx:if="{{!loading}}">
       <view wx:for="{{regFilters}}" wx:key="key"
-            class="filter-chip {{regSegment === item.key ? 'on' : ''}}"
-            data-seg="{{item.key}}" bindtap="onRegSegment">
+            class="filter-chip {{regSegment === item.key ? 'on' : ''}} tap-bg"
+            data-seg="{{item.key}}" bindtap="onRegSegment" hover-stay-time="80" hover-class="tap-bg-pressed">
         {{item.label}}<text class="chip-c">{{counts.reg[item.key]}}</text>
       </view>
     </scroll-view>
@@ -61,7 +61,7 @@
       <block wx:if="{{keyword && regKwHidden > 0}}">
         <view>「{{keyword}}」下没有匹配的客户</view>
         <view>本分栏还有 {{regKwHidden}} 条被搜索挡住</view>
-        <text class="empty-act" catchtap="clearKeyword">清除搜索看这 {{regKwHidden}} 条</text>
+        <text class="empty-act tap-scale" catchtap="clearKeyword" hover-stay-time="80" hover-class="tap-scale-pressed" aria-label="清空搜索">清除搜索看这 {{regKwHidden}} 条</text>
       </block>
       <block wx:else>该分栏下还没有注册客户</block>
     </view>
@@ -103,7 +103,7 @@
       <text wx:elif="{{item.certStatus === 'approved'}}" class="c-tag tag-ok">认证已通过</text>
       <text wx:elif="{{item.certStatus === 'rejected'}}" class="c-tag tag-warn">认证被驳回</text>
       <!-- 备注默认收起（合并转过来的建档信息），点「备注 ▾」才展开 -->
-      <view wx:if="{{item.remarks}}" class="c-fold" data-idx="{{idx}}" data-tab="reg" bindtap="toggleNote">备注 {{item._open ? '收起 ▴' : '展开 ▾'}}</view>
+      <view wx:if="{{item.remarks}}" class="c-fold tap-bg" data-idx="{{idx}}" data-tab="reg" bindtap="toggleNote" hover-stay-time="80" hover-class="tap-bg-pressed">备注 {{item._open ? '收起 ▴' : '展开 ▾'}}</view>
       <view wx:if="{{item.remarks && item._open}}" class="c-note">
         <text class="c-note-h">客户备注（手动档案转入）</text>
         <text class="c-note-l" user-select="true">{{item.remarks}}</text>
@@ -129,8 +129,8 @@
   <block wx:else>
     <scroll-view scroll-x class="filters" wx:if="{{!loading}}">
       <view wx:for="{{archFilters}}" wx:key="key"
-            class="filter-chip {{archSegment === item.key ? 'on' : ''}}"
-            data-seg="{{item.key}}" bindtap="onArchSegment">
+            class="filter-chip {{archSegment === item.key ? 'on' : ''}} tap-bg"
+            data-seg="{{item.key}}" bindtap="onArchSegment" hover-stay-time="80" hover-class="tap-bg-pressed">
         {{item.label}}<text class="chip-c">{{counts.archive[item.key]}}</text>
       </view>
     </scroll-view>
@@ -140,7 +140,7 @@
       <block wx:if="{{keyword && archKwHidden > 0}}">
         <view>「{{keyword}}」下没有匹配的客户</view>
         <view>本分栏还有 {{archKwHidden}} 条被搜索挡住</view>
-        <text class="empty-act" catchtap="clearKeyword">清除搜索看这 {{archKwHidden}} 条</text>
+        <text class="empty-act tap-scale" catchtap="clearKeyword" hover-stay-time="80" hover-class="tap-scale-pressed" aria-label="清空搜索">清除搜索看这 {{archKwHidden}} 条</text>
       </block>
       <block wx:else>该分栏下还没有手动新增客户</block>
     </view>
@@ -163,7 +163,7 @@
       <!-- 业绩归属：给这家客户开单时，业绩会算在谁头上。
            不显示的话，管理员只能到开单那一步才从经手人框里发现，等于没有核对手段。 -->
       <text wx:if="{{item.erpHandlerShow}}" class="c-handler">经手人 {{item.erpHandlerShow}}（开单自动带上，业绩归他）</text>
-      <view wx:if="{{item.address || item.note}}" class="c-fold" data-idx="{{idx}}" data-tab="arch" bindtap="toggleNote">档案信息 {{item._open ? '收起 ▴' : '展开 ▾'}}</view>
+      <view wx:if="{{item.address || item.note}}" class="c-fold tap-bg" data-idx="{{idx}}" data-tab="arch" bindtap="toggleNote" hover-stay-time="80" hover-class="tap-bg-pressed">档案信息 {{item._open ? '收起 ▴' : '展开 ▾'}}</view>
       <view wx:if="{{item.linkedMissing}}" class="c-fold c-fold-warn">关联的注册账号已删除，档案与 ERP 绑定替他保留着。他重新打开小程序后会自动接回，只需重新授权价目；也可以直接「合并」给别的注册客户。</view>
       <view wx:if="{{(item.address || item.note) && item._open}}" class="c-note">
         <text class="c-note-h">合并后转入注册客户备注</text>
@@ -188,9 +188,9 @@
 
       <!-- 模板入口放在最上面：第一次用的人第一件事就是拿模板 -->
       <view class="imp-ops">
-        <view class="imp-op imp-op-main" bindtap="downloadCustTemplate">⬇ 下载模板</view>
-        <view class="imp-op" bindtap="pickCustFile">📄 选表格</view>
-        <view class="imp-op" bindtap="openCustPaste">📋 粘贴</view>
+        <view class="imp-op imp-op-main tap-bg" bindtap="downloadCustTemplate" hover-stay-time="80" hover-class="tap-bg-pressed">⬇ 下载模板</view>
+        <view class="imp-op tap-bg" bindtap="pickCustFile" hover-stay-time="80" hover-class="tap-bg-pressed">📄 选表格</view>
+        <view class="imp-op tap-bg" bindtap="openCustPaste" hover-stay-time="80" hover-class="tap-bg-pressed">📋 粘贴</view>
       </view>
       <view class="imp-tip">列头：公司名称 · 姓名 · 备注名 · 电话 · 地址 · 经手人 · 备注（公司名称必填，其余选填；经手人填姓名即可，自动配编号）。上传前删掉模板里的示例行。</view>
 
@@ -209,8 +209,8 @@
           <text wx:if="{{impBad}}" class="imp-bad">不完整 {{impBad}}</text>
         </view>
         <view class="imp-modes">
-          <view class="imp-mode {{impMode === 'add' ? 'on' : ''}}" data-m="add" bindtap="onImpMode">追加（跳过重复）</view>
-          <view class="imp-mode {{impMode === 'overwrite' ? 'on' : ''}}" data-m="overwrite" bindtap="onImpMode">覆盖（更新重复）</view>
+          <view class="imp-mode {{impMode === 'add' ? 'on' : ''}} tap-bg" data-m="add" bindtap="onImpMode" hover-stay-time="80" hover-class="tap-bg-pressed">追加（跳过重复）</view>
+          <view class="imp-mode {{impMode === 'overwrite' ? 'on' : ''}} tap-bg" data-m="overwrite" bindtap="onImpMode" hover-stay-time="80" hover-class="tap-bg-pressed">覆盖（更新重复）</view>
         </view>
         <scroll-view scroll-y class="imp-list">
           <view wx:for="{{impRows}}" wx:key="_k" class="imp-row {{item._bad ? 'row-bad' : ''}}">
@@ -237,7 +237,7 @@
       <!-- 导入结果常驻可复制：只弹 toast 的话，管理员看不到「哪几行没导进去」 -->
       <view wx:if="{{impResult}}" class="imp-result">
         <text class="ir-t" user-select="true">{{impResult}}</text>
-        <text class="il-copy" catchtap="copyImpResult">复制</text>
+        <text class="il-copy tap-scale" catchtap="copyImpResult" hover-stay-time="80" hover-class="tap-scale-pressed">复制</text>
       </view>
     </view>
   </view>
@@ -253,14 +253,14 @@
       <view class="f-row"><text class="f-label">电话</text><input class="f-input" type="number" value="{{form.phone}}"  data-field="phone" bindinput="onField" placeholder="选填" /></view>
       <view class="f-row"><text class="f-label">地址</text><input class="f-input" value="{{form.address}}" data-field="address" bindinput="onField" placeholder="代客开单时默认使用" /></view>
       <view class="f-row"><text class="f-label">备注</text><input class="f-input" value="{{form.note}}" data-field="note" bindinput="onField" placeholder="选填" /></view>
-      <view class="f-row erp-row" bindtap="pickErp">
+      <view class="f-row erp-row tap-bg" bindtap="pickErp" hover-stay-time="80" hover-class="tap-bg-pressed">
         <text class="f-label">ERP客户</text>
         <view class="f-erp {{form.erpBtypeid ? 'f-erp-ok' : ''}}">{{form.erpBtypeid ? (form.erpName || form.erpBtypeid) : '点击搜索管家婆客户并绑定'}}</view>
         <text class="f-arrow">›</text>
       </view>
       <view class="f-tip">公司名与 ERP 档案名不一致时，可手动输入关键词（简称 / 编号）搜索；不填默认按公司名称搜。</view>
       <!-- 经手人（业绩归属）：只能从 ERP 职员表里选（编号是开单报文唯一凭据，手填错=业绩算错人） -->
-      <view class="f-row f-row-tap" bindtap="openEtypePicker" data-target="edit">
+      <view class="f-row f-row-tap tap-bg" bindtap="openEtypePicker" data-target="edit" hover-stay-time="80" hover-class="tap-bg-pressed">
         <text class="f-label">经手人</text>
         <view class="f-erp {{form.erpEtypeid ? 'f-erp-ok' : ''}}">
           {{form.erpEtypeid ? (form.erpEtypeName || form.erpEtypeid) + '（' + form.erpEtypeid + '）' : '从管家婆职员表选择（选填）'}}
@@ -283,7 +283,7 @@
       <view class="f-row"><input class="f-input f-full" value="{{userKeyword}}" bindinput="onUserKeyword" placeholder="输入公司 / 姓名过滤" /></view>
       <view wx:if="{{loadingUsers}}" class="u-empty">加载用户中…</view>
       <scroll-view scroll-y class="u-list" wx:else>
-        <view wx:for="{{shownUsers}}" wx:key="openid" class="u-item" bindtap="doLink" data-openid="{{item.openid}}">{{item.label}}</view>
+        <view wx:for="{{shownUsers}}" wx:key="openid" class="u-item tap-bg" bindtap="doLink" data-openid="{{item.openid}}" hover-stay-time="80" hover-class="tap-bg-pressed">{{item.label}}</view>
         <view wx:if="{{!shownUsers.length}}" class="u-empty">没有匹配的注册用户</view>
       </scroll-view>
       <view class="sheet-btns"><button class="s-btn" bindtap="closeLink">取消</button></view>
@@ -297,7 +297,7 @@
       <view class="f-row"><input class="f-input f-full" value="{{archPickKeyword}}" bindinput="onArchPickKeyword" placeholder="输入公司 / 姓名过滤" /></view>
       <view wx:if="{{loadingArchives}}" class="u-empty">加载中…</view>
       <scroll-view scroll-y class="u-list" wx:else>
-        <view wx:for="{{archPickShown}}" wx:key="_id" class="u-item" bindtap="doArchiveLink" data-id="{{item._id}}">
+        <view wx:for="{{archPickShown}}" wx:key="_id" class="u-item tap-bg" bindtap="doArchiveLink" data-id="{{item._id}}" hover-stay-time="80" hover-class="tap-bg-pressed">
           {{item.company}} · {{item.name}}<text wx:if="{{item.linked}}" class="u-item-sub">（已关联其他用户）</text>
         </view>
         <view wx:if="{{!archPickShown.length}}" class="u-empty">没有匹配的建档客户</view>
@@ -344,15 +344,15 @@
           <view class="ed-block-head">
             <text class="ed-label">放通品牌的经销商价</text>
             <view class="brand-ops">
-              <text class="brand-op" catchtap="certSelectAllBrands">全选</text>
-              <text class="brand-op" catchtap="certClearBrands">清空</text>
+              <text class="brand-op tap-scale" catchtap="certSelectAllBrands" hover-stay-time="80" hover-class="tap-scale-pressed">全选</text>
+              <text class="brand-op tap-scale" catchtap="certClearBrands" hover-stay-time="80" hover-class="tap-scale-pressed">清空</text>
             </view>
           </view>
           <scroll-view wx:if="{{certBrandOptions.length > 0}}" class="brand-scroll" scroll-y>
             <view class="brand-grid">
               <view wx:for="{{certBrandOptions}}" wx:key="name"
-                    class="brand-chip {{item.on ? 'on' : ''}}"
-                    data-index="{{index}}" bindtap="onCertBrandToggle">{{item.name}}</view>
+                    class="brand-chip {{item.on ? 'on' : ''}} tap-bg"
+                    data-index="{{index}}" bindtap="onCertBrandToggle" hover-stay-time="80" hover-class="tap-bg-pressed">{{item.name}}</view>
             </view>
           </scroll-view>
           <view wx:else class="brand-empty">暂无可选品牌：请先到「商品管理」维护品牌</view>
@@ -365,22 +365,22 @@
           <view wx:if="{{certRow.merged}}" class="f-tip">该客户已合并过客户档案，本次只调整身份。</view>
           <block wx:else>
             <view class="cm-opts">
-              <view class="cm-opt {{certMergeMode === 'none' ? 'on' : ''}}" data-m="none" bindtap="onCertMergeMode">不合并</view>
-              <view class="cm-opt {{certMergeMode === 'archive' ? 'on' : ''}}" data-m="archive" bindtap="onCertMergeMode">合并到已有档案</view>
+              <view class="cm-opt {{certMergeMode === 'none' ? 'on' : ''}} tap-bg" data-m="none" bindtap="onCertMergeMode" hover-stay-time="80" hover-class="tap-bg-pressed">不合并</view>
+              <view class="cm-opt {{certMergeMode === 'archive' ? 'on' : ''}} tap-bg" data-m="archive" bindtap="onCertMergeMode" hover-stay-time="80" hover-class="tap-bg-pressed">合并到已有档案</view>
             </view>
             <view wx:if="{{certMergeMode === 'archive'}}" class="cm-pick">
               <input class="cm-search" value="{{certMergeKeyword}}" bindinput="onCertMergeKeyword" placeholder="搜公司 / 姓名 / 电话" />
               <view wx:if="{{certArchHint}}" class="f-tip">{{certArchHint}}</view>
               <scroll-view scroll-y class="cm-list">
-                <view wx:for="{{certArchList}}" wx:key="_id" class="cm-item {{item.on ? 'on' : ''}}"
-                      data-id="{{item._id}}" bindtap="pickCertArchive">
+                <view wx:for="{{certArchList}}" wx:key="_id" class="cm-item {{item.on ? 'on' : ''}} tap-bg"
+                      data-id="{{item._id}}" bindtap="pickCertArchive" hover-stay-time="80" hover-class="tap-bg-pressed">
                   <view class="cm-i-main">
                     <text class="cm-i-name">{{item.label}}</text>
                     <text class="cm-i-sub">{{item.sub}}<text wx:if="{{item.linked}}"> · 已关联其他账号</text><text wx:if="{{item.dead}}"> · 原账号已注销</text></text>
                   </view>
                   <text wx:if="{{item.on}}" class="cm-i-tick">✓</text>
                 </view>
-                <view wx:if="{{!certArchList.length}}" class="u-empty" bindtap="certCreateArchive">没有匹配的档案 —— 点这里用申请资料新建并合并 ›</view>
+                <view wx:if="{{!certArchList.length}}" class="u-empty tap-bg" bindtap="certCreateArchive" hover-stay-time="80" hover-class="tap-bg-pressed">没有匹配的档案 —— 点这里用申请资料新建并合并 ›</view>
               </scroll-view>
               <view class="f-tip">合并后该档案的 ERP 映射、经手人一并落到这个账号；档案从「手动新增」列表消失。</view>
             </view>
@@ -424,15 +424,15 @@
         <view class="ed-block-head">
           <text class="ed-label">经销商价（按品牌放通）</text>
           <view class="brand-ops">
-            <text class="brand-op" catchtap="selectAllBrands">全选</text>
-            <text class="brand-op" catchtap="clearBrands">清空</text>
+            <text class="brand-op tap-scale" catchtap="selectAllBrands" hover-stay-time="80" hover-class="tap-scale-pressed">全选</text>
+            <text class="brand-op tap-scale" catchtap="clearBrands" hover-stay-time="80" hover-class="tap-scale-pressed">清空</text>
           </view>
         </view>
         <scroll-view wx:if="{{brandOptions.length > 0}}" class="brand-scroll" scroll-y>
           <view class="brand-grid">
             <view wx:for="{{brandOptions}}" wx:key="name"
-                  class="brand-chip {{item.on ? 'on' : ''}}"
-                  data-index="{{index}}" bindtap="onBrandToggle">{{item.name}}</view>
+                  class="brand-chip {{item.on ? 'on' : ''}} tap-bg"
+                  data-index="{{index}}" bindtap="onBrandToggle" hover-stay-time="80" hover-class="tap-bg-pressed">{{item.name}}</view>
           </view>
         </scroll-view>
         <view wx:else class="brand-empty">暂无可选品牌：请先到「商品管理」维护品牌</view>
@@ -453,7 +453,7 @@
     <view class="sheet" catchtap="noop">
       <view class="sheet-t">经手人 · {{handlerForm.label}}</view>
       <view class="form-hint">开单时自动带出这位经手人，业绩算在他头上、不算在开单人头上。清空 = 开单不带经手人（走 ERP 默认经手人兜底）。</view>
-      <view class="f-row f-row-tap" bindtap="openEtypePicker" data-target="handler">
+      <view class="f-row f-row-tap tap-bg" bindtap="openEtypePicker" data-target="handler" hover-stay-time="80" hover-class="tap-bg-pressed">
         <text class="f-label">经手人</text>
         <view class="f-erp {{handlerForm.erpEtypeid ? 'f-erp-ok' : ''}}">
           {{handlerForm.erpEtypeid ? (handlerForm.erpEtypeName || handlerForm.erpEtypeid) + '（' + handlerForm.erpEtypeid + '）' : '从管家婆职员表选择（选填）'}}
@@ -482,9 +482,9 @@
       <scroll-view scroll-y class="etype-list">
         <view wx:if="{{!etypeOptions.length && !etypeLoading && !etypeErr}}" class="f-tip">没有匹配的职员</view>
         <view wx:for="{{etypeOptions}}" wx:key="etypeid"
-              class="etype-row {{item.stop ? 'etype-stop' : ''}}"
+              class="etype-row {{item.stop ? 'etype-stop' : ''}} tap-bg"
               data-id="{{item.etypeid}}" data-name="{{item.etypeName}}" data-stop="{{item.stop}}"
-              bindtap="pickEtype">
+              bindtap="pickEtype" hover-stay-time="80" hover-class="tap-bg-pressed">
           <text class="etype-name">{{item.etypeName || '（无名）'}}</text>
           <text class="etype-id">{{item.etypeid}}</text>
           <text wx:if="{{item.stop}}" class="etype-stoptag">停用</text>

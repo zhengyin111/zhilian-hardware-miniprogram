@@ -3,7 +3,7 @@
        会被微信直接拦截——点了不弹任何界面（静默失败）。所以进本页先检测，未同意就引导。 -->
   <view wx:if="{{privacyNeedAuth}}" class="privacy-tip card">
     <text class="pt-text">使用头像、昵称授权前，请先阅读并同意《隐私保护指引》。</text>
-    <view class="pt-btn" bindtap="onAgreePrivacy">同意并继续</view>
+    <view class="pt-btn tap-bg" bindtap="onAgreePrivacy" hover-stay-time="80" hover-class="tap-bg-pressed">同意并继续</view>
   </view>
 
   <view class="card avatar-card">

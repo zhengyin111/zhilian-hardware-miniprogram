@@ -10,7 +10,7 @@ page {
 
 .card {
   background: #fff;
-  border-radius: 16rpx;
+  border-radius: var(--radius-card);
   padding: 24rpx;
   margin-bottom: 20rpx;
 }
@@ -19,7 +19,7 @@ page {
 .tabs {
   display: flex;
   background: #fff;
-  border-radius: 16rpx;
+  border-radius: var(--radius-card);
   padding: 8rpx;
   margin-bottom: 20rpx;
 }
@@ -29,7 +29,7 @@ page {
   padding: 18rpx 0;
   font-size: 28rpx;
   color: #8A8A93;
-  border-radius: 12rpx;
+  border-radius: var(--radius-sm);
 }
 .tab.on {
   background: #EBF2FF;
@@ -104,7 +104,7 @@ page {
   display: flex;
   align-items: center;
   padding: 16rpx 0;
-  border-bottom: 1rpx solid #F0F1F3;
+  border-bottom: 1px solid #F0F1F3;
 }
 .f-k {
   width: 200rpx;
@@ -137,7 +137,7 @@ input.f-v {
 .seg {
   display: flex;
   background: #E9EBF0;
-  border-radius: 14rpx;
+  border-radius: var(--radius-card);
   padding: 6rpx;
   margin-bottom: 20rpx;
 }
@@ -145,9 +145,9 @@ input.f-v {
   flex: 1;
   text-align: center;
   padding: 16rpx 0;
-  font-size: 27rpx;
+  font-size: 28rpx;
   color: #6B6B73;
-  border-radius: 10rpx;
+  border-radius: var(--radius-sm);
 }
 .seg-i.on {
   background: #fff;
@@ -178,7 +178,7 @@ input.f-v {
   width: 36rpx;
   height: 36rpx;
   border: 2rpx solid #C4C6CC;
-  border-radius: 50%;
+  border-radius: var(--radius-pill);
   margin-right: 16rpx;
   flex-shrink: 0;
 }
@@ -220,7 +220,7 @@ input.f-v {
 .ord-st {
   font-size: 22rpx;
   padding: 4rpx 14rpx;
-  border-radius: 20rpx;
+  border-radius: var(--radius-card);
 }
 .ord-st.st-pending {
   color: #F59E0B;
@@ -258,7 +258,7 @@ input.f-v {
   display: inline-block;
   font-size: 22rpx;
   padding: 6rpx 16rpx;
-  border-radius: 8rpx;
+  border-radius: var(--radius-sm);
   margin-top: 10rpx;
 }
 .badge.ok {
@@ -335,10 +335,10 @@ input.f-v {
   background: #FFFBEB;
   color: #92400E;
   padding: 16rpx;
-  border-radius: 10rpx;
+  border-radius: var(--radius-sm);
   margin-top: 0;
   margin-bottom: 10rpx;
-  font-size: 23rpx;
+  font-size: 24rpx;
   line-height: 1.7;
 }
 .f-hint-strong b {
@@ -346,7 +346,7 @@ input.f-v {
 }
 .empty.sm {
   padding: 16rpx 0;
-  font-size: 23rpx;
+  font-size: 24rpx;
 }
 .warncard {
   font-size: 24rpx;
@@ -437,7 +437,7 @@ input.f-v {
   background: #2563EB;
   color: #fff;
   font-size: 30rpx;
-  border-radius: 12rpx;
+  border-radius: var(--radius-sm);
   padding: 22rpx 0;
   line-height: 1.2;
 }
@@ -445,7 +445,7 @@ input.f-v {
   background: #F0F2F5;
   color: #333;
   font-size: 28rpx;
-  border-radius: 12rpx;
+  border-radius: var(--radius-sm);
 }
 /* 直连设置 */
 .switch-row {
@@ -453,7 +453,7 @@ input.f-v {
   align-items: center;
   justify-content: space-between;
   padding: 18rpx 0;
-  border-bottom: 1rpx solid #F0F1F3;
+  border-bottom: 1px solid #F0F1F3;
 }
 .sw-l {
   display: flex;
@@ -467,7 +467,7 @@ input.f-v {
 /* 字段下方的补充说明（如「单号前缀」）：比 sw-sub 更弱一级，不抢输入框注意力 */
 .f-sub {
   display: block;
-  font-size: 21rpx;
+  font-size: 22rpx;
   color: #9A9AA3;
   line-height: 1.5;
   margin-top: 6rpx;
@@ -476,15 +476,15 @@ input.f-v {
   margin-top: 16rpx;
   padding: 16rpx;
   background: #F7F8FA;
-  border-radius: 10rpx;
-  font-size: 23rpx;
+  border-radius: var(--radius-sm);
+  font-size: 24rpx;
   color: #444;
   line-height: 1.7;
   white-space: pre-wrap;
 }
 .push-one {
   margin-top: 14rpx;
-  font-size: 25rpx;
+  font-size: 26rpx;
   color: #2563EB;
 }
 /* 同步商品编号：进度常驻页面（不用 mask 弹窗，长任务不能锁死小程序） */
@@ -518,7 +518,7 @@ input.f-v {
   margin-top: 16rpx;
   padding: 16rpx 20rpx;
   background: #F7F8FA;
-  border-radius: 10rpx;
+  border-radius: var(--radius-sm);
   border-left: 6rpx solid #8A8A93;
 }
 .probe-result.lv-info { border-left-color: #2563EB; }
@@ -536,7 +536,7 @@ input.f-v {
 .probe-log {
   margin-top: 12rpx;
   padding-top: 12rpx;
-  border-top: 1rpx solid #E5E7EB;
+  border-top: 1px solid #E5E7EB;
   font-size: 22rpx;
   color: #666;
   line-height: 1.7;
@@ -617,19 +617,19 @@ input.f-v {
 /* ===== 默认经手人选人弹层（数据源 = 管家婆职员表） ===== */
 .field-tap { cursor: pointer; }
 /* 选人后的取值框（<view>，不是 input）：按行高排版，长文案（姓名（编号））可换行不被切 */
-.f-v-tap { background: #F5F6F8; border-radius: 10rpx; padding: 14rpx 20rpx; font-size: 27rpx; line-height: 40rpx; min-height: 68rpx; box-sizing: border-box; color: #1A1A1E; word-break: break-all; }
+.f-v-tap { background: #F5F6F8; border-radius: var(--radius-sm); padding: 14rpx 20rpx; font-size: 28rpx; line-height: 40rpx; min-height: 68rpx; box-sizing: border-box; color: #1A1A1E; word-break: break-all; }
 .f-v-tap.f-v-ok { color: #2563EB; font-weight: 600; }
 .mask { position: fixed; inset: 0; background: rgba(0,0,0,0.45); z-index: 100; display: flex; align-items: flex-end; }
-.sheet { width: 100%; background: #fff; border-radius: 24rpx 24rpx 0 0; padding: 32rpx 32rpx calc(32rpx + env(safe-area-inset-bottom)); box-sizing: border-box; max-height: 86vh; display: flex; flex-direction: column; }
+.sheet { width: 100%; background: #fff; border-radius: var(--radius-card) var(--radius-card) 0 0; padding: 32rpx 32rpx calc(32rpx + env(safe-area-inset-bottom)); box-sizing: border-box; max-height: 86vh; display: flex; flex-direction: column; }
 .sheet-t { font-size: 32rpx; font-weight: 600; text-align: center; margin-bottom: 20rpx; flex-shrink: 0; }
 .sheet-btns { display: flex; gap: 20rpx; margin-top: 20rpx; flex-shrink: 0; }
 .etype-bar { display: flex; gap: 16rpx; align-items: center; margin-bottom: 16rpx; flex-shrink: 0; }
 /* 搜索框：原生 input 只能定高，不能靠 padding 撑 —— 原来 padding: 14rpx 20rpx 没写高度，
    文字被裁掉半截（用户反馈「输入框高度把文字遮挡了」）。 */
-.etype-search { flex: 1; min-width: 0; height: 68rpx; line-height: 68rpx; padding: 0 20rpx; box-sizing: border-box; background: #F5F6F8; border-radius: 12rpx; font-size: 26rpx; }
+.etype-search { flex: 1; min-width: 0; height: 68rpx; line-height: 68rpx; padding: 0 20rpx; box-sizing: border-box; background: #F5F6F8; border-radius: var(--radius-sm); font-size: 26rpx; }
 .etype-list { flex: 1; min-height: 400rpx; max-height: 60vh; }
-.etype-row { display: flex; align-items: center; gap: 16rpx; padding: 20rpx 8rpx; border-bottom: 1rpx solid #F0F1F4; }
-.etype-name { font-size: 27rpx; color: #1A1A1E; font-weight: 500; }
-.etype-id { font-size: 23rpx; color: #8A8A93; }
+.etype-row { display: flex; align-items: center; gap: 16rpx; padding: 20rpx 8rpx; border-bottom: 1px solid #F0F1F4; }
+.etype-name { font-size: 28rpx; color: #1A1A1E; font-weight: 500; }
+.etype-id { font-size: 24rpx; color: #8A8A93; }
 .etype-row.etype-stop { opacity: 0.5; }
-.etype-stoptag { font-size: 20rpx; color: #C2410C; background: #FEF3EC; border-radius: 8rpx; padding: 4rpx 12rpx; margin-left: auto; }
+.etype-stoptag { font-size: 22rpx; color: #C2410C; background: #FEF3EC; border-radius: var(--radius-sm); padding: 4rpx 12rpx; margin-left: auto; }

@@ -3,7 +3,7 @@
     <!-- 管理员编辑入口（仅管理员可见）：直接进入商品管理那套完整编辑器 -->
     <view wx:if="{{isAdmin}}" class="edit-bar">
       <text class="edit-hint">管理员可编辑商品信息</text>
-      <view class="edit-btn" bindtap="goEditProduct">编辑</view>
+      <view class="edit-btn tap-bg" bindtap="goEditProduct" hover-stay-time="80" hover-class="tap-bg-pressed">编辑</view>
     </view>
 
     <!-- 主图：点任意位置看大图（右下角留一个「查看大图」角标做提示，
@@ -11,11 +11,11 @@
     <view class="gallery" wx:if="{{product.images.length}}">
       <swiper class="gallery-swiper" current="{{galleryIndex}}" bindchange="onGalleryChange" duration="240">
         <swiper-item wx:for="{{product.images}}" wx:key="*this">
-          <image src="{{item}}" mode="aspectFill" class="gallery-img" bindtap="openViewer" data-i="{{index}}" />
+          <image src="{{item}}" mode="aspectFill" class="gallery-img tap-scale" bindtap="openViewer" data-i="{{index}}"  hover-stay-time="80" hover-class="tap-scale-pressed" aria-label="查看商品大图"/>
         </swiper-item>
       </swiper>
       <view wx:if="{{product.images.length > 1}}" class="gallery-count">{{galleryIndex + 1}}/{{product.images.length}}</view>
-      <view class="gallery-zoom" bindtap="openViewer" data-i="{{galleryIndex}}">
+      <view class="gallery-zoom tap-bg" bindtap="openViewer" data-i="{{galleryIndex}}" hover-stay-time="80" hover-class="tap-bg-pressed">
         <view class="gz-ico"></view>
         <text class="gz-txt">查看大图</text>
       </view>
@@ -28,7 +28,7 @@
     <view class="info card">
       <view class="info-head">
         <text class="name">{{product.model}}</text>
-        <view class="copy-chip" bindtap="copyInfo">复制型号+参数</view>
+        <view class="copy-chip tap-bg" bindtap="copyInfo" hover-stay-time="80" hover-class="tap-bg-pressed">复制型号+参数</view>
       </view>
       <!-- 「参数」= 一句话卖点（原「简介」），与下方「详细参数」区分 -->
       <view wx:if="{{product.summary}}" class="param-line">
@@ -74,8 +74,8 @@
     <!-- 失败原因原样摊开：未声明 scope / 隐私被拒 / 接口异常，一看就知道该找谁 -->
     <text wx:if="{{copyErr}}" class="cs-err" user-select="true">失败原因：{{copyErr}}</text>
     <view class="cs-btns">
-      <view class="cs-btn ghost" bindtap="closeCopy">关闭</view>
-      <view class="cs-btn primary" bindtap="retryCopy">再试一次</view>
+      <view class="cs-btn ghost tap-bg" bindtap="closeCopy" hover-stay-time="80" hover-class="tap-bg-pressed">关闭</view>
+      <view class="cs-btn primary tap-bg" bindtap="retryCopy" hover-stay-time="80" hover-class="tap-bg-pressed">再试一次</view>
     </view>
   </view>
 </view>
@@ -87,9 +87,9 @@
     <view class="qty-row">
       <text class="qty-label">购买数量</text>
       <view class="stepper">
-        <view class="step-btn" data-delta="-1" bindtap="changeQty">−</view>
+        <view class="step-btn tap-bg" data-delta="-1" bindtap="changeQty" hover-stay-time="80" hover-class="tap-bg-pressed" aria-label="减少数量">−</view>
         <input class="step-input" type="number" value="{{quantity}}" bindblur="onQtyInput" bindconfirm="onQtyInput" />
-        <view class="step-btn" data-delta="1" bindtap="changeQty">＋</view>
+        <view class="step-btn tap-bg" data-delta="1" bindtap="changeQty" hover-stay-time="80" hover-class="tap-bg-pressed" aria-label="增加数量">＋</view>
       </view>
     </view>
     <view class="sheet-btns">

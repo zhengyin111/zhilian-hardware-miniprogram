@@ -4,7 +4,7 @@
   <block wx:else>
     <!-- 匹配诊断：常驻卡片，不依赖上传流程。传图失败时先来这里，一次拿到「库里有什么、差在哪」 -->
     <view class="card diag">
-      <view class="diag-h" catchtap="toggleDiag">
+      <view class="diag-h tap-bg" catchtap="toggleDiag" hover-stay-time="80" hover-class="tap-bg-pressed">
         <text class="diag-t">匹配诊断</text>
         <text class="diag-toggle">{{ diagOpen ? '收起 ▲' : '展开 ▼' }}</text>
       </view>
@@ -99,7 +99,7 @@
       <view wx:if="{{report.unmatched.length}}" class="card rep">
         <view class="rep-h">
           <text class="rep-t">未匹配到商品（{{report.unmatched.length}}）</text>
-          <text class="rep-copy" catchtap="copyList" data-which="unmatched">复制</text>
+          <text class="rep-copy tap-scale" catchtap="copyList" data-which="unmatched" hover-stay-time="80" hover-class="tap-scale-pressed">复制</text>
         </view>
         <text class="rep-sub">文件名与库内任何商品型号都对不上（已忽略大小写与常见格式差异）。带「近似型号」的是形态对不上，可去商品管理把型号改成一致；提示「未导入」的要先导入商品。</text>
         <view class="rep-list">
@@ -113,7 +113,7 @@
       <view wx:if="{{report.overCap.length}}" class="card rep">
         <view class="rep-h">
           <text class="rep-t">已达 9 张上限（{{report.overCap.length}}）</text>
-          <text class="rep-copy" catchtap="copyList" data-which="overCap">复制</text>
+          <text class="rep-copy tap-scale" catchtap="copyList" data-which="overCap" hover-stay-time="80" hover-class="tap-scale-pressed">复制</text>
         </view>
         <text class="rep-sub">以下型号本次图片超过 9 张，只保留前 9 张（单款上限）。</text>
         <view class="rep-list">
@@ -124,7 +124,7 @@
       <view wx:if="{{report.errors.length}}" class="card rep">
         <view class="rep-h">
           <text class="rep-t">处理异常（{{report.errors.length}}）</text>
-          <text class="rep-copy" catchtap="copyList" data-which="errors">复制</text>
+          <text class="rep-copy tap-scale" catchtap="copyList" data-which="errors" hover-stay-time="80" hover-class="tap-scale-pressed">复制</text>
         </view>
         <text class="rep-sub">以下图片上传或写入失败，可重试或联系开发。</text>
         <view class="rep-list">
@@ -142,7 +142,7 @@
         <text class="er-t">{{errorText}}</text>
         <text wx:if="{{errorRaw}}" class="er-raw-label">技术详情（排查用，可复制反馈）</text>
         <text wx:if="{{errorRaw}}" class="er-raw">{{errorRaw}}</text>
-        <text class="er-copy" catchtap="copyErr">复制错误信息</text>
+        <text class="er-copy tap-scale" catchtap="copyErr" hover-stay-time="80" hover-class="tap-scale-pressed">复制错误信息</text>
       </view>
       <button class="btn-primary safe-bottom" bindtap="reset">重新选择</button>
     </block>

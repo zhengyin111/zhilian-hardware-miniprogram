@@ -10,12 +10,12 @@
 .search-bar2 {
   display: flex; align-items: center; gap: 12rpx;
   height: 72rpx; padding: 0 24rpx;
-  background: #fff; border-radius: 999rpx;
+  background: #fff; border-radius: var(--radius-pill);
 }
 .s-ico { font-size: 26rpx; color: #8A8A93; flex-shrink: 0; }
 .s-input { flex: 1; height: 72rpx; line-height: 72rpx; font-size: 28rpx; color: #18191C; }
 .s-clear {
-  width: 36rpx; height: 36rpx; border-radius: 50%;
+  width: 36rpx; height: 36rpx; border-radius: var(--radius-pill);
   background: #D1D5DB; color: #fff; font-size: 22rpx;
   display: flex; align-items: center; justify-content: center; flex-shrink: 0;
 }
@@ -30,7 +30,7 @@
 .seg-bar::-webkit-scrollbar { display: none; }
 .seg {
   flex: 0 0 auto; font-size: 24rpx; color: #4B5563;
-  padding: 12rpx 28rpx; background: #fff; border-radius: 999rpx;
+  padding: 12rpx 28rpx; background: #fff; border-radius: var(--radius-pill);
   /* 改成 flex 居中：加了角标子元素后，纯 text-align 已无法让「文字+角标」整体居中 */
   display: flex; align-items: center; justify-content: center; gap: 8rpx;
 }
@@ -44,10 +44,10 @@
   min-width: 32rpx;
   height: 32rpx;
   padding: 0 8rpx;
-  border-radius: 999rpx;
+  border-radius: var(--radius-pill);
   background: #DC2626;
   color: #fff;
-  font-size: 20rpx;
+  font-size: 22rpx;
   font-weight: 600;
   line-height: 32rpx;
   text-align: center;
@@ -67,7 +67,7 @@
    用 border 绘制可以精确控制尺寸，两个方向各自微调居中。 */
 .day-arrow {
   margin-left: auto; flex-shrink: 0;
-  width: 72rpx; height: 72rpx; border-radius: 50%;
+  width: 72rpx; height: 72rpx; border-radius: var(--radius-pill);
   background: #EEF2FF;
   display: flex; align-items: center; justify-content: center;
 }
@@ -97,7 +97,7 @@
    用胶囊底色而不是纯文字颜色，扫一眼就能分清"还差哪一步"。 */
 .o-badges { display: flex; align-items: center; gap: 10rpx; flex-shrink: 0; }
 .o-badge {
-  font-size: 22rpx; padding: 4rpx 16rpx; border-radius: 999rpx; line-height: 1.6;
+  font-size: 22rpx; padding: 4rpx 16rpx; border-radius: var(--radius-pill); line-height: 1.6;
 }
 .bd-wait { color: #B45309; background: #FEF3C7; }
 .bd-done { color: #15803D; background: #DCFCE7; }
@@ -110,9 +110,9 @@
 .o-cust { display: flex; align-items: center; gap: 12rpx; flex-wrap: wrap; }
 .o-cust-name { font-size: 30rpx; font-weight: 700; color: #15803D; }
 .o-cust-bad .o-cust-name { color: #B45309; }
-.o-cust-warn { font-size: 20rpx; color: #B91C1C; background: #FEE2E2; border-radius: 999rpx; padding: 3rpx 14rpx; }
+.o-cust-warn { font-size: 22rpx; color: #B91C1C; background: #FEE2E2; border-radius: var(--radius-pill); padding: 3rpx 14rpx; }
 /* 订单备注（需求①）：管理员的订单管理里红字突出显示 */
-.o-remark { font-size: 24rpx; color: #B91C1C; line-height: 1.6; word-break: break-all; background: #FEF2F2; border-radius: 8rpx; padding: 8rpx 14rpx; }
+.o-remark { font-size: 24rpx; color: #B91C1C; line-height: 1.6; word-break: break-all; background: #FEF2F2; border-radius: var(--radius-sm); padding: 8rpx 14rpx; }
 
 .o-erpno { font-size: 22rpx; color: #15803D; }
 /* 客户身份的两态配色（v1.0.72）：
@@ -140,7 +140,7 @@
 }
 .o-del {
   font-size: 24rpx; color: #DC2626;
-  padding: 8rpx 28rpx; border-radius: 999rpx;
+  padding: 8rpx 28rpx; border-radius: var(--radius-pill);
   border: 2rpx solid #FCA5A5; background: #FEF2F2;
 }
 .o-del:active { background: #FEE2E2; }
@@ -164,6 +164,6 @@
 .fold-tip { font-size: 22rpx; color: #8A8A93; }
 .fold-btn {
   font-size: 24rpx; color: #2563EB;
-  padding: 8rpx 24rpx; border-radius: 999rpx;
+  padding: 8rpx 24rpx; border-radius: var(--radius-pill);
   background: #EFF6FF; border: 2rpx solid #BFDBFE;
 }

@@ -1,9 +1,9 @@
 .preview { height: 100vh; width: 100%; overflow: hidden; display: flex; flex-direction: column; }
 .doc-head { display: flex; align-items: baseline; justify-content: space-between; margin: 24rpx 24rpx 0; }
-.doc-title { font-size: 34rpx; font-weight: 700; color: #18191C; }
+.doc-title { font-size: 36rpx; font-weight: 700; color: #18191C; }
 .doc-no { font-size: 24rpx; color: #8A8A93; }
 .doc-customer { font-size: 26rpx; color: #4B5563; margin: 8rpx 24rpx 0; }
-.doc-status { font-size: 22rpx; font-weight: 600; margin: 8rpx 24rpx 0; padding: 2rpx 14rpx; border-radius: 8rpx; align-self: flex-start; }
+.doc-status { font-size: 22rpx; font-weight: 600; margin: 8rpx 24rpx 0; padding: 2rpx 14rpx; border-radius: var(--radius-sm); align-self: flex-start; }
 .doc-status.st-draft { color: #B7791F; background: #FFF7E0; }
 .doc-status.st-done { color: #15803D; background: #E8F5E9; }
 /* 加载 / 错误态：说清原因，不留空白页 */
@@ -14,7 +14,7 @@
 /* 缺价提示条：一行 ¥0.00 不拦保存，但必须在这里说清楚是哪几行 */
 .doc-warn {
   display: flex; flex-direction: column; gap: 6rpx;
-  background: #FFF7E0; border-radius: 12rpx; padding: 16rpx 20rpx; margin-bottom: 16rpx;
+  background: #FFF7E0; border-radius: var(--radius-sm); padding: 16rpx 20rpx; margin-bottom: 16rpx;
 }
 .doc-warn-t { font-size: 24rpx; font-weight: 700; color: #B7791F; }
 .doc-warn-c { font-size: 22rpx; color: #8A6D1F; line-height: 34rpx; }
@@ -22,7 +22,7 @@
 .table-scroll { width: 100%; white-space: nowrap; }
 .table {
   display: inline-block; min-width: 100%;
-  border: 2rpx solid #F0F2F5; border-radius: 12rpx; overflow: hidden;
+  border: 2rpx solid #F0F2F5; border-radius: var(--radius-sm); overflow: hidden;
 }
 .tr { display: flex; align-items: stretch; border-bottom: 2rpx solid #F5F6F8; font-size: 22rpx; color: #4B5563; }
 .tr:last-child { border-bottom: none; }
@@ -53,7 +53,7 @@
 
 /* ===== 导出设置弹层：开关默认关闭，导出前显式选择 ===== */
 .ex-mask { position: fixed; left: 0; right: 0; top: 0; bottom: 0; background: rgba(0,0,0,.45); z-index: 80; display: flex; align-items: flex-end; }
-.ex-sheet { width: 100%; background: #fff; border-radius: 28rpx 28rpx 0 0; padding: 32rpx 32rpx calc(24rpx + env(safe-area-inset-bottom)); box-sizing: border-box; }
+.ex-sheet { width: 100%; background: #fff; border-radius: var(--radius-card) var(--radius-card) 0 0; padding: 32rpx 32rpx calc(24rpx + env(safe-area-inset-bottom)); box-sizing: border-box; }
 .ex-head { display: flex; flex-direction: column; gap: 8rpx; margin-bottom: 8rpx; }
 .ex-title { font-size: 32rpx; font-weight: 700; color: #18191C; }
 .ex-sub { font-size: 24rpx; color: #8A8A93; }
@@ -61,6 +61,6 @@
 .ex-row-l { display: flex; flex-direction: column; gap: 6rpx; flex: 1; min-width: 0; }
 .ex-row-t { font-size: 28rpx; color: #18191C; }
 .ex-row-s { font-size: 22rpx; color: #8A8A93; }
-.ex-tip { font-size: 22rpx; color: #B7791F; background: #FFF7E0; border-radius: 10rpx; padding: 12rpx 16rpx; margin-top: 20rpx; line-height: 32rpx; }
+.ex-tip { font-size: 22rpx; color: #B7791F; background: #FFF7E0; border-radius: var(--radius-sm); padding: 12rpx 16rpx; margin-top: 20rpx; line-height: 32rpx; }
 .ex-actions { display: flex; gap: 20rpx; margin-top: 28rpx; }
 .ex-btn { flex: 1; }

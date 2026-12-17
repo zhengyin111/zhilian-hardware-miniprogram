@@ -71,7 +71,7 @@
         <view class="search-box">
           <text class="search-ico">🔍</text>
           <input class="search-input" placeholder="搜索型号 / 类别 / 参数" value="{{keyword}}" bindinput="onSearch" confirm-type="search" />
-          <view wx:if="{{keyword}}" class="search-clear tap-scale" hover-class="tap-scale-pressed" hover-stay-time="80" catchtap="onClear">✕</view>
+          <view wx:if="{{keyword}}" class="search-clear tap-scale" hover-class="tap-scale-pressed" hover-stay-time="80" catchtap="onClear" aria-label="清空搜索">✕</view>
         </view>
         <!-- 「只看有货」筛选（v1.5.50）：所有人可见。默认绿色「只看有货」，
              点选后变黄色「查看全部」（再点一下回到全部）。
@@ -111,7 +111,7 @@
             <!-- 同步过程中也留「详情」入口：异步出问题时用户能当场看一眼进程，不用等它跑完 -->
             <view class="stock-bar-subrow">
               <text class="stock-bar-txt stock-bar-sub">后台进行中，可继续浏览，完成后会提示你</text>
-              <text wx:if="{{stockDetail}}" class="stock-bar-detail" catchtap="showStockLog">详情 ›</text>
+              <text wx:if="{{stockDetail}}" class="stock-bar-detail tap-scale" catchtap="showStockLog" hover-stay-time="80" hover-class="tap-scale-pressed">详情 ›</text>
             </view>
           </block>
           <text wx:elif="{{stockLoading}}" class="stock-bar-txt stock-bar-load">库存读取中…</text>
@@ -127,12 +127,12 @@
             <!-- 副行 v1.5.22：把「每小时自动更新（8:00–19:00）」这句**口头承诺**换成云端真实执行记录。
                  定时器没在跑时如实标黄告警 —— 之前这句永远写着「每小时自动更新」，
                  而时间实际只随手动刷新变化，谁也判断不出是哪一环坏了。 -->
-            <text class="stock-bar-txt stock-bar-sub {{stockCronBad ? 'is-warn' : ''}}" catchtap="showCronHelp">{{stockCronNote || '后台自动同步状态未知'}} · 点右侧「刷新」立即更新<text wx:if="{{!stockOk}}"> · 库存明细待同步</text></text>
+            <text class="stock-bar-txt stock-bar-sub {{stockCronBad ? 'is-warn' : ''}} tap-scale" catchtap="showCronHelp" hover-stay-time="80" hover-class="tap-scale-pressed">{{stockCronNote || '后台自动同步状态未知'}} · 点右侧「刷新」立即更新<text wx:if="{{!stockOk}}"> · 库存明细待同步</text></text>
           </block>
           <view wx:else class="stock-bar-err-wrap">
             <text class="stock-bar-txt stock-bar-err">{{stockNote || '还没有库存数据，点右侧「刷新」从 ERP 同步'}}</text>
             <!-- 失败原因平时只显示一句，完整日志收在这里，需要排查时再点开（不再一失败就弹大窗） -->
-            <text wx:if="{{stockDetail}}" class="stock-bar-detail" catchtap="showStockLog">详情 ›</text>
+            <text wx:if="{{stockDetail}}" class="stock-bar-detail tap-scale" catchtap="showStockLog" hover-stay-time="80" hover-class="tap-scale-pressed">详情 ›</text>
           </view>
         </view>
         <view class="stock-bar-btn tap-scale" hover-class="tap-scale-pressed" hover-stay-time="80" bindtap="refreshStock">{{stockRefreshing ? '同步中' : '刷新'}}</view>
@@ -205,14 +205,14 @@
        🚨 卡片内所有点击都用 catchtap：漏一个就会穿透到遮罩，用户点标题也被关掉。 -->
   <view wx:if="{{popupShow}}" class="pm-mask" bindtap="onPopupMask" catchtouchmove="noop">
     <view class="pm-card" catchtap="noop">
-      <image class="pm-img" style="height:{{popup.imageH}}rpx" src="{{popup.image}}" mode="aspectFill"
-             bindtap="onPopupGo" binderror="onPopupImgErr" />
-      <view class="pm-close" catchtap="onPopupClose">✕</view>
+      <image class="pm-img tap-scale" style="height:{{popup.imageH}}rpx" src="{{popup.image}}" mode="aspectFill"
+             bindtap="onPopupGo" binderror="onPopupImgErr"  hover-stay-time="80" hover-class="tap-scale-pressed" aria-label="查看弹窗图片"/>
+      <view class="pm-close tap-scale" catchtap="onPopupClose" hover-stay-time="80" hover-class="tap-scale-pressed" aria-label="关闭弹窗">✕</view>
       <view wx:if="{{!popup.bare}}" class="pm-body {{popup.showSub ? '' : 'pm-body-tight'}}">
         <text wx:if="{{popup.showText && popup.title}}" class="pm-title">{{popup.title}}</text>
         <text wx:if="{{popup.showText && popup.desc}}" class="pm-desc">{{popup.desc}}</text>
         <view wx:if="{{popup.showBtn}}" class="pm-btn tap-scale" hover-class="tap-scale-pressed" hover-stay-time="80" catchtap="onPopupGo">{{popup.btnText}}</view>
-        <text wx:if="{{popup.showSub}}" class="pm-sub" catchtap="onPopupSkipToday">{{popup.subText}}</text>
+        <text wx:if="{{popup.showSub}}" class="pm-sub tap-scale" catchtap="onPopupSkipToday" hover-stay-time="80" hover-class="tap-scale-pressed">{{popup.subText}}</text>
       </view>
     </view>
   </view>

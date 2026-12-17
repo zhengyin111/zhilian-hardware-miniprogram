@@ -88,8 +88,8 @@
       <view class="state-row">
         <text class="state-label">点击通知跳转到</text>
         <view class="state-chips">
-          <view class="state-chip {{miniprogramState === 'trial' ? 'on' : ''}}" data-value="trial" bindtap="setState">体验版</view>
-          <view class="state-chip {{miniprogramState === 'formal' ? 'on' : ''}}" data-value="formal" bindtap="setState">正式版</view>
+          <view class="state-chip {{miniprogramState === 'trial' ? 'on' : ''}} tap-bg" data-value="trial" bindtap="setState" hover-stay-time="80" hover-class="tap-bg-pressed">体验版</view>
+          <view class="state-chip {{miniprogramState === 'formal' ? 'on' : ''}} tap-bg" data-value="formal" bindtap="setState" hover-stay-time="80" hover-class="tap-bg-pressed">正式版</view>
         </view>
       </view>
       <text class="sec-note">小程序正式发布后请切到「正式版」，否则点通知会跳到体验版。</text>

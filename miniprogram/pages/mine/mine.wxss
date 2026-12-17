@@ -1,7 +1,7 @@
 .mine { padding: 24rpx; display: flex; flex-direction: column; gap: 20rpx; }
 .profile { display: flex; align-items: center; gap: 24rpx; }
 .avatar, .avatar-ph {
-  width: 100rpx; height: 100rpx; border-radius: 50%;
+  width: 100rpx; height: 100rpx; border-radius: var(--radius-pill);
   display: flex; align-items: center; justify-content: center;
   flex-shrink: 0; overflow: hidden;
 }
@@ -26,8 +26,8 @@
 .avatar-wrap.tappable { cursor: pointer; }
 .avatar-edit-badge {
   position: absolute; right: -6rpx; bottom: -6rpx;
-  font-size: 18rpx; color: #fff; background: #2563EB;
-  padding: 2rpx 10rpx; border-radius: 16rpx; line-height: 1.4;
+  font-size: 22rpx; color: #fff; background: #2563EB;
+  padding: 2rpx 10rpx; border-radius: var(--radius-card); line-height: 1.4;
 }
 .profile-body { display: flex; flex-direction: column; gap: 8rpx; }
 /* 身份切换卡（仅真实管理员） */
@@ -38,7 +38,7 @@
 .id-name { font-size: 30rpx; font-weight: 600; color: #1D4ED8; }
 .id-btn {
   flex-shrink: 0; font-size: 26rpx; color: #fff; background: #2563EB;
-  padding: 12rpx 28rpx; border-radius: 999rpx; line-height: 1.4;
+  padding: 12rpx 28rpx; border-radius: var(--radius-pill); line-height: 1.4;
 }
 .id-tip { font-size: 22rpx; color: #5C7BB5; line-height: 32rpx; }
 .nick { font-size: 32rpx; font-weight: 600; color: #18191C; }
@@ -74,10 +74,10 @@
 }
 .popup {
   width: 560rpx; box-sizing: border-box;
-  background: #fff; border-radius: 24rpx; padding: 48rpx 40rpx 40rpx;
+  background: #fff; border-radius: var(--radius-card); padding: 48rpx 40rpx 40rpx;
   display: flex; flex-direction: column; align-items: center; gap: 20rpx;
 }
-.popup-title { font-size: 34rpx; font-weight: 600; color: #18191C; }
+.popup-title { font-size: 36rpx; font-weight: 600; color: #18191C; }
 .popup-sub { font-size: 24rpx; color: #8A8A93; line-height: 34rpx; text-align: center; }
 .popup-phone-btn { width: 100%; margin-top: 8rpx; }
 /* 隐私提示：按钮下方常驻「点击即表示同意《隐私保护指引》」——合规要求显著告知，
@@ -96,7 +96,7 @@
 .fe-sub { font-size: 22rpx; color: #B45309; line-height: 32rpx; }
 .fe-btn {
   flex-shrink: 0; font-size: 26rpx; color: #fff; background: #EA580C;
-  padding: 14rpx 32rpx; border-radius: 999rpx; line-height: 1.4;
+  padding: 14rpx 32rpx; border-radius: var(--radius-pill); line-height: 1.4;
 }
 /* 资料区：已绑定的脱敏手机号 */
 .phone-tag { margin-top: 6rpx; font-size: 24rpx; color: #15803D; }
@@ -105,7 +105,7 @@
 .cert { display: flex; flex-direction: column; gap: 12rpx; }
 .cert-badge {
   align-self: flex-start; font-size: 24rpx; font-weight: 600; color: #15803D;
-  background: #DCFCE7; padding: 6rpx 18rpx; border-radius: 20rpx;
+  background: #DCFCE7; padding: 6rpx 18rpx; border-radius: var(--radius-card);
 }
 .cert-line { display: flex; align-items: center; gap: 16rpx; font-size: 28rpx; color: #18191C; }
 .cert-k { color: #8A8A93; width: 80rpx; flex-shrink: 0; }
@@ -118,7 +118,7 @@
 .claim-title { font-size: 28rpx; font-weight: 600; color: #18191C; }
 .claim-tip { font-size: 22rpx; color: #8A8A93; line-height: 32rpx; }
 .claim-input {
-  height: 80rpx; padding: 0 20rpx; border: 2rpx solid #E5E7EB; border-radius: 12rpx;
+  height: 80rpx; padding: 0 20rpx; border: 2rpx solid #E5E7EB; border-radius: var(--radius-sm);
   font-size: 28rpx; color: #18191C; background: #fff;
 }
 .claim-btn { margin-top: 4rpx; }
@@ -127,7 +127,7 @@
 .pt-text { flex: 1; min-width: 0; font-size: 24rpx; color: #1D4ED8; line-height: 34rpx; }
 .pt-btn {
   flex-shrink: 0; font-size: 26rpx; color: #fff; background: #2563EB;
-  padding: 14rpx 32rpx; border-radius: 999rpx; line-height: 1.4;
+  padding: 14rpx 32rpx; border-radius: var(--radius-pill); line-height: 1.4;
 }
 /* 头像昵称相关样式（v1.5.17：容器从「登录后展开的就地卡」改成「登录弹窗里的头像/昵称行」）。
    .fi-head / .fi-sub / .fill-inline 留在下面只为兼容旧结构，实际不再渲染。 */
@@ -141,18 +141,18 @@
 /* 头像选择按钮：与资料区头像（.avatar 100rpx）同尺寸正圆。
    overflow:hidden 兜底裁剪，保证任何客户端下都不会溢出成椭圆 */
 .fill-avatar {
-  width: 100rpx; height: 100rpx; border-radius: 50%; padding: 0; margin: 8rpx 0 0;
+  width: 100rpx; height: 100rpx; border-radius: var(--radius-pill); padding: 0; margin: 8rpx 0 0;
   background: #EBF2FF; display: flex; align-items: center; justify-content: center; line-height: 1;
   border: none; box-sizing: border-box; overflow: hidden;
 }
 .fill-avatar::after { border: none; }
 /* 🚨 内图宽高必须 rpx 写死，不能写 100%：父级宽度若没算成确定值，
    100% 会退化成 <image> 默认 320×240，把圆头像画成横向宽带 */
-.fill-avatar-img { width: 100rpx; height: 100rpx; border-radius: 50%; display: block; }
+.fill-avatar-img { width: 100rpx; height: 100rpx; border-radius: var(--radius-pill); display: block; }
 .fill-label { font-size: 24rpx; color: #8A8A93; flex-shrink: 0; }
 .fill-input {
   width: 100%; box-sizing: border-box; height: 80rpx; padding: 0 20rpx;
-  border: 2rpx solid #E5E7EB; border-radius: 12rpx; font-size: 28rpx; color: #18191C; background: #fff;
+  border: 2rpx solid #E5E7EB; border-radius: var(--radius-sm); font-size: 28rpx; color: #18191C; background: #fff;
 }
 .fill-confirm { width: 100%; margin-top: 4rpx; }
 
@@ -168,7 +168,7 @@
   position: relative;
   width: 100rpx; height: 100rpx;
   flex: 0 0 100rpx;
-  border-radius: 50%;
+  border-radius: var(--radius-pill);
   overflow: hidden;
   background: #EBF2FF;
 }
@@ -179,12 +179,12 @@
   width: 100%; height: 100%;
   min-width: 0; max-width: none; min-height: 0;
   margin: 0; padding: 0; border: none;
-  border-radius: 50%;
+  border-radius: var(--radius-pill);
   background: transparent;
   line-height: 1; overflow: hidden;
 }
-.pp-avatar .fill-avatar-img { width: 100%; height: 100%; border-radius: 50%; display: block; }
-.pp-avatar .avatar-ph { width: 100%; height: 100%; border-radius: 50%; }
+.pp-avatar .fill-avatar-img { width: 100%; height: 100%; border-radius: var(--radius-pill); display: block; }
+.pp-avatar .avatar-ph { width: 100%; height: 100%; border-radius: var(--radius-pill); }
 
 .pp-avatar-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6rpx; }
 .pp-avatar-title { font-size: 26rpx; color: #18191C; font-weight: 500; }
@@ -202,10 +202,10 @@
   gap: 6rpx; padding: 2rpx 0;
 }
 .agree-box {
-  width: 30rpx; height: 30rpx; border-radius: 8rpx; flex-shrink: 0;
+  width: 30rpx; height: 30rpx; border-radius: var(--radius-sm); flex-shrink: 0;
   border: 2rpx solid #C9CDD4; box-sizing: border-box;
   display: flex; align-items: center; justify-content: center;
-  font-size: 20rpx; color: #fff; line-height: 1;
+  font-size: 22rpx; color: #fff; line-height: 1;
 }
 .agree-box.on { background: #2563EB; border-color: #2563EB; }
 .agree-text { font-size: 22rpx; color: #6B7280; }

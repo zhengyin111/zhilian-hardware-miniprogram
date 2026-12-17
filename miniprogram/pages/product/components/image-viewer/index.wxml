@@ -1,11 +1,11 @@
 <!-- 商品图看大图：全屏黑底，可左右滑动看多图，右下角「保存图片」 -->
 <view wx:if="{{show}}" class="iv-mask">
   <!-- 右上角关闭：显式出口，不依赖「点图片关闭」这个隐含手势 -->
-  <view class="iv-close" catchtap="close">✕</view>
+  <view class="iv-close tap-bg" catchtap="close" hover-stay-time="80" hover-class="tap-bg-pressed" aria-label="关闭图片预览">✕</view>
 
   <swiper class="iv-swiper" current="{{idx}}" bindchange="onSwiper" duration="240" easing-function="easeOutCubic">
     <swiper-item wx:for="{{list}}" wx:key="*this">
-      <view class="iv-item" bindtap="onTapImage">
+      <view class="iv-item tap-bg" bindtap="onTapImage" hover-stay-time="80" hover-class="tap-bg-pressed" aria-label="查看图片">
         <image class="iv-img" src="{{item}}" mode="aspectFit" />
       </view>
     </swiper-item>
@@ -15,7 +15,7 @@
   <view wx:if="{{list.length > 1}}" class="iv-count">{{idx + 1}} / {{list.length}}</view>
 
   <!-- 右下角下载标识。🚨 必须 catchtap：用 bindtap 会冒泡到遮罩/图片，点保存的同时把大图关掉 -->
-  <view class="iv-save {{saving ? 'iv-saving' : ''}}" catchtap="onSave">
+  <view class="iv-save {{saving ? 'iv-saving' : ''}} tap-bg" catchtap="onSave" hover-stay-time="80" hover-class="tap-bg-pressed">
     <view class="iv-save-ico">↓</view>
     <text class="iv-save-txt">{{saving ? '保存中…' : '保存图片'}}</text>
   </view>
