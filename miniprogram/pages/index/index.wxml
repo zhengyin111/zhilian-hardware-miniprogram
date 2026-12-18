@@ -51,11 +51,11 @@
       </view>
     </scroll-view>
 
-    <!-- 下拉把手：贴在品牌框下沿居中（不是右侧按钮），提示整个品牌框可以下拉；
-         点它或按住往下拉都会展开/收起全部品牌面板（事件冒泡到 .brand-row 的 toggleBrandDrop） -->
-    <view class="bd-handle {{brandDropOpen ? 'bd-handle-up' : ''}}"
+    <!-- 下拉把手：贴在品牌框下沿居中（不是右侧按钮），提示整个品牌框可以下拉；点它或按住往下拉展开。
+         展开面板后隐藏（v1.5.94）—— 收起箭头移到面板底部按钮条中间，与上滑收起手势同区 -->
+    <view wx:if="{{!brandDropOpen}}" class="bd-handle"
           catchtouchstart="onBrandTouchStart" catchtouchmove="onBrandTouchMove" catchtouchend="onBrandTouchEnd" catchtouchcancel="onBrandTouchEnd"
-          aria-label="{{brandDropOpen ? '收起全部品牌' : '下拉查看全部品牌'}}">
+          aria-label="下拉查看全部品牌">
       <view class="bd-handle-chev"></view>
     </view>
     <!-- 下拉面板：品牌大卡的内嵌展开区（同一张卡、同一玻璃面），网格列出全部品牌 -->
@@ -86,11 +86,15 @@
         </view>
       </scroll-view>
       <!-- 底部按钮条：这里绑上滑收起手势（v1.5.90 从面板整体挪到 foot —— 面板中间是
-           scroll-y 滚动区，触摸会被滚动吞掉，「从下方上滑收回」之前因此没反应） -->
+           scroll-y 滚动区，触摸会被滚动吞掉，「从下方上滑收回」之前因此没反应）；
+           中间的上箭头（v1.5.94）= 收起入口：点按收起，整条底部上滑也收起 -->
       <view class="bd-foot"
             bindtouchstart="onBrandPanelTouchStart" bindtouchmove="onBrandPanelTouchMove" bindtouchend="onBrandPanelTouchEnd" bindtouchcancel="onBrandPanelTouchEnd">
         <view class="bd-btn bd-clear tap-scale {{brandSelCount === 0 ? 'is-off' : ''}}"
               hover-class="tap-scale-pressed" hover-stay-time="80" bindtap="clearBrands">清空</view>
+        <view class="bd-up tap-scale" hover-class="tap-scale-pressed" hover-stay-time="80" catchtap="closeBrandDrop" aria-label="收起全部品牌">
+          <view class="bd-up-chev"></view>
+        </view>
         <view class="bd-btn bd-ok tap-scale" hover-class="tap-scale-pressed" hover-stay-time="80" bindtap="closeBrandDrop">完成{{brandSelCount ? '（' + brandSelCount + '）' : ''}}</view>
       </view>
     </view>

@@ -555,8 +555,8 @@ page {
 .bs-manage { border-style: dashed; border-color: #D1D5DB; }
 .bs-logo-manage { background: #E5E7EB; color: #6B7280; font-size: 22rpx; }
 
-/* 下拉箭头（v1.5.88）：直接画在大卡下沿，**不单独做成小卡片**（无底/无描边/无阴影/无模糊），
-   展开后箭头翻转朝上 = 可收起。 */
+/* 下拉箭头（v1.5.88）：直接画在大卡下沿，**不单独做成小卡片**（无底/无描边/无阴影/无模糊）。
+   v1.5.94：只在收起状态显示（提示下拉）；展开后的收起箭头移到面板底部按钮条（.bd-up）。 */
 .bd-handle {
   position: relative;
   z-index: 3;
@@ -659,6 +659,28 @@ page {
 .brand-row .bd-item-on .bd-name { color: #FFFFFF; font-weight: 600; }
 .bd-empty { width: 100%; font-size: 22rpx; color: #6B7280; line-height: 1.5; padding: 12rpx 4rpx; }
 .bd-foot { display: flex; align-items: center; justify-content: space-between; gap: 16rpx; padding-top: 16rpx; }
+/* 收起箭头（v1.5.94）：展开后顶部把手隐藏，上箭头移到面板底部按钮条中间 ——
+   与「从底部上滑收起」手势同区，观感 = 从底部往上收；点按它也收起。
+   与清空按钮同族玻璃描边（无独立阴影/模糊，仍是同一张卡）。 */
+.bd-up {
+  height: 64rpx;
+  width: 72rpx;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-card);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.50) 0%, rgba(255, 255, 255, 0.26) 100%);
+  border: 2rpx solid rgba(255, 255, 255, 0.85);
+  box-sizing: border-box;
+}
+.bd-up-chev {
+  width: 12rpx;
+  height: 12rpx;
+  border-right: 3rpx solid #2563EB;
+  border-bottom: 3rpx solid #2563EB;
+  transform: rotate(-135deg) translate(-2rpx, -2rpx);
+}
 .brand-row .bd-btn {
   height: 64rpx;
   display: flex; align-items: center; justify-content: center;
