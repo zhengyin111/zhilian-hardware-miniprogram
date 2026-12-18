@@ -88,7 +88,10 @@
           <text wx:if="{{brands.length === 0}}" class="bd-empty">暂无品牌，管理员可在「商品管理 → 品牌」里添加</text>
         </view>
       </scroll-view>
-      <view class="bd-foot">
+      <!-- 底部按钮条：这里绑上滑收起手势（v1.5.90 从面板整体挪到 foot —— 面板中间是
+           scroll-y 滚动区，触摸会被滚动吞掉，「从下方上滑收回」之前因此没反应） -->
+      <view class="bd-foot"
+            bindtouchstart="onBrandPanelTouchStart" bindtouchmove="onBrandPanelTouchMove" bindtouchend="onBrandPanelTouchEnd" bindtouchcancel="onBrandPanelTouchEnd">
         <view class="bd-btn bd-clear tap-scale {{brandSelCount === 0 ? 'is-off' : ''}}"
               hover-class="tap-scale-pressed" hover-stay-time="80" bindtap="clearBrands">清空</view>
         <view class="bd-btn bd-ok tap-scale" hover-class="tap-scale-pressed" hover-stay-time="80" bindtap="closeBrandDrop">完成{{brandSelCount ? '（' + brandSelCount + '）' : ''}}</view>

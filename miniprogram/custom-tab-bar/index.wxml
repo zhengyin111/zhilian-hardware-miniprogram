@@ -9,12 +9,14 @@
         <view class="gt-drop-in"></view>
       </view>
     </view>
+    <!-- 位置（selected）与点亮（lit）分离：滑行期间旧栏位保持点亮，水滴落位（lit 才切）图标/文字才变蓝，
+         观感 = 动画到位后才出现选中态，不再「先变蓝、水滴再跟过来」 -->
     <view wx:for="{{list}}" wx:key="pagePath"
-          class="gt-item tap-scale {{selected === index ? 'gt-on' : ''}}"
+          class="gt-item tap-scale {{lit === index ? 'gt-on' : ''}}"
           hover-class="tap-scale-pressed" hover-stay-time="80"
           data-index="{{index}}" bindtap="onTabTap" aria-label="{{item.text}}">
       <view class="gt-ic-wrap">
-        <image class="gt-icon" src="{{selected === index ? item.activeIcon : item.icon}}" mode="aspectFit" />
+        <image class="gt-icon" src="{{lit === index ? item.activeIcon : item.icon}}" mode="aspectFit" />
       </view>
       <!-- 角标挂在**底部按钮（.gt-item）的右上角**，不是图标右上角（v1.5.88）；有商品/待处理才出现 -->
       <text wx:if="{{index === 1 && cartBadge}}" class="gt-badge">{{cartBadge}}</text>

@@ -32,7 +32,7 @@
   flex-shrink: 0;
   padding: 4rpx 16rpx;
   border: 2rpx solid #FCA5A5;
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-card);
   font-size: 22rpx;
   color: #B91C1C;
 }
@@ -97,7 +97,7 @@
 .o-edit { position: relative; }
 .c-del {
   position: absolute; right: 0; top: -6rpx;
-  font-size: 22rpx; color: #EF4444; background: rgba(254, 242, 242, 0.82); padding: 4rpx 14rpx; border-radius: var(--radius-pill);
+  font-size: 22rpx; color: #EF4444; background: rgba(254, 242, 242, 0.82); padding: 4rpx 14rpx; border-radius: var(--radius-card);
 }
 .add-row {
   margin-top: 12rpx; text-align: center; font-size: 26rpx; color: #2563EB;
@@ -214,7 +214,7 @@
 .btn-cancel {
   display: flex; align-items: center; justify-content: center;
   width: 100%; height: 88rpx; line-height: 1.2;
-  border-radius: var(--radius-pill); font-size: 30rpx; font-weight: 500;
+  border-radius: var(--radius-card); font-size: 30rpx; font-weight: 500;
   padding: 0; box-sizing: border-box;
   background: rgba(255, 255, 255, 0.60); color: #DC2626; border: 2rpx solid #FCA5A5;
 }
@@ -237,7 +237,7 @@
   flex-shrink: 0;
   padding: 4rpx 16rpx;
   border: 2rpx solid #9CA3AF;
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-card);
   font-size: 22rpx;
   color: #4B5563;
   background: rgba(255, 255, 255, 0.72);
@@ -284,7 +284,7 @@
 .st-copy {
   align-self: flex-start; margin-top: 6rpx;
   font-size: 22rpx; color: #2563EB; background: rgba(235, 242, 255, 0.76);
-  padding: 6rpx 18rpx; border-radius: var(--radius-pill); line-height: 1.5;
+  padding: 6rpx 18rpx; border-radius: var(--radius-card); line-height: 1.5;
 }
 
 /* ── 复制兜底浮层（剪贴板真失败时才出现，手动复制只是最后手段） ── */
@@ -293,7 +293,7 @@
   width: 100%; background: var(--glass-card-strong); border: 2rpx solid var(--glass-border); border-bottom: none;
   box-shadow: var(--glass-highlight), var(--glass-shadow);
   -webkit-backdrop-filter: blur(24px) saturate(160%); backdrop-filter: blur(24px) saturate(160%);
-  border-radius: var(--radius-pill) var(--radius-pill) 0 0;
+  border-radius: var(--radius-card) var(--radius-card) 0 0;
   padding: 32rpx 32rpx calc(32rpx + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 18rpx;
 }
 .cs-title { font-size: 26rpx; color: #6B7078; }

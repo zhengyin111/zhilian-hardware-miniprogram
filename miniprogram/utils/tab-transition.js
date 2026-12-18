@@ -1,13 +1,13 @@
-// utils/tab-transition.js —— 三栏（产品 / 购物车 / 我的）切换过渡状态（v1.5.87 建，v1.5.89 修时序）
+// utils/tab-transition.js —— 三栏（产品 / 购物车 / 我的）切换过渡状态（v1.5.87 建，v1.5.90 修时序）
 //
 // ① 页面进场动画（tab-enter-left / tab-enter-right）：
 //    用户反馈 560ms 整页跳入偏生硬 → v1.5.87 起**暂时关闭**（ENABLE_ENTER = false）。
 //    链路（mark / consume / applyEnter）、三页根节点上的 {{tabEnter}}、app.wxss 的 keyframes 全部保留，
 //    以后要把页面进场动画开回来，只改 ENABLE_ENTER 一个开关即可，不用重新接三页。
-// ② Tab Bar 水滴滑块起点（v1.5.89 重做）：
+// ② Tab Bar 水滴滑块起点（v1.5.90 重做）：
 //    custom-tab-bar 在每个 tab 页各有一份实例，跨页切换时靠这里记下「从哪一栏出发」。
 //
-// ⚠️ v1.5.89 修掉两个真实 BUG（用户反馈：选中框总是比页面慢半拍、起点会先跳到别的栏）：
+// ⚠️ v1.5.90 修掉两个真实 BUG（用户反馈：选中框总是比页面慢半拍、起点会先跳到别的栏）：
 //    旧版只有一份全局 slideFrom，任何 tab bar 实例的 attached() 都能 takeStart() 抢走它，
 //    且起点取自实例自己的 this.data.selected（可能是上一次 onTabTap 写入的目标值）。
 //    于是：① 动画要等目标页 onShow → selectTab 才播（页面早已上屏）；

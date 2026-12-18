@@ -28,7 +28,7 @@
 .iv-save {
   position: absolute; right: 28rpx; bottom: calc(28rpx + env(safe-area-inset-bottom));
   display: flex; align-items: center; gap: 14rpx;
-  padding: 14rpx 30rpx 14rpx 16rpx; border-radius: var(--radius-pill);
+  padding: 14rpx 30rpx 14rpx 16rpx; border-radius: var(--radius-card);
   background: rgba(0, 0, 0, .6); border: 2rpx solid rgba(255, 255, 255, .45);
   box-shadow: 0 4rpx 16rpx rgba(0, 0, 0, .35);
 }

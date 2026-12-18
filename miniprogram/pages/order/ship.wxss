@@ -29,7 +29,7 @@
 .addr-head { display: flex; align-items: center; justify-content: space-between; }
 .addr-copy {
   flex-shrink: 0; font-size: 22rpx; color: #2563EB; background: rgba(235, 242, 255, 0.72);
-  padding: 6rpx 18rpx; border-radius: var(--radius-pill); line-height: 1.5;
+  padding: 6rpx 18rpx; border-radius: var(--radius-card); line-height: 1.5;
 }
 .addr-body { display: flex; flex-direction: column; gap: 6rpx; }
 .ad-l1 { font-size: 28rpx; color: #1c1e24; font-weight: 600; }
@@ -43,7 +43,7 @@
   width: 100%; background: var(--glass-card-strong); border: 2rpx solid var(--glass-border); border-bottom: none;
   box-shadow: var(--glass-highlight), var(--glass-shadow);
   -webkit-backdrop-filter: blur(24px) saturate(160%); backdrop-filter: blur(24px) saturate(160%);
-  border-radius: var(--radius-pill) var(--radius-pill) 0 0;
+  border-radius: var(--radius-card) var(--radius-card) 0 0;
   padding: 32rpx 32rpx calc(32rpx + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 18rpx;
 }
 .cs-title { font-size: 26rpx; color: #6B7078; }

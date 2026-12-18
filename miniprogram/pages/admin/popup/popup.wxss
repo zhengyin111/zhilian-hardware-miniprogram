@@ -52,7 +52,7 @@ page { background: #F5F6F8; }
   -webkit-backdrop-filter: blur(20px) saturate(160%); backdrop-filter: blur(20px) saturate(160%);
 }
 .add {
-  height: 88rpx; border-radius: var(--radius-pill); background: #2563EB; color: #fff;
+  height: 88rpx; border-radius: var(--radius-card); background: #2563EB; color: #fff;
   font-size: 30rpx; font-weight: 600;
   display: flex; align-items: center; justify-content: center;
 }
@@ -225,7 +225,7 @@ page { background: #F5F6F8; }
   border-top: 2rpx solid #F0F2F5;
 }
 .btn {
-  flex: 1; height: 88rpx; border-radius: var(--radius-pill);
+  flex: 1; height: 88rpx; border-radius: var(--radius-card);
   display: flex; align-items: center; justify-content: center;
   font-size: 30rpx; font-weight: 600;
 }

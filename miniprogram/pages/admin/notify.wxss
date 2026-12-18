@@ -60,7 +60,7 @@
 .state-chips { display: flex; gap: 12rpx; flex-shrink: 0; }
 .state-chip {
   font-size: 24rpx; color: #4B5563; background: #F5F6F8;
-  padding: 10rpx 26rpx; border-radius: var(--radius-pill); border: 2rpx solid transparent;
+  padding: 10rpx 26rpx; border-radius: var(--radius-card); border: 2rpx solid transparent;
 }
 .state-chip.on { color: #2563EB; background: #EBF2FF; border-color: #2563EB; font-weight: 600; }
 

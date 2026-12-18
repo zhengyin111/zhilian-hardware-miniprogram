@@ -1,15 +1,21 @@
-// custom-tab-bar —— iOS 27 液态玻璃底部 Tab Bar（v1.5.87 水滴滑块；v1.5.89 修切换时序）
+// custom-tab-bar —— iOS 27 液态玻璃底部 Tab Bar（v1.5.87 水滴滑块；v1.5.90 修切换时序）
 // 为什么必须自建：原生 tabBar 不支持背景模糊，做不出「浮在内容上方的玻璃胶囊」。
 // app.json 里 tabBar.custom=true 后，三个 tab 页的 onShow 都要调用：
 //   const tb = typeof this.getTabBar === 'function' ? this.getTabBar() : null;
 //   if (tb) tb.selectTab(N)                    （0 产品 / 1 购物车 / 2 我的）
 //
-// v1.5.89 时序重做（用户反馈：选中框动画总比页面慢半拍；起点会先跳到别的栏）：
+// v1.5.90 时序重做（用户反馈：选中框动画总比页面慢半拍；起点会先跳到别的栏）：
 //   ① 选中态唯一真源是 utils/tab-transition 的 current()，不再信实例自己的 selected；
 //   ② 过渡按「目标栏位」认领 claim(to)，别的 tab bar 实例抢不走，过期过渡直接作废；
 //   ③ 动画在 attached() 首帧就开播（keyframes 0% = 旧栏位），不再等目标页 onShow → selectTab；
 //   ④ 点击时不再把旧页实例的 selected 改成目标栏，避免旧页上先滑一下 / 留下错值。
 //   selectTab() 保留为幂等对齐 + 兜底认领（正常路径动画早已开播，不会重播）。
+//
+// v1.5.90 再修（用户反馈：不要「先有选中框、动画再跟过来」，要动画到位后才点亮）：
+//   ⑤ 新增 lit（点亮栏位）：滑行期间旧栏位保持点亮，水滴落位（280ms 动画播完）才把
+//      图标/文字切到新栏位 —— 选中观感永远跟着水滴走，不再提前变蓝。
+//   ⑥ selectTab 里把 _tryStart（动画）提到角标计算之前，首页这类重渲染页面
+//      切进来时动画 setData 不再排在角标/待办同步后面，减少一帧延迟。
 //
 // 角标同步（v1.5.87）：自定义 tabBar 下原生 wx.setTabBarBadge 不生效，
 // 这里自己画角标 —— 实例创建先算一次，并订阅 utils/cart 的 onCartBadgeChange：
@@ -51,6 +57,7 @@ Component({
     dropDir: '',       // 滑行方向：to-right / to-left（决定拖尾光晕落在哪一侧）
     dropFrom: -1,      // 起点栏位（0/1/2；-1=无动画）—— CSS keyframes 的 from 位置
     dropNoAnim: false, // 临时关掉 transition（改由 keyframes 驱动）
+    lit: 0,            // 点亮栏位（图标/文字变蓝跟随它）：滑行中停在旧栏位，水滴落位才切到新栏位
     list: TABS
   },
   lifetimes: {
@@ -58,7 +65,7 @@ Component({
       // 首帧就摆到「权威当前栏位」，并认领属于本页的过渡立刻开播：
       // 页面出现的同时水滴从旧栏位出发，不再等 onShow，也不会先跳到无关的栏位。
       const to = tabTransition.current();
-      if (Number(this.data.selected) !== to) this.setData({ selected: to });
+      if (Number(this.data.selected) !== to || this.data.lit !== to) this.setData({ selected: to, lit: to });
       this._tryStart(to);
       // 角标是 cart / 待办列表的派生状态：实例一创建就先算一次（首屏就能看到已有数量）
       this.refreshBadge();
@@ -128,17 +135,19 @@ Component({
         this._slideFrom(from, to);
         return;
       }
-      if (Number(this.data.selected) !== to) this.setData({ selected: to });
+      if (Number(this.data.selected) !== to || this.data.lit !== to) this.setData({ selected: to, lit: to });
     },
 
-    // 页面 onShow 调用：幂等对齐选中项 + 刷新角标；动画正常已在 attached/show 首帧开播
+    // 页面 onShow 调用：幂等对齐选中项 + 刷新角标；动画正常已在 attached/show 首帧开播。
+    // v1.5.90：动画对齐放在最前面 —— 首页这类重渲染页面切进来时，水滴的 setData
+    // 不再排在角标/待办同步后面，避免多等一帧。
     selectTab(idx) {
       idx = Number(idx) || 0;
+      this._tryStart(idx);
       this.refreshBadge();
       // 每次进 tab 页都刷新一次待处理计数（内部 2 秒节流），「我的」角标保持实时
       todos.sync();
       this.refreshTodoBadge();
-      this._tryStart(idx);
     },
 
     // 水滴滑动：一次 setData 带上起点/终点/方向，滑行由 CSS keyframes 在该帧立刻开播。
@@ -149,14 +158,20 @@ Component({
       this._animatingTo = to;
       this.setData({
         selected: to,
+        lit: from, // 滑行期间旧栏位保持点亮，水滴落位后才切到新栏位（v1.5.90）
         dropFrom: from,
         dropMoving: true,
         dropDir: to > from ? 'to-right' : 'to-left',
         dropNoAnim: true
       });
-      // 280ms 滑行结束后摘掉动画类（transform 回到内联的 selected 终位，视觉无跳变）
+      // 280ms 滑行到位：先把图标/文字点亮到新栏位（观感 = 水滴到了才变蓝）
       this._slideT1 = setTimeout(() => {
         this._slideT1 = null;
+        this.setData({ lit: to });
+      }, 280);
+      // 300ms 后摘掉动画类（transform 回到内联的 selected 终位，视觉无跳变）
+      this._slideT2 = setTimeout(() => {
+        this._slideT2 = null;
         this._animatingTo = -1;
         this.setData({ dropMoving: false, dropFrom: -1, dropNoAnim: false });
       }, 300);
@@ -171,7 +186,7 @@ Component({
       // 已在当前页：不重复 switchTab，只对齐选中态
       if (cur && ('/' + cur.route) === item.pagePath) {
         tabTransition.setCurrent(idx);
-        this.setData({ selected: idx });
+        this.setData({ selected: idx, lit: idx });
         return;
       }
       // 起点只认「当前真正显示的页面」，绝不取 this.data.selected：
@@ -179,7 +194,7 @@ Component({
       let from = TABS.findIndex(t => cur && ('/' + cur.route) === t.pagePath);
       if (from < 0) from = tabTransition.current();
       tabTransition.setCurrent(from);
-      if (from === idx) { this.setData({ selected: idx }); return; }
+      if (from === idx) { this.setData({ selected: idx, lit: idx }); return; }
       // 记下「从哪一栏出发 → 到哪一栏 + 目标页路径」：只有目标页 tab bar 能认领；旧页实例不做 setData，避免先滑一下
       tabTransition.mark(from, idx, item.pagePath);
       wx.switchTab({ url: item.pagePath });

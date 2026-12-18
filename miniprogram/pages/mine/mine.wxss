@@ -69,7 +69,7 @@
 .profile-actions { flex-shrink: 0; display: flex; flex-direction: column; align-items: flex-end; gap: 32rpx; }
 .pa-switch-btn {
   font-size: 26rpx; color: #fff; background: #2563EB;
-  padding: 12rpx 28rpx; border-radius: var(--radius-pill); line-height: 1.4;
+  padding: 12rpx 28rpx; border-radius: var(--radius-card); line-height: 1.4;
 }
 .pa-price-row { display: flex; align-items: center; gap: 12rpx; }
 .pa-price-label { font-size: 24rpx; color: #6B7280; }
@@ -119,7 +119,7 @@
   flex-shrink: 0;
   font-size: 24rpx; color: #2563EB; font-weight: 600;
   padding: 8rpx 20rpx;
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-card);
   background: rgba(37, 99, 235, 0.08);
   border: 2rpx solid rgba(37, 99, 235, 0.22);
 }
@@ -167,7 +167,7 @@
 .fe-sub { font-size: 22rpx; color: #B45309; line-height: 32rpx; }
 .fe-btn {
   flex-shrink: 0; font-size: 26rpx; color: #fff; background: #EA580C;
-  padding: 14rpx 32rpx; border-radius: var(--radius-pill); line-height: 1.4;
+  padding: 14rpx 32rpx; border-radius: var(--radius-card); line-height: 1.4;
 }
 /* 资料区：已绑定的脱敏手机号 */
 .phone-tag { font-size: 24rpx; color: #15803D; }
@@ -193,7 +193,7 @@
 .pt-text { flex: 1; min-width: 0; font-size: 24rpx; color: #1D4ED8; line-height: 34rpx; }
 .pt-btn {
   flex-shrink: 0; font-size: 26rpx; color: #fff; background: #2563EB;
-  padding: 14rpx 32rpx; border-radius: var(--radius-pill); line-height: 1.4;
+  padding: 14rpx 32rpx; border-radius: var(--radius-card); line-height: 1.4;
 }
 /* 头像昵称相关样式（v1.5.17：容器从「登录后展开的就地卡」改成「登录弹窗里的头像/昵称行」）。
    .fi-head / .fi-sub / .fill-inline 留在下面只为兼容旧结构，实际不再渲染。 */

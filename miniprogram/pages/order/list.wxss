@@ -26,7 +26,7 @@
   box-sizing: border-box;
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.56) 0%, rgba(255, 255, 255, 0.34) 100%);
   border: 2rpx solid var(--glass-border);
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-card);
   box-shadow: var(--glass-highlight), 0 8rpx 20rpx rgba(30, 58, 138, 0.08);
   -webkit-backdrop-filter: blur(14px) saturate(160%);
   backdrop-filter: blur(14px) saturate(160%);
@@ -53,7 +53,7 @@
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.54) 0%, rgba(255, 255, 255, 0.32) 100%);
   border: 2rpx solid var(--glass-border);
   box-shadow: var(--glass-highlight), 0 6rpx 14rpx rgba(30, 58, 138, 0.06);
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-card);
   box-sizing: border-box;
   /* 改成 flex 居中：加了角标子元素后，纯 text-align 已无法让「文字+角标」整体居中 */
   display: flex; align-items: center; justify-content: center; gap: 8rpx;
@@ -181,7 +181,7 @@
 }
 .o-del {
   font-size: 24rpx; color: #DC2626;
-  padding: 8rpx 28rpx; border-radius: var(--radius-pill);
+  padding: 8rpx 28rpx; border-radius: var(--radius-card);
   border: 2rpx solid #FCA5A5; background: rgba(254, 242, 242, 0.72);
 }
 .o-del:active { background: #FEE2E2; }
@@ -205,7 +205,7 @@
 .fold-tip { font-size: 22rpx; color: #8A8A93; }
 .fold-btn {
   font-size: 24rpx; color: #2563EB;
-  padding: 8rpx 24rpx; border-radius: var(--radius-pill);
+  padding: 8rpx 24rpx; border-radius: var(--radius-card);
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.54) 0%, rgba(255, 255, 255, 0.32) 100%);
   border: 2rpx solid var(--glass-border);
   box-shadow: var(--glass-highlight);

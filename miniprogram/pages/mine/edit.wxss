@@ -10,7 +10,7 @@
 .pt-text { flex: 1; min-width: 0; font-size: 24rpx; color: #1D4ED8; line-height: 34rpx; }
 .pt-btn {
   flex-shrink: 0; font-size: 26rpx; color: #fff; background: #2563EB;
-  padding: 14rpx 32rpx; border-radius: var(--radius-pill); line-height: 1.4;
+  padding: 14rpx 32rpx; border-radius: var(--radius-card); line-height: 1.4;
 }
 .avatar-card { display: flex; flex-direction: column; align-items: center; gap: 16rpx; padding: 40rpx 24rpx; }
 /* 头像外框：单独一个 view 定死 160rpx 正圆（不受 <button> 默认盒模型影响），

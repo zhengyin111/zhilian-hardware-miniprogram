@@ -106,7 +106,7 @@
 .empty-tip { font-size: 24rpx; color: #9CA3AF; text-align: center; line-height: 1.5; margin-bottom: 40rpx; }
 .empty-go {
   font-size: 28rpx; color: #FFFFFF; background: var(--color-primary);
-  border-radius: var(--radius-pill); padding: 14rpx 56rpx; line-height: 1.4;
+  border-radius: var(--radius-card); padding: 14rpx 56rpx; line-height: 1.4;
   border: none;
 }
 .empty-go::after { border: none; }
@@ -173,7 +173,7 @@
    此前只写了背景色，落回微信 button 默认样式，比另外两个大一圈——这是它的根因。 */
 .btn-quote {
   display: flex; align-items: center; justify-content: center;
-  height: 88rpx; line-height: 1.2; border-radius: var(--radius-pill);
+  height: 88rpx; line-height: 1.2; border-radius: var(--radius-card);
   font-size: 30rpx; font-weight: 500; padding: 0;
   background: var(--color-primary-bg); color: var(--color-primary);
 }
