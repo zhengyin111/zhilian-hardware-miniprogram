@@ -229,6 +229,7 @@ Page({
     brandSelCount: 0,    // 已选数量（WXML 不能对数组取 length，必须 JS 预计算）
     brandAllIntro: '',   // 兼容旧字段（v1.5.86 起横列改下拉，已不再渲染）
     brandDropOpen: false,   // 品牌下拉面板是否展开（整个品牌框下拉，无右侧单独按钮）
+    brandDropClosing: false, // 收起动画播放中：面板/遮罩先播「向上缩回」，播完才卸载节点（v1.5.96）
     tabEnter: '',        // 三栏切换进场动画类：tab-enter-left / tab-enter-right（当前暂关，链路保留）
     products: [],
     pageSize: 60,         // 首屏只渲前 60 款，滚动到底再追加（长列表性能，避免一次性渲上千卡片）
@@ -414,8 +415,9 @@ Page({
     // 推迟的 onShow 重活还没跑就切走了：直接作废，避免背后空跑一次完整加载
     if (this._showDeferT) { clearTimeout(this._showDeferT); this._showDeferT = null; }
     if (this.timer) { clearTimeout(this.timer); this.timer = null; }
-    // 离页收掉品牌下拉面板：否则切回来自动弹开，还顶着一层遮罩
-    if (this.data.brandDropOpen) this.setData({ brandDropOpen: false });
+    // 离页收掉品牌下拉面板：否则切回来自动弹开，还顶着一层遮罩（连收起动画一起清，不留尾巴）
+    if (this._bdCloseT) { clearTimeout(this._bdCloseT); this._bdCloseT = null; }
+    if (this.data.brandDropOpen || this.data.brandDropClosing) this.setData({ brandDropOpen: false, brandDropClosing: false });
     this.disarmHomePopup();
     this.stopStockAutoAlign();
     // 用户可能搜完/加购完直接退出：不冲队列这一批热度就丢了。
@@ -1695,11 +1697,22 @@ async loadStock(opts) {
 
   // 品牌下拉：展开 / 收起 / 清空 + 下拉手势（v1.5.87：整个品牌显示框就是下拉口，不再有右侧按钮）
   // 面板里的多选仍走 onBrandTap：改选后背后列表立即筛选，品牌会越来越多也不怕横排溢出。
+  // v1.5.96 平滑过渡：展开 = 面板向下拉出（bd-pop）；收起 = 面板向上缩回（bd-closing），
+  // 收起动画播完（220ms）才卸载节点 —— 点按箭头 / 底部上滑 / 点遮罩三个入口都走同一动画。
   toggleBrandDrop() {
-    this.setData({ brandDropOpen: !this.data.brandDropOpen });
+    if (this.data.brandDropOpen) { this.closeBrandDrop(); return; }
+    // 收起动画播到一半又点开：取消收起，面板直接回展开态
+    if (this._bdCloseT) { clearTimeout(this._bdCloseT); this._bdCloseT = null; }
+    this.setData({ brandDropOpen: true, brandDropClosing: false });
   },
   closeBrandDrop() {
-    if (this.data.brandDropOpen) this.setData({ brandDropOpen: false });
+    if (!this.data.brandDropOpen) return;
+    if (this._bdCloseT) clearTimeout(this._bdCloseT);
+    this.setData({ brandDropOpen: false, brandDropClosing: true });
+    this._bdCloseT = setTimeout(() => {
+      this._bdCloseT = null;
+      if (this.data.brandDropClosing) this.setData({ brandDropClosing: false });
+    }, 240);
   },
   clearBrands() {
     if (!this.data.brandSelCount) return;
@@ -1741,7 +1754,7 @@ async loadStock(opts) {
     const dx = t.clientX - s.x;
     if (dy < -24 && Math.abs(dy) > Math.abs(dx) * 1.2) {
       s.pulled = true;
-      this.setData({ brandDropOpen: false });
+      this.closeBrandDrop(); // 走统一收起入口：播向上缩回动画后再卸载（v1.5.96）
     }
   },
   onBrandPanelTouchEnd() {

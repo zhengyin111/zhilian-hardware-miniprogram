@@ -612,13 +612,26 @@ page {
   box-shadow: none;
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
-  animation: bd-pop 200ms cubic-bezier(0.2, 0.9, 0.3, 1.05);
+  animation: bd-pop 240ms cubic-bezier(0.22, 0.9, 0.3, 1);
   transform-origin: top center;
 }
+/* 拉出（v1.5.96）：面板从品牌框下沿向下滑出（位移 + 淡入，一整段平滑过渡） */
 @keyframes bd-pop {
-  from { opacity: 0; transform: translateY(-8rpx) scale(0.98); }
-  to   { opacity: 1; transform: translateY(0) scale(1); }
+  from { opacity: 0; transform: translateY(-16rpx); }
+  to   { opacity: 1; transform: translateY(0); }
 }
+/* 收起（v1.5.96）：向上缩回 —— 面板滑回品牌框下沿 + 淡出，播完 220ms 后 JS 才卸载节点；
+   pointer-events:none 收起期间不再响应点击，遮罩同步淡出，不留残影。 */
+.brand-row .bd-closing {
+  animation: bd-drop-up 220ms cubic-bezier(0.4, 0, 1, 1) forwards;
+  pointer-events: none;
+}
+@keyframes bd-drop-up {
+  from { opacity: 1; transform: translateY(0); }
+  to   { opacity: 0; transform: translateY(-16rpx); }
+}
+.bd-mask.bd-mask-closing { animation: bd-mask-out 220ms ease forwards; }
+@keyframes bd-mask-out { from { opacity: 1; } to { opacity: 0; } }
 .bd-head { display: flex; align-items: center; justify-content: space-between; gap: 12rpx; padding: 0 4rpx 14rpx; }
 .bd-head-l { display: flex; align-items: baseline; gap: 10rpx; }
 .bd-title { font-size: 26rpx; font-weight: 600; color: #111827; }

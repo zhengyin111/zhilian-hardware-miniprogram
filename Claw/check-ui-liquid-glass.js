@@ -321,8 +321,10 @@ function brandDropdownOk(wxml, css, js) {
     && /bindtouchmove="onBrandTouchMove"/.test(wxml)
     && /bindtouchend="onBrandTouchEnd"/.test(wxml)
     && !/bd-trigger/.test(wxml) && !/bd-trigger/.test(css)
-    && /class="bd-mask"[^>]*catchtap="closeBrandDrop"/.test(wxml)
-    && /class="bd-panel"[^>]*catchtap="noop"/.test(wxml)
+    && /class="bd-mask[^"]*"[^>]*catchtap="closeBrandDrop"/.test(wxml)
+    && /class="bd-panel[^"]*"[^>]*catchtap="noop"/.test(wxml)
+    && /bd-closing/.test(wxml)                          // v1.5.96 收起时面板挂 closing 类播向上缩回动画
+    && /bd-drop-up/.test(css) && /pointer-events:\s*none/.test((css.match(/\.brand-row \.bd-closing\s*\{[^}]*\}/) || [''])[0])
     && /class="bd-grid"/.test(wxml)
     && /bindtap="onBrandTap" data-name="\{\{item\.name\}\}"/.test(wxml)
     && /bindtap="clearBrands"/.test(wxml)
@@ -556,6 +558,7 @@ t('G12 反向注入：旧透明度 / 缺滑块 / 选中态抢底 / 关 custom / 
   ok(!brandDropdownOk(idxWxml, idxWxss.replace(/\.bd-handle \{[\s\S]*?\n\}/, '.bd-handle { background: linear-gradient(180deg, rgba(255,255,255,0.46) 0%, rgba(255,255,255,0.22) 100%); border: 2rpx solid var(--glass-border); box-shadow: 0 6rpx 14rpx rgba(30,58,138,0.08); backdrop-filter: blur(16px); }'), idxJs), '判据失效：下拉箭头又单独做成小卡片竟然通过');
   ok(!brandDropdownOk(idxWxml, idxWxss.replace(/(\.brand-row \.bd-panel\s*\{[^}]*?)background:\s*transparent;/, '$1background: linear-gradient(180deg, rgba(255,255,255,0.92) 0%, rgba(255,255,255,0.78) 100%);'), idxJs), '判据失效：面板又自带第二张卡的底色竟然通过');
   ok(!brandDropdownOk(idxWxml, idxWxss.replace('z-index: 10;\n  background: rgba(15, 23, 42, 0.16);', 'z-index: 1;\n  background: rgba(15, 23, 42, 0.16);'), idxJs), '判据失效：遮罩又画回卡面之上（展开时卡面被压暗）竟然通过');
+  ok(!brandDropdownOk(idxWxml.replaceAll('bd-closing', 'bd-x'), idxWxss, idxJs), '判据失效：面板收起不再播向上缩回动画（瞬间消失）竟然通过');
 });
 
 t('G13 「我的」待处理角标：pendingCounts 只 count + todos 换算 + 我的页四张卡片角标 + Tab 角标', () => {
