@@ -490,8 +490,35 @@ async function syncMapFromProfile(c, bind) {
 const USER_COMPANY_ACTIONS = {
   createCompany: 1, myCompany: 1, inviteByPhone: 1, acceptInvite: 1, declineInvite: 1,
   genInviteCode: 1, joinByCode: 1, approveJoin: 1, rejectJoin: 1, removeMember: 1, leaveCompany: 1,
-  deleteInvite: 1
+  deleteInvite: 1,
+  setMemberPerm: 1   // v1.5.97 公司管理员（创建者）给成员设权限档
 };
+
+// 成员档位标签（v1.5.97）：公司页成员列表展示 + 权限面板当前档回显。
+// 平台管理员（users.role==='admin'）不属于公司管，单独标出。
+function tierOfUser(u) {
+  if (!u) return { key: 'visitor', text: '访客' };
+  if (u.role === 'admin') return { key: 'admin', text: '平台管理员' };
+  const pa = u.pricesAuthorized || {};
+  if (u.role === 'dealer' || (pa.dealer && Array.isArray(pa.dealerBrands) && pa.dealerBrands.length)) {
+    return { key: 'dealer', text: '经销商' };
+  }
+  if (u.role === 'wholesaler' || pa.wholesale) return { key: 'wholesaler', text: '工程商' };
+  return { key: 'visitor', text: '访客' };
+}
+
+// 全部商品品牌（经销商「全品牌放通」用）：与 claimAdmin 的 getAllBrands 同口径
+async function getAllBrandsSafe() {
+  try {
+    const r = await db.collection('products').field({ brand: true }).limit(1000).get();
+    const set = {};
+    (r.data || []).forEach(function (p) {
+      const b = String((p && p.brand) || '').trim();
+      if (b) set[b] = 1;
+    });
+    return Object.keys(set);
+  } catch (e) { return []; }
+}
 async function handleUserCompany(ev, OPENID, col) {
   try {
     switch (ev.action) {
@@ -545,17 +572,19 @@ async function handleUserCompany(ev, OPENID, col) {
           }
         }
         const us = await db.collection('users').where({ _openid: _.in(memberOpenids) })
-          .field({ _openid: true, company: true, realName: true, userInfo: true, phone: true }).limit(100).get();
+          .field({ _openid: true, company: true, realName: true, userInfo: true, phone: true, role: true, pricesAuthorized: true }).limit(100).get();
         const umap = {};
         (us.data || []).forEach(function (u) {
+          const t = tierOfUser(u);
           umap[u._openid] = {
             openid: u._openid,
             name: (u.userInfo && u.userInfo.nickName) || u.realName || u.company || '未命名',
-            phone: u.phone || ''
+            phone: u.phone || '',
+            tierKey: t.key, tierText: t.text
           };
         });
         const members = memberOpenids.map(function (o) {
-          return umap[o] || { openid: o, name: '未注册', phone: '' };
+          return umap[o] || { openid: o, name: '未注册', phone: '', tierKey: 'visitor', tierText: '访客' };
         });
         let invites = [];
         if (isOwner) {
@@ -761,6 +790,43 @@ async function handleUserCompany(ev, OPENID, col) {
         if (iv.status !== 'pending') return { success: false, errMsg: '该邀请已处理，无需删除' };
         await db.collection('companyInvites').doc(id).remove();
         return { success: true };
+      }
+      // v1.5.97 公司内统一权限管理：公司创建者（默认公司管理员）给成员设权限档。
+      // 档位：visitor=访客（收回内部价） / wholesaler=工程商（可见成本价） / dealer=经销商（全品牌经销商价）。
+      // 平台管理员（users.role==='admin'）不受公司管、不可被改；不能改自己。
+      case 'setMemberPerm': {
+        const c = await findMyCompany(OPENID, col);
+        if (!c) return { success: false, errMsg: '你不在任何公司' };
+        if (c.ownerOpenid !== OPENID) return { success: false, errMsg: '仅公司管理员可设置成员权限' };
+        const target = clean(ev.openid, 64);
+        if (!target || (c.members || []).indexOf(target) < 0) return { success: false, errMsg: '对方不是本公司成员' };
+        if (target === OPENID) return { success: false, errMsg: '不能修改自己的权限' };
+        const tier = ev.tier;
+        if (['visitor', 'wholesaler', 'dealer'].indexOf(tier) < 0) return { success: false, errMsg: '未知的权限档' };
+        const docs = await findUserDocs(target);
+        if (!docs.length) return { success: false, errMsg: '该成员尚未注册，无法设置权限' };
+        const pa = tier === 'visitor'
+          ? { wholesale: false, dealer: false, dealerBrands: [], showStock: false }
+          : { wholesale: true, dealer: tier === 'dealer', dealerBrands: tier === 'dealer' ? await getAllBrandsSafe() : [], showStock: false };
+        const role = tier === 'dealer' ? 'dealer' : (tier === 'wholesaler' ? 'wholesaler' : 'visitor');
+        let applied = 0;
+        for (let i = 0; i < docs.length; i++) {
+          const d = docs[i];
+          if (!d || d.role === 'admin') continue; // 平台管理员档位不归公司管
+          try {
+            await db.collection('users').doc(d._id).update({
+              data: {
+                role: role,
+                pricesAuthorized: pa,
+                permSyncedAt: db.serverDate(),
+                permSyncedFrom: 'company-owner'
+              }
+            });
+            applied++;
+          } catch (e) { /* 单条失败继续 */ }
+        }
+        if (!applied) return { success: false, errMsg: '对方是平台管理员或档案不可写，未做修改' };
+        return { success: true, applied: applied, tier: tier };
       }
       default:
         return { success: false, errMsg: '未知 action：' + (ev.action || '(空)') };

@@ -229,7 +229,10 @@ Page({
     brandSelCount: 0,    // 已选数量（WXML 不能对数组取 length，必须 JS 预计算）
     brandAllIntro: '',   // 兼容旧字段（v1.5.86 起横列改下拉，已不再渲染）
     brandDropOpen: false,   // 品牌下拉面板是否展开（整个品牌框下拉，无右侧单独按钮）
-    brandDropClosing: false, // 收起动画播放中：面板/遮罩先播「向上缩回」，播完才卸载节点（v1.5.96）
+    brandDropClosing: false, // 收起过渡播放中：面板向上缩回播完才卸载节点（v1.5.96）
+    brandDragging: false,   // 跟手拖拽中：面板位移实时跟手指，CSS 过渡临时关闭（v1.5.97）
+    brandDragY: 0,          // 面板当前位移（px）：拖动时=手指位移，松手后过渡弹回/缩回
+    brandDragO: 0,          // 面板当前不透明度：拖动时随位移渐显/渐隐
     tabEnter: '',        // 三栏切换进场动画类：tab-enter-left / tab-enter-right（当前暂关，链路保留）
     products: [],
     pageSize: 60,         // 首屏只渲前 60 款，滚动到底再追加（长列表性能，避免一次性渲上千卡片）
@@ -1695,70 +1698,117 @@ async loadStock(opts) {
     this.applyFilter();
   },
 
-  // 品牌下拉：展开 / 收起 / 清空 + 下拉手势（v1.5.87：整个品牌显示框就是下拉口，不再有右侧按钮）
+  // 品牌下拉：展开 / 收起 / 清空 + 跟手拖拽（v1.5.87 整框下拉；v1.5.97 位置跟随手指）。
   // 面板里的多选仍走 onBrandTap：改选后背后列表立即筛选，品牌会越来越多也不怕横排溢出。
-  // v1.5.96 平滑过渡：展开 = 面板向下拉出（bd-pop）；收起 = 面板向上缩回（bd-closing），
-  // 收起动画播完（220ms）才卸载节点 —— 点按箭头 / 底部上滑 / 点遮罩三个入口都走同一动画。
+  // 动效模型（v1.5.97）：面板位移/透明度全部走内联 style + CSS transition ——
+  //   拖动中 brandDragging=true 关掉过渡（位置实时跟手）；松手后关掉 dragging，
+  //   过渡接管把面板弹回展开位（0/1）或缩回上沿（-16/0）再卸载。三个收起入口
+  //   （点箭头 / 上滑 / 点遮罩）与点按展开都复用同一套 settle 动画。
   toggleBrandDrop() {
     if (this.data.brandDropOpen) { this.closeBrandDrop(); return; }
-    // 收起动画播到一半又点开：取消收起，面板直接回展开态
+    this._openPanelAnimated();
+  },
+  _openPanelAnimated() {
     if (this._bdCloseT) { clearTimeout(this._bdCloseT); this._bdCloseT = null; }
-    this.setData({ brandDropOpen: true, brandDropClosing: false });
+    // 首帧先摆在上沿（透明），下一拍过渡到展开位 —— 平滑向下滑出
+    this.setData({ brandDropOpen: true, brandDropClosing: false, brandDragging: false, brandDragY: -16, brandDragO: 0 });
+    wx.nextTick(() => {
+      if (this.data.brandDropOpen && !this.data.brandDragging) this.setData({ brandDragY: 0, brandDragO: 1 });
+    });
   },
   closeBrandDrop() {
-    if (!this.data.brandDropOpen) return;
+    if (!this.data.brandDropOpen && !this.data.brandDropClosing) return;
     if (this._bdCloseT) clearTimeout(this._bdCloseT);
-    this.setData({ brandDropOpen: false, brandDropClosing: true });
+    // 从当前位置继续向上缩回（拖到一半松手也从此处出发，不跳变）+ 淡出，播完卸载
+    const y = Math.min(Number(this.data.brandDragY) || 0, -16);
+    this.setData({ brandDropOpen: false, brandDropClosing: true, brandDragging: false, brandDragY: y, brandDragO: 0 });
     this._bdCloseT = setTimeout(() => {
       this._bdCloseT = null;
-      if (this.data.brandDropClosing) this.setData({ brandDropClosing: false });
-    }, 240);
+      if (this.data.brandDropClosing) this.setData({ brandDropClosing: false, brandDragY: 0, brandDragO: 0 });
+    }, 280);
+  },
+  // 松手结算（下拉展开 / 上滑收起共用）：过半 → 弹回展开位；不足 → 从当前位置缩回卸载
+  _settlePanelDrag() {
+    const y = Number(this.data.brandDragY) || 0;
+    const o = Number(this.data.brandDragO) || 0;
+    if (y > 40 && o > 0.45) {
+      this.setData({ brandDragging: false, brandDragY: 0, brandDragO: 1 });
+      return;
+    }
+    if (this._bdCloseT) clearTimeout(this._bdCloseT);
+    this.setData({ brandDropOpen: false, brandDropClosing: true, brandDragging: false, brandDragY: Math.min(y, -16), brandDragO: 0 });
+    this._bdCloseT = setTimeout(() => {
+      this._bdCloseT = null;
+      if (this.data.brandDropClosing) this.setData({ brandDropClosing: false, brandDragY: 0, brandDragO: 0 });
+    }, 280);
   },
   clearBrands() {
     if (!this.data.brandSelCount) return;
     this.onBrandTap({ currentTarget: { dataset: { name: '' } } });
   },
-  // 往下拉品牌框：纵向位移明显且大于横向（横滑品牌条不触发）→ 展开全部品牌面板
+  // 往下拉品牌框：面板实时跟手指下移 + 渐显（横滑品牌条不触发）
   onBrandTouchStart(e) {
     const t = (e.touches && e.touches[0]) || null;
     if (!t) return;
-    this._brandPull = { x: t.clientX, y: t.clientY, pulled: false };
+    this._brandPull = { x: t.clientX, y: t.clientY, opened: false };
   },
   onBrandTouchMove(e) {
     const s = this._brandPull;
-    if (!s || s.pulled || this.data.brandDropOpen) return;
+    if (!s) return;
     const t = (e.touches && e.touches[0]) || null;
     if (!t) return;
     const dy = t.clientY - s.y;
     const dx = t.clientX - s.x;
-    if (dy > 24 && dy > Math.abs(dx) * 1.4) {
-      s.pulled = true;
-      this.setData({ brandDropOpen: true });
+    if (!s.opened) {
+      if (this.data.brandDropOpen || this.data.brandDropClosing) return;
+      if (Math.abs(dx) > Math.abs(dy)) return; // 横滑浏览品牌条，不展开
+      if (dy > 8 && dy > Math.abs(dx) * 1.4) {
+        s.opened = true;
+        if (this._bdCloseT) { clearTimeout(this._bdCloseT); this._bdCloseT = null; }
+        // 挂载面板进入跟手模式：从 0 开始，位移随手指增长
+        this.setData({ brandDropOpen: true, brandDropClosing: false, brandDragging: true, brandDragY: 0, brandDragO: 0 });
+      }
+      return;
     }
+    // 跟手：8px 起算位移，面板位置 = 手指位移，透明度同步渐显（~80px 渐满）
+    const d = Math.max(0, dy - 8);
+    this.setData({ brandDragY: d, brandDragO: Math.min(1, d / 80) });
   },
   onBrandTouchEnd() {
+    const s = this._brandPull;
     this._brandPull = null;
+    if (s && s.opened) this._settlePanelDrag(); // 松手按停留位置决定展开或缩回
   },
-  // 面板展开后：向上滑也能把卡片收回去（下滑展开 / 上滑收回，同一手势方向对称）
+  // 面板展开后：底部（按钮条/箭头/面板头部）上滑 → 面板实时跟手指上移 + 渐隐
   onBrandPanelTouchStart(e) {
     const t = (e.touches && e.touches[0]) || null;
     if (!t) return;
-    this._brandPanelPull = { x: t.clientX, y: t.clientY, pulled: false };
+    this._brandPanelPull = { x: t.clientX, y: t.clientY, active: false };
   },
   onBrandPanelTouchMove(e) {
     const s = this._brandPanelPull;
-    if (!s || s.pulled || !this.data.brandDropOpen) return;
+    if (!s) return;
     const t = (e.touches && e.touches[0]) || null;
     if (!t) return;
     const dy = t.clientY - s.y;
     const dx = t.clientX - s.x;
-    if (dy < -24 && Math.abs(dy) > Math.abs(dx) * 1.2) {
-      s.pulled = true;
-      this.closeBrandDrop(); // 走统一收起入口：播向上缩回动画后再卸载（v1.5.96）
+    if (!s.active) {
+      if (!this.data.brandDropOpen || this.data.brandDropClosing) return;
+      if (dy >= 0) return; // 只处理上滑
+      if (Math.abs(dy) > 8 && Math.abs(dy) > Math.abs(dx) * 1.2) {
+        s.active = true;
+        this.setData({ brandDragging: true });
+      }
+      return;
     }
+    // 跟手：面板上移 + 渐隐（~120px 渐没）
+    const up = Math.min(0, dy + 8);
+    this.setData({ brandDragY: up, brandDragO: Math.max(0, 1 + up / 120) });
   },
   onBrandPanelTouchEnd() {
+    const s = this._brandPanelPull;
     this._brandPanelPull = null;
+    if (s && s.active) this._settlePanelDrag(); // 松手按停留位置决定弹回或缩回
   },
 
   // 点品牌项：**多选**。已选中的再点一次 = 取消；data-name 为空 = 清空选择还原全量。

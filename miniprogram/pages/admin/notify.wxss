@@ -13,14 +13,8 @@
 .saved-text { font-size: 24rpx; color: #8A8A93; }
 .saved-text.ok { color: #16A34A; font-weight: 600; }
 
-.hint { font-size: 22rpx; color: #8A8A93; line-height: 34rpx; margin-bottom: 16rpx; }
-
 .sec { padding: 24rpx; display: flex; flex-direction: column; gap: 14rpx; margin-bottom: 16rpx; }
 .sec-title { font-size: 28rpx; font-weight: 600; color: #18191C; }
-.sec-guide {
-  font-size: 22rpx; color: #4B5563; line-height: 34rpx;
-  background: rgba(255, 255, 255, 0.44); padding: 14rpx 16rpx; border-radius: var(--radius-sm);
-}
 .sec-note { font-size: 22rpx; color: #8A8A93; line-height: 30rpx; }
 
 /* 按通知类型分组的 Webhook 行 */
@@ -30,17 +24,6 @@
 }
 .wh-head { display: flex; align-items: center; gap: 10rpx; }
 .wh-name { font-size: 26rpx; font-weight: 600; color: #18191C; flex: 1; }
-
-/* 步骤引导与「找不到入口」排查清单 */
-.guide { display: flex; flex-direction: column; gap: 8rpx; }
-.guide-line { font-size: 22rpx; color: #4B5563; line-height: 34rpx; }
-.warn {
-  display: flex; flex-direction: column; gap: 8rpx;
-  background: #FFF7ED; border: 2rpx solid #FDE1C2; border-radius: var(--radius-sm);
-  padding: 16rpx;
-}
-.warn-title { font-size: 22rpx; font-weight: 600; color: #B45309; line-height: 32rpx; }
-.warn .guide-line { color: #92400E; }
 
 .cfg-input {
   width: 100%; box-sizing: border-box;

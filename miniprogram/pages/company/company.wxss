@@ -46,8 +46,17 @@
 .status-text { line-height: 1.4; }
 .member { display: flex; align-items: center; padding: 16rpx 0; border-bottom: 2rpx solid rgba(255, 255, 255, 0.56); }
 .member-main { flex: 1; }
+.member-name-row { display: flex; align-items: center; gap: 10rpx; }
 .member-name { font-size: 28rpx; color: #1f2328; }
 .member-sub { display: block; font-size: 24rpx; color: #9aa0a6; margin-top: 4rpx; }
+.member-ops { display: flex; gap: 12rpx; flex-shrink: 0; }
+/* 成员档位徽标（v1.5.97）：访客灰 / 工程商蓝 / 经销商红棕 / 平台管理员深灰 / 公司管理员蓝底 */
+.tier-badge { font-size: 22rpx; padding: 2rpx 12rpx; border-radius: var(--radius-card); flex-shrink: 0; }
+.tb-visitor { color: #6B7280; background: rgba(107, 114, 128, 0.12); }
+.tb-wholesaler { color: #2563eb; background: rgba(37, 99, 235, 0.12); }
+.tb-dealer { color: #b45309; background: rgba(180, 83, 9, 0.12); }
+.tb-admin { color: #374151; background: rgba(55, 65, 81, 0.14); }
+.tb-owner { color: #1d4ed8; background: rgba(29, 78, 216, 0.14); font-weight: 600; }
 .invite { display: flex; align-items: center; padding: 16rpx 0; border-bottom: 2rpx solid rgba(255, 255, 255, 0.56); }
 .invite-main { flex: 1; }
 .invite-name { font-size: 28rpx; color: #1f2328; }

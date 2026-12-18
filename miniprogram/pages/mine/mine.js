@@ -1,6 +1,6 @@
 // pages/mine/mine.js
 const { getRole, isB2BAuthorized, isAdmin, isRealAdmin, isDealerPriceHidden, setHideDealerLocal, getViewAs, setViewAs, waitReady, isRegistered } = require('../../utils/auth');
-const { claimAdmin, saveProfile, bindPhone } = require('../../services/user');
+const { saveProfile, bindPhone } = require('../../services/user');
 const { confirm } = require('../../utils/modal');
 // 三栏左右切换的水滴过渡（custom-tab-bar 记方向，目标页 onShow 消费）
 const tabTransition = require('../../utils/tab-transition');
@@ -58,11 +58,7 @@ Page({
     realName: '',
     registered: false,
     openid: '',
-    claimCode: '',
-    claiming: false,
     saving: false,
-    showClaim: false,
-    hasAdmin: false,
     // 身份切换（仅真实管理员可见）：viewAs='dealer' 表示当前以经销商身份使用
     realIsAdmin: false,
     viewAs: '',
@@ -163,8 +159,6 @@ Page({
     const app = getApp();
     const g = app.globalData || {};
     const userInfo = g.userInfo || {};
-    // 系统是否已存在管理员：无管理员则放开开通按钮（首个管理员 bootstrap），有管理员则隐藏
-    const hasAdmin = g.hasAdmin;
     // 登录态的唯一判据是服务端 users.registered（login 下发），昵称只是老数据的兼容兜底。
     const registered = !!g.registered || !!userInfo.nickName;
     // 头像 + 昵称是否都已填（非默认哨兵值）：决定「我的」页「去完善」卡片是否常驻。
@@ -207,21 +201,9 @@ Page({
       openid: g.openid || '',
       phone: g.phone || '',
       phoneMask: maskPhone(g.phone || ''),
-      hasAdmin: !!hasAdmin,
-      // 一旦用户长按揭示过开通卡，就不再按「系统已有管理员」自动收起 —— 只按角色收回。
-      showClaim: !isAdmin() && (this._claimRevealed || !hasAdmin),
       profileComplete
     });
-    // 登录态尚未返回 hasAdmin（首屏可能 undefined）时补查一次，避免误判显隐
-    if (hasAdmin === undefined) {
-      app.refreshProfile().then(() => {
-        const h = app.globalData.hasAdmin;
-        this.setData({ hasAdmin: !!h, showClaim: !isAdmin() && (this._claimRevealed || !h) });
-      }).catch(() => {});
-    }
   },
-
-  onClaimInput(e) { this.setData({ claimCode: e.detail.value }); },
 
   // 隐私授权前置：检测是否需要弹隐私协议。仅在 __usePrivacyCheck__ 下、且接口存在时才走，
   // 老基础库无该 API 时静默跳过（不影响任何现有登录路径）。
@@ -261,18 +243,6 @@ Page({
     } else {
       wx.showToast({ title: '当前微信版本过低，请升级后查看', icon: 'none' });
     }
-  },
-
-  // 长按角色文字才显示开通入口，避免其他人看到管理员自助开通提示
-  // 已是管理员则彻底禁用（开通成功后不可再触发）
-  onRevealClaim() {
-    if (this.data.isAdmin) return;
-    // 🚨 记「用户已手动揭示」这个事实：renderProfile() 是按
-    //    「!isAdmin && !hasAdmin」重算 showClaim 的，而冷启动后 app.ready
-    //    会再渲染一次 —— 用户刚长按出卡片、正在输开通码，卡片就被算回去了，
-    //    表现就是「填了管理员码毫无反应」（其实卡片已经消失）。
-    this._claimRevealed = true;
-    this.setData({ showClaim: true });
   },
 
   // 🚨 微信平台限制（以官方最新文档为准）：没有任何「一次点击同时拿到真实头像 + 昵称」的接口。
@@ -498,45 +468,6 @@ Page({
       });
     } finally {
       this.setData({ binding: false, saving: false });
-    }
-  },
-
-  async onClaimAdmin() {
-    const code = (this.data.claimCode || '').trim();
-    if (!code) { wx.showToast({ title: '请输入开通码', icon: 'none' }); return; }
-    if (this.data.claiming) return;
-    this.setData({ claiming: true });
-    try {
-      const res = await claimAdmin(code);
-      if (res && res.ok) {
-        wx.showToast({ title: '已开通管理员', icon: 'success' });
-        // 重新拉取角色并刷新界面
-        const app = getApp();
-        if (app.refreshProfile) { try { await app.refreshProfile(); } catch (e) {} }
-        this.setData({ showClaim: false, claimCode: '' });
-        this._claimRevealed = false;
-        this.renderProfile();
-        // 🚨 「填完开通码没反应」的兜底：云函数回 ok 只代表开通码校验通过 + 写库调用没抛错，
-        //    不代表角色真的落到本机了（历史上 where().update() 会静默 0 行）。
-        //    所以这里必须以「本机当前角色」为准再判一次，没有变成管理员就明说，绝不装作成功。
-        if (getRole() !== 'admin') {
-          wx.showModal({
-            title: '开通码已通过，但角色还没生效',
-            content: '本机尚未拿到管理员身份。请退出小程序重新进入；若仍是访客，把「我的」页截图发给技术（后台需要核对 users.role 是否写入）。',
-            showCancel: false
-          });
-        }
-      } else {
-        wx.showModal({ title: '开通失败', content: (res && res.msg) || '开通码不正确', showCancel: false });
-      }
-    } catch (e) {
-      wx.showModal({
-        title: '开通失败',
-        content: (e && e.message) ? e.message : '网络异常，请稍后重试',
-        showCancel: false
-      });
-    } finally {
-      this.setData({ claiming: false });
     }
   },
 

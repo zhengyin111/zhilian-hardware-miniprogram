@@ -3,26 +3,9 @@
   <view wx:if="{{!isAdmin}}" class="noauth card">无权限：仅管理员可访问通知设置。</view>
 
   <block wx:else>
-    <view class="hint">客户下单 / 缺货 / 认证后自动通知管理员。建议每条通知都配企微「消息推送」（可指向不同群），微信订阅消息做兜底。</view>
-
-    <!-- ① 企业微信「消息推送」：按通知类型分别配置 Webhook -->
+    <!-- ① 企业微信「消息推送」：按通知类型分别配置 Webhook（v1.5.97 移除教程说明块） -->
     <view class="card sec">
       <text class="sec-title">① 企业微信「消息推送」（原「群机器人」）</text>
-      <text class="sec-guide">每种通知可指向不同群 / 机器人：订单消息走订单群、缺货告警走仓储群、认证通知走审核群。留空即关闭该类型。</text>
-
-      <view class="guide">
-        <text class="guide-line">1. 电脑端企业微信 → 进目标内部群 → 右上角「…」</text>
-        <text class="guide-line">2. 点「消息推送」（旧版叫「群机器人」）→ 添加 → 新创建一个机器人</text>
-        <text class="guide-line">3. 复制弹出的 Webhook 地址 → 粘贴到对应类型下方 → 保存</text>
-      </view>
-
-      <view class="warn">
-        <text class="warn-title">找不到入口 / 拿不到地址？</text>
-        <text class="guide-line">· 别在管理后台找：后台的「智能机器人」是群里 @ 它问答的 AI，没有 Webhook，不是这个</text>
-        <text class="guide-line">· 群里已有别人的机器人但拿不到地址：Webhook 仅创建人可见 → 自己「新创建一个」即可，数量无上限</text>
-        <text class="guide-line">· 群里完全没有「消息推送」：外部群不支持（群内有微信/外公司的人）；群开了「仅群主管理」则只有群主能加</text>
-        <text class="guide-line">· 管理员在「管理后台 → 应用管理 → 消息推送」可限定哪些成员能创建</text>
-      </view>
 
       <!-- 订单消息 -->
       <view class="wh-row">
@@ -83,7 +66,6 @@
     <!-- ② 微信订阅消息 -->
     <view class="card sec">
       <text class="sec-title">② 微信订阅消息（一次性）</text>
-      <text class="sec-guide">公众平台 → 订阅消息 → 我的模板 → 添加模板（选「订单提交成功通知」这类）→ 复制模板 ID。</text>
       <view class="saved-row">
         <view class="saved-dot {{tmplSaved ? 'on' : ''}}"></view>
         <text class="saved-text {{tmplSaved ? 'ok' : ''}}">{{tmplSaved ? '模板 ID 已保存' : '尚未保存模板 ID'}}</text>
@@ -118,7 +100,6 @@
     <!-- ④ 首页弹窗（v1.5.87：入口从「商品管理」移到通知设置，运营配置集中在这里） -->
     <view class="card sec">
       <text class="sec-title">④ 首页弹窗</text>
-      <text class="sec-guide">首页自动弹出的运营弹窗：图片 / 文案 / 跳转目标 / 人群 / 有效期都在里面配置，改完不用发版。</text>
       <button class="btn-primary" bindtap="goHomePopup">打开首页弹窗设置</button>
     </view>
   </block>

@@ -155,6 +155,34 @@ Page({
     } catch (err) { wx.showToast({ title: err.message || '网络异常', icon: 'none' }); }
   },
 
+  // ===== 成员权限设置（v1.5.97：公司创建者 = 公司管理员，统一管理成员权限档）=====
+  // 档位与云端 setMemberPerm 对齐：访客（收回内部价）/ 工程商（可见成本价）/ 经销商（全品牌经销商价）。
+  async openMemberPerm(e) {
+    const openid = e.currentTarget.dataset.openid;
+    const members = (this.data.company && this.data.company.members) || [];
+    const m = members.find((x) => x.openid === openid);
+    if (!m) return;
+    if (m.tierKey === 'admin') { wx.showToast({ title: '平台管理员的权限不由公司管理', icon: 'none' }); return; }
+    try {
+      const res = await new Promise((resolve) => {
+        wx.showActionSheet({
+          itemList: ['访客（收回内部价）', '工程商（可见成本价）', '经销商（全品牌经销商价）'],
+          success: (r) => resolve(r.tapIndex),
+          fail: () => resolve(-1)
+        });
+      });
+      if (res < 0) return;
+      const tier = ['visitor', 'wholesaler', 'dealer'][res];
+      const r2 = await callFunction('customers', { action: 'setMemberPerm', openid: openid, tier: tier });
+      if (r2 && r2.success) {
+        wx.showToast({ title: '权限已更新', icon: 'success' });
+        await this.load();
+      } else {
+        wx.showModal({ title: '设置失败', content: (r2 && r2.errMsg) || '请稍后重试', showCancel: false });
+      }
+    } catch (err) { wx.showToast({ title: err.message || '网络异常', icon: 'none' }); }
+  },
+
   // ===== 移除成员（主账号）=====
   async doRemove(e) {
     const openid = e.currentTarget.dataset.openid;

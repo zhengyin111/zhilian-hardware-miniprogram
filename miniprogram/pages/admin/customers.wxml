@@ -14,8 +14,9 @@
     <button wx:if="{{tab === 'archive'}}" class="add-btn add-btn-2" bindtap="openImport">批量</button>
   </view>
 
-  <!-- Tab 切换：注册客户 / 手动新增客户 两类分列 -->
+  <!-- Tab 切换：全部 / 注册客户 / 手动新增客户（v1.5.97 增加「全部」：一张列表同看两类，卡片带来源标识） -->
   <view class="tabs">
+    <view class="tab {{tab === 'all' ? 'on' : ''}} tap-bg" data-tab="all" bindtap="switchTab" hover-stay-time="80" hover-class="tap-bg-pressed">全部 {{counts.all}}</view>
     <view class="tab {{tab === 'reg' ? 'on' : ''}} tap-bg" data-tab="reg" bindtap="switchTab" hover-stay-time="80" hover-class="tap-bg-pressed">注册客户 {{counts.reg.all}}
       <!-- 徽标上的数字是**全量口径**，所以点它必须清掉搜索词再进分栏，否则会「显示 1 条却空空如也」 -->
       <text wx:if="{{pendingCertCount > 0}}" class="badge-red" catchtap="gotoPending">待认证 {{pendingCertCount}}</text>
@@ -23,7 +24,6 @@
     <view class="tab {{tab === 'archive' ? 'on' : ''}} tap-bg" data-tab="archive" bindtap="switchTab" hover-stay-time="80" hover-class="tap-bg-pressed">手动新增 {{counts.archive.all}}</view>
   </view>
 
-  <view class="hint">注册客户 = 自己注册的账号；手动新增 = 你在后台建的档案。手动客户「合并」后从手动列表消失，信息转成注册客户的备注。</view>
   <!-- 账号数对不上时说明「少的那几个是谁、为什么不在列表里」，点一下可看完整名单 -->
   <view wx:if="{{diagText}}" class="diag {{diagWarn ? '' : 'diag-ok'}} tap-bg" bindtap="showExcluded" hover-stay-time="80" hover-class="tap-bg-pressed">{{diagText}}</view>
 
@@ -47,8 +47,9 @@
     <text class="il-copy tap-scale" bindtap="copyCustLog" hover-stay-time="80" hover-class="tap-scale-pressed">复制</text>
   </view>
 
-  <!-- ============ 注册客户（自己注册的） ============ -->
-  <block wx:if="{{tab === 'reg'}}">
+  <!-- ============ 注册客户（自己注册的；「全部」栏与注册栏共用此块） ============ -->
+  <block wx:if="{{tab === 'reg' || tab === 'all'}}">
+    <view wx:if="{{tab === 'all'}}" class="src-head">注册客户（{{counts.reg.all}}）</view>
     <scroll-view scroll-x class="filters" wx:if="{{!loading}}">
       <view wx:for="{{regFilters}}" wx:key="key"
             class="filter-chip {{regSegment === item.key ? 'on' : ''}} tap-bg"
@@ -70,6 +71,7 @@
     <view wx:for="{{regFiltered}}" wx:for-index="idx" wx:key="docId" class="c card">
       <view class="c-top">
         <view class="c-id">
+          <text wx:if="{{tab === 'all'}}" class="c-tag tag-src-reg">注册</text>
           <text class="c-company">{{item.displayName || '（未填资料）'}}</text>
           <text wx:if="{{item.name && item.name !== item.displayName}}" class="c-name">{{item.name}}</text>
           <text wx:if="{{item.merged}}" class="c-tag tag-user">已合并</text>
@@ -125,8 +127,9 @@
     </view>
   </block>
 
-  <!-- ============ 手动新增客户（管理员建档，未合并的） ============ -->
-  <block wx:else>
+  <!-- ============ 手动新增客户（管理员建档，未合并的；「全部」栏与手动栏共用此块） ============ -->
+  <block wx:if="{{tab === 'archive' || tab === 'all'}}">
+    <view wx:if="{{tab === 'all'}}" class="src-head">手动新增（{{counts.archive.all}}）</view>
     <scroll-view scroll-x class="filters" wx:if="{{!loading}}">
       <view wx:for="{{archFilters}}" wx:key="key"
             class="filter-chip {{archSegment === item.key ? 'on' : ''}} tap-bg"
@@ -148,6 +151,7 @@
     <view wx:for="{{archiveFiltered}}" wx:for-index="idx" wx:key="_id" class="c card">
       <view class="c-top">
         <view class="c-id">
+          <text wx:if="{{tab === 'all'}}" class="c-tag tag-src-arch">手动</text>
           <text class="c-company">{{item.alias || item.company}}</text>
           <text wx:if="{{item.name}}" class="c-name">{{item.name}}</text>
           <text wx:if="{{item.erpBound}}" class="c-tag tag-ok">ERP✓</text>

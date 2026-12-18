@@ -323,8 +323,11 @@ function brandDropdownOk(wxml, css, js) {
     && !/bd-trigger/.test(wxml) && !/bd-trigger/.test(css)
     && /class="bd-mask[^"]*"[^>]*catchtap="closeBrandDrop"/.test(wxml)
     && /class="bd-panel[^"]*"[^>]*catchtap="noop"/.test(wxml)
-    && /bd-closing/.test(wxml)                          // v1.5.96 收起时面板挂 closing 类播向上缩回动画
-    && /bd-drop-up/.test(css) && /pointer-events:\s*none/.test((css.match(/\.brand-row \.bd-closing\s*\{[^}]*\}/) || [''])[0])
+    && /bd-closing/.test(wxml)                          // v1.5.96 收起时面板挂 closing 类（过渡期间不响应点击）
+    && /pointer-events:\s*none/.test((css.match(/\.brand-row \.bd-closing\s*\{[^}]*\}/) || [''])[0])
+    && /transition:\s*transform\s+\d+ms/.test((css.match(/\.brand-row \.bd-panel\s*\{[^}]*\}/) || [''])[0])  // v1.5.97 位移走内联 style + 过渡
+    && /bd-drag/.test(wxml) && /\.bd-drag/.test(css)    // 跟手拖拽：拖动中关过渡，位置实时跟手指
+    && /brandDragY/.test(js)                            // 松手按停留位置决定弹回展开位或缩回卸载
     && /class="bd-grid"/.test(wxml)
     && /bindtap="onBrandTap" data-name="\{\{item\.name\}\}"/.test(wxml)
     && /bindtap="clearBrands"/.test(wxml)
@@ -559,6 +562,7 @@ t('G12 反向注入：旧透明度 / 缺滑块 / 选中态抢底 / 关 custom / 
   ok(!brandDropdownOk(idxWxml, idxWxss.replace(/(\.brand-row \.bd-panel\s*\{[^}]*?)background:\s*transparent;/, '$1background: linear-gradient(180deg, rgba(255,255,255,0.92) 0%, rgba(255,255,255,0.78) 100%);'), idxJs), '判据失效：面板又自带第二张卡的底色竟然通过');
   ok(!brandDropdownOk(idxWxml, idxWxss.replace('z-index: 10;\n  background: rgba(15, 23, 42, 0.16);', 'z-index: 1;\n  background: rgba(15, 23, 42, 0.16);'), idxJs), '判据失效：遮罩又画回卡面之上（展开时卡面被压暗）竟然通过');
   ok(!brandDropdownOk(idxWxml.replaceAll('bd-closing', 'bd-x'), idxWxss, idxJs), '判据失效：面板收起不再播向上缩回动画（瞬间消失）竟然通过');
+  ok(!brandDropdownOk(idxWxml.replaceAll('bd-drag', 'bd-x'), idxWxss, idxJs), '判据失效：面板拖拽不再跟手（松手才跳位）竟然通过');
 });
 
 t('G13 「我的」待处理角标：pendingCounts 只 count + todos 换算 + 我的页四张卡片角标 + Tab 角标', () => {

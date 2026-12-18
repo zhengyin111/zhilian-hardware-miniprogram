@@ -60,9 +60,11 @@ function conditionsIntact(src) {
 
 function bindingsIntact(src) {
   const b = profileBlock(src);
+  // v1.5.97：管理员自助开通入口已取消 —— onRevealClaim / showClaim 必须不再出现（防回归）
   return ['bindtap="switchIdentity"', 'bindchange="onToggleHideDealer"',
-    'bindtap="{{registered ? \'goEdit\' : \'\'}}"', 'bindlongpress="onRevealClaim"',
-    'checked="{{hideDealerPrice}}"'].every(x => b.includes(x));
+    'bindtap="{{registered ? \'goEdit\' : \'\'}}"',
+    'checked="{{hideDealerPrice}}"'].every(x => b.includes(x))
+    && !/onRevealClaim|showClaim|onClaimAdmin/.test(src);
 }
 
 function cssOk(css) {

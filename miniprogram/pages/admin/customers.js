@@ -297,7 +297,7 @@ Page({
     // 被搜索词挡掉的条数（本分栏内）：空列表时用来区分「真没有」和「被搜索挡住」
     archKwHidden: 0,
     regKwHidden: 0,
-    counts: { archive: {}, reg: {} },
+    counts: { archive: {}, reg: {}, all: 0 },
     pendingCertCount: 0, // 「待认证」红点：仍有 pending 状态的认证申请数
     diag: null, // 云端诊断：库里多少 / 列出多少 / 未列入的是谁
     diagText: '', diagWarn: false, excluded: [],
@@ -767,7 +767,7 @@ Page({
       that.setData({
         archiveRows: archives, regRows: allRegRows, excluded: excluded,
         regFilters: regFilters,
-        counts: { archive: archCounts, reg: regCounts }, loading: false,
+        counts: { archive: archCounts, reg: regCounts, all: (archCounts.all || 0) + (regCounts.all || 0) }, loading: false,
         pendingCertCount: pendingCertCount,
         // 诊断：库里多少 / 拉到多少 / 列出多少 / 未列入的是谁
         diag: diag,
@@ -847,7 +847,10 @@ Page({
     this.setData({ tab: t }, () => {
       this.applyFilter();
       const kw = (this.data.keyword || '').trim();
-      const n = t === 'reg' ? this.data.regFiltered.length : this.data.archiveFiltered.length;
+      // 「全部」栏两块列表都算：任意一块空着都触发云端补查
+      const n = t === 'all'
+        ? (this.data.regFiltered.length + this.data.archiveFiltered.length)
+        : (t === 'reg' ? this.data.regFiltered.length : this.data.archiveFiltered.length);
       if (kw && n === 0) this.cloudSearch(kw);
     });
   },
@@ -862,7 +865,9 @@ Page({
       // 本地列表本来就是 users 全集，本地没有 = 这一环漏了人（分页 / 缺字段），
       // 服务端按关键词正则兜底，把漏掉的那个人捞回来。
       this._kwTimer = setTimeout(() => {
-        const n = this.data.tab === 'reg' ? this.data.regFiltered.length : this.data.archiveFiltered.length;
+        const n = this.data.tab === 'all'
+          ? (this.data.regFiltered.length + this.data.archiveFiltered.length)
+          : (this.data.tab === 'reg' ? this.data.regFiltered.length : this.data.archiveFiltered.length);
         if (n === 0) this.cloudSearch(kw);
       }, 600);
     });
@@ -882,7 +887,7 @@ Page({
       const regCounts = {};
       const that = this;
       REG_FILTERS.forEach(function (f) { regCounts[f.key] = that.countReg(regRows, f.key); });
-      this.setData({ regRows: regRows, counts: { archive: this.data.counts.archive, reg: regCounts } });
+      this.setData({ regRows: regRows, counts: { archive: this.data.counts.archive, reg: regCounts, all: (this.data.counts.archive.all || 0) + (regCounts.all || 0) } });
       this.applyFilter();
       wx.showToast({ title: '云端补到 ' + add.length + ' 位', icon: 'none' });
     } catch (e) { /* 补查失败不打断搜索 */ }
@@ -938,9 +943,11 @@ Page({
   applyFilter() {
     // 关键词匹配统一走 utils/customerMatch（含认证申请字段）。
     // ⚠️ 别在这里另写一份 —— 两份字段清单一定会漂，漂了就是「搜不到人」。
+    // v1.5.97「全部」栏：reg / archive 两栏都计算（各带自己的分段筛选），一个页面同看两类客户。
     const kw = (this.data.keyword || '').trim();
     const kwMatch = function (r) { return customerMatchKeyword(r, kw); };
-    if (this.data.tab === 'archive') {
+    const patch = {};
+    if (this.data.tab === 'archive' || this.data.tab === 'all') {
       const seg = this.data.archSegment || 'all';
       const match = function (r) {
         switch (seg) {
@@ -955,12 +962,11 @@ Page({
       };
       const segRows = this.data.archiveRows.filter(match);
       const shown = segRows.filter(kwMatch);
-      this.setData({
-        archiveFiltered: shown,
-        // 关键词挡掉了本分栏多少条：空列表时用它说清「不是没有，是被搜索挡住」
-        archKwHidden: kw ? (segRows.length - shown.length) : 0
-      });
-    } else {
+      patch.archiveFiltered = shown;
+      // 关键词挡掉了本分栏多少条：空列表时用它说清「不是没有，是被搜索挡住」
+      patch.archKwHidden = kw ? (segRows.length - shown.length) : 0;
+    }
+    if (this.data.tab === 'reg' || this.data.tab === 'all') {
       const seg = this.data.regSegment || 'all';
       const match = function (r) {
         switch (seg) {
@@ -978,11 +984,10 @@ Page({
       };
       const segRows = this.data.regRows.filter(match);
       const shown = segRows.filter(kwMatch);
-      this.setData({
-        regFiltered: shown,
-        regKwHidden: kw ? (segRows.length - shown.length) : 0
-      });
+      patch.regFiltered = shown;
+      patch.regKwHidden = kw ? (segRows.length - shown.length) : 0;
     }
+    this.setData(patch);
   },
   // 清除搜索：空态里给的出口。搜索词是「上次留下的」时候，人会被挡在列表外面却看不出来。
   clearKeyword() {

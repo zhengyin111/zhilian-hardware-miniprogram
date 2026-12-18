@@ -22,7 +22,7 @@
           <text class="nick">{{nickName}}</text>
           <text wx:if="{{certified}}" class="cert-badge">已认证</text>
         </view>
-        <text class="role" bindlongpress="onRevealClaim">{{roleText}}</text>
+        <text class="role">{{roleText}}</text>
         <text wx:if="{{phoneMask}}" class="phone-tag">{{phoneMask}}</text>
       </view>
 
@@ -209,16 +209,13 @@
     <text class="log-entry-go">提交</text>
   </view>
 
-  <view wx:if="{{showClaim}}" class="claim card">
-    <text class="claim-title">管理员自助开通</text>
-    <text class="claim-tip" wx:if="{{!hasAdmin}}">系统暂未设置任何管理员，输入开通码即可成为首个管理员。</text>
-    <text class="claim-tip" wx:else>输入开通码即可成为管理员（仅本人可见，长按角色文字触发）。</text>
-    <input class="claim-input" placeholder="请输入开通码" value="{{claimCode}}" bindinput="onClaimInput" />
-    <button class="btn-primary claim-btn" loading="{{claiming}}" bindtap="onClaimAdmin">开通管理员</button>
-    <view class="openid">
-      <text class="oid-label">我的 openid（填白名单用，可长按复制）</text>
-      <text class="oid-value" selectable="true" user-select="true">{{openid}}</text>
-    </view>
+  <!-- 管理员自助开通入口已取消（v1.5.97）：管理员身份只在云控制台白名单（adminWhitelist.openids）
+       与 users.role 里配置 ——「目前这个标识」是唯一管理员，App 内不再提供任何自助开通通道。
+       公司内权限由公司创建者（默认公司管理员）统一管理（见「我的公司」页）。
+       仅管理员可见自己的 openid（填云控制台白名单用）。 -->
+  <view wx:if="{{isAdmin}}" class="openid card">
+    <text class="oid-label">我的 openid（云控制台 adminWhitelist 白名单用，可长按复制）</text>
+    <text class="oid-value" selectable="true" user-select="true">{{openid}}</text>
   </view>
 
 

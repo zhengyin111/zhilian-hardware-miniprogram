@@ -595,6 +595,8 @@ page {
   position: fixed; left: 0; top: 0; right: 0; bottom: 0;
   z-index: 10;
   background: rgba(15, 23, 42, 0.16);
+  /* 透明度由 WXML 内联 style 驱动（v1.5.97）：跟手渐显/渐隐 + 松手过渡收尾 */
+  transition: opacity 240ms ease;
 }
 
 /* 展开面板（v1.5.91）：不再是第二张卡 —— 面板自带的底色/描边/阴影/模糊与卡片玻璃面
@@ -612,26 +614,16 @@ page {
   box-shadow: none;
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
-  animation: bd-pop 240ms cubic-bezier(0.22, 0.9, 0.3, 1);
+  animation: none;
+  /* 位移/透明度由 WXML 内联 style 驱动（v1.5.97）：松手/点按后过渡接管 ——
+     展开位 translateY(0)/opacity 1 ⇄ 上沿 translateY(-16px)/opacity 0，平滑双向过渡 */
+  transition: transform 280ms cubic-bezier(0.22, 0.9, 0.3, 1), opacity 240ms ease;
   transform-origin: top center;
 }
-/* 拉出（v1.5.96）：面板从品牌框下沿向下滑出（位移 + 淡入，一整段平滑过渡） */
-@keyframes bd-pop {
-  from { opacity: 0; transform: translateY(-16rpx); }
-  to   { opacity: 1; transform: translateY(0); }
-}
-/* 收起（v1.5.96）：向上缩回 —— 面板滑回品牌框下沿 + 淡出，播完 220ms 后 JS 才卸载节点；
-   pointer-events:none 收起期间不再响应点击，遮罩同步淡出，不留残影。 */
-.brand-row .bd-closing {
-  animation: bd-drop-up 220ms cubic-bezier(0.4, 0, 1, 1) forwards;
-  pointer-events: none;
-}
-@keyframes bd-drop-up {
-  from { opacity: 1; transform: translateY(0); }
-  to   { opacity: 0; transform: translateY(-16rpx); }
-}
-.bd-mask.bd-mask-closing { animation: bd-mask-out 220ms ease forwards; }
-@keyframes bd-mask-out { from { opacity: 1; } to { opacity: 0; } }
+/* 跟手拖拽中（v1.5.97）：关掉过渡，面板位置实时跟随手指；遮罩同理 */
+.brand-row .bd-panel.bd-drag, .bd-mask.bd-drag { transition: none; }
+/* 收起过渡期间：不再响应点击，等 JS 280ms 后卸载节点 */
+.brand-row .bd-closing { pointer-events: none; }
 .bd-head { display: flex; align-items: center; justify-content: space-between; gap: 12rpx; padding: 0 4rpx 14rpx; }
 .bd-head-l { display: flex; align-items: baseline; gap: 10rpx; }
 .bd-title { font-size: 26rpx; font-weight: 600; color: #111827; }

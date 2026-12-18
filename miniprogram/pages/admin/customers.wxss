@@ -23,7 +23,11 @@
 .tabs { display: flex; gap: 16rpx; background: rgba(255, 255, 255, 0.42); border: 2rpx solid var(--glass-border); border-radius: var(--radius-card); padding: 6rpx; margin: 4rpx 0 12rpx; }
 .tab { flex: 1; text-align: center; font-size: 28rpx; color: #6b7078; height: 68rpx; line-height: 68rpx; border-radius: var(--radius-card); }
 .tab.on { background: rgba(255, 255, 255, 0.80); color: #1c1e24; font-weight: 600; box-shadow: var(--glass-highlight), 0 2rpx 8rpx rgba(0,0,0,.06); }
-.hint { font-size: 22rpx; color: #9aa0ab; margin: 16rpx 4rpx 20rpx; line-height: 1.6; }
+/* 「全部」栏的分组标题（v1.5.97）：注册 / 手动两块列表的分区行 */
+.src-head { font-size: 24rpx; font-weight: 600; color: #374151; margin: 18rpx 4rpx 10rpx; }
+/* 来源标识（v1.5.97）：「全部」栏下每张客户卡标注来源 —— 注册=蓝、手动=琥珀 */
+.tag-src-reg { color: #2563eb; background: #eef4ff; flex-shrink: 0; }
+.tag-src-arch { color: #b45309; background: #fff4e0; flex-shrink: 0; }
 .empty { text-align: center; color: #9aa0ab; padding: 120rpx 0; font-size: 28rpx; }
 /* 加载态：细长一行，不再顶出一个 240rpx 高的大空卡片（进页面观感从「卡住」变成「在加载」） */
 .loading-line { text-align: center; color: #9aa0ab; padding: 28rpx 0; font-size: 24rpx; }
