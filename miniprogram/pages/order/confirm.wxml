@@ -1,4 +1,5 @@
 <view class="confirm">
+  <view class="glass-bg"></view>
   <!-- 管理员代客开单横幅：让管理员全程知道这张单开给谁 -->
   <view wx:if="{{forCustomer}}" class="for-cust">
     <text class="fc-tag">代客开单</text>

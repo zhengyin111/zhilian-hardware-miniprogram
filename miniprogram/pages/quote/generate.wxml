@@ -1,4 +1,5 @@
 <view class="gen">
+  <view class="glass-bg"></view>
   <!-- 项目名称（必填）：随报价单落库，预览 / 报价单列表 / 分享都显示 -->
   <view class="note-card">
     <text class="nc-label">项目名称</text>

@@ -6,6 +6,9 @@ const { confirm } = require('../../utils/modal');
 const tabTransition = require('../../utils/tab-transition');
 // 「我的」待处理角标：各细分卡片数量 + 底部「我的」Tab 角标共用同一份云端计数（utils/todos.js）
 const todos = require('../../utils/todos');
+// 运行日志（v1.5.88）：所有人「提交日志」把最近日志推到企微群，帮助发现 BUG
+const applog = require('../../utils/applog');
+const { callFunction } = require('../../utils/cloud');
 
 // 手机号脱敏：138****8888。WXML 不能调 JS 方法，必须在 JS 里算好再绑定。
 function maskPhone(p) {
@@ -589,6 +592,49 @@ Page({
       wx.showToast({ title: '保存失败，已撤销', icon: 'none' });
     } finally {
       this.setData({ saving: false });
+    }
+  },
+
+  // 提交最近运行日志（v1.5.88，所有人可见）：一键把最近日志推到企业微信「用户日志推送」群。
+  // 日志只含 console 输出 / 未捕获异常 / 云函数失败，已在 utils/applog.js 脱敏截断，不落库。
+  async submitLogs() {
+    if (this._submittingLog) return;
+    this._submittingLog = true;
+    const app = getApp();
+    const gd = (app && app.globalData) || {};
+    let route = '';
+    try {
+      const ps = getCurrentPages();
+      route = (ps.length && ps[ps.length - 1] && ps[ps.length - 1].route) || '';
+    } catch (e) { /* 取不到就不带 */ }
+    let sys = {};
+    try { sys = wx.getSystemInfoSync() || {}; } catch (e) { /* 兼容旧基础库 */ }
+    const logs = applog.recent(80);
+    wx.showLoading({ title: '提交日志中…', mask: true });
+    try {
+      const res = await callFunction('notifyAdmin', {
+        action: 'submitLog',
+        logs: logs,
+        ctx: {
+          route: route,
+          role: this.data.roleText || '',
+          viewAs: this.data.viewAs || '',
+          nick: this.data.nickName || '',
+          company: this.data.company || '',
+          model: sys.model || '',
+          system: sys.system || '',
+          SDKVersion: sys.SDKVersion || '',
+          wxVersion: sys.version || ''
+        }
+      });
+      wx.hideLoading();
+      if (!res || res.success === false) throw new Error((res && res.errMsg) || '提交失败');
+      wx.showToast({ title: '日志已提交，谢谢反馈', icon: 'success' });
+    } catch (err) {
+      wx.hideLoading();
+      wx.showModal({ title: '日志提交失败', content: String((err && err.message) || err), showCancel: false });
+    } finally {
+      this._submittingLog = false;
     }
   },
 

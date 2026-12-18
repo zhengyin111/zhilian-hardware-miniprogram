@@ -1,14 +1,17 @@
 /* pages/company/company.wxss */
-.page { padding: 24rpx 24rpx 60rpx; }
+.page { position: relative; padding: 24rpx 24rpx 60rpx; }
+/* 液态玻璃（v1.5.88） */
+.page > view { position: relative; z-index: 1; }
 .center { text-align: center; }
 .tip { color: #9aa0a6; font-size: 28rpx; padding: 60rpx 0; }
 .card {
-  background: #fff; border-radius: var(--radius-card); padding: 28rpx 28rpx 24rpx;
-  margin-bottom: 24rpx; box-shadow: 0 1rpx 3rpx rgba(0,0,0,.04);
+  background: var(--glass-card); border: 2rpx solid var(--glass-border);
+  border-radius: var(--radius-card); padding: 28rpx 28rpx 24rpx;
+  margin-bottom: 24rpx; box-shadow: var(--glass-highlight), var(--glass-shadow);
 }
 .title { font-size: 32rpx; font-weight: 600; color: #1f2328; margin-bottom: 12rpx; }
 .sub { font-size: 26rpx; color: #6b7280; line-height: 1.6; margin-bottom: 16rpx; }
-.field { display: flex; align-items: center; padding: 16rpx 0; border-bottom: 1px solid #f0f1f3; }
+.field { display: flex; align-items: center; padding: 16rpx 0; border-bottom: 2rpx solid rgba(255, 255, 255, 0.56); }
 .label { width: 150rpx; font-size: 28rpx; color: #444; }
 .req { color: #e24b4a; margin-left: 4rpx; }
 .input { flex: 1; font-size: 28rpx; }
@@ -21,8 +24,8 @@
   font-size: 26rpx; padding: 10rpx 26rpx; border-radius: var(--radius-sm); margin: 0; line-height: 1.6;
 }
 .btn-ok { background: #2563EB; color: #fff; }
-.btn-ghost { background: #eef1f6; color: #2563EB; }
-.btn-del { background: #fdecec; color: #e24b4a; }
+.btn-ghost { background: rgba(255, 255, 255, 0.54); border: 2rpx solid var(--glass-border); color: #2563EB; }
+.btn-del { background: rgba(253, 236, 236, 0.76); color: #e24b4a; }
 .btn-del.full { width: 100%; }
 .kv { display: flex; padding: 10rpx 0; font-size: 26rpx; }
 .k { width: 150rpx; color: #6b7280; }
@@ -35,17 +38,17 @@
   padding: 20rpx 24rpx; border-radius: var(--radius-sm); margin: 4rpx 0 8rpx;
   font-size: 28rpx; font-weight: 600;
 }
-.status-banner.ok { background: #e8f7ee; color: #1a8a4a; }
-.status-banner.bad { background: #fdecec; color: #e24b4a; }
+.status-banner.ok { background: rgba(232, 247, 238, 0.76); color: #1a8a4a; }
+.status-banner.bad { background: rgba(253, 236, 236, 0.76); color: #e24b4a; }
 .status-dot { width: 16rpx; height: 16rpx; border-radius: var(--radius-pill); flex: none; }
 .status-banner.ok .status-dot { background: #1a8a4a; }
 .status-banner.bad .status-dot { background: #e24b4a; }
 .status-text { line-height: 1.4; }
-.member { display: flex; align-items: center; padding: 16rpx 0; border-bottom: 1px solid #f0f1f3; }
+.member { display: flex; align-items: center; padding: 16rpx 0; border-bottom: 2rpx solid rgba(255, 255, 255, 0.56); }
 .member-main { flex: 1; }
 .member-name { font-size: 28rpx; color: #1f2328; }
 .member-sub { display: block; font-size: 24rpx; color: #9aa0a6; margin-top: 4rpx; }
-.invite { display: flex; align-items: center; padding: 16rpx 0; border-bottom: 1px solid #f0f1f3; }
+.invite { display: flex; align-items: center; padding: 16rpx 0; border-bottom: 2rpx solid rgba(255, 255, 255, 0.56); }
 .invite-main { flex: 1; }
 .invite-name { font-size: 28rpx; color: #1f2328; }
 .invite-sub { display: block; font-size: 24rpx; color: #9aa0a6; margin-top: 4rpx; }

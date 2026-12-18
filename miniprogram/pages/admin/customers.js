@@ -333,9 +333,6 @@ Page({
 
     /* ===== 经手人（业绩归属）设置弹层（注册客户卡片入口） ===== */
     // 合并过的档案在手动列表里不可见，注册卡片是改他们经手人的唯一入口。
-    showHandler: false,
-    handlerForm: { openid: '', archiveId: '', label: '', erpEtypeName: '', erpEtypeid: '' },
-    handlerSaving: false,
 
     /* ===== 经手人选人弹层（从 ERP 职员表选，杜绝手填错编号） ===== */
     showEtypePicker: false,
@@ -1272,52 +1269,7 @@ Page({
     } catch (err) { wx.showToast({ title: String((err && err.message) || err), icon: 'none' }); }
   },
 
-  /* ================= 经手人（业绩归属）：注册客户卡片入口 ================= */
-  // 合并过的档案在手动列表里不可见，注册卡片是查看/更改他们经手人的唯一入口。
-  // 云端 saveHandler 会同时写「客户档案 + erpCustomers 映射」两处（代客单读档案、
-  // 注册客户自己下单读映射，只改一处 = 管理端看着改了、实际开单归属没变）。
-  openHandler(e) {
-    const openid = e.currentTarget.dataset.openid;
-    const r = this.data.regRows.find(x => x.openid === openid);
-    if (!r) return;
-    if (r.noOpenid) { wx.showToast({ title: '该记录缺 openid，无法设置', icon: 'none' }); return; }
-    this.setData({ showHandler: true, handlerForm: {
-      openid: openid,
-      archiveId: r.archiveId || '',
-      label: r.displayName || r.company || r.name || openid,
-      erpEtypeName: isRealEtype(r.erpEtypeName) ? r.erpEtypeName : '',
-      erpEtypeid: isRealEtype(r.erpEtypeid) ? r.erpEtypeid : ''
-    } });
-  },
-  closeHandler() { this.setData({ showHandler: false, handlerForm: { openid: '', archiveId: '', label: '', erpEtypeName: '', erpEtypeid: '' } }); },
-  onHandlerField(e) {
-    const f = e.currentTarget.dataset.field;
-    this.setData({ ['handlerForm.' + f]: e.detail.value });
-  },
-  async saveHandlerSheet() {
-    if (this.data.handlerSaving) return;
-    const f = this.data.handlerForm;
-    if (!f.openid && !f.archiveId) { wx.showToast({ title: '该客户没有档案，无法保存', icon: 'none' }); return; }
-    this.setData({ handlerSaving: true });
-    try {
-      const res = await callFunction('customers', {
-        action: 'saveHandler',
-        openid: f.openid || '',
-        id: f.archiveId || '',
-        erpEtypeName: (f.erpEtypeName || '').trim(),
-        erpEtypeid: (f.erpEtypeid || '').trim()
-      });
-      if (!res || res.success === false) throw new Error((res && res.errMsg) || '保存失败');
-      this.closeHandler();
-      wx.showToast({
-        title: (f.erpEtypeName || f.erpEtypeid) ? '经手人已保存' : '已清空（开单不带经手人）',
-        icon: 'success'
-      });
-      this.refresh();
-    } catch (err) {
-      wx.showModal({ title: '保存失败', content: String((err && err.message) || err), showCancel: false });
-    } finally { this.setData({ handlerSaving: false }); }
-  },
+  /* 经手人（业绩归属）手动设置入口 v1.5.88 移除：经手人统一从 ERP 抓取（同步经手人） */
 
   /* ================= 经手人选人弹层（职员表数据源，杜绝手填错编号） ================= */
   // 2026-10-15 用户实测：手填错编号也能保存，直到开单 ERP 才报「对不上职员」。
@@ -1393,21 +1345,11 @@ Page({
   pickEtype(e) {
     const { id, name, stop } = e.currentTarget.dataset;
     if (stop) { wx.showToast({ title: '该职员已停用，请选在职职员', icon: 'none' }); return; }
-    const t = this.data.etypeTarget;
-    if (t === 'handler') {
-      this.setData({ 'handlerForm.erpEtypeid': id, 'handlerForm.erpEtypeName': name || id });
-    } else {
-      this.setData({ 'form.erpEtypeid': id, 'form.erpEtypeName': name || id, etypeWarn: false });
-    }
+    this.setData({ 'form.erpEtypeid': id, 'form.erpEtypeName': name || id, etypeWarn: false });
     this.closeEtypePicker();
   },
   clearEtypePick() {
-    const t = this.data.etypeTarget;
-    if (t === 'handler') {
-      this.setData({ 'handlerForm.erpEtypeid': '', 'handlerForm.erpEtypeName': '' });
-    } else {
-      this.setData({ 'form.erpEtypeid': '', 'form.erpEtypeName': '', etypeWarn: false });
-    }
+    this.setData({ 'form.erpEtypeid': '', 'form.erpEtypeName': '', etypeWarn: false });
     this.closeEtypePicker();
   },
 

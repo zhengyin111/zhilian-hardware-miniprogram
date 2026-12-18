@@ -1,11 +1,13 @@
-.gen { height: 100vh; display: flex; flex-direction: column; }
+.gen { position: relative; height: 100vh; display: flex; flex-direction: column; background: transparent; }
+.note-card, .list, .total-bar { position: relative; z-index: 1; }
 /* 项目名称卡：input 原生组件用 height 定高（上下 padding 会裁字） */
 .note-card {
   flex-shrink: 0;
   display: flex; align-items: center; gap: 16rpx;
   margin: 24rpx 24rpx 0; padding: 16rpx 20rpx;
-  background: #fff; border-radius: var(--radius-card);
-  border: 2rpx dashed #C7CBD4;
+  background: var(--glass-card); border-radius: var(--radius-card);
+  border: 2rpx dashed rgba(199, 203, 212, 0.92);
+  box-shadow: var(--glass-highlight), var(--glass-shadow);
 }
 .nc-label { font-size: 26rpx; font-weight: 600; color: #18191C; flex-shrink: 0; }
 .nc-input { flex: 1; min-width: 0; height: 64rpx; font-size: 26rpx; color: #18191C; }
@@ -15,6 +17,10 @@
   min-height: 0;
   padding: 24rpx;
   box-sizing: border-box;
+}
+.gen .card {
+  background: var(--glass-card); border: 2rpx solid var(--glass-border);
+  box-shadow: var(--glass-highlight), var(--glass-shadow);
 }
 .q-item { margin-bottom: 16rpx; display: flex; flex-direction: column; gap: 12rpx; }
 .qi-name { font-size: 28rpx; font-weight: 600; color: #18191C; }
@@ -27,7 +33,9 @@
 .total-bar {
   flex-shrink: 0;
   display: flex; align-items: center; gap: 16rpx;
-  padding: 16rpx 24rpx; background: #fff; border-top: 2rpx solid #F0F2F5;
+  padding: 16rpx 24rpx; background: rgba(255, 255, 255, 0.42); border-top: 2rpx solid var(--glass-border);
+  -webkit-backdrop-filter: blur(20px) saturate(160%);
+  backdrop-filter: blur(20px) saturate(160%);
 }
 .totals { flex: 1; display: flex; flex-direction: column; font-size: 22rpx; color: #8A8A93; }
 .qt { font-size: 30rpx; font-weight: 700; color: #EF4444; }

@@ -1,6 +1,12 @@
-.edit { padding: 24rpx; display: flex; flex-direction: column; gap: 20rpx; }
+.edit { position: relative; padding: 24rpx; display: flex; flex-direction: column; gap: 20rpx; }
+/* 液态玻璃（v1.5.88）：内容压在晕染底上，卡片走玻璃令牌 */
+.edit > view, .edit > button, .edit > text { position: relative; z-index: 1; }
+.edit .card {
+  background: var(--glass-card); border: 2rpx solid var(--glass-border);
+  box-shadow: var(--glass-highlight), var(--glass-shadow);
+}
 /* 隐私授权前置引导条（与 mine 页同款）：未同意隐私协议时，头像/昵称授权被微信静默拦截 */
-.privacy-tip { display: flex; align-items: center; justify-content: space-between; gap: 20rpx; background: #EBF2FF; }
+.privacy-tip { display: flex; align-items: center; justify-content: space-between; gap: 20rpx; background: rgba(235, 242, 255, 0.72); }
 .pt-text { flex: 1; min-width: 0; font-size: 24rpx; color: #1D4ED8; line-height: 34rpx; }
 .pt-btn {
   flex-shrink: 0; font-size: 26rpx; color: #fff; background: #2563EB;
@@ -47,7 +53,7 @@
 .form { padding: 0 24rpx; }
 .field {
   display: flex; align-items: center; gap: 24rpx; flex-wrap: wrap;
-  padding: 32rpx 0; border-bottom: 2rpx solid #F5F6F8;
+  padding: 32rpx 0; border-bottom: 2rpx solid rgba(255, 255, 255, 0.52);
 }
 .field:last-child { border-bottom: none; }
 /* 字段下方补充说明（占满一整行，避免挤在 label/input 之间） */

@@ -71,6 +71,12 @@ const productsJs = read('pages/admin/products/products.js');
 const notifyWxml = read('pages/admin/notify.wxml');
 const notifyJs = read('pages/admin/notify.js');
 const pendingCf = readRepo('cloudfunctions/pendingCounts/index.js');
+const notifyCf = readRepo('cloudfunctions/notifyAdmin/index.js');
+const appJs = read('app.js');
+const cloudUtil = read('utils/cloud.js');
+const applogJs = read('utils/applog.js');
+const customersJs = read('pages/admin/customers.js');
+const customersWxml = read('pages/admin/customers.wxml');
 
 /* ── 判据函数（前向 + 反向注入复用，防判据假绿） ── */
 
@@ -152,7 +158,14 @@ function glassTabBarOk(wxml, wxss, js) {
     && /\.gt-drop-moving \.gt-drop-in\s*\{[^}]*scale\(1\.16,\s*0\.82\)/.test(wxss)
     && /\.gt-drop\.gt-drop-moving\.to-right::before\s*\{[^}]*translateX\(-18rpx\)/.test(wxss)
     && /\.gt-drop\.gt-drop-moving\.to-left::before\s*\{[^}]*translateX\(18rpx\)/.test(wxss);
-  return localTokens && barOk && dropOk && onNoBg && dropSlide
+  // 角标挂在底部按钮（.gt-item）右上角，不再塞在图标（.gt-ic-wrap）里（v1.5.88）
+  const icWrap = (wxml.match(/<view class="gt-ic-wrap">[\s\S]*?<\/view>/) || [''])[0];
+  const afterIc = wxml.slice(wxml.indexOf('</view>', wxml.indexOf('gt-ic-wrap')) + 7);
+  const badgeAtCorner = !!icWrap && !/gt-badge/.test(icWrap)
+    && /<text wx:if="\{\{index === 1 && cartBadge\}\}" class="gt-badge">/.test(afterIc)
+    && /<text wx:if="\{\{index === 2 && todoBadge\}\}" class="gt-badge">/.test(afterIc)
+    && /\.gt-badge\s*\{[^}]*position:\s*absolute[^}]*top:\s*0;[^}]*right:\s*12rpx;/.test(wxss);
+  return localTokens && barOk && dropOk && onNoBg && dropSlide && badgeAtCorner
     && /gt-bar/.test(wxml)
     && /backdrop-filter:\s*blur\(22px\)/.test(wxss)
     && /-webkit-backdrop-filter:\s*blur\(22px\)/.test(wxss)
@@ -265,14 +278,30 @@ function tabTransitionOk(app, tabJs, idxJs, cartJs, mineJs, idxWxml, cartWxml, m
   return chain && dormant;
 }
 
-// G10 品牌区：原横排品牌条保留 + 整个品牌框本身可下拉（无右侧按钮）
+// G10 品牌区（v1.5.88）：整个品牌区是一张大玻璃卡 + 原横排品牌条保留 + 整框可下拉（无右侧按钮），
+//     下拉箭头画在大卡下沿、不单独做成小卡片；内部品牌项不再各自成卡
 function brandDropdownOk(wxml, css, js) {
   const hideBlock = js.slice(js.indexOf('onHide()'), js.indexOf('onCartChange('));
   const stripOk = /<scroll-view class="brand-strip"/.test(wxml)
     && /class="bs-item bs-all[^"]*"[^>]*catchtap="onBrandTap" data-name=""/.test(wxml)
     && /class="bs-item tap-bg[^"]*"[^>]*catchtap="onBrandTap" data-name="\{\{item\.name\}\}"/.test(wxml)
     && /\.brand-strip\s*\{[^}]*position:\s*relative[^}]*z-index:\s*3/.test(css)
+    && /\.brand-strip\s*\{[^}]*background:\s*transparent/.test(css)
     && /\.bs-item\s*\{/.test(css);
+  const bigCard = /\.brand-row\s*\{[^}]*background:\s*var\(--glass-card\)/.test(css)
+    && /\.brand-row\s*\{[^}]*border:\s*2rpx solid var\(--glass-border\)/.test(css)
+    && /\.brand-row\s*\{[^}]*border-radius:\s*var\(--radius-card\)/.test(css)
+    && /\.brand-row\s*\{[^}]*backdrop-filter:\s*blur\(18px\)/.test(css)
+    && /\.brand-row\s*\{[^}]*width:\s*calc\(100% - 32rpx\)/.test(css);
+  const innerFlat = /\.bs-item\s*\{[^}]*background:\s*transparent/.test(css)
+    && /\.bs-item\s*\{[^}]*box-shadow:\s*none/.test(css)
+    && !/\.bs-item\s*\{[^}]*linear-gradient/.test(css);
+  const handleBlock = (css.match(/\.bd-handle\s*\{[^}]*\}/) || [''])[0];
+  const handleNoCard = !!handleBlock
+    && /background:\s*transparent/.test(handleBlock)
+    && /border:\s*none/.test(handleBlock)
+    && /box-shadow:\s*none/.test(handleBlock)
+    && !/backdrop-filter/.test(handleBlock);
   const boxOk = /class="brand-row"\s+bindtap="toggleBrandDrop"/.test(wxml)
     && /class="bd-handle\b/.test(wxml)
     && /class="bd-handle-chev"/.test(wxml)
@@ -294,12 +323,60 @@ function brandDropdownOk(wxml, css, js) {
     && /brandDropOpen:\s*true/.test(js)
     && /brandDropOpen:\s*false/.test(hideBlock)
     && /\.brand-row\s*\{[^}]*flex-direction:\s*column/.test(css)
-    && /\.bd-handle\s*\{/.test(css)
     && /\.bd-handle-up\s+\.bd-handle-chev/.test(css)
+    && /\.brand-row \.bd-panel\s*\{[^}]*left:\s*0;[^}]*right:\s*0;/.test(css)
     && /\.brand-row \.bd-panel\s*\{[^}]*backdrop-filter:\s*blur\(22px\)/.test(css)
     && /\.brand-row \.bd-item\s*\{/.test(css)
     && /\.brand-row \.bd-item-on\s*\{/.test(css);
-  return stripOk && boxOk;
+  return stripOk && bigCard && innerFlat && handleNoCard && boxOk;
+}
+
+// G15 用户提交日志（v1.5.88）：所有人「我的 → 提交日志」→ 云函数 submitLog → 企微「用户日志推送」Webhook；
+//     通知设置新增日志推送链接编辑入口（onWhLog / wecomWebhooks.log / 保存与测试都带 log）
+function logSubmitOk(cloudSrc, appSrc, cloudUtil, applogSrc, mineJs, mineWxml, notifyWxml, notifyJs) {
+  const cloudOk = /log:\s*pick\(w\.log\)/.test(cloudSrc)
+    && /action === 'submitLog'/.test(cloudSrc)
+    && /Array\.isArray\(event\.logs\)/.test(cloudSrc)
+    && /pushWecom\(wh\.log/.test(cloudSrc)
+    && /wecomSavedMap:\s*\{[^}]*log:\s*!!wh\.log/.test(cloudSrc)
+    && /\['order',\s*'shortage',\s*'cert',\s*'customer',\s*'log'\]/.test(cloudSrc)
+    && /key:\s*'log',\s*md:/.test(cloudSrc);
+  const logUtilOk = /function install\s*\(/.test(applogSrc) && /function record\s*\(/.test(applogSrc)
+    && /function recent\s*\(/.test(applogSrc)
+    && /module\.exports\s*=\s*\{[^}]*install[^}]*recent/.test(applogSrc)
+    && /key=\*\*\*/.test(applogSrc) && /MAX\s*=\s*80/.test(applogSrc);
+  const appOk = /applog\.install\(\)/.test(appSrc) && /applog\.record\('error'/.test(appSrc)
+    && /onUnhandledRejection/.test(appSrc) && /applog\.record\('cloudfail'/.test(cloudUtil);
+  const mineOk = /const applog = require\('\.\.\/\.\.\/utils\/applog'\)/.test(mineJs)
+    && /async submitLogs\s*\(\)/.test(mineJs)
+    && /callFunction\('notifyAdmin',\s*\{\s*action:\s*'submitLog'/.test(mineJs)
+    && /applog\.recent\(80\)/.test(mineJs)
+    && /class="log-entry card[^"]*"[^>]*bindtap="submitLogs"/.test(mineWxml)
+    && /submitLogs/.test(mineWxml);
+  const notifyOk = /bindinput="onWhLog"/.test(notifyWxml)
+    && /wecomWebhooks\.log/.test(notifyWxml)
+    && /log:\s*''/.test(notifyJs)
+    && /onWhLog\(e\)/.test(notifyJs)
+    && /\['order',\s*'shortage',\s*'cert',\s*'customer',\s*'log'\]/.test(notifyJs)
+    && /用户日志推送/.test(notifyWxml);
+  return cloudOk && logUtilOk && appOk && mineOk && notifyOk;
+}
+
+// G16 首页库存条（v1.5.88）：去掉「定时同步未运行」提醒行，只留快照时间 + 刷新按钮
+function stockBarCleanOk(wxml) {
+  return /库存快照 \{\{stockAtText\}\}/.test(wxml)
+    && /bindtap="refreshStock"/.test(wxml)
+    && !/stockCronNote/.test(wxml)
+    && !/showCronHelp/.test(wxml)
+    && !/定时同步未运行/.test(wxml);
+}
+
+// G17 客户与授权待认证角标口径一致：pendingCounts 只统计非管理员账号（管理员不算客户、页面不展示）
+function pendingCertConsistentOk(cfSrc, customersJs) {
+  return /'certApply\.status':\s*'pending'/.test(cfSrc)
+    && /field\(\{\s*role:\s*true\s*\}\)\.limit\(100\)/.test(cfSrc)
+    && /u\.role !== 'admin'/.test(cfSrc)
+    && /const pendingCertCount = allRegRows\.filter\(function \(r\) \{ return r\.certPending; \}\)\.length;/.test(customersJs);
 }
 
 // G11 全页玻璃同步（详情 / 购物车 / 订单列表 / 我的）
@@ -337,8 +414,8 @@ function todoBadgesOk(cfSrc, todosSrc, tabJs, tabWxml, mineWxml, mineJs, mineWxs
     && /status:\s*_\.in\(\['pending',\s*'shipped'\]\)/.test(cfSrc)
     && /collection\('quotation'\)\.where\(\{\s*_openid:\s*OPENID,\s*status:\s*'draft'\s*\}\)\.count\(\)/.test(cfSrc)
     && /'certApply\.status':\s*'pending'/.test(cfSrc)
-    && /\.count\(\)/.test(cfSrc)
-    && !/\.limit\(/.test(cfSrc); // 只做 count，不拉明细列表
+    && /u && u\.role !== 'admin'/.test(cfSrc)
+    && /\.count\(\)/.test(cfSrc);
   const todosOk = /callFunction\('pendingCounts'/.test(todosSrc)
     && /function sync\s*\(force\)/.test(todosSrc)
     && /function currentBadges\s*\(\)/.test(todosSrc)
@@ -395,7 +472,7 @@ t('G2 app.json tabBar.custom=true 且三页顺序不变；custom-tab-bar 四件�
   ok(/TABS/.test(tabJs) && /\/pages\/index\/index[\s\S]*\/pages\/cart\/cart[\s\S]*\/pages\/mine\/mine/.test(tabJs), 'TABS 顺序必须与 app.json 一致');
 });
 
-t('G3 自定义 Tab Bar：玻璃胶囊 + 水滴滑块（拉伸/拖尾/spring/瞬移关过渡）+ 高亮只在滑块 + 双角标', () => {
+t('G3 自定义 Tab Bar：玻璃胶囊 + 水滴滑块（拉伸/拖尾/spring/瞬移关过渡）+ 高亮只在滑块 + 双角标挂在底部按钮右上角', () => {
   ok(glassTabBarOk(tabWxml, tabWxss, tabJs), '玻璃 Tab Bar / 水滴滑块 / 角标结构不达标');
 });
 
@@ -427,8 +504,8 @@ t('G9 三栏切换：进场动画暂关（ENABLE_ENTER=false + 提前 return）�
   ok(tabTransitionOk(appWxss, tabJs, idxJs, cartJs, mineJs, idxWxml, cartWxml, mineWxml, utilTabTransition), '三栏切换链路不完整或进场动画未关闭');
 });
 
-t('G10 品牌区：横排品牌条保留（catchtap）+ 整个品牌框下拉（bindtap/手势/把手），无右侧按钮', () => {
-  ok(brandDropdownOk(idxWxml, idxWxss, idxJs), '品牌横列 / 品牌框下拉结构或逻辑不达标');
+t('G10 品牌区：整个品牌区一张大玻璃卡 + 横排品牌条保留 + 整框下拉，下拉箭头不单独成卡', () => {
+  ok(brandDropdownOk(idxWxml, idxWxss, idxJs), '品牌大卡 / 品牌横列 / 下拉结构或逻辑不达标');
 });
 
 t('G11 全页玻璃同步：详情 / 购物车 / 订单列表 / 我的 都有玻璃底与玻璃卡', () => {
@@ -443,6 +520,9 @@ t('G12 反向注入：旧透明度 / 缺滑块 / 选中态抢底 / 关 custom / 
   ok(!glassTabBarOk(tabWxml, tabWxss.replace('.gt-on {\n  color: #2563EB;\n}', '.gt-on {\n  background: rgba(37, 99, 235, 0.3);\n  color: #2563EB;\n}'), tabJs), '判据失效：.gt-on 又自己铺底竟然通过');
   ok(!glassTabBarOk(tabWxml.replace('gt-drop-track', 'gt-track-x'), tabWxss, tabJs), '判据失效：删掉水滴滑块竟然通过');
   ok(!glassTabBarOk(tabWxml, tabWxss.replace('scale(1.16, 0.82)', 'scale(1, 1)'), tabJs), '判据失效：水滴不再拉伸（变回硬切）竟然通过');
+  ok(!glassTabBarOk(tabWxml, tabWxss.replace('top: 0;\n  right: 12rpx;', 'top: -12rpx;\n  right: -20rpx;'), tabJs), '判据失效：角标退回图标右上角竟然通过');
+  const oldBadgeWxml = tabWxml.replace('</view>\n      <!-- 角标挂在**底部按钮（.gt-item）的右上角**，不是图标右上角（v1.5.88）；有商品/待处理才出现 -->', '<text class="gt-badge">9</text></view>');
+  ok(!glassTabBarOk(oldBadgeWxml, tabWxss, tabJs), '判据失效：角标塞回图标里竟然通过');
   ok(!glassTabBarOk(tabWxml, tabWxss, tabJs.replace('selectTab(idx)', 'setSelected(idx)')), '判据失效：tab bar 去掉 selectTab 竟然通过');
   ok(!tabBarConfigOk(Object.assign({}, appJson, { tabBar: Object.assign({}, appJson.tabBar, { custom: false }) })), '判据失效：custom:false 竟然通过');
   ok(!selectedSynced(idxJs.replace('selectTab(0)', 'selectTab(9)'), 0), '判据失效：selected 错位竟然通过');
@@ -461,6 +541,8 @@ t('G12 反向注入：旧透明度 / 缺滑块 / 选中态抢底 / 关 custom / 
   ok(!brandDropdownOk(idxWxml.replace('catchtap="onBrandTap"', 'bindtap="onBrandTap"'), idxWxss, idxJs), '判据失效：品牌卡不再 catchtap（点卡会误触发下拉）竟然通过');
   ok(!brandDropdownOk(idxWxml.replace('<view class="bd-handle', '<view class="bd-trigger-slot"><view class="bd-trigger">旧</view></view><view class="bd-handle'), idxWxss, idxJs), '判据失效：右侧旧「品牌列表」按钮回归竟然通过');
   ok(!brandDropdownOk(idxWxml.replaceAll('bindtouchmove="onBrandTouchMove"', ''), idxWxss, idxJs), '判据失效：品牌框去掉下拉手势竟然通过');
+  ok(!brandDropdownOk(idxWxml, idxWxss.replace('background: var(--glass-card);\n  border: 2rpx solid var(--glass-border);\n  box-shadow: var(--glass-highlight), var(--glass-shadow);\n  -webkit-backdrop-filter: blur(18px) saturate(160%);', 'background: transparent;'), idxJs), '判据失效：品牌区没有大玻璃卡竟然通过');
+  ok(!brandDropdownOk(idxWxml, idxWxss.replace(/\.bd-handle \{[\s\S]*?\n\}/, '.bd-handle { background: linear-gradient(180deg, rgba(255,255,255,0.46) 0%, rgba(255,255,255,0.22) 100%); border: 2rpx solid var(--glass-border); box-shadow: 0 6rpx 14rpx rgba(30,58,138,0.08); backdrop-filter: blur(16px); }'), idxJs), '判据失效：下拉箭头又单独做成小卡片竟然通过');
 });
 
 t('G13 「我的」待处理角标：pendingCounts 只 count + todos 换算 + 我的页四张卡片角标 + Tab 角标', () => {
@@ -475,6 +557,56 @@ t('G13 「我的」待处理角标：pendingCounts 只 count + todos 换算 + �
 t('G14 首页弹窗入口：商品管理已移除，通知设置已接入', () => {
   ok(popupEntryMovedOk(productsWxml, productsJs, notifyWxml, notifyJs), '首页弹窗入口迁移不完整');
   ok(!popupEntryMovedOk(productsWxml, productsJs, notifyWxml.replace('bindtap="goHomePopup"', 'bindtap="x"'), notifyJs), '判据失效：通知设置缺入口竟然通过');
+});
+
+t('G15 提交日志：所有人我的页入口 → 云函数 submitLog → 企微「用户日志推送」；通知设置可编辑日志推送链接', () => {
+  ok(exists('utils/applog.js'), 'utils/applog.js 缺失');
+  ok(logSubmitOk(notifyCf, appJs, cloudUtil, applogJs, mineJs, mineWxml, notifyWxml, notifyJs), '提交日志链路或日志推送链接编辑入口不完整');
+  // 反向注入：拆掉云端日志 Webhook / 我的页提交入口 / 通知设置日志输入框 / 通知设置保存 log 字段 必须被拒
+  ok(!logSubmitOk(notifyCf.replace('log: pick(w.log)', 'log: ""'), appJs, cloudUtil, applogJs, mineJs, mineWxml, notifyWxml, notifyJs), '判据失效：云端缺日志推送配置竟然通过');
+  ok(!logSubmitOk(notifyCf.replace("action === 'submitLog'", "action === 'x'"), appJs, cloudUtil, applogJs, mineJs, mineWxml, notifyWxml, notifyJs), '判据失效：云端缺 submitLog 动作竟然通过');
+  ok(!logSubmitOk(notifyCf, appJs, cloudUtil, applogJs, mineJs.replace(/async submitLogs[\s\S]*?\n  \},/, ''), mineWxml, notifyWxml, notifyJs), '判据失效：我的页缺 submitLogs 竟然通过');
+  ok(!logSubmitOk(notifyCf, appJs, cloudUtil, applogJs, mineJs, mineWxml.replace('bindtap="submitLogs"', 'bindtap="x"'), notifyWxml, notifyJs), '判据失效：我的页缺提交日志按钮竟然通过');
+  ok(!logSubmitOk(notifyCf, appJs, cloudUtil, applogJs, mineJs, mineWxml, notifyWxml.replace('bindinput="onWhLog"', 'bindinput="x"'), notifyJs), '判据失效：通知设置缺日志推送链接输入框竟然通过');
+  ok(!logSubmitOk(notifyCf, appJs, cloudUtil, applogJs, mineJs, mineWxml, notifyWxml, notifyJs.replaceAll("'log'", "'x'")), '判据失效：保存逻辑漏掉 log 竟然通过');
+});
+
+t('G16 首页库存条：去掉定时同步未运行提醒，只留快照时间 + 刷新按钮', () => {
+  ok(stockBarCleanOk(idxWxml), '首页库存条仍带着定时同步提醒或缺失快照时间/刷新按钮');
+  ok(!stockBarCleanOk(idxWxml.replace('bindtap="refreshStock"', '')), '判据失效：缺刷新按钮竟然通过');
+  ok(!stockBarCleanOk(idxWxml.replace('库存快照 {{stockAtText}}', '库存快照 {{x}}')), '判据失效：缺快照时间竟然通过');
+  ok(!stockBarCleanOk(idxWxml.replace('</block>', '<text class="stock-bar-sub">{{stockCronNote}}</text></block>')), '判据失效：恢复定时同步提醒竟然通过');
+});
+
+t('G17 客户与授权：待认证角标只统计非管理员（与页面待认证分栏口径一致，不出现假角标）', () => {
+  ok(pendingCertConsistentOk(pendingCf, customersJs), '待认证角标口径仍包含管理员或与客户页不一致');
+  ok(!pendingCertConsistentOk(pendingCf.replace("u.role !== 'admin'", 'true'), customersJs), '判据失效：管理员认证申请仍计入竟然通过');
+  // 注册客户卡片经手人按钮已取消（经手人统一从 ERP 抓取）
+  ok(!/bindtap="openHandler"/.test(customersWxml) && !/openHandler\s*\(e\)/.test(customersJs), '客户卡片仍残留经手人按钮');
+});
+
+t('G18 三级/二级页面玻璃铺开：订单/报价/通知/地址/公司/认证/后台各页均有晕染底 + 玻璃卡或玻璃底栏', () => {
+  const pages = [
+    'pages/order/confirm', 'pages/order/detail', 'pages/order/pick', 'pages/order/ship', 'pages/order/success',
+    'pages/quote/generate', 'pages/quote/list', 'pages/quote/preview', 'pages/quote/share',
+    'pages/notify/wechat', 'pages/notify/wecom',
+    'pages/mine/edit', 'pages/mine/addresses', 'pages/company/company', 'pages/auth/apply',
+    'pages/admin/customers', 'pages/admin/erp', 'pages/admin/import', 'pages/admin/notify',
+    'pages/admin/popup/popup', 'pages/admin/prices/prices', 'pages/admin/products/edit',
+    'pages/admin/products/products', 'pages/admin/zip-images/index'
+  ];
+  const pageGlassOk = (wxml, wxss) => /class="glass-bg"/.test(wxml)
+    && /var\(--glass-card(-strong)?\)/.test(wxss)
+    && /z-index:\s*1/.test(wxss);
+  for (const p of pages) {
+    const wxml = read(p + '.wxml');
+    const wxss = read(p + '.wxss');
+    ok(pageGlassOk(wxml, wxss), p + ' 未接入液态玻璃（缺 .glass-bg / 玻璃卡 / 内容层级）');
+  }
+  // 反向注入：抽掉任一项必须被拒
+  ok(!pageGlassOk(read('pages/order/detail.wxml').replace('class="glass-bg"', 'class="x"'), read('pages/order/detail.wxss')), '判据失效：缺晕染底竟然通过');
+  ok(!pageGlassOk(read('pages/admin/customers.wxml'), read('pages/admin/customers.wxss').replace(/var\(--glass-card(?:-strong)?\)/g, '#fff')), '判据失效：实底白卡竟然通过');
+  ok(!pageGlassOk(read('pages/mine/addresses.wxml'), read('pages/mine/addresses.wxss').replace(/z-index:\s*1/g, 'z-index: auto')), '判据失效：缺内容层级竟然通过');
 });
 
 (async function run() {

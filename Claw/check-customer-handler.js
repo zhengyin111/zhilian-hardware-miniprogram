@@ -70,10 +70,12 @@ ok(/bindtap="openEtypePicker"/.test(wxmlSrc) && !/<input[^>]*data-field="erpEtyp
   'C6 经手人选人制：有职员表弹层入口且无手填编号输入（正向+反向双判）');
 ok(/Object\.assign\(\{ action: 'save' \}, f\)/.test(pageSrc),
   'C7 save 提交整个 form（经手人字段随之入库）');
-// C8 注册卡片经手人弹层入口成对（按钮 + 方法 + 云端 action）
-ok(/bindtap="openHandler"/.test(wxmlSrc) && /openHandler\(e\)/.test(pageSrc)
-  && /action: 'saveHandler'/.test(pageSrc) && /bindtap="saveHandlerSheet"/.test(wxmlSrc),
-  'C8 注册客户卡片「经手人」按钮 → 弹层 → saveHandler 全链成对');
+// C8 注册卡片经手人手动设置入口已取消（v1.5.88）：经手人一律从 ERP 抓取（同步经手人），
+//    客户卡片不再有「经手人」按钮 / 弹层；编辑表单的职员表选人保留。
+ok(!/bindtap="openHandler"/.test(wxmlSrc) && !/openHandler\s*\(e\)/.test(pageSrc)
+  && !/showHandler/.test(pageSrc) && !/saveHandlerSheet/.test(wxmlSrc)
+  && !/saveHandlerSheet\s*\(/.test(pageSrc) && !/handlerForm/.test(pageSrc),
+  'C8 客户卡片「经手人」按钮与手动设置弹层已取消（经手人统一从 ERP 同步抓取）');
 // C9 批量导入：列头映射 + 模板列 + payload 显式传
 ok(/'经手人':\s*'handlerName'/.test(pageSrc) && /'经手人编号':\s*'handlerId'/.test(pageSrc),
   'C9 导入列头映射含经手人/编号（多叫法兼容）');

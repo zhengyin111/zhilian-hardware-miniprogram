@@ -1,4 +1,6 @@
 <view class="pick">
+  <!-- 液态玻璃晕染底 -->
+  <view class="glass-bg"></view>
   <view class="search-bar">
     <input class="search-input" value="{{keyword}}" bindinput="onSearch" placeholder="搜索型号 / 类别 / 参数" placeholder-class="ph" />
   </view>

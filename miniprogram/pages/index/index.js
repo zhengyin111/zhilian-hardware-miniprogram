@@ -1712,6 +1712,27 @@ async loadStock(opts) {
   onBrandTouchEnd() {
     this._brandPull = null;
   },
+  // 面板展开后：向上滑也能把卡片收回去（下滑展开 / 上滑收回，同一手势方向对称）
+  onBrandPanelTouchStart(e) {
+    const t = (e.touches && e.touches[0]) || null;
+    if (!t) return;
+    this._brandPanelPull = { x: t.clientX, y: t.clientY, pulled: false };
+  },
+  onBrandPanelTouchMove(e) {
+    const s = this._brandPanelPull;
+    if (!s || s.pulled || !this.data.brandDropOpen) return;
+    const t = (e.touches && e.touches[0]) || null;
+    if (!t) return;
+    const dy = t.clientY - s.y;
+    const dx = t.clientX - s.x;
+    if (dy < -24 && Math.abs(dy) > Math.abs(dx) * 1.2) {
+      s.pulled = true;
+      this.setData({ brandDropOpen: false });
+    }
+  },
+  onBrandPanelTouchEnd() {
+    this._brandPanelPull = null;
+  },
 
   // 点品牌项：**多选**。已选中的再点一次 = 取消；data-name 为空 = 清空选择还原全量。
   // 左侧类别随选择取并集，并自动落到一个仍在选择范围内的类别。

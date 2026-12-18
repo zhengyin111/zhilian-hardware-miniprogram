@@ -33,11 +33,15 @@ const cardWxss = read('components/product-card/product-card.wxss');
 const orderWxss = read('pages/order/list.wxss');
 
 /* ── 判据函数（前向 + 反向注入复用同一套，防判据本身假绿） ── */
+// P0-1 首页状态条：
+//   v1.5.88 起用户要求去掉「定时同步未运行」提醒，只保留快照时间与刷新按钮
 function barFixed(src) {
-  // 副行不含冗长尾巴，且主行时间戳、副行 cron 文案都在
   return !/点右侧「刷新」立即更新/.test(src)
+    && !/stockCronNote/.test(src)
+    && !/showCronHelp/.test(src)
+    && !/定时同步未运行/.test(src)
     && /库存快照 \{\{stockAtText\}\}/.test(src)
-    && /\{\{stockCronNote \|\| '后台自动同步状态未知'\}\}/.test(src);
+    && /bindtap="refreshStock"/.test(src);
 }
 function cronShort(src) {
   return !/每小时一次（8:00/.test(src)
@@ -63,7 +67,7 @@ function custNameNeutral(src) {
 }
 
 /* ── ① P0-1 状态条副行 ───────────────────────────────── */
-t('P0-1 副行去掉冗长尾巴，主行仍带时间戳、副行仍报 cron', () => {
+t('P0-1 状态条只留快照时间 + 刷新按钮，已移除定时同步提醒副行', () => {
   ok(barFixed(idxWxml), '状态条结构不符合 P0-1');
 });
 t('P0-1 cron 正常态文案已压缩（不再带 8:00–19:00 括号）', () => {
@@ -88,11 +92,9 @@ t('P0-4 客户名改中性色、保留加粗、不再占用绿色', () => {
 
 /* ── ⑤ 反向注入自证：把旧值喂给判据必须变红 ────────────── */
 t('反向注入：旧值必须被判据拒绝（防假绿）', () => {
-  const oldIdx = idxWxml.replace(
-    "{{stockCronNote || '后台自动同步状态未知'}}<text wx:if=\"{{!stockOk}}\"> · 明细待同步</text>",
-    "{{stockCronNote || '后台自动同步状态未知'}} · 点右侧「刷新」立即更新"
-  );
-  ok(!barFixed(oldIdx), 'P0-1 判据失效：旧尾巴竟然通过');
+  ok(!barFixed(idxWxml.replace('库存快照 {{stockAtText}}', '库存快照 {{x}}')), 'P0-1 判据失效：去掉快照时间竟然通过');
+  const oldSub = idxWxml.replace('</block>', "<text class=\"stock-bar-sub\">{{stockCronNote}}</text></block>");
+  ok(!barFixed(oldSub), 'P0-1 判据失效：恢复定时同步提醒副行竟然通过');
 
   ok(!cronShort("note = '后台自动同步 ' + stockTimeText(at) + ' · 每小时一次（8:00–19:00）'"), 'P0-1b 判据失效：旧括号文案竟然通过');
 

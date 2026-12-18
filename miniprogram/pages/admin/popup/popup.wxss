@@ -1,8 +1,8 @@
 /* pages/admin/popup/popup.wxss */
 page { background: #F5F6F8; }
-.page { min-height: 100vh; padding: 20rpx 20rpx 180rpx; box-sizing: border-box; }
+.page { position: relative; min-height: 100vh; padding: 20rpx 20rpx 180rpx; box-sizing: border-box; }
 
-.diag { background: #FFF7ED; border: 2rpx solid #FED7AA; border-radius: var(--radius-card); padding: 24rpx; }
+.diag { background: rgba(255, 247, 237, 0.78); border: 2rpx solid var(--glass-border); box-shadow: var(--glass-highlight); border-radius: var(--radius-card); padding: 24rpx; }
 .diag-t { display: block; font-size: 26rpx; color: #9A3412; }
 .diag-b { display: inline-block; margin-top: 12rpx; font-size: 26rpx; color: #2563EB; }
 
@@ -17,7 +17,10 @@ page { background: #F5F6F8; }
 
 .err { background: #FEF2F2; border: 2rpx solid #FECACA; color: #B91C1C; font-size: 24rpx; border-radius: var(--radius-sm); padding: 16rpx 20rpx; margin-bottom: 16rpx; }
 
-.card { background: #fff; border-radius: var(--radius-card); margin-bottom: 20rpx; overflow: hidden; }
+.card {
+  background: var(--glass-card); border: 2rpx solid var(--glass-border); box-shadow: var(--glass-highlight), var(--glass-shadow);
+  border-radius: var(--radius-card); margin-bottom: 20rpx; overflow: hidden;
+}
 .row { display: flex; align-items: center; justify-content: space-between; padding: 24rpx; gap: 20rpx; }
 .row-main { flex: 1; min-width: 0; }
 .row-t { display: block; font-size: 28rpx; color: #18191C; font-weight: 600; }
@@ -27,7 +30,7 @@ page { background: #F5F6F8; }
 .empty { text-align: center; color: #9CA3AF; font-size: 24rpx; padding: 60rpx 0; line-height: 1.7; }
 
 .item {
-  display: flex; gap: 20rpx; background: #fff; border-radius: var(--radius-card); padding: 20rpx;
+  display: flex; gap: 20rpx; background: var(--glass-card); border: 2rpx solid var(--glass-border); box-shadow: var(--glass-highlight), var(--glass-shadow); border-radius: var(--radius-card); padding: 20rpx;
   align-items: flex-start;
 }
 /* 已关闭的整条压暗：一眼看出哪条不生效，不用逐个读开关状态 */
@@ -45,7 +48,8 @@ page { background: #F5F6F8; }
 /* 底部固定「新增」：列表可能很长，按钮不能跟着滚走 */
 .foot {
   position: fixed; left: 0; right: 0; bottom: 0; padding: 16rpx 20rpx calc(16rpx + env(safe-area-inset-bottom));
-  background: #fff; border-top: 2rpx solid #F0F2F5;
+  background: rgba(255, 255, 255, 0.44); border-top: 2rpx solid var(--glass-border);
+  -webkit-backdrop-filter: blur(20px) saturate(160%); backdrop-filter: blur(20px) saturate(160%);
 }
 .add {
   height: 88rpx; border-radius: var(--radius-pill); background: #2563EB; color: #fff;
@@ -66,7 +70,9 @@ page { background: #F5F6F8; }
       超出的部分被 .sheet 裁掉，手指却滑不动 —— 表现得像「弹层不能上下滑」。 */
 .sheet {
   width: 100%; height: 88vh;
-  background: #fff; border-radius: var(--radius-card) var(--radius-card) 0 0;
+  background: var(--glass-card-strong); border: 2rpx solid var(--glass-border); border-bottom: none;
+  box-shadow: var(--glass-highlight), var(--glass-shadow); -webkit-backdrop-filter: blur(24px) saturate(160%); backdrop-filter: blur(24px) saturate(160%);
+  border-radius: var(--radius-card) var(--radius-card) 0 0;
   display: flex; flex-direction: column;
   overflow: hidden;
 }
@@ -85,7 +91,7 @@ page { background: #F5F6F8; }
 /* input 只能设 height + 等值 line-height，纵向 padding 会裁字 */
 .field-i {
   height: 72rpx; line-height: 72rpx;
-  background: #F5F6F8; border-radius: var(--radius-sm); padding: 0 20rpx;
+  background: rgba(255, 255, 255, 0.50); border: 2rpx solid var(--glass-border); border-radius: var(--radius-sm); padding: 0 20rpx;
   font-size: 28rpx; color: #18191C; box-sizing: border-box; width: 100%;
 }
 .field-h { display: block; margin-top: 10rpx; font-size: 22rpx; color: #9CA3AF; line-height: 1.5; }
@@ -234,3 +240,7 @@ page { background: #F5F6F8; }
   background: #F5F6F8; border-radius: var(--radius-sm); padding: 12rpx 20rpx 12rpx 12rpx;
 }
 .aud-t { font-size: 24rpx; color: #18191C; line-height: 1.3; }
+
+/* 液态玻璃铺开（v1.5.88）：内容压在晕染底上，弹层仍在 mask 内自带层级 */
+.page > view:not(.sheet-mask):not(.ps-mask):not(.mask):not(.foot) { position: relative; z-index: 1; }
+.foot { z-index: 1; }

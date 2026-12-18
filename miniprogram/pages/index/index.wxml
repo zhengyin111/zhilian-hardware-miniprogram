@@ -56,14 +56,14 @@
     <view class="bd-handle {{brandDropOpen ? 'bd-handle-up' : ''}}"
           catchtouchstart="onBrandTouchStart" catchtouchmove="onBrandTouchMove" catchtouchend="onBrandTouchEnd" catchtouchcancel="onBrandTouchEnd"
           aria-label="{{brandDropOpen ? '收起全部品牌' : '下拉查看全部品牌'}}">
-      <view class="bd-handle-bar"></view>
       <view class="bd-handle-chev"></view>
     </view>
     <!-- 遮罩/面板都 catchtap：不冒泡回 .brand-row 的 toggleBrandDrop（否则点空白会关掉又立刻弹开） -->
     <view wx:if="{{brandDropOpen}}" class="bd-mask" catchtap="closeBrandDrop" catchtouchmove="noop" aria-label="收起品牌面板"></view>
 
     <!-- 下拉面板：从品牌框下沿拉出的整宽玻璃卡，网格列出全部品牌 -->
-    <view wx:if="{{brandDropOpen}}" class="bd-panel" catchtap="noop">
+    <view wx:if="{{brandDropOpen}}" class="bd-panel" catchtap="noop"
+          bindtouchstart="onBrandPanelTouchStart" bindtouchmove="onBrandPanelTouchMove" bindtouchend="onBrandPanelTouchEnd" bindtouchcancel="onBrandPanelTouchEnd">
       <view class="bd-head">
         <view class="bd-head-l">
           <text class="bd-title">全部品牌</text>
@@ -176,10 +176,7 @@
               <text class="stock-bar-txt stock-bar-ok">库存快照 {{stockAtText}}</text>
               <text wx:if="{{stockAgeText}}" class="stock-bar-age {{stockAgeStale ? 'is-stale' : ''}}">{{stockAgeText}}</text>
             </view>
-            <!-- 副行 v1.5.22：把「每小时自动更新（8:00–19:00）」这句**口头承诺**换成云端真实执行记录。
-                 定时器没在跑时如实标黄告警 —— 之前这句永远写着「每小时自动更新」，
-                 而时间实际只随手动刷新变化，谁也判断不出是哪一环坏了。 -->
-            <text class="stock-bar-txt stock-bar-sub {{stockCronBad ? 'is-warn' : ''}} tap-scale" catchtap="showCronHelp" hover-stay-time="80" hover-class="tap-scale-pressed">{{stockCronNote || '后台自动同步状态未知'}}<text wx:if="{{!stockOk}}"> · 明细待同步</text></text>
+            <!-- v1.5.88：只保留快照时间与刷新按钮，原先的状态提醒副行已移除 -->
           </block>
           <view wx:else class="stock-bar-err-wrap">
             <text class="stock-bar-txt stock-bar-err">{{stockNote || '还没有库存数据，点右侧「刷新」从 ERP 同步'}}</text>

@@ -227,14 +227,16 @@ const CLOUD3 = [BUILTIN, BUILTIN2, CUSTOM];
   ok(cleanSrc.indexOf("action === 'purgeRemovedCats'") >= 0, 'dbClean 有 purgeRemovedCats 动作');
   ok(/dryRun/.test(cleanSrc) && /afterDeleted/.test(cleanSrc), 'purgeRemovedCats 支持 dryRun 预览 + 回读校验（不假报成功）');
 
-  // ══ T7 彻底清除已删类别：前端入口存在（dryRun 预览 → 确认 → 清本地记录）══
-  console.log('T7 前端「彻底清除已删类别」入口');
+  // ══ T7 清理入口已移除（v1.5.88）：清理脏数据 / 清测试数据 / 彻底清除已删类别日常不再需要 ══
+  console.log('T7 商品管理三个清理入口已移除（脏数据/测试数据/已删类别）');
   const prodSrc7 = fs.readFileSync(path.join(ROOT, 'pages/admin/products/products.js'), 'utf8');
-  ok(prodSrc7.indexOf('async purgeRemovedCats') >= 0, 'products.js 有 purgeRemovedCats 处理函数');
-  ok(prodSrc7.indexOf("action: 'purgeRemovedCats', dryRun: true") >= 0, '先 dryRun 预览（诊断优先，绝不盲删）');
-  ok(prodSrc7.indexOf("wx.removeStorageSync('catDeletedLocal')") >= 0, '成功后清本机已删记录（诊断行不再显示「已删 N 类」）');
   const wxmlSrc2 = fs.readFileSync(path.join(ROOT, 'pages/admin/products/products.wxml'), 'utf8');
-  ok(wxmlSrc2.indexOf('bindtap="purgeRemovedCats"') >= 0, 'wxml 有「彻底清除已删类别」按钮');
+  ok(prodSrc7.indexOf('async cleanDirty') < 0 && prodSrc7.indexOf('async purgeSeed') < 0 && prodSrc7.indexOf('async purgeRemovedCats') < 0,
+    'products.js 仍残留清理脏数据/测试数据/已删类别方法');
+  ok(wxmlSrc2.indexOf('bindtap="cleanDirty"') < 0 && wxmlSrc2.indexOf('bindtap="purgeSeed"') < 0 && wxmlSrc2.indexOf('bindtap="purgeRemovedCats"') < 0,
+    'products.wxml 仍残留清理脏数据/测试数据/已删类别按钮');
+  ok(wxmlSrc2.indexOf('清理脏数据') < 0 && wxmlSrc2.indexOf('清测试数据') < 0 && wxmlSrc2.indexOf('彻底清除已删类别') < 0,
+    'products.wxml 仍残留清理入口文案');
 
   // ══ T8 类别名缓存：内置常量清空后购物车/搜索仍查得到类别名 ══
   console.log('T8 类别名缓存（catNameMap）');

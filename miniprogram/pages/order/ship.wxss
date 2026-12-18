@@ -1,4 +1,10 @@
-.ship { padding: 24rpx; display: flex; flex-direction: column; gap: 20rpx; }
+.ship { position: relative; padding: 24rpx; display: flex; flex-direction: column; gap: 20rpx; }
+.order-no, .hint, .addr, .upload, .form-item, .submit { position: relative; z-index: 1; }
+/* 本页卡片统一玻璃底 */
+.ship .card {
+  background: var(--glass-card); border: 2rpx solid var(--glass-border);
+  box-shadow: var(--glass-highlight), var(--glass-shadow);
+}
 .order-no { display: flex; align-items: center; justify-content: space-between; }
 .label { font-size: 28rpx; color: #18191C; }
 .req { color: #EF4444; }
@@ -6,7 +12,8 @@
 .upload { display: flex; flex-direction: column; gap: 16rpx; }
 .upload-box {
   width: 100%; min-height: 360rpx; border-radius: var(--radius-sm); overflow: hidden;
-  background: #F5F6F8; display: flex; align-items: center; justify-content: center;
+  background: rgba(255, 255, 255, 0.46); border: 2rpx solid var(--glass-border);
+  display: flex; align-items: center; justify-content: center;
 }
 .preview-img { width: 100%; }
 .upload-ph { display: flex; flex-direction: column; align-items: center; gap: 12rpx; color: #8A8A93; }
@@ -15,13 +22,13 @@
 .form-item { display: flex; flex-direction: column; gap: 12rpx; }
 /* .input 已在 app.wxss 统一定义，此处不再覆盖 */
 .ph { color: #B0B3B8; }
-.hint { font-size: 24rpx; color: #B7791F; background: #FFFBEB; }
+.hint { font-size: 24rpx; color: #B7791F; background: rgba(255, 251, 235, 0.72); }
 
 /* ── 收货信息：发货前核对「发给谁 / 发到哪」的主要依据 ── */
 .addr { display: flex; flex-direction: column; gap: 12rpx; }
 .addr-head { display: flex; align-items: center; justify-content: space-between; }
 .addr-copy {
-  flex-shrink: 0; font-size: 22rpx; color: #2563EB; background: #EBF2FF;
+  flex-shrink: 0; font-size: 22rpx; color: #2563EB; background: rgba(235, 242, 255, 0.72);
   padding: 6rpx 18rpx; border-radius: var(--radius-pill); line-height: 1.5;
 }
 .addr-body { display: flex; flex-direction: column; gap: 6rpx; }
@@ -33,30 +40,38 @@
 /* ── 复制兜底浮层 ── */
 .copy-mask { position: fixed; inset: 0; background: rgba(0,0,0,.45); z-index: 100; display: flex; align-items: flex-end; }
 .copy-sheet {
-  width: 100%; background: #fff; border-radius: var(--radius-pill) var(--radius-pill) 0 0;
+  width: 100%; background: var(--glass-card-strong); border: 2rpx solid var(--glass-border); border-bottom: none;
+  box-shadow: var(--glass-highlight), var(--glass-shadow);
+  -webkit-backdrop-filter: blur(24px) saturate(160%); backdrop-filter: blur(24px) saturate(160%);
+  border-radius: var(--radius-pill) var(--radius-pill) 0 0;
   padding: 32rpx 32rpx calc(32rpx + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 18rpx;
 }
 .cs-title { font-size: 26rpx; color: #6B7078; }
 /* 文本区用 textarea（只有它支持 selection 自动全选）；auto-height 让它随内容长高 */
 .cs-text {
-  font-size: 30rpx; color: #18191C; line-height: 1.6; background: #F7F8FA;
+  font-size: 30rpx; color: #18191C; line-height: 1.6; background: rgba(255, 255, 255, 0.46); border: 2rpx solid var(--glass-border);
   border-radius: var(--radius-sm); padding: 20rpx; word-break: break-all;
   width: auto; max-height: 420rpx;
 }
 /* 「怎么办」：把修复路径直接摊开，省得再来回问一次 */
 .cs-fix {
-  font-size: 22rpx; color: #92400E; background: #FFFBEB; border-radius: var(--radius-sm);
+  font-size: 22rpx; color: #92400E; background: rgba(255, 251, 235, 0.74); border-radius: var(--radius-sm);
   padding: 12rpx 16rpx; line-height: 1.5; word-break: break-all;
 }
 .cs-err {
-  font-size: 22rpx; color: #B91C1C; background: #FEF2F2; border-radius: var(--radius-sm);
+  font-size: 22rpx; color: #B91C1C; background: rgba(254, 242, 242, 0.76); border-radius: var(--radius-sm);
   padding: 12rpx 16rpx; line-height: 1.5; word-break: break-all;
 }
 .cs-btns { display: flex; gap: 20rpx; }
 .cs-btn { flex: 1; text-align: center; height: 80rpx; line-height: 80rpx; border-radius: var(--radius-sm); font-size: 28rpx; }
-.cs-btn.ghost { background: #F3F4F6; color: #4B5563; }
+.cs-btn.ghost { background: rgba(255, 255, 255, 0.52); color: #4B5563; border: 2rpx solid var(--glass-border); }
 .cs-btn.primary { background: #2563EB; color: #fff; font-weight: 600; }
 /* 查看详情 / 重新选取 两个入口 */
 .upload-actions { display: flex; gap: 16rpx; margin-top: 16rpx; }
 .ua-btn { flex: 1; font-size: 26rpx; margin: 0; }
 .submit { margin: 20rpx 0; }
+/* 物流单号输入框：玻璃内嵌 */
+.ship .input {
+  background: rgba(255, 255, 255, 0.50); border: 2rpx solid var(--glass-border);
+  box-shadow: var(--glass-highlight);
+}

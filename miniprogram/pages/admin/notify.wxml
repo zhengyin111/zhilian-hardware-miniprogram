@@ -1,4 +1,5 @@
 <view class="notify-admin">
+  <view class="glass-bg"></view>
   <view wx:if="{{!isAdmin}}" class="noauth card">无权限：仅管理员可访问通知设置。</view>
 
   <block wx:else>
@@ -64,8 +65,19 @@
         <textarea class="cfg-input ta" value="{{wecomWebhooks.cert}}" bindinput="onWhCert" placeholder="工程商认证 Webhook：https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=..." show-confirm-bar="{{false}}" />
       </view>
 
-      <button class="btn-primary" bindtap="saveWecoms" loading="{{saving}}">保存三类并设置</button>
-      <text class="sec-note">三类独立保存、互不覆盖；未单独配置的类型回落到旧全局 Webhook（若曾设置过），全部显式保存后即各自独立。消息走云函数直推，不需要任何用户授权。</text>
+      <!-- 用户日志推送（v1.5.88）：所有人在「我的 → 提交日志」提交的最近运行日志直接推到该群 -->
+      <view class="wh-row">
+        <view class="wh-head">
+          <text class="wh-name">🐞 用户日志推送（「我的 → 提交日志」）</text>
+          <view class="saved-dot {{wecomSavedMap.log ? 'on' : ''}}"></view>
+          <text class="saved-text {{wecomSavedMap.log ? 'ok' : ''}}">{{wecomSavedMap.log ? '已保存（…' + webhookTailMap.log + '）' : '未配置'}}</text>
+        </view>
+        <textarea class="cfg-input ta" value="{{wecomWebhooks.log}}" bindinput="onWhLog" placeholder="用户日志推送 Webhook：https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=..." show-confirm-bar="{{false}}" />
+        <text class="sec-note">所有用户在「我的 → 提交日志」提交的最近运行日志会直接推到这个群；留空则该功能提示管理员未配置。</text>
+      </view>
+
+      <button class="btn-primary" bindtap="saveWecoms" loading="{{saving}}">保存全部并设置</button>
+      <text class="sec-note">各类型独立保存、互不覆盖；未单独配置的类型回落到旧全局 Webhook（若曾设置过），全部显式保存后即各自独立。消息走云函数直推，不需要任何用户授权。</text>
     </view>
 
     <!-- ② 微信订阅消息 -->

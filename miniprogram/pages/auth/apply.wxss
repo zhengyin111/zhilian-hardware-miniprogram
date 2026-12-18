@@ -1,9 +1,15 @@
-.apply { padding: 24rpx; display: flex; flex-direction: column; gap: 20rpx; }
-.notice { display: flex; flex-direction: column; gap: 10rpx; background: #EBF2FF; }
+.apply { position: relative; padding: 24rpx; display: flex; flex-direction: column; gap: 20rpx; }
+/* 液态玻璃（v1.5.88） */
+.apply > view, .apply > button { position: relative; z-index: 1; }
+.apply .card {
+  background: var(--glass-card); border: 2rpx solid var(--glass-border);
+  box-shadow: var(--glass-highlight), var(--glass-shadow);
+}
+.notice { display: flex; flex-direction: column; gap: 10rpx; background: rgba(235, 242, 255, 0.72); }
 .notice-title { font-size: 28rpx; font-weight: 600; color: #2563EB; }
 .notice-text { font-size: 24rpx; color: #4B5563; line-height: 36rpx; }
 .form { padding: 8rpx 24rpx; }
-.form-item { display: flex; flex-direction: column; gap: 10rpx; padding: 24rpx 0; border-bottom: 2rpx solid #F5F6F8; }
+.form-item { display: flex; flex-direction: column; gap: 10rpx; padding: 24rpx 0; border-bottom: 2rpx solid rgba(255, 255, 255, 0.52); }
 .form-item:last-child { border-bottom: none; }
 .label { font-size: 28rpx; color: #18191C; }
 .req { color: #EF4444; }
@@ -20,7 +26,7 @@
 .gate-btn { width: 100%; margin-top: 36rpx; }
 .gate-f { margin-top: 20rpx; font-size: 22rpx; color: #9CA3AF; line-height: 1.5; text-align: center; }
 /* 已认证卡里的资料回显：左键右值，超过一行靠右省略由 .gi-v 承接 */
-.gate-info { width: 100%; margin-top: 32rpx; padding: 8rpx 24rpx; background: #F7F8FA; border-radius: var(--radius-card); }
+.gate-info { width: 100%; margin-top: 32rpx; padding: 8rpx 24rpx; background: rgba(255, 255, 255, 0.46); border: 2rpx solid var(--glass-border); border-radius: var(--radius-card); }
 .gi-row { display: flex; align-items: flex-start; padding: 16rpx 0; }
 .gi-k { flex: none; width: 96rpx; font-size: 24rpx; color: #8A8A93; }
 .gi-v { flex: 1; min-width: 0; font-size: 26rpx; color: #18191C; word-break: break-all; }

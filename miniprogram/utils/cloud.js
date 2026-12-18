@@ -12,6 +12,8 @@
 //   成因：下面 /timeout/i 这条分支**匹配不上** "timed out"（里面没有 "timeout" 这个词），
 //   于是兜底 `return msg` 把云开发原文整段透传了出去。
 const { humanError } = require('./errtext');
+// 云函数失败也收进最近运行日志，提交日志时能直接看到「哪个云函数、什么错误」
+const applog = require('./applog');
 
 function explainError(err) {
   const msg = (err && (err.errMsg || err.message)) || '';
@@ -60,6 +62,7 @@ function callFunction(name, data = {}) {
       fail: (err) => {
         const friendly = explainError(err);
         console.error('[云函数 ' + name + '] ' + friendly, err);
+        try { applog.record('cloudfail', name + ' errCode=' + ((err && err.errCode) || '') + ' ' + friendly); } catch (e) { /* 忽略 */ }
         // 用中文提示替换原始报错，同时保留 errCode 供业务层判分支
         const e = new Error(friendly);
         e.errCode = err && err.errCode;

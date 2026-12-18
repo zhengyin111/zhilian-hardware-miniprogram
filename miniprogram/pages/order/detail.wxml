@@ -1,4 +1,6 @@
 <view class="detail">
+  <view class="glass-bg"></view>
+  <view class="detail-body">
   <view class="order-no card">
     <text class="label">订单号</text>
     <text class="value">{{orderNo}}</text>
@@ -300,6 +302,7 @@
       <button class="btn-ghost" bindtap="cancelEdit">取消</button>
     </view>
   </block>
+  </view>
 </view>
 
 <!-- 复制兜底浮层：剪贴板彻底失败时把内容摊开。文本区已**自动全选**，长按一下就能复制 -->

@@ -70,9 +70,12 @@ exports.main = async () => {
       out.adminOrders = (r && r.total) || 0;
     } catch (e) {}
     // ④ 待审核的工程商认证申请（users.certApply.status === 'pending'）
+    //    🚨 只统计非管理员账号：管理员账号（操作员）不算客户，客户管理「待认证」分栏也不展示管理员，
+    //    否则会出现「角标 4 条待处理，点进客户与授权一条都看不到」的假角标（v1.5.88 修复）。
     try {
-      const r = await db.collection('users').where({ 'certApply.status': 'pending' }).count();
-      out.adminCert = (r && r.total) || 0;
+      const r = await db.collection('users').where({ 'certApply.status': 'pending' })
+        .field({ role: true }).limit(100).get();
+      out.adminCert = (r.data || []).filter((u) => u && u.role !== 'admin').length;
     } catch (e) {}
   }
   return out;

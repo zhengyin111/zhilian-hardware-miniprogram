@@ -33,10 +33,10 @@ Page({
 
   data: {
     isAdmin: false,
-    // 按通知类型分别配置企业微信 Webhook：order=订单消息(新订单/取消，ERP开单后推) shortage=缺货告警 cert=工程商认证 customer=客户自助下单即时提醒
-    wecomWebhooks: { order: '', shortage: '', cert: '', customer: '' },
-    wecomSavedMap: { order: false, shortage: false, cert: false, customer: false },
-    webhookTailMap: { order: '', shortage: '', cert: '', customer: '' },
+    // 按通知类型分别配置企业微信 Webhook：order=订单消息(新订单/取消，ERP开单后推) shortage=缺货告警 cert=工程商认证 customer=客户自助下单即时提醒 log=用户提交日志（v1.5.88）
+    wecomWebhooks: { order: '', shortage: '', cert: '', customer: '', log: '' },
+    wecomSavedMap: { order: false, shortage: false, cert: false, customer: false, log: false },
+    webhookTailMap: { order: '', shortage: '', cert: '', customer: '', log: '' },
     tmplId: '',
     tmplSaved: false,
     miniprogramState: 'trial',
@@ -56,9 +56,9 @@ Page({
       const res = await notifyGet();
       if (!res || res.success === false) throw new Error((res && res.errMsg) || '读取失败');
       this.setData({
-        wecomWebhooks: res.wecomWebhooks || { order: '', shortage: '', cert: '', customer: '' },
-        wecomSavedMap: res.wecomSavedMap || { order: false, shortage: false, cert: false, customer: false },
-        webhookTailMap: res.webhookTailMap || { order: '', shortage: '', cert: '', customer: '' },
+        wecomWebhooks: Object.assign({ order: '', shortage: '', cert: '', customer: '', log: '' }, res.wecomWebhooks || {}),
+        wecomSavedMap: Object.assign({ order: false, shortage: false, cert: false, customer: false, log: false }, res.wecomSavedMap || {}),
+        webhookTailMap: Object.assign({ order: '', shortage: '', cert: '', customer: '', log: '' }, res.webhookTailMap || {}),
         tmplId: res.tmplId || '',
         tmplSaved: !!res.tmplSaved,
         miniprogramState: res.miniprogramState || 'trial',
@@ -73,6 +73,7 @@ Page({
   onWhShortage(e) { this.setData({ ['wecomWebhooks.shortage']: e.detail.value }); },
   onWhCert(e) { this.setData({ ['wecomWebhooks.cert']: e.detail.value }); },
   onWhCustomer(e) { this.setData({ ['wecomWebhooks.customer']: e.detail.value }); },
+  onWhLog(e) { this.setData({ ['wecomWebhooks.log']: e.detail.value }); },
   onTmpl(e) { this.setData({ tmplId: e.detail.value }); },
 
   setState(e) {
@@ -95,11 +96,12 @@ Page({
       order: (wh.order || '').trim(),
       shortage: (wh.shortage || '').trim(),
       cert: (wh.cert || '').trim(),
-      customer: (wh.customer || '').trim()
+      customer: (wh.customer || '').trim(),
+      log: (wh.log || '').trim()
     };
-    const labels = { order: '订单消息', shortage: '缺货告警', cert: '工程商认证', customer: '客户下单提醒' };
+    const labels = { order: '订单消息', shortage: '缺货告警', cert: '工程商认证', customer: '客户下单提醒', log: '用户日志推送' };
     // 每个非空地址都必须是企微域名开头；留空表示关闭该类型
-    for (const k of ['order', 'shortage', 'cert', 'customer']) {
+    for (const k of ['order', 'shortage', 'cert', 'customer', 'log']) {
       const h = hooks[k];
       if (h && h.indexOf('https://qyapi.weixin.qq.com') !== 0) {
         wx.showModal({
@@ -193,9 +195,9 @@ Page({
       if (!res || res.success === false) throw new Error((res && res.errMsg) || '测试失败');
       // 结果在 JS 里拼好再绑定：WXML 不支持 join 这类方法调用
       const lines = [];
-      const labels = { order: '订单消息', shortage: '缺货告警', cert: '工程商认证', customer: '客户下单提醒' };
+      const labels = { order: '订单消息', shortage: '缺货告警', cert: '工程商认证', customer: '客户下单提醒', log: '用户日志推送' };
       if (res.wecomByType) {
-        ['order', 'shortage', 'cert', 'customer'].forEach((k) => {
+        ['order', 'shortage', 'cert', 'customer', 'log'].forEach((k) => {
           const r = res.wecomByType[k];
           if (r) lines.push(labels[k] + '：' + (r.ok ? '已送达 ✅' : r.msg));
         });

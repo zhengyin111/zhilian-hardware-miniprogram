@@ -1,11 +1,11 @@
 /* ⚠️ 必须显式声明 page 高度：真机上 page 默认 auto，.page 的 flex 链会塌成 0 高，
    两侧 scroll-view（类别 / 列表）全部不可见。开发者工具内核会把 page 撑满，看不出问题。 */
-.page { height: 100%; display: flex; flex-direction: column; background: #f5f6f8; box-sizing: border-box; overflow: hidden; }
+.page { position: relative; height: 100%; display: flex; flex-direction: column; background: transparent; box-sizing: border-box; overflow: hidden; }
 
 /* 库存状态条：说明快照时间 + 覆盖范围，右侧是「真的去 ERP 拉一次」的按钮 */
 .stock-bar {
   display: flex; align-items: center; gap: 12rpx; flex-shrink: 0;
-  background: #ECFDF5; border-radius: var(--radius-sm); padding: 12rpx 18rpx; margin: 12rpx 16rpx 0;
+  background: rgba(236, 253, 245, 0.74); border: 2rpx solid var(--glass-border); box-shadow: var(--glass-highlight); border-radius: var(--radius-sm); padding: 12rpx 18rpx; margin: 12rpx 16rpx 0;
 }
 /* 状态条文案钳到两行：同首页状态条 —— 万一又有一长串技术报错漏进来，
    也只会占两行，不会把下面的商品列表顶出屏幕（源头已在 utils/errtext 收口）。 */
@@ -20,14 +20,14 @@
 /* 自诊断条：灰=正常信息，黄=视角/权限类提示 */
 .diag {
   display: flex; align-items: center; gap: 12rpx; flex-shrink: 0;
-  background: #F3F4F6; border-radius: var(--radius-card); padding: 14rpx 18rpx; margin: 16rpx 16rpx 0;
+  background: rgba(255, 255, 255, 0.46); border: 2rpx solid var(--glass-border); border-radius: var(--radius-card); padding: 14rpx 18rpx; margin: 16rpx 16rpx 0;
 }
 /* 诊断条：一行放不下就换行，但**最多三行**（它本身就是"哪一路挂了"的一句话）。
    完整内容仍可点右侧「复制」拿走，不靠撑高页面来展示。 */
 .diag-t { flex: 1; min-width: 0; font-size: 22rpx; color: #6B7280; line-height: 1.5; word-break: break-all;
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 .diag-copy { flex-shrink: 0; font-size: 22rpx; color: #2563EB; padding-left: 8rpx; }
-.diag-warn { background: #FFFBEB; }
+.diag-warn { background: rgba(255, 251, 235, 0.76); }
 .diag-warn .diag-t { color: #92400E; }
 .diag-btn { flex-shrink: 0; font-size: 22rpx; color: #fff; background: #2563EB; padding: 8rpx 20rpx; border-radius: var(--radius-pill); }
 
@@ -114,8 +114,8 @@
 /* 卡片 */
 .loading { text-align: center; color: #9CA3AF; padding: 60rpx 0; }
 .card {
-  display: flex; background: #fff; border-radius: var(--radius-card); padding: 20rpx; margin-bottom: 16rpx;
-  box-shadow: 0 2rpx 8rpx rgba(0,0,0,0.04);
+  display: flex; background: var(--glass-card); border: 2rpx solid var(--glass-border); border-radius: var(--radius-card); padding: 20rpx; margin-bottom: 16rpx;
+  box-shadow: var(--glass-highlight), var(--glass-shadow);
 }
 .card-img { width: 160rpx; height: 160rpx; border-radius: var(--radius-sm); overflow: hidden; background: #F3F4F6; flex-shrink: 0; }
 .card-img-el { width: 100%; height: 100%; }
@@ -375,3 +375,7 @@
 /* ── 类别管理弹层：品牌筛选条（v1.5.44）── */
 .cat-fbar { white-space: nowrap; flex-shrink: 0; padding: 4rpx 24rpx 12rpx; }
 .cat-fbar .bs-item { margin-right: 12rpx; }
+
+/* 液态玻璃铺开（v1.5.88）：固定栏保持 fixed，只抬层级 */
+.page > .diag, .page > .stock-bar, .page > .actions, .page > .sync-log, .page > .search, .page > .brand-strip, .page > .seg, .page > .vis-bar, .page > .home { position: relative; z-index: 1; }
+.batch-bar { z-index: 1; }

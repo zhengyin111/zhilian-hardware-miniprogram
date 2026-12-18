@@ -1,10 +1,10 @@
-.zp { padding: 24rpx; }
+.zp { position: relative; padding: 24rpx; }
 .card {
-  background: #fff;
+  background: var(--glass-card); border: 2rpx solid var(--glass-border);
   border-radius: var(--radius-card);
   padding: 28rpx;
   margin-bottom: 20rpx;
-  box-shadow: 0 2rpx 12rpx rgba(0, 0, 0, 0.04);
+  box-shadow: var(--glass-highlight), var(--glass-shadow);
 }
 .noauth { color: #EF4444; font-size: 28rpx; }
 
@@ -16,7 +16,7 @@
 .es-step { font-size: 24rpx; color: #374151; line-height: 1.5; }
 .es-tip { font-size: 22rpx; color: #9CA3AF; line-height: 1.5; margin-bottom: 16rpx; }
 .es-warn {
-  font-size: 22rpx; color: #92400E; background: #FEF3C7;
+  font-size: 22rpx; color: #92400E; background: rgba(254, 243, 199, 0.78);
   border-radius: var(--radius-sm); padding: 16rpx; line-height: 1.5;
 }
 
@@ -26,7 +26,7 @@
   border-radius: var(--radius-card); padding: 22rpx 0; margin: 8rpx 0;
 }
 .btn-ghost {
-  background: #F3F4F6; color: #374151; font-size: 30rpx;
+  background: rgba(255, 255, 255, 0.54); border: 2rpx solid var(--glass-border); color: #374151; font-size: 30rpx;
   border-radius: var(--radius-card); padding: 22rpx 0; margin: 8rpx 0;
 }
 .safe-bottom { margin-bottom: 40rpx; }
@@ -114,3 +114,6 @@
 .diag-final { font-size: 22rpx; font-weight: 600; margin-top: 4rpx; }
 .diag-final.hit { color: #059669; }
 .diag-final.miss { color: #EF4444; }
+
+/* 液态玻璃铺开（v1.5.88） */
+.zp > view { position: relative; z-index: 1; }

@@ -99,6 +99,31 @@
   transform: scale(1.16, 0.82);
   transition: transform 260ms cubic-bezier(0.3, 0.9, 0.3, 1);
 }
+/* v1.5.88 首帧开播：整段滑行 + 液滴拉伸/回弹全部由 keyframes 驱动，
+   不再依赖「先瞬移回起点 → setData 回调 → 40ms 定时器」，新页出现的同时水滴就出发 */
+.gt-drop.gt-drop-moving {
+  animation-duration: 560ms;
+  animation-timing-function: cubic-bezier(0.22, 1.32, 0.36, 1);
+  animation-fill-mode: both;
+}
+.gt-drop.gt-drop-moving.to-right { animation-name: gt-drop-to-right; }
+.gt-drop.gt-drop-moving.to-left { animation-name: gt-drop-to-left; }
+.gt-drop.gt-drop-moving .gt-drop-in {
+  animation: gt-drop-squash 560ms cubic-bezier(0.22, 1.32, 0.36, 1) both;
+}
+@keyframes gt-drop-to-right {
+  0% { transform: translateX(calc(var(--drop-from, 0) * 100%)); }
+  100% { transform: translateX(calc(var(--drop-to, 0) * 100%)); }
+}
+@keyframes gt-drop-to-left {
+  0% { transform: translateX(calc(var(--drop-from, 0) * 100%)); }
+  100% { transform: translateX(calc(var(--drop-to, 0) * 100%)); }
+}
+@keyframes gt-drop-squash {
+  0% { transform: scale(1, 1); }
+  42% { transform: scale(1.16, 0.82); }
+  100% { transform: scale(1, 1); }
+}
 .gt-item {
   position: relative;
   z-index: 1;
@@ -138,10 +163,12 @@
 .gt-on .gt-text {
   font-weight: 600;
 }
+/* 角标（v1.5.88）：挂在 .gt-item（整个底部按钮）的右上角，不是图标右上角 */
 .gt-badge {
   position: absolute;
-  top: -12rpx;
-  right: -20rpx;
+  top: 0;
+  right: 12rpx;
+  z-index: 2;
   min-width: 30rpx;
   height: 30rpx;
   padding: 0 6rpx;

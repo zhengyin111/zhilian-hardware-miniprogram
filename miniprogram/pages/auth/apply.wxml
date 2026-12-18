@@ -1,4 +1,5 @@
 <view class="apply">
+  <view class="glass-bg"></view>
   <!-- 身份确认中：既不是表单也不是拦截页，避免「先闪一下表单再把页面换掉」 -->
   <view wx:if="{{checking}}" class="gate card">
     <text class="gate-t">正在确认身份…</text>

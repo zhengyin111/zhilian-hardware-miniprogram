@@ -61,7 +61,9 @@ function getWecomWebhooks(cfg) {
     order: pick(w.order),
     shortage: pick(w.shortage),
     cert: pick(w.cert),
-    customer: pick(w.customer)
+    customer: pick(w.customer),
+    // log（v1.5.88）：所有人在「我的 → 提交日志」提交的运行日志，直接推到该 Webhook
+    log: pick(w.log)
   };
 }
 
@@ -382,6 +384,63 @@ exports.main = async (event) => {
     if (!me || me.role !== 'admin') throw new Error('无权限：仅管理员可操作通知设置');
   }
 
+  // ---------- 用户提交日志（v1.5.88）----------
+  // 所有人的「我的 → 提交日志」都会带最近运行日志进来，直接推到企业微信「用户日志推送」群。
+  // 不校验管理员身份（普通用户/访客都能提交）；只做长度与频率保护，不落库，避免读放大。
+  const logThrottle = global.__notifyLogThrottle || (global.__notifyLogThrottle = {});
+  if (action === 'submitLog') {
+    const wh = getWecomWebhooks(cfg);
+    if (!wh.log) {
+      return { success: false, errMsg: '未配置日志推送链接：请管理员到「我的 → 通知设置 → 用户日志推送」粘贴企业微信 Webhook' };
+    }
+    const now = Date.now();
+    if (logThrottle[OPENID] && now - logThrottle[OPENID] < 8000) {
+      return { success: false, errMsg: '提交太频繁，请稍等几秒再试' };
+    }
+    const rawLogs = Array.isArray(event.logs) ? event.logs.slice(-80) : [];
+    if (!rawLogs.length) return { success: false, errMsg: '没有可提交的日志' };
+    const ctx = (event.ctx && typeof event.ctx === 'object') ? event.ctx : {};
+    const logLines = rawLogs.map(function (s) {
+      return '> ' + clip(String(s == null ? '' : s).replace(/[\r\n]+/g, ' '), 260);
+    });
+    // 企微 markdown 上限 4096 字节：日志段按字节从最新往前保留，超出截断
+    let keep = [];
+    let used = 0;
+    for (let i = logLines.length - 1; i >= 0; i--) {
+      const b = Buffer.byteLength(logLines[i], 'utf8') + 1;
+      if (b > 3000 - used) break;
+      keep.unshift(logLines[i]);
+      used += b;
+    }
+    const truncated = keep.length < logLines.length;
+    const who = [ctx.nick, ctx.role, ctx.company].filter(Boolean).join(' · ');
+    const device = [
+      ctx.model || '',
+      ctx.system || '',
+      ctx.SDKVersion ? '基础库 ' + ctx.SDKVersion : '',
+      ctx.wxVersion ? '微信 ' + ctx.wxVersion : ''
+    ].filter(Boolean).join(' / ');
+    const lines = [
+      '### 🐞 用户日志反馈',
+      '> 用户：<font color="info">' + clip(who || '未填写资料', 70) + '</font>',
+      '> openid：' + OPENID,
+      '> 页面：' + clip(ctx.route || '未知', 80),
+      '> 设备：' + clip(device || '未知', 90),
+      '> 时间：' + fmtTime(new Date()),
+      '> 最近日志（' + keep.length + ' 条' + (truncated ? '，已截断较早部分' : '') + '）：'
+    ];
+    if (keep.length) keep.forEach(function (x) { lines.push(x); });
+    else lines.push('> （暂无日志）');
+    try {
+      const r = await pushWecom(wh.log, lines.join('\n'));
+      if (!r.ok) return { success: false, errMsg: r.msg };
+      logThrottle[OPENID] = now;
+      return { success: true, sent: keep.length };
+    } catch (e) {
+      return { success: false, errMsg: '日志推送异常：' + ((e && e.message) || String(e)) };
+    }
+  }
+
   // 缺货告警推送：管理员在开单前发现库存不足，主动推到企业微信群。
   // 只走企微（这是"要立刻知道"的运营告警，不是需要用户确认的订阅消息），
   // 但仍逐通道独立 try/catch —— 推送失败绝不能影响开单。
@@ -424,8 +483,8 @@ exports.main = async (event) => {
     return {
       success: true,
       wecomWebhooks: wh,
-      wecomSavedMap: { order: !!wh.order, shortage: !!wh.shortage, cert: !!wh.cert, customer: !!wh.customer },
-      webhookTailMap: { order: tail(wh.order), shortage: tail(wh.shortage), cert: tail(wh.cert), customer: tail(wh.customer) },
+      wecomSavedMap: { order: !!wh.order, shortage: !!wh.shortage, cert: !!wh.cert, customer: !!wh.customer, log: !!wh.log },
+      webhookTailMap: { order: tail(wh.order), shortage: tail(wh.shortage), cert: tail(wh.cert), customer: tail(wh.customer), log: tail(wh.log) },
       tmplId: cfg.tmplId || '',
       tmplSaved: !!cfg.tmplId,
       miniprogramState: cfg.miniprogramState || 'trial',
@@ -440,7 +499,7 @@ exports.main = async (event) => {
     if (event.wecomWebhooks && typeof event.wecomWebhooks === 'object') {
       const cur = (cfg.wecomWebhooks && typeof cfg.wecomWebhooks === 'object') ? cfg.wecomWebhooks : {};
       const next = Object.assign({}, cur);
-      ['order', 'shortage', 'cert', 'customer'].forEach((k) => {
+      ['order', 'shortage', 'cert', 'customer', 'log'].forEach((k) => {
         if (event.wecomWebhooks[k] != null) next[k] = String(event.wecomWebhooks[k]).trim();
       });
       patch.wecomWebhooks = next;
@@ -453,8 +512,8 @@ exports.main = async (event) => {
     const tail = (s) => s ? String(s).slice(-8) : '';
     return {
       success: true,
-      savedWecom: { order: !!wh.order, shortage: !!wh.shortage, cert: !!wh.cert },
-      webhookTailMap: { order: tail(wh.order), shortage: tail(wh.shortage), cert: tail(wh.cert) },
+      savedWecom: { order: !!wh.order, shortage: !!wh.shortage, cert: !!wh.cert, customer: !!wh.customer, log: !!wh.log },
+      webhookTailMap: { order: tail(wh.order), shortage: tail(wh.shortage), cert: tail(wh.cert), customer: tail(wh.customer), log: tail(wh.log) },
       tmpl: !!after.tmplId
     };
   }
@@ -501,7 +560,8 @@ exports.main = async (event) => {
       { key: 'order', md: '### ✅ 通知配置测试（订单消息）\n' + buildOrderMarkdown(p) },
       { key: 'shortage', md: '### ✅ 通知配置测试（缺货告警）\n> 这是一条测试推送，用于验证「缺货告警」的企业微信 Webhook 是否可用。' },
       { key: 'cert', md: buildCertMarkdown(certTest) },
-      { key: 'customer', md: buildCustomerOrderMarkdown(custTestP) }
+      { key: 'customer', md: buildCustomerOrderMarkdown(custTestP) },
+      { key: 'log', md: '### ✅ 通知配置测试（用户日志推送）\n> 这是一条测试推送，用于验证「用户日志推送」的企业微信 Webhook 是否可用。' }
     ];
     for (const t of testTypes) {
       const hook = wh[t.key];

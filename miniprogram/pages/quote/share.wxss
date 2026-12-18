@@ -1,4 +1,10 @@
-.share { padding: 24rpx; display: flex; flex-direction: column; gap: 24rpx; }
+.share { position: relative; padding: 24rpx; display: flex; flex-direction: column; gap: 24rpx; }
+.card-preview, .share-note, .share-btn { position: relative; z-index: 1; }
+/* 预览卡走玻璃底 */
+.share .card {
+  background: var(--glass-card); border: 2rpx solid var(--glass-border);
+  box-shadow: var(--glass-highlight), var(--glass-shadow);
+}
 .card-preview { display: flex; flex-direction: column; gap: 16rpx; }
 .cp-head { display: flex; align-items: center; gap: 16rpx; }
 .cp-logo {

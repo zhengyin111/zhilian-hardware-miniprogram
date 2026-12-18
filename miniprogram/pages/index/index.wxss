@@ -196,12 +196,18 @@ page {
   font-size: 26rpx;
   color: var(--color-text);
 }
+/* 清空搜索：做成有边框的按钮（v1.5.88），不再是一个灰圆点 */
 .search-clear {
-  width: 36rpx; height: 36rpx; border-radius: var(--radius-pill);
-  background: #D1D5DB; color: #fff; font-size: 22rpx;
+  width: 44rpx; height: 44rpx; border-radius: var(--radius-sm);
+  background: rgba(255, 255, 255, 0.72);
+  border: 2rpx solid rgba(107, 114, 128, 0.32);
+  box-shadow: var(--glass-highlight);
+  box-sizing: border-box;
+  color: #6B7280; font-size: 24rpx; line-height: 1;
   display: flex; align-items: center; justify-content: center;
   flex-shrink: 0;
 }
+.search-clear:active { background: rgba(255, 255, 255, 0.92); }
 /* 库存状态条（仅管理员）：贴在搜索栏下方。
    flex-shrink:0 必须写 —— .content 是 column flex，不写会被下方 .list(flex:1) 挤扁到不可见。
    配色与商品卡库存标记一致：绿=已同步、灰=加载中、红=取不到。 */
@@ -472,27 +478,36 @@ page {
   to { transform: rotate(360deg); }
 }
 
-/* ── 品牌区（v1.5.87）：整个品牌显示框就是下拉口 ──
-   横排品牌条原样保留（只把透明度再降一档，配合全局玻璃）；
-   去掉右侧「品牌列表」按钮，改为框下沿居中的下拉把手：
-   点框内空白 / 把手，或按住往下拉，即拉出玻璃网格面板（可从面板多选/清空/完成）。 */
+/* ── 品牌区（v1.5.88）：整个品牌区是一张大玻璃卡 ──
+   不再是「一排小卡片 + 底部单独小把手卡」：外层 .brand-row 承载大卡玻璃底/描边/阴影/模糊，
+   内部横滑品牌条只留轻量选中态；下拉箭头直接画在大卡下沿（透明底，不单独成卡），
+   点大卡空白 / 箭头，或按住往下拉，即拉出全部品牌玻璃网格面板。 */
 .brand-row {
   position: relative;
   z-index: 20;
   flex-shrink: 0;
-  width: 100%;
+  width: calc(100% - 32rpx);
+  margin: 12rpx 16rpx 0;
+  box-sizing: border-box;
   display: flex;
   flex-direction: column;
   align-items: stretch;
+  border-radius: var(--radius-card);
+  background: var(--glass-card);
+  border: 2rpx solid var(--glass-border);
+  box-shadow: var(--glass-highlight), var(--glass-shadow);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  backdrop-filter: blur(18px) saturate(160%);
+  padding-bottom: 0;
 }
-/* 品牌横列（原样）：上行小 logo + 品牌名，下行一句话简介，横向滚动。
-   z-index 抬到遮罩之上：展开面板时品牌框本身保持清晰（不下沉变暗）。 */
+/* 品牌横列：在大卡内横滑，不再每项各自一张卡。
+   z-index 抬到遮罩之上：展开面板时品牌卡本身保持清晰（不下沉变暗）。 */
 .brand-strip {
   position: relative;
   z-index: 3;
   width: 100%;
   white-space: nowrap;
-  padding: 12rpx 8rpx 10rpx 20rpx;
+  padding: 6rpx 8rpx 2rpx 16rpx;
   background: transparent;
   box-sizing: border-box;
 }
@@ -502,20 +517,20 @@ page {
   align-items: flex-start;
   justify-content: center;
   gap: 5rpx;
-  /* 钉住最小高：「全部品牌」没有简介行，不钉就会比别家矮一截，横列高矮不齐 */
-  min-height: 100rpx;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.54) 0%, rgba(255, 255, 255, 0.30) 100%);
-  border: 2rpx solid var(--glass-border);
+  /* 钉住最小高：「全部品牌」没有简介行，不钉就会比别家矮一截，横列高矮不齐（v1.5.88 收缩卡高） */
+  min-height: 82rpx;
+  background: transparent;
+  border: 2rpx solid transparent;
   border-radius: var(--radius-card);
-  box-shadow: var(--glass-highlight), 0 6rpx 16rpx rgba(30, 58, 138, 0.06);
-  padding: 10rpx 16rpx;
-  margin-right: 16rpx;
+  box-shadow: none;
+  padding: 6rpx 14rpx;
+  margin-right: 8rpx;
   vertical-align: top;
   box-sizing: border-box;
 }
 .bs-item.bs-on {
-  border-color: rgba(37, 99, 235, 0.55);
-  background: linear-gradient(180deg, rgba(37, 99, 235, 0.18) 0%, rgba(37, 99, 235, 0.08) 100%);
+  border-color: rgba(37, 99, 235, 0.38);
+  background: linear-gradient(180deg, rgba(37, 99, 235, 0.16) 0%, rgba(37, 99, 235, 0.08) 100%);
 }
 .bs-top { display: flex; align-items: center; gap: 10rpx; }
 .bs-logo {
@@ -540,8 +555,8 @@ page {
 .bs-manage { border-style: dashed; border-color: #D1D5DB; }
 .bs-logo-manage { background: #E5E7EB; color: #6B7280; font-size: 22rpx; }
 
-/* 下拉把手：贴在品牌框下沿居中（不是右侧按钮），提示整个品牌框可以往下拉出全部品牌。
-   负 margin 让它几乎不增加品牌区高度（正好落在横列底部 10rpx 留白里）；展开后箭头翻转朝上 = 可收起。 */
+/* 下拉箭头（v1.5.88）：直接画在大卡下沿，**不单独做成小卡片**（无底/无描边/无阴影/无模糊），
+   展开后箭头翻转朝上 = 可收起。 */
 .bd-handle {
   position: relative;
   z-index: 3;
@@ -550,24 +565,15 @@ page {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 3rpx;
-  width: 112rpx;
-  height: 30rpx;
-  margin-top: -12rpx;
-  border-radius: var(--radius-pill);
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.46) 0%, rgba(255, 255, 255, 0.22) 100%);
-  border: 2rpx solid var(--glass-border);
-  box-shadow: var(--glass-highlight), 0 6rpx 14rpx rgba(30, 58, 138, 0.08);
-  -webkit-backdrop-filter: blur(16px) saturate(160%);
-  backdrop-filter: blur(16px) saturate(160%);
+  gap: 0;
+  width: 140rpx;
+  height: 26rpx;
+  margin-top: -2rpx;
+  padding: 0;
+  background: transparent;
+  border: none;
+  box-shadow: none;
   box-sizing: border-box;
-}
-.bd-handle-bar {
-  width: 40rpx;
-  height: 5rpx;
-  border-radius: var(--radius-pill);
-  background: rgba(107, 114, 128, 0.55);
-  transition: background 200ms ease;
 }
 .bd-handle-chev {
   width: 12rpx;
@@ -577,7 +583,6 @@ page {
   transform: rotate(45deg) translate(-2rpx, -2rpx);
   transition: transform 200ms ease, border-color 200ms ease;
 }
-.bd-handle-up .bd-handle-bar { background: rgba(37, 99, 235, 0.55); }
 .bd-handle-up .bd-handle-chev {
   border-color: #2563EB;
   transform: rotate(-135deg) translate(-2rpx, -2rpx);
@@ -590,17 +595,18 @@ page {
   background: rgba(15, 23, 42, 0.16);
 }
 
-/* 展开面板：整条宽玻璃卡，浮在品牌条下方 */
+/* 展开面板：与品牌大卡同宽，浮在大卡下方 */
 .brand-row .bd-panel {
   position: absolute;
-  left: 16rpx; right: 16rpx; top: calc(100% + 2rpx);
+  left: 0; right: 0; top: calc(100% + 8rpx);
   z-index: 4;
   display: flex; flex-direction: column;
   padding: 20rpx;
   box-sizing: border-box;
   border-radius: var(--radius-card);
-  background: var(--glass-card-strong);
-  border: 2rpx solid var(--glass-border);
+  /* v1.5.88：展开后要能看清品牌网格 —— 面板更实（0.88→0.74），不再透出下方商品列表 */
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.88) 0%, rgba(255, 255, 255, 0.74) 100%);
+  border: 2rpx solid rgba(255, 255, 255, 0.92);
   box-shadow: var(--glass-highlight), 0 20rpx 48rpx rgba(30, 58, 138, 0.18);
   -webkit-backdrop-filter: blur(22px) saturate(165%);
   backdrop-filter: blur(22px) saturate(165%);
@@ -626,8 +632,8 @@ page {
   box-sizing: border-box;
   min-width: 0;
   border-radius: var(--radius-card);
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.48) 0%, rgba(255, 255, 255, 0.24) 100%);
-  border: 2rpx solid rgba(255, 255, 255, 0.78);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.62) 0%, rgba(255, 255, 255, 0.42) 100%);
+  border: 2rpx solid rgba(255, 255, 255, 0.86);
 }
 .brand-row .bd-item-on {
   background: linear-gradient(180deg, rgba(76, 131, 255, 0.90) 0%, rgba(37, 99, 235, 0.80) 100%);

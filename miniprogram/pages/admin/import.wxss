@@ -1,4 +1,4 @@
-.imp { min-height: 100vh; padding: 24rpx; box-sizing: border-box; }
+.imp { position: relative; min-height: 100vh; padding: 24rpx; box-sizing: border-box; }
 .noauth { padding: 40rpx 24rpx; text-align: center; color: #8A8A93; font-size: 26rpx; }
 
 /* 空状态 */
@@ -13,15 +13,15 @@
 .btn-template {
   width: 100%; box-sizing: border-box;
   padding: 22rpx 0; border-radius: var(--radius-card);
-  background: #EBF2FF; color: #2563EB;
-  font-size: 28rpx; font-weight: 600; border: none;
+  background: rgba(255, 255, 255, 0.50); border: 2rpx solid var(--glass-border); color: #2563EB;
+  font-size: 28rpx; font-weight: 600;
 }
 .btn-template::after { border: none; }
 .btn-template[disabled] { opacity: 0.5; }
 
 /* 解析库缺失：页面照常渲染，只是把原因说清楚 */
 .es-err {
-  font-size: 24rpx; color: #B42318; background: #FEF3F2;
+  font-size: 24rpx; color: #B42318; background: rgba(254, 243, 242, 0.74);
   line-height: 34rpx; margin-bottom: 20rpx;
 }
 
@@ -114,3 +114,10 @@
 
 /* 0 行入库警示行（v1.5.46） */
 .dn-warn-row text { color: #D54941; font-size: 24rpx; }
+
+/* 液态玻璃铺开（v1.5.88） */
+.imp > view { position: relative; z-index: 1; }
+.imp .card {
+  background: var(--glass-card); border: 2rpx solid var(--glass-border);
+  box-shadow: var(--glass-highlight), var(--glass-shadow);
+}

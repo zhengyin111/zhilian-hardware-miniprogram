@@ -1,16 +1,16 @@
 .page {
   padding: 16rpx 16rpx 40rpx;
-  background: #f5f6f8;
-  min-height: 100vh;
+  background: transparent;
+  min-height: 100vh; position: relative;
   box-sizing: border-box;
 }
 
 .card {
-  background: #fff;
+  background: var(--glass-card); border: 2rpx solid var(--glass-border);
   border-radius: var(--radius-card);
   padding: 24rpx;
   margin-bottom: 20rpx;
-  box-shadow: 0 2rpx 12rpx rgba(17, 24, 39, 0.04);
+  box-shadow: var(--glass-highlight), var(--glass-shadow);
 }
 
 .noauth { color: #8a5a00; background: #fff8e6; }
@@ -52,7 +52,7 @@
 }
 .btn-main { background: #111827; color: #fff; font-weight: 600; }
 .btn-primary { background: #2563eb; color: #fff; font-weight: 600; }
-.btn-ghost { background: #f3f4f6; color: #374151; }
+.btn-ghost { background: rgba(255, 255, 255, 0.54); border: 2rpx solid var(--glass-border); color: #374151; }
 .btn-danger { background: #c0392b; color: #fff; font-weight: 600; }
 .btn-main[disabled], .btn-primary[disabled], .btn-ghost[disabled], .btn-danger[disabled] {
   opacity: 0.45;
@@ -183,8 +183,8 @@
 .more { display: block; font-size: 24rpx; color: #6b7280; padding-top: 16rpx; }
 
 /* ---------- 异常行 ---------- */
-.card-warn { background: #fffdf6; }
-.card-bad { background: #fffafa; }
+.card-warn { background: rgba(255, 253, 246, 0.78); }
+.card-bad { background: rgba(255, 250, 250, 0.78); }
 .nf-row { display: flex; align-items: baseline; padding: 10rpx 0; border-top: 1px dashed #eef0f3; }
 .nf-row:first-of-type { border-top: none; }
 .nf-row-n { flex-shrink: 0; width: 110rpx; font-size: 22rpx; color: #9ca3af; }
@@ -215,3 +215,6 @@
 .done-actions { display: flex; gap: 16rpx; }
 .done-actions .btn-ghost,
 .done-actions .btn-primary { flex: 1; margin: 0; }
+
+/* 液态玻璃铺开（v1.5.88） */
+.page > view { position: relative; z-index: 1; }

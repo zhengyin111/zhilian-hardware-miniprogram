@@ -1,4 +1,5 @@
 <view class="share">
+  <view class="glass-bg"></view>
   <view class="card-preview card">
     <view class="cp-head">
       <view class="cp-logo">数</view>

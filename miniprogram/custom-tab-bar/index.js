@@ -43,11 +43,19 @@ Component({
     todoBadge: '',
     dropMoving: false, // 水滴正在滑行（横向拉长 + 纵向压扁 + 拖尾光晕）
     dropDir: '',       // 滑行方向：to-right / to-left（决定拖尾光晕落在哪一侧）
-    dropNoAnim: false, // 先把水滴瞬移到起点时临时关掉过渡
+    dropFrom: -1,      // 起点栏位（0/1/2；-1=无动画）—— CSS keyframes 的 from 位置，首帧直接开播不等 JS
+    dropNoAnim: false, // 临时关掉 transition（改由 keyframes 驱动）
     list: TABS
   },
   lifetimes: {
     attached() {
+      // 新页 tab bar 一挂载就先认领「从哪一栏来」并立刻摆到旧栏位，避免首帧闪一下 0 号位；
+      // 真正的滑动交给 selectTab 后由 CSS keyframes 在首帧开播（不再等 setData 回调 + 40ms）。
+      const from0 = tabTransition.takeStart();
+      this._initFrom = from0;
+      if (from0 >= 0 && from0 !== Number(this.data.selected)) {
+        this.setData({ selected: from0 });
+      }
       // 角标是 cart / 待办列表的派生状态：实例一创建就先算一次（首屏就能看到已有数量）
       this.refreshBadge();
       this.refreshTodoBadge();
@@ -102,7 +110,9 @@ Component({
       // 每次进 tab 页都刷新一次待处理计数（内部 2 秒节流），「我的」角标保持实时
       todos.sync();
       this.refreshTodoBadge();
-      const from = tabTransition.takeStart();
+      // 起点：attached 已认领优先；否则现场取（兜底直接调用 selectTab 的场景）
+      const from = this._initFrom >= 0 ? this._initFrom : tabTransition.takeStart();
+      this._initFrom = -1;
       const cur = Number(this.data.selected);
       // 优先用切换记录里的起点（缓存页的 tab bar 可能还停在旧值上），否则从当前值出发
       const start = (from >= 0 && from !== idx) ? from : cur;
@@ -113,26 +123,23 @@ Component({
       this._slideFrom(start, idx);
     },
 
-    // 水滴滑动三步：瞬移到起点 → 拉长成液滴滑向终点（拖尾光晕）→ 落位前收掉拉伸回弹
+    // 水滴滑动（v1.5.88）：一次 setData 直接切到目标栏位 + 带上起点，滑行由 CSS keyframes 在首帧开播。
+    // 旧实现先「瞬移回起点 → 等 setData 回调 → 再 setTimeout 40ms 才滑」，新页刚显示完要等半秒才动，故废弃。
     _slideFrom(from, to) {
       if (this._slideT1) clearTimeout(this._slideT1);
       if (this._slideT2) clearTimeout(this._slideT2);
-      this.setData({ selected: from, dropMoving: false, dropDir: '', dropNoAnim: true }, () => {
-        this._slideT1 = setTimeout(() => {
-          this._slideT1 = null;
-          this.setData({
-            dropNoAnim: false,
-            selected: to,
-            dropMoving: true,
-            dropDir: to > from ? 'to-right' : 'to-left'
-          });
-          // 接近落位时收掉拉伸，胶囊按 spring 曲线回弹落定（560ms 路程，360ms 收形）
-          this._slideT2 = setTimeout(() => {
-            this._slideT2 = null;
-            this.setData({ dropMoving: false });
-          }, 360);
-        }, 40);
+      this.setData({
+        selected: to,
+        dropFrom: from,
+        dropMoving: true,
+        dropDir: to > from ? 'to-right' : 'to-left',
+        dropNoAnim: true
       });
+      // 560ms 滑行结束后摘掉动画类（transform 回到内联的 selected 终位，视觉无跳变）
+      this._slideT1 = setTimeout(() => {
+        this._slideT1 = null;
+        this.setData({ dropMoving: false, dropFrom: -1, dropNoAnim: false });
+      }, 580);
     },
 
     onTabTap(e) {

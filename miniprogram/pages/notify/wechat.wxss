@@ -1,13 +1,18 @@
-.notify { padding: 24rpx; display: flex; flex-direction: column; gap: 20rpx; }
-.svc { background: #fff; border-radius: var(--radius-card); overflow: hidden; box-shadow: 0 4rpx 16rpx rgba(0,0,0,0.04); }
+.notify { position: relative; padding: 24rpx; display: flex; flex-direction: column; gap: 20rpx; }
+.svc, .tip { position: relative; z-index: 1; }
+.svc {
+  background: var(--glass-card); border: 2rpx solid var(--glass-border);
+  border-radius: var(--radius-card); overflow: hidden;
+  box-shadow: var(--glass-highlight), var(--glass-shadow);
+}
 .svc-head { display: flex; align-items: center; gap: 12rpx; padding: 20rpx; background: #07C160; }
 .svc-logo {
-  width: 56rpx; height: 56rpx; border-radius: var(--radius-sm); background: #fff;
+  width: 56rpx; height: 56rpx; border-radius: var(--radius-sm); background: rgba(255, 255, 255, 0.88);
   color: #07C160; font-size: 28rpx; display: flex; align-items: center; justify-content: center;
 }
 .svc-name { font-size: 26rpx; color: #fff; font-weight: 600; }
 .svc-body { padding: 24rpx; display: flex; flex-direction: column; gap: 12rpx; }
 .sb-title { font-size: 30rpx; font-weight: 600; color: #18191C; }
 .sb-line { font-size: 24rpx; color: #4B5563; }
-.svc-foot { padding: 16rpx 24rpx; background: #F5F6F8; font-size: 22rpx; color: #8A8A93; text-align: center; }
+.svc-foot { padding: 16rpx 24rpx; background: rgba(255, 255, 255, 0.34); font-size: 22rpx; color: #8A8A93; text-align: center; }
 .tip { font-size: 22rpx; color: #8A8A93; line-height: 34rpx; }

@@ -5,11 +5,12 @@ page {
 }
 
 .erp {
+  position: relative;
   padding: 20rpx 24rpx 0;
 }
 
 .card {
-  background: #fff;
+  background: var(--glass-card); border: 2rpx solid var(--glass-border); box-shadow: var(--glass-highlight), var(--glass-shadow);
   border-radius: var(--radius-card);
   padding: 24rpx;
   margin-bottom: 20rpx;
@@ -18,7 +19,7 @@ page {
 /* Tab */
 .tabs {
   display: flex;
-  background: #fff;
+  background: rgba(255, 255, 255, 0.46); border: 2rpx solid var(--glass-border); box-shadow: var(--glass-highlight);
   border-radius: var(--radius-card);
   padding: 8rpx;
   margin-bottom: 20rpx;
@@ -617,19 +618,26 @@ input.f-v {
 /* ===== 默认经手人选人弹层（数据源 = 管家婆职员表） ===== */
 .field-tap { cursor: pointer; }
 /* 选人后的取值框（<view>，不是 input）：按行高排版，长文案（姓名（编号））可换行不被切 */
-.f-v-tap { background: #F5F6F8; border-radius: var(--radius-sm); padding: 14rpx 20rpx; font-size: 28rpx; line-height: 40rpx; min-height: 68rpx; box-sizing: border-box; color: #1A1A1E; word-break: break-all; }
+.f-v-tap { background: rgba(255, 255, 255, 0.46); border: 2rpx solid var(--glass-border); border-radius: var(--radius-sm); padding: 14rpx 20rpx; font-size: 28rpx; line-height: 40rpx; min-height: 68rpx; box-sizing: border-box; color: #1A1A1E; word-break: break-all; }
 .f-v-tap.f-v-ok { color: #2563EB; font-weight: 600; }
 .mask { position: fixed; inset: 0; background: rgba(0,0,0,0.45); z-index: 100; display: flex; align-items: flex-end; }
-.sheet { width: 100%; background: #fff; border-radius: var(--radius-card) var(--radius-card) 0 0; padding: 32rpx 32rpx calc(32rpx + env(safe-area-inset-bottom)); box-sizing: border-box; max-height: 86vh; display: flex; flex-direction: column; }
+.sheet {
+  width: 100%; background: var(--glass-card-strong); border: 2rpx solid var(--glass-border); border-bottom: none;
+  box-shadow: var(--glass-highlight), var(--glass-shadow); -webkit-backdrop-filter: blur(24px) saturate(160%); backdrop-filter: blur(24px) saturate(160%);
+  border-radius: var(--radius-card) var(--radius-card) 0 0; padding: 32rpx 32rpx calc(32rpx + env(safe-area-inset-bottom)); box-sizing: border-box; max-height: 86vh; display: flex; flex-direction: column;
+}
 .sheet-t { font-size: 32rpx; font-weight: 600; text-align: center; margin-bottom: 20rpx; flex-shrink: 0; }
 .sheet-btns { display: flex; gap: 20rpx; margin-top: 20rpx; flex-shrink: 0; }
 .etype-bar { display: flex; gap: 16rpx; align-items: center; margin-bottom: 16rpx; flex-shrink: 0; }
 /* 搜索框：原生 input 只能定高，不能靠 padding 撑 —— 原来 padding: 14rpx 20rpx 没写高度，
    文字被裁掉半截（用户反馈「输入框高度把文字遮挡了」）。 */
-.etype-search { flex: 1; min-width: 0; height: 68rpx; line-height: 68rpx; padding: 0 20rpx; box-sizing: border-box; background: #F5F6F8; border-radius: var(--radius-sm); font-size: 26rpx; }
+.etype-search { flex: 1; min-width: 0; height: 68rpx; line-height: 68rpx; padding: 0 20rpx; box-sizing: border-box; background: rgba(255, 255, 255, 0.50); border: 2rpx solid var(--glass-border); border-radius: var(--radius-sm); font-size: 26rpx; }
 .etype-list { flex: 1; min-height: 400rpx; max-height: 60vh; }
 .etype-row { display: flex; align-items: center; gap: 16rpx; padding: 20rpx 8rpx; border-bottom: 1px solid #F0F1F4; }
 .etype-name { font-size: 28rpx; color: #1A1A1E; font-weight: 500; }
 .etype-id { font-size: 24rpx; color: #8A8A93; }
 .etype-row.etype-stop { opacity: 0.5; }
 .etype-stoptag { font-size: 22rpx; color: #C2410C; background: #FEF3EC; border-radius: var(--radius-sm); padding: 4rpx 12rpx; margin-left: auto; }
+
+/* 液态玻璃铺开（v1.5.88）：内容压在晕染底上 */
+.erp > view:not(.mask) { position: relative; z-index: 1; }

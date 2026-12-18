@@ -1,5 +1,6 @@
 <!-- pages/company/company.wxml -->
 <view class="page">
+  <view class="glass-bg"></view>
   <view wx:if="{{loading}}" class="center tip">加载中…</view>
 
   <!-- 通过分享码申请后等待批准 -->

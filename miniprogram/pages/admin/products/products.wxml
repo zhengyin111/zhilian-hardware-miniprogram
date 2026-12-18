@@ -1,4 +1,5 @@
 <view class="page">
+  <view class="glass-bg"></view>
   <!-- 管理员切到「经销商视角」时 isAdmin() 变 false，页面会整片空白且没有任何解释 -->
   <view wx:if="{{viewAsDealer}}" class="diag diag-warn">
     <text class="diag-t">当前是「经销商视角」，管理功能已隐藏。</text>
@@ -46,22 +47,7 @@
       <text class="act-ico">{{selectMode ? '✕' : '☑'}}</text>
       <text class="act-t">{{selectMode ? '退出多选' : '批量删除'}}</text>
     </view>
-    <view wx:if="{{isAdmin}}" class="act act-warn tap-bg" bindtap="cleanDirty" hover-stay-time="80" hover-class="tap-bg-pressed">
-      <text class="act-ico">🧹</text>
-      <text class="act-t">清理脏数据</text>
-    </view>
-    <!-- 清测试数据：删早期写死在云函数里的 80 个演示/种子型号（RG-EG2100S、SW-CABLE-01…）。
-         它们曾由 initData 在库空时反复插回 → 「删了又出现」。按型号精确匹配，不碰真实商品。 -->
-    <view wx:if="{{isAdmin}}" class="act act-warn tap-bg" bindtap="purgeSeed" hover-stay-time="80" hover-class="tap-bg-pressed">
-      <text class="act-ico">🧪</text>
-      <text class="act-t">清测试数据</text>
-    </view>
-    <!-- 彻底清除已删类别（v1.1.6）：内置类别已从代码移除，这里把云端 deleted 列表里的
-         类别连商品一起删掉（先 dryRun 预览商品数与类别清单，确认后才真删）。 -->
-    <view wx:if="{{isAdmin}}" class="act act-danger tap-bg" bindtap="purgeRemovedCats" hover-stay-time="80" hover-class="tap-bg-pressed">
-      <text class="act-ico">🗑</text>
-      <text class="act-t">彻底清除已删类别</text>
-    </view>
+    <!-- 存量清理入口 v1.5.88 起已移除 -->
   </view>
   <!-- 批量映射进度 / 结果：常驻显示，失败原因能直接复制给技术 -->
   <view wx:if="{{goodsSyncLog}}" class="sync-log">

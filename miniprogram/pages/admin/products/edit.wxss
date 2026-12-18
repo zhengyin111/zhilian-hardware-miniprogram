@@ -1,7 +1,10 @@
-.page { min-height: 100vh; background: #f5f6f8; padding: 20rpx 20rpx 0; box-sizing: border-box; }
+.page { position: relative; min-height: 100vh; background: transparent; padding: 20rpx 20rpx 0; box-sizing: border-box; }
 .loading { text-align: center; color: #9CA3AF; padding: 60rpx 0; }
 
-.sec { background: #fff; border-radius: var(--radius-card); padding: 24rpx; margin-bottom: 16rpx; }
+.sec {
+  background: var(--glass-card); border: 2rpx solid var(--glass-border); box-shadow: var(--glass-highlight), var(--glass-shadow);
+  border-radius: var(--radius-card); padding: 24rpx; margin-bottom: 16rpx;
+}
 .sec-h { font-size: 26rpx; font-weight: 600; color: #18191C; margin-bottom: 16rpx; display: flex; align-items: center; }
 
 /* 图片 */
@@ -22,7 +25,7 @@
 .row-col { flex-direction: column; align-items: stretch; }
 .row-l { width: 130rpx; font-size: 26rpx; color: #4B5563; flex-shrink: 0; }
 .row-i { flex: 1; font-size: 26rpx; text-align: right; }
-.row-ta { width: 100%; margin-top: 12rpx; background: #F5F6F8; border-radius: var(--radius-sm); padding: 16rpx; font-size: 24rpx; height: 120rpx; box-sizing: border-box; }
+.row-ta { width: 100%; margin-top: 12rpx; background: rgba(255, 255, 255, 0.50); border: 2rpx solid var(--glass-border); border-radius: var(--radius-sm); padding: 16rpx; font-size: 24rpx; height: 120rpx; box-sizing: border-box; }
 .row-v { flex: 1; }
 .picker { text-align: right; font-size: 26rpx; color: #18191C; }
 .row-static { flex: 1; text-align: right; font-size: 24rpx; color: #9CA3AF; }
@@ -59,7 +62,15 @@
 
 /* 底部 */
 .foot-space { height: 140rpx; }
-.foot { position: fixed; left: 0; right: 0; bottom: 0; display: flex; gap: 20rpx; padding: 16rpx 20rpx calc(16rpx + env(safe-area-inset-bottom)); background: #fff; border-top: 1px solid #EDEFF2; }
+.foot {
+  position: fixed; left: 0; right: 0; bottom: 0; display: flex; gap: 20rpx; padding: 16rpx 20rpx calc(16rpx + env(safe-area-inset-bottom));
+  background: rgba(255, 255, 255, 0.44); border-top: 2rpx solid var(--glass-border);
+  -webkit-backdrop-filter: blur(20px) saturate(160%); backdrop-filter: blur(20px) saturate(160%);
+}
 .btn-primary { flex: 1; background: #2563EB; color: #fff; border-radius: var(--radius-sm); font-size: 28rpx; }
 .btn-del { width: 200rpx; background: #FEE2E2; color: #DC2626; border-radius: var(--radius-sm); font-size: 28rpx; }
 .foot-btn { margin: 0; }
+
+/* 液态玻璃铺开（v1.5.88） */
+.page > view:not(.foot) { position: relative; z-index: 1; }
+.foot { z-index: 1; }

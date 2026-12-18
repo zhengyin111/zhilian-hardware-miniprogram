@@ -68,8 +68,9 @@ ok(/if \(list\.length\) _etypeSnap = list;/.test(cust),
   'ET15 空快照不缓存（否则实例一生校验失效，harness K8→K1 顺序实测抓到）');
 
 console.log('【入口：选人弹层，杜绝手填】');
-ok((wxmlCust.match(/openEtypePicker/g) || []).length >= 2,
-  'ET16 客户管理编辑表单 + 经手人弹层都改点击选人');
+ok((wxmlCust.match(/openEtypePicker/g) || []).length >= 1
+  && !/openHandler|saveHandlerSheet/.test(wxmlCust) && !/openHandler|saveHandlerSheet/.test(jsCust),
+  'ET16 客户管理编辑表单点击选人；经手人按钮与弹层已按 v1.5.88 需求移除');
 ok(/openEtypePicker/.test(wxmlErp) && /openEtypePicker/.test(jsErp),
   'ET17 ERP 设置页默认经手人改选人');
 ok(!/<input[^>]*value="\{\{form\.erpEtypeid\}\}"/.test(wxmlCust)

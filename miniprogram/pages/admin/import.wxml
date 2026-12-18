@@ -1,4 +1,5 @@
 <view class="imp">
+  <view class="glass-bg"></view>
   <view wx:if="{{!isAdmin}}" class="noauth card">无权限：仅管理员可上传产品。</view>
 
   <block wx:else>

@@ -1,4 +1,5 @@
 <view class="edit">
+  <view class="glass-bg"></view>
   <!-- 隐私授权前置：未同意隐私协议时，头像（chooseAvatar）/ 昵称（type="nickname"）两个官方授权
        会被微信直接拦截——点了不弹任何界面（静默失败）。所以进本页先检测，未同意就引导。 -->
   <view wx:if="{{privacyNeedAuth}}" class="privacy-tip card">

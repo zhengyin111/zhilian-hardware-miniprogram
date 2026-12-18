@@ -1,4 +1,5 @@
 <view class="page">
+  <view class="glass-bg"></view>
   <!-- 顶部：搜索 + 建档客户新增入口 -->
   <view class="topbar">
     <!-- ⚠️ 原生 input 不能直接当 flex 子项：部分基础库下它的 flex:1 不生效，搜索框会被压成几十像素，
@@ -119,7 +120,6 @@
         <button class="mini" bindtap="startRegPerm" data-openid="{{item.openid}}">授权</button>
         <button class="mini" bindtap="startMergeReg" data-openid="{{item.openid}}">{{item.merged ? '取消合并' : '合并'}}</button>
         <button class="mini {{item.erpBound ? 'mini-main' : 'mini-disabled'}}" bindtap="startForReg" data-openid="{{item.openid}}">代客开单</button>
-        <button class="mini" bindtap="openHandler" data-openid="{{item.openid}}">经手人</button>
         <button class="mini mini-danger" bindtap="removeReg" data-openid="{{item.openid}}">删除</button>
       </view>
     </view>
@@ -446,27 +446,7 @@
     </view>
   </view>
 
-  <!-- 经手人（业绩归属）设置弹层（注册客户卡片入口）。
-       合并过的档案在手动列表不可见，这里是更改他们经手人的唯一入口；
-       云端 saveHandler 同时写客户档案与 ERP 映射两处。 -->
-  <view wx:if="{{showHandler}}" class="mask" bindtap="closeHandler">
-    <view class="sheet" catchtap="noop">
-      <view class="sheet-t">经手人 · {{handlerForm.label}}</view>
-      <view class="form-hint">开单时自动带出这位经手人，业绩算在他头上、不算在开单人头上。清空 = 开单不带经手人（走 ERP 默认经手人兜底）。</view>
-      <view class="f-row f-row-tap tap-bg" bindtap="openEtypePicker" data-target="handler" hover-stay-time="80" hover-class="tap-bg-pressed">
-        <text class="f-label">经手人</text>
-        <view class="f-erp {{handlerForm.erpEtypeid ? 'f-erp-ok' : ''}}">
-          {{handlerForm.erpEtypeid ? (handlerForm.erpEtypeName || handlerForm.erpEtypeid) + '（' + handlerForm.erpEtypeid + '）' : '从管家婆职员表选择（选填）'}}
-        </view>
-        <text class="f-arrow">›</text>
-      </view>
-      <view class="f-tip">只能从 ERP 在职职员里选：编号姓名一起带出，不会配错。清空 = 开单不带经手人（走 ERP 默认经手人兜底）。</view>
-      <view class="sheet-btns">
-        <button class="s-btn" bindtap="closeHandler">取消</button>
-        <button class="s-btn s-main" loading="{{handlerSaving}}" bindtap="saveHandlerSheet">保存</button>
-      </view>
-    </view>
-  </view>
+  <!-- 经手人（业绩归属）手动设置弹层 v1.5.88 移除：经手人统一从 ERP 抓取（同步经手人） -->
 
   <!-- 经手人选人弹层（数据源 = 管家婆职员表，编号姓名一起带出，杜绝手填错编号） -->
   <view wx:if="{{showEtypePicker}}" class="mask" bindtap="closeEtypePicker">

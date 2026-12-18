@@ -1,8 +1,17 @@
 // app.js
 // ✅ 已配置：env = cloudbase-d9gsgg7pqde507163；project.config.json 的 appid = wxb0dff8a16d7099f4。
 const { callFunction } = require('./utils/cloud');
+// 运行日志环形缓冲（v1.5.88）：我的 → 提交日志，把最近日志推到企微群排查 BUG
+const applog = require('./utils/applog');
 
 App({
+  onError(err) {
+    applog.record('error', 'app.onError ' + ((err && (err.message || err)) || ''));
+  },
+  onUnhandledRejection(res) {
+    const r = res && res.reason;
+    applog.record('error', 'app.unhandledRejection ' + ((r && (r.message || r)) || res || ''));
+  },
   globalData: {
     // 云开发环境 ID（微信开发者工具 → 云开发控制台 → 环境设置 中复制）
     env: 'cloudbase-d9gsgg7pqde507163',
@@ -24,6 +33,9 @@ App({
   },
 
   onLaunch() {
+    // 先接管 console 并记一条启动，之后的日志（含云函数失败）都能进最近日志缓冲
+    applog.install();
+    applog.record('app', 'onLaunch');
     // 首屏性能埋点起点（测冷启动耗时用，不影响业务）。首页首次渲染完会用它算总耗时。
     this.globalData.__launchT0 = Date.now();
     if (!wx.cloud) {

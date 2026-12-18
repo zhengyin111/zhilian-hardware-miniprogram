@@ -1,4 +1,5 @@
 <view class="zp">
+  <view class="glass-bg"></view>
   <view wx:if="{{!isAdmin}}" class="noauth card">无权限：仅管理员可批量上传产品图。</view>
 
   <block wx:else>

@@ -360,9 +360,11 @@ t('onHide / onUnload 里停掉（不当后台空转）', () => {
     assert.ok(/stopStockAutoAlign\(\)/.test(m[0]), fn + ' 里没停定时器');
   });
 });
-t('WXML 显示相对时间，并说明会自动更新', () => {
+t('WXML 库存条只保留快照时间 + 刷新按钮（v1.5.88 起不再显示同步提醒副行）', () => {
   assert.ok(/stockAgeText/.test(wxmlSrc), 'WXML 没用上相对时间');
-  assert.ok(/每小时自动更新/.test(wxmlSrc), '没写清「会自动更新」——用户仍会以为只有手动才算');
+  assert.ok(/库存快照 \{\{stockAtText\}\}/.test(wxmlSrc), 'WXML 缺快照时间');
+  assert.ok(/bindtap="refreshStock"/.test(wxmlSrc), 'WXML 缺刷新按钮');
+  assert.ok(!/stockCronNote|showCronHelp|定时同步未运行/.test(wxmlSrc), '同步提醒副行应已移除');
 });
 t('WXSS 有相对时间与超时标黄样式', () => {
   assert.ok(/\.stock-bar-age\s*\{/.test(wxssSrc), '缺 .stock-bar-age 样式');

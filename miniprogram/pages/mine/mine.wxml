@@ -199,6 +199,16 @@
     </view>
   </view>
 
+  <!-- 提交日志（v1.5.88，所有人可见）：一键把最近运行日志推到企业微信群，帮助发现 BUG -->
+  <view class="log-entry card tap-scale" hover-class="tap-scale-pressed" hover-stay-time="80" bindtap="submitLogs" aria-label="提交日志">
+    <view class="log-entry-ic">🐞</view>
+    <view class="log-entry-tx">
+      <text class="log-entry-t">提交日志</text>
+      <text class="log-entry-s">遇到异常或卡顿时点这里，把最近运行日志发给管理员排查</text>
+    </view>
+    <text class="log-entry-go">提交</text>
+  </view>
+
   <view wx:if="{{showClaim}}" class="claim card">
     <text class="claim-title">管理员自助开通</text>
     <text class="claim-tip" wx:if="{{!hasAdmin}}">系统暂未设置任何管理员，输入开通码即可成为首个管理员。</text>
