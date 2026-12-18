@@ -6,7 +6,7 @@
   padding: 12rpx 16rpx; background: rgba(255, 255, 255, 0.46); border: 2rpx solid var(--glass-border); border-radius: var(--radius-sm);
 }
 .saved-dot {
-  width: 14rpx; height: 14rpx; border-radius: var(--radius-pill);
+  width: 14rpx; height: 14rpx; border-radius: var(--radius-card);
   background: #C9CDD4; flex-shrink: 0;
 }
 .saved-dot.on { background: #16A34A; }

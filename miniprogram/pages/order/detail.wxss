@@ -16,7 +16,7 @@
 /* 双状态：开单 / 发货并排，各自带一枚状态胶囊 */
 .status { flex-direction: row; align-items: center; gap: 40rpx; }
 .st-col { display: flex; flex-direction: column; gap: 8rpx; }
-.o-badge { font-size: 24rpx; padding: 4rpx 18rpx; border-radius: var(--radius-pill); line-height: 1.6; align-self: flex-start; }
+.o-badge { font-size: 24rpx; padding: 4rpx 18rpx; border-radius: var(--radius-card); line-height: 1.6; align-self: flex-start; }
 .bd-wait { color: #B45309; background: rgba(254, 243, 199, 0.82); }
 .bd-done { color: #15803D; background: rgba(220, 252, 231, 0.82); }
 .bd-gray { color: #6B7280; background: rgba(243, 244, 246, 0.72); }

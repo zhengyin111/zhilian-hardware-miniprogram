@@ -179,7 +179,7 @@ input.f-v {
   width: 36rpx;
   height: 36rpx;
   border: 2rpx solid #C4C6CC;
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-card);
   margin-right: 16rpx;
   flex-shrink: 0;
 }

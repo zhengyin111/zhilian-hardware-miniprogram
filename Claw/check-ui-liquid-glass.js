@@ -137,7 +137,7 @@ function tabBarConfigOk(json) {
 function glassTabBarOk(wxml, wxss, js) {
   // ⚠️ custom-tab-bar 在页面 WXML 树之外，拿不到 page 上的全局令牌 → 必须在组件内自备同值局部令牌，
   //    否则圆角/描边失效退化成直角（已实测踩过）
-  const localTokens = /--radius-pill:\s*999rpx/.test(wxss)
+  const localTokens = /--radius-card:\s*16rpx/.test(wxss)
     && /--glass-border:\s*rgba\(255,\s*255,\s*255,\s*0\.88\)/.test(wxss)
     && /--glass-highlight:\s*inset 0 2rpx 2rpx/.test(wxss);
   const bar = blockOf(wxss, '.gt-bar');
@@ -170,7 +170,7 @@ function glassTabBarOk(wxml, wxss, js) {
     && /backdrop-filter:\s*blur\(22px\)/.test(wxss)
     && /-webkit-backdrop-filter:\s*blur\(22px\)/.test(wxss)
     && /border:\s*2rpx solid var\(--glass-border\)/.test(wxss)
-    && /border-radius:\s*var\(--radius-pill\)/.test(wxss)
+    && /border-radius:\s*var\(--radius-card\)/.test(wxss)
     && /tap-scale/.test(wxml)
     && /hover-class="tap-scale-pressed"/.test(wxml)
     && /aria-label="\{\{item\.text\}\}"/.test(wxml)
@@ -541,7 +541,7 @@ t('G12 反向注入：旧透明度 / 缺滑块 / 选中态抢底 / 关 custom / 
   ok(!clearanceOk(cartWxss.replace(/calc\(144rpx \+ env\(safe-area-inset-bottom, 0rpx\)\)/, '16rpx'), mineWxss, idxWxss), '判据失效：购物车底部未让位竟然通过');
   ok(!badgeSelfDrawn(tabJs, cardJs.split("triggerEvent('cartchange'").join("triggerEvent('x'"), idxWxml, idxJs, cartJs, cartUtil), '判据失效：角标事件断链竟然通过');
   ok(!badgeSelfDrawn(tabJs, cardJs, idxWxml, idxJs, cartJs, cartUtil.replaceAll('onCartBadgeChange', 'onX')), '判据失效：cart 实时订阅缺失竟然通过');
-  ok(!glassTabBarOk(tabWxml, tabWxss.split('--radius-pill: 999rpx').join('/* removed */'), tabJs), '判据失效：Tab Bar 缺局部令牌（会退化成直角）竟然通过');
+  ok(!glassTabBarOk(tabWxml, tabWxss.split('--radius-card: 16rpx').join('/* removed */'), tabJs), '判据失效：Tab Bar 缺局部令牌（会退化成直角）竟然通过');
   ok(!tabTransitionOk(appWxss.replaceAll('tab-enter-right', 'x'), tabJs, idxJs, cartJs, mineJs, idxWxml, cartWxml, mineWxml, utilTabTransition), '判据失效：去掉进场类竟然通过');
   ok(!tabTransitionOk(appWxss, tabJs, idxJs, cartJs, mineJs, idxWxml, cartWxml, mineWxml, utilTabTransition.replace('if (!ENABLE_ENTER) return;', '')), '判据失效：进场动画开关移除（又播出生硬动画）竟然通过');
   ok(!tabTransitionOk(appWxss, tabJs, idxJs.replace('tabTransition.applyEnter(this);', ''), cartJs, mineJs, idxWxml, cartWxml, mineWxml, utilTabTransition), '判据失效：首页拆掉 applyEnter 挂点竟然通过');

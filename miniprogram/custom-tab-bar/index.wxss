@@ -1,8 +1,10 @@
-/* 液态玻璃底部 Tab Bar（custom-tab-bar）v1.5.87
+/* 液态玻璃底部 Tab Bar（custom-tab-bar）v1.5.92
    外层只负责定位 + 安全区留白；pointer-events:none 让胶囊两侧的空白不拦截页面点击。
    玻璃质感：半透明白渐变 + backdrop-filter 模糊 + 白描边高光 + 外阴影。
    选中高亮改由「水滴滑块 .gt-drop」承载：切换时拉长成液滴左右滑动 + 拖尾光晕 + 落位回弹。
-   圆角只用全局令牌（--radius-pill），字号只用 22rpx 档。 */
+   v1.5.92 圆角全站统一：Dock / 水滴 / 选中项 / 角标全部用 --radius-card（16rpx），
+   与全局卡片同一弧度，不再有胶囊/椭圆。
+   圆角只用全局令牌（--radius-card），字号只用 22rpx 档。 */
 .gt-wrap {
   position: fixed;
   left: 0;
@@ -14,7 +16,7 @@
   pointer-events: none;
   /* ⚠️ custom-tab-bar 渲染在页面 WXML 树之外，拿不到 app.wxss 里定义在 page 上的 CSS 变量
      （实测圆角/描边全部失效变成直角）。这里按 app.wxss 同值补一份局部令牌，改全局令牌时同步改这里。 */
-  --radius-pill: 999rpx;
+  --radius-card: 16rpx;
   --glass-border: rgba(255, 255, 255, 0.88);
   --glass-highlight: inset 0 2rpx 2rpx rgba(255, 255, 255, 0.92);
 }
@@ -26,7 +28,7 @@
   height: 104rpx;
   padding: 0 10rpx;
   box-sizing: border-box;
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-card);
   /* v1.5.86：底色更透（0.46→0.22，此前 0.72→0.44）—— 透出下方页面的晕染与内容 */
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.46) 0%, rgba(255, 255, 255, 0.22) 100%);
   border: 2rpx solid var(--glass-border);
@@ -73,7 +75,7 @@
   right: 14%;
   top: 16%;
   bottom: 16%;
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-card);
   background: rgba(59, 130, 246, 0.34);
   filter: blur(18rpx);
   opacity: 0;
@@ -89,7 +91,7 @@
   top: 0;
   right: 0;
   bottom: 0;
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-card);
   /* v1.5.86 透明档：选中底色浅蓝渐变 0.12→0.05，像浮在玻璃上的一滴光 */
   background: linear-gradient(180deg, rgba(37, 99, 235, 0.12) 0%, rgba(37, 99, 235, 0.05) 100%);
   border: 2rpx solid rgba(37, 99, 235, 0.16);
@@ -141,7 +143,7 @@
   justify-content: center;
   gap: 8rpx;
   border: 2rpx solid transparent;
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-card);
   box-sizing: border-box;
   color: #6B7280;
   transition: color 220ms ease;
@@ -179,7 +181,7 @@
   height: 30rpx;
   padding: 0 6rpx;
   box-sizing: border-box;
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-card);
   background: #EF4444;
   color: #FFFFFF;
   font-size: 22rpx;

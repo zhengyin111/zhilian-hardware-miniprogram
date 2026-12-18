@@ -141,7 +141,7 @@
   border-radius: var(--radius-sm); padding: 3rpx 12rpx;
 }
 .card-cat-none { color: #B45309; background: #FEF3C7; }
-.erp-badge { font-size: 22rpx; padding: 2rpx 12rpx; border-radius: var(--radius-pill); flex-shrink: 0; }
+.erp-badge { font-size: 22rpx; padding: 2rpx 12rpx; border-radius: var(--radius-card); flex-shrink: 0; }
 .erp-yes { background: #DCFCE7; color: #15803D; }
 .erp-no { background: #F3F4F6; color: #9CA3AF; }
 .card-sum {
@@ -180,7 +180,7 @@
 /* 多选：卡片左侧勾选框 + 选中高亮（用 box-shadow 环，避免加 border 引起尺寸位移） */
 .cb-col { width: 0; overflow: hidden; flex-shrink: 0; display: flex; align-items: center; justify-content: center; }
 .card-sel .cb-col { width: 56rpx; }
-.checkbox { width: 40rpx; height: 40rpx; border-radius: var(--radius-pill); border: 2rpx solid #C7CDD6; background: #fff; display: flex; align-items: center; justify-content: center; }
+.checkbox { width: 40rpx; height: 40rpx; border-radius: var(--radius-card); border: 2rpx solid #C7CDD6; background: #fff; display: flex; align-items: center; justify-content: center; }
 .cb-on { background: #2563EB; border-color: #2563EB; }
 .cb-tick { color: #fff; font-size: 26rpx; line-height: 1; }
 .card-on { box-shadow: 0 0 0 2rpx #2563EB, 0 2rpx 8rpx rgba(37,99,235,0.18); }

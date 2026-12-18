@@ -5,7 +5,7 @@
 }
 .ok-icon, .ok-title, .ok-sub, .push, .actions { position: relative; z-index: 1; }
 .ok-icon {
-  width: 120rpx; height: 120rpx; border-radius: var(--radius-pill);
+  width: 120rpx; height: 120rpx; border-radius: var(--radius-card);
   background: #10B981; color: #fff; font-size: 64rpx;
   display: flex; align-items: center; justify-content: center;
 }

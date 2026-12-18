@@ -40,7 +40,7 @@
 }
 .status-banner.ok { background: rgba(232, 247, 238, 0.76); color: #1a8a4a; }
 .status-banner.bad { background: rgba(253, 236, 236, 0.76); color: #e24b4a; }
-.status-dot { width: 16rpx; height: 16rpx; border-radius: var(--radius-pill); flex: none; }
+.status-dot { width: 16rpx; height: 16rpx; border-radius: var(--radius-card); flex: none; }
 .status-banner.ok .status-dot { background: #1a8a4a; }
 .status-banner.bad .status-dot { background: #e24b4a; }
 .status-text { line-height: 1.4; }

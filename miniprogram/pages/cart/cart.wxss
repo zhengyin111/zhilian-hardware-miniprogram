@@ -88,7 +88,7 @@
    margin-left:auto 保证始终贴右（无经销商价时第二行只剩步进器，不会跑到左边） */
 .stepper { display: flex; align-items: center; gap: 8rpx; flex-shrink: 0; margin-left: auto; }
 .step-btn {
-  width: 40rpx; height: 40rpx; border-radius: var(--radius-pill); background: rgba(255, 255, 255, 0.50);
+  width: 40rpx; height: 40rpx; border-radius: var(--radius-card); background: rgba(255, 255, 255, 0.50);
   display: flex; align-items: center; justify-content: center; font-size: 28rpx; color: #18191C;
 }
 .step-input {

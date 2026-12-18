@@ -731,7 +731,7 @@ page {
   position: absolute;
   top: 20rpx; right: 20rpx;
   width: 56rpx; height: 56rpx;
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-card);
   background: rgba(0, 0, 0, 0.38);
   color: #fff;
   font-size: 26rpx;

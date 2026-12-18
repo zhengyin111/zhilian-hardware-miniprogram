@@ -34,7 +34,7 @@
 .s-ico { font-size: 26rpx; color: #8A8A93; flex-shrink: 0; }
 .s-input { flex: 1; height: 72rpx; line-height: 72rpx; font-size: 28rpx; color: #18191C; }
 .s-clear {
-  width: 36rpx; height: 36rpx; border-radius: var(--radius-pill);
+  width: 36rpx; height: 36rpx; border-radius: var(--radius-card);
   background: #D1D5DB; color: #fff; font-size: 22rpx;
   display: flex; align-items: center; justify-content: center; flex-shrink: 0;
 }
@@ -74,7 +74,7 @@
   min-width: 32rpx;
   height: 32rpx;
   padding: 0 8rpx;
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-card);
   background: #DC2626;
   color: #fff;
   font-size: 22rpx;
@@ -97,7 +97,7 @@
    用 border 绘制可以精确控制尺寸，两个方向各自微调居中。 */
 .day-arrow {
   margin-left: auto; flex-shrink: 0;
-  width: 72rpx; height: 72rpx; border-radius: var(--radius-pill);
+  width: 72rpx; height: 72rpx; border-radius: var(--radius-card);
   background: linear-gradient(180deg, rgba(238, 242, 255, 0.82) 0%, rgba(238, 242, 255, 0.56) 100%);
   border: 2rpx solid var(--glass-border);
   box-shadow: var(--glass-highlight);
@@ -137,7 +137,7 @@
    用胶囊底色而不是纯文字颜色，扫一眼就能分清"还差哪一步"。 */
 .o-badges { display: flex; align-items: center; gap: 10rpx; flex-shrink: 0; }
 .o-badge {
-  font-size: 22rpx; padding: 4rpx 16rpx; border-radius: var(--radius-pill); line-height: 1.6;
+  font-size: 22rpx; padding: 4rpx 16rpx; border-radius: var(--radius-card); line-height: 1.6;
 }
 .bd-wait { color: #B45309; background: #FEF3C7; }
 .bd-done { color: #15803D; background: #DCFCE7; }
@@ -151,7 +151,7 @@
 /* 客户名用中性深灰，不再占用绿色——绿色在本项目语义里专属于「零售价」，避免扫列表时误读 */
 .o-cust-name { font-size: 30rpx; font-weight: 700; color: #1F2937; }
 .o-cust-bad .o-cust-name { color: #B45309; }
-.o-cust-warn { font-size: 22rpx; color: #B91C1C; background: #FEE2E2; border-radius: var(--radius-pill); padding: 3rpx 14rpx; }
+.o-cust-warn { font-size: 22rpx; color: #B91C1C; background: #FEE2E2; border-radius: var(--radius-card); padding: 3rpx 14rpx; }
 /* 订单备注（需求①）：管理员的订单管理里红字突出显示 */
 .o-remark { font-size: 24rpx; color: #B91C1C; line-height: 1.6; word-break: break-all; background: #FEF2F2; border-radius: var(--radius-sm); padding: 8rpx 14rpx; }
 

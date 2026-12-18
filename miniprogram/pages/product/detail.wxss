@@ -26,7 +26,7 @@ page { height: 100%; overflow: hidden; }
 /* 多图时在左上角标注「当前/总数」，让用户知道还有别的图可滑 */
 .gallery-count {
   position: absolute; left: 16rpx; top: 16rpx;
-  padding: 4rpx 14rpx; border-radius: var(--radius-pill);
+  padding: 4rpx 14rpx; border-radius: var(--radius-card);
   background: rgba(0, 0, 0, .5); color: #fff; font-size: 22rpx; line-height: 1.2;
 }
 .gallery-ph { font-size: 40rpx; color: #8A8A93; }
@@ -40,7 +40,7 @@ page { height: 100%; overflow: hidden; }
 }
 /* 放大镜图标：纯 CSS 画，不引字体/图片 —— 避免为一个小角标多打一份资源包体积 */
 .gz-ico {
-  width: 20rpx; height: 20rpx; border: 3rpx solid #fff; border-radius: var(--radius-pill);
+  width: 20rpx; height: 20rpx; border: 3rpx solid #fff; border-radius: var(--radius-card);
   position: relative; box-sizing: border-box;
 }
 .gz-ico::after {
@@ -142,7 +142,7 @@ page { height: 100%; overflow: hidden; }
 .pe-label { flex: 0 0 38%; }
 .pe-value { flex: 1; }
 .pe-del {
-  flex-shrink: 0; width: 56rpx; height: 56rpx; border-radius: var(--radius-pill);
+  flex-shrink: 0; width: 56rpx; height: 56rpx; border-radius: var(--radius-card);
   background: #FDECEC; color: #EF4444; font-size: 26rpx;
   display: flex; align-items: center; justify-content: center;
 }
@@ -183,7 +183,7 @@ page { height: 100%; overflow: hidden; }
 .qty-label { font-size: 28rpx; }
 .stepper { display: flex; align-items: center; gap: 20rpx; }
 .step-btn {
-  width: 56rpx; height: 56rpx; border-radius: var(--radius-pill);
+  width: 56rpx; height: 56rpx; border-radius: var(--radius-card);
   background: rgba(255, 255, 255, 0.56); display: flex; align-items: center; justify-content: center;
   font-size: 36rpx; color: #18191C;
 }

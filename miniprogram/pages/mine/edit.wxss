@@ -13,13 +13,13 @@
   padding: 14rpx 32rpx; border-radius: var(--radius-card); line-height: 1.4;
 }
 .avatar-card { display: flex; flex-direction: column; align-items: center; gap: 16rpx; padding: 40rpx 24rpx; }
-/* 头像外框：单独一个 view 定死 160rpx 正圆（不受 <button> 默认盒模型影响），
-   overflow:hidden 兜底裁剪，任何机型都不会溢出成椭圆 */
+/* 头像外框：单独一个 view 定死 160rpx 圆角方形（v1.5.92 全站圆角统一，不受 <button> 默认盒模型影响），
+   overflow:hidden 兜底裁剪，任何机型都不会溢出变形 */
 .avatar-ring {
   position: relative;
   width: 160rpx; height: 160rpx;
   flex: 0 0 160rpx;
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-card);
   overflow: hidden;
   background: #EBF2FF;
   /* 描边用 inset 阴影：不占盒模型，内圆与外框始终同心同径（用 border 会让内圈偏 2rpx） */
@@ -33,7 +33,7 @@
   min-width: 160rpx; max-width: 160rpx;
   min-height: 160rpx; max-height: 160rpx;
   padding: 0; margin: 0; border: none;
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-card);
   background: transparent;
   overflow: hidden;
   line-height: 1;
@@ -43,9 +43,9 @@
 .edit-avatar::after { border: none; }
 /* 头像图与占位字同样 160rpx 正圆：宽高用 rpx 写死，绝不用 100%
    （父级一旦没算成确定宽度，100% 会退化成 <image> 默认 320×240，画成横向宽带） */
-.edit-avatar-img { display: block; width: 160rpx; height: 160rpx; border-radius: var(--radius-pill); }
+.edit-avatar-img { display: block; width: 160rpx; height: 160rpx; border-radius: var(--radius-card); }
 .edit-avatar-ph {
-  width: 160rpx; height: 160rpx; border-radius: var(--radius-pill);
+  width: 160rpx; height: 160rpx; border-radius: var(--radius-card);
   display: flex; align-items: center; justify-content: center;
   font-size: 48rpx; color: #2563EB;
 }
