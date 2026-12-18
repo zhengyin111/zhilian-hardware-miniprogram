@@ -169,7 +169,7 @@
       <text>地址管理（收货地址）</text><text class="arrow">›</text>
     </view>
     <view class="menu-item tap-bg" bindtap="goCompany" hover-stay-time="80" hover-class="tap-bg-pressed">
-      <text>我的公司（多人协作）</text><text class="arrow">›</text>
+      <text>我的公司</text><text class="arrow">›</text>
     </view>
     <view wx:if="{{!certified}}" class="menu-item tap-bg" bindtap="goApply" hover-stay-time="80" hover-class="tap-bg-pressed">
       <text>工程商认证</text><text class="arrow">›</text>
@@ -182,20 +182,20 @@
       </view>
     </view>
     <view wx:if="{{isAdmin}}" class="menu-item admin tap-bg" bindtap="goAdminProducts" hover-stay-time="80" hover-class="tap-bg-pressed">
-      <text>商品管理（上传 / 编辑 / 品牌 / ERP映射）</text><text class="arrow">›</text>
+      <text>商品管理</text><text class="arrow">›</text>
     </view>
     <view wx:if="{{isAdmin}}" class="menu-item admin tap-bg" bindtap="goAdminCustomers" hover-stay-time="80" hover-class="tap-bg-pressed">
-      <text>客户与授权 / ERP映射（建档 / 代客开单 / 按品牌放通）</text>
+      <text>客户与授权</text>
       <view class="mi-r">
         <text wx:if="{{badgeAdminCert > 0}}" class="menu-badge">{{badgeAdminCert > 99 ? '99+' : badgeAdminCert}}</text>
         <text class="arrow">›</text>
       </view>
     </view>
     <view wx:if="{{isAdmin}}" class="menu-item admin tap-bg" bindtap="goAdminNotify" hover-stay-time="80" hover-class="tap-bg-pressed">
-      <text>通知设置（新订单提醒）</text><text class="arrow">›</text>
+      <text>通知设置</text><text class="arrow">›</text>
     </view>
     <view wx:if="{{isAdmin}}" class="menu-item admin tap-bg" bindtap="goAdminErp" hover-stay-time="80" hover-class="tap-bg-pressed">
-      <text>ERP对接设置（商品 / 账号）</text><text class="arrow">›</text>
+      <text>ERP对接设置</text><text class="arrow">›</text>
     </view>
   </view>
 
