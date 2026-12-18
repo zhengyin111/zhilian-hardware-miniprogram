@@ -9,7 +9,7 @@
 const cloud = require('wx-server-sdk');
 cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV });
 const db = cloud.database();
-const isAdminOpenid = require('./_guard')(db);
+const isAdminOpenid = require('./_guard')(db, { allowCompanyAdmin: true });
 
 exports.main = async (event) => {
   const { OPENID } = cloud.getWXContext();

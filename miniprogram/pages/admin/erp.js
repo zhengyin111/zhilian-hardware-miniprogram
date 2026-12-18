@@ -12,7 +12,7 @@ const {
   erpApiSyncGoods, erpApiGoodsIndexBuild, erpBackfillBindings, driveJob,
   erpApiEtypeList, erpApiEtypeRefresh
 } = require('../../services/erp');
-const { isAdmin } = require('../../utils/auth');
+const { isAdmin, isRealAdmin } = require('../../utils/auth');
 
 function failMsg(e, fallback) {
   return String((e && e.message) || e || fallback);
@@ -67,6 +67,8 @@ Page({
     autoPush: false,
     apiEnabled: false,
     hasPassword: false,
+    isPlatform: true,    // 平台管理员 = 可改账套与全局参数；公司管理员只配「我的 ERP 账号」
+    personal: false,     // 本人已配置个人 ERP 账号
     testing: false,
     testLog: '',
     syncing: false,           // 存量补写（backfillBindings）用，别再和商品同步混一个开关
@@ -162,7 +164,9 @@ Page({
         apiBillPrefix: c.billPrefix || '',
         autoPush: !!c.autoPush,
         apiEnabled: !!c.enabled,
-        hasPassword: !!c.hasPassword
+        hasPassword: !!c.hasPassword,
+        personal: !!c.personal,
+        isPlatform: isRealAdmin()
       });
     } catch (e) {
       // 直连是新增能力，读不到不打断整页
@@ -272,6 +276,12 @@ Page({
   // 显示文本(DbFullName)常就是公司名，和真正要填的编号(DbName)长得极像，
   // 照界面抄并不能断定填错，误拦只会让用户改到错的值。
   validateApiCfg() {
+    // v1.5.99：公司管理员（个人账号模式）只填自己的账号密码；账套跟全局
+    if (!this.data.isPlatform) {
+      if (!this.data.user) { wx.showToast({ title: '请填写你的 ERP 用户名', icon: 'none' }); return false; }
+      if (!this.data.password && !this.data.hasPassword) { wx.showToast({ title: '请填写你的 ERP 密码', icon: 'none' }); return false; }
+      return true;
+    }
     const db = (this.data.dbName || '').trim();
     const co = (this.data.company || '').trim();
     if (!co || !this.data.user || !db) {
@@ -285,6 +295,20 @@ Page({
     if (!this.validateApiCfg()) return;
     wx.showLoading({ title: '保存中…' });
     try {
+      // v1.5.99：公司管理员 → personal 分支，只写 erpAccounts 里自己的 user/password
+      if (!this.data.isPlatform) {
+        const res2 = await erpApiSaveConfig({
+          personal: true,
+          user: this.data.user,
+          password: this.data.password
+        });
+        wx.hideLoading();
+        if (!res2 || res2.success === false) throw new Error((res2 && res2.errMsg) || '保存失败');
+        wx.showToast({ title: '已保存我的账号', icon: 'success' });
+        this.setData({ password: '' });
+        await this.loadApiCfg();
+        return;
+      }
       const res = await erpApiSaveConfig({
         company: this.data.company,
         user: this.data.user,
@@ -311,6 +335,7 @@ Page({
   // 自动获取账套编号：管家婆账套下拉框「显示」公司名，但真正要填的是内部编号，
 // 两者长得几乎一样，靠看界面抄容易抄错，所以让程序直接去问。
   async loadAccounts() {
+    if (!this.data.isPlatform) { wx.showToast({ title: '账套由平台管理员配置', icon: 'none' }); return; }
     if (!this.data.company || !this.data.user) {
       wx.showToast({ title: '先填公司名称和用户名', icon: 'none' });
       return;

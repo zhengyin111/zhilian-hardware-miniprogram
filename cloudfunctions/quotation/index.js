@@ -74,6 +74,8 @@ async function loadProfile(openid) {
 
   prof.role = role;
   prof.isAdmin = role === 'admin';
+  // v1.5.99：公司管理员可保存赠品行，但定价档位（cost/dealer）仍按其用户档位，不放通管理员价
+  prof.isCompanyAdmin = prof.isAdmin || (await isCompanyAdminOpenid(openid));
   // 成本价可见 = 管理员 / 工程商 / 经销商 / 任一档价目授权（与前端 isCostAuthorized 一致）
   prof.cost = prof.isAdmin || role === 'wholesaler' || role === 'dealer' || paWholesale || paDealer;
   prof.dealer = prof.isAdmin || role === 'dealer' || paDealer;
@@ -121,7 +123,7 @@ async function repriceItems(rawItems, prof) {
 
   // ── 赠品行（买赠活动，2026-11-04）：仅管理员可保存 ──
   // 与 createOrder 同一条资损红线：0 元行只开给管理员。普通客户带 gift 保存报价单 → 拒绝。
-  if (raw.some(function (i) { return !!(i && i.gift); }) && !prof.isAdmin) {
+  if (raw.some(function (i) { return !!(i && i.gift); }) && !prof.isCompanyAdmin) {
     throw new Error('赠品行仅管理员可保存。如需买赠，请联系客服由管理员代开。');
   }
 
@@ -265,6 +267,17 @@ async function ensureCollection(name) {
   try { await db.createCollection(name); } catch (e) { /* 已存在 */ }
 }
 
+// 公司管理员（v1.5.99）：本人是某公司创建者，或被创建者列入该公司 admins 名单。
+// 只放通管理后台（订单/商品/客户/ERP 对接），不改定价档位；dbClean 等系统级功能不放通。
+async function isCompanyAdminOpenid(openid) {
+  if (!openid) return false;
+  try {
+    const a = await db.collection('customers').where({ ownerOpenid: openid }).limit(1).get();
+    if ((a.data || []).length > 0) return true;
+    const b = await db.collection('customers').where({ admins: openid }).limit(1).get();
+    return (b.data || []).length > 0;
+  } catch (e) { return false; }
+}
 exports.main = async (event) => {
   const { OPENID } = cloud.getWXContext();
   if (!OPENID) return { success: false, errMsg: '未登录' };

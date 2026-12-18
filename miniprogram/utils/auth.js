@@ -29,6 +29,14 @@ function isRealAdmin() {
   return getRealRole() === 'admin';
 }
 
+// 公司管理员（v1.5.99）：本人是某公司的创建者，或被创建者列入 admins 名单（login 下发）。
+// 与平台管理员（users.role==='admin'）正交：只放通管理后台，不改定价档位（users.role 不动）。
+function isCompanyAdmin() {
+  const app = getApp();
+  const g = (app && app.globalData) || {};
+  return !!g.companyAdmin;
+}
+
 // 设置视角：传 'dealer' 切到经销商，传 '' / 其他 切回本尊
 function setViewAs(role) {
   const next = role === VIEW_AS_DEALER ? VIEW_AS_DEALER : '';
@@ -103,7 +111,10 @@ function isOnBehalf() {
 }
 
 function isAdmin() {
-  return getRole() === 'admin';
+  // v1.5.99：公司管理员也放通管理后台。
+  // 平台管理员走生效角色（「以经销商视角」时 isAdmin 必须为 false，管理入口随之隐藏）；
+  // 公司管理员真实身份直通（没有视角切换功能，不受 viewAs 影响）。
+  return getRole() === 'admin' || isCompanyAdmin();
 }
 
 // 等待启动链路（initData → 静默登录）完成后再取数 / 渲染价格，
@@ -298,6 +309,7 @@ module.exports = {
   dealerPriceVisible,
   isLowestPriceHidden,
   isAdmin,
+  isCompanyAdmin,
   priceForRole,
   quotePrice,
   // v1.3.55 代客价目视角

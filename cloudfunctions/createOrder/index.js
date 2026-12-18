@@ -195,6 +195,17 @@ async function loadBuyer(usersCol, openid) {
   });
 }
 
+// 公司管理员（v1.5.99）：本人是某公司创建者，或被创建者列入该公司 admins 名单。
+// 只放通管理后台（订单/商品/客户/ERP 对接），不改定价档位；dbClean 等系统级功能不放通。
+async function isCompanyAdminOpenid(openid) {
+  if (!openid) return false;
+  try {
+    const a = await db.collection('customers').where({ ownerOpenid: openid }).limit(1).get();
+    if ((a.data || []).length > 0) return true;
+    const b = await db.collection('customers').where({ admins: openid }).limit(1).get();
+    return (b.data || []).length > 0;
+  } catch (e) { return false; }
+}
 exports.main = async (event) => {
   const { OPENID } = cloud.getWXContext();
   // 🚨 2026-11-03 安全修复（审计第 2 条）：原来写成
@@ -263,7 +274,7 @@ exports.main = async (event) => {
   // 若本人是某公司的主账号或成员，把公司档案快照进 forCustomer，使「同公司成员下的单 /
   // 管理员代开的单」彼此都能在「我的订单」看到（可见性按 members 认领）。
   // 管理员代客开单走下方 event.forCustomer 分支，本块对管理员跳过。
-  if (!me || me.role !== 'admin') {
+  if (!me || (me.role !== 'admin' && !(await isCompanyAdminOpenid(OPENID)))) {
     try {
       const comp = (await db.collection('customers').where(db.command.or([
         { linkedOpenid: callerOpenid }, { members: callerOpenid }
@@ -281,7 +292,7 @@ exports.main = async (event) => {
     } catch (e) { /* 查不到公司不影响下单 */ }
   }
   if (event.forCustomer && event.forCustomer.customerId) {
-    if (!me || me.role !== 'admin') return { success: false, errMsg: '仅管理员可代客开单' };
+    if (!me || (me.role !== 'admin' && !(await isCompanyAdminOpenid(OPENID)))) return { success: false, errMsg: '仅管理员可代客开单' };
     const c = (await db.collection('customers').doc(event.forCustomer.customerId).get()
       .catch(() => null));
     const cust = c && c.data;
@@ -360,7 +371,7 @@ exports.main = async (event) => {
   //    绝不能静默剥掉 gift 再按正价开（客户以为送了货，单里却没有，比报错更糟）。
   //    整单也不能全是赠品（买赠必须有正价行，否则就是绕过 0 元闸门）。
   const hasGift = items.some(function (i) { return !!(i && i.gift); });
-  if (hasGift && (!me || me.role !== 'admin')) {
+  if (hasGift && (!me || (me.role !== 'admin' && !(await isCompanyAdminOpenid(OPENID))))) {
     return { success: false, errMsg: '赠品行仅管理员可开单。如需买赠，请联系客服由管理员代客下单。' };
   }
   // 客户价目授权快照：下单时即按客户可见最低价算单价，并把授权快照存进订单，

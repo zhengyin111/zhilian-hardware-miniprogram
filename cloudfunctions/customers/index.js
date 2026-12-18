@@ -49,7 +49,19 @@ function etypeCheckSync(etypeid) {
   return { ok: true, name: hit.etypeName };
 }
 
+// 公司管理员（v1.5.99）：本人是某公司创建者，或被创建者列入该公司 admins 名单。
+// 只放通管理后台（订单/商品/客户/ERP 对接），不改定价档位；dbClean 等系统级功能不放通。
+async function isCompanyAdminOpenid(openid) {
+  if (!openid) return false;
+  try {
+    const a = await db.collection('customers').where({ ownerOpenid: openid }).limit(1).get();
+    if ((a.data || []).length > 0) return true;
+    const b = await db.collection('customers').where({ admins: openid }).limit(1).get();
+    return (b.data || []).length > 0;
+  } catch (e) { return false; }
+}
 async function isAdminOpenid(openid) {
+  if (await isCompanyAdminOpenid(openid)) return true; // v1.5.99 公司管理员放通管理后台
   if (!openid) return false;
   // ① 白名单：doc().get() 返回**对象**，老代码写 res.data[0] 恒 undefined —— 白名单从来没生效过。
   //    这里的 openids 是「掉档自救」的兜底：role 被任何路径写乱，白名单仍把他认成管理员。
@@ -491,7 +503,8 @@ const USER_COMPANY_ACTIONS = {
   createCompany: 1, myCompany: 1, inviteByPhone: 1, acceptInvite: 1, declineInvite: 1,
   genInviteCode: 1, joinByCode: 1, approveJoin: 1, rejectJoin: 1, removeMember: 1, leaveCompany: 1,
   deleteInvite: 1,
-  setMemberPerm: 1   // v1.5.97 公司管理员（创建者）给成员设权限档
+  setMemberPerm: 1,  // v1.5.97 公司管理员（创建者）给成员设权限档
+  setCompanyAdmin: 1 // v1.5.99 创建者把成员提为「公司管理员」（可进管理后台 / 自配 ERP 账号）
 };
 
 // 成员档位标签（v1.5.97）：公司页成员列表展示 + 权限面板当前档回显。
@@ -535,6 +548,7 @@ async function handleUserCompany(ev, OPENID, col) {
             name: clean(ev.name, 30),
             ownerOpenid: OPENID,
             members: [OPENID],
+            admins: [OPENID],                // 公司管理员名单（v1.5.99）：创建者默认在内，可把成员提为管理员
             linkedOpenid: OPENID,            // 兼容旧链路（可见性 / 开单认领）
             phone: clean(ev.phone, 20),
             address: clean(ev.address, 200),
@@ -580,7 +594,8 @@ async function handleUserCompany(ev, OPENID, col) {
             openid: u._openid,
             name: (u.userInfo && u.userInfo.nickName) || u.realName || u.company || '未命名',
             phone: u.phone || '',
-            tierKey: t.key, tierText: t.text
+            tierKey: t.key, tierText: t.text,
+            isCompanyAdmin: (c.admins || []).indexOf(u._openid) >= 0
           };
         });
         const members = memberOpenids.map(function (o) {
@@ -602,7 +617,8 @@ async function handleUserCompany(ev, OPENID, col) {
           company: {
             id: c._id, company: c.company, name: c.name || '', phone: c.phone || '',
             address: c.address || '', erpBound: erpBoundOf(c), ownerOpenid: c.ownerOpenid,
-            isOwner: isOwner, members: members, invites: invites
+            isOwner: isOwner, members: members, invites: invites,
+            companyAdmin: isOwner || (c.admins || []).indexOf(OPENID) >= 0
           }
         };
       }
@@ -827,6 +843,24 @@ async function handleUserCompany(ev, OPENID, col) {
         }
         if (!applied) return { success: false, errMsg: '对方是平台管理员或档案不可写，未做修改' };
         return { success: true, applied: applied, tier: tier };
+      }
+      case 'setCompanyAdmin': {
+        const c = await findMyCompany(OPENID, col);
+        if (!c) return { success: false, errMsg: '你不在任何公司' };
+        if (c.ownerOpenid !== OPENID) return { success: false, errMsg: '仅公司创建者可设置公司管理员' };
+        const target = clean(ev.openid, 64);
+        if (!target || (c.members || []).indexOf(target) < 0) return { success: false, errMsg: '对方不是本公司成员' };
+        if (target === OPENID) return { success: false, errMsg: '不能修改自己的管理员身份' };
+        const docs = await findUserDocs(target);
+        const isPlat = (docs || []).some(function (d) { return d && d.role === 'admin'; });
+        if (isPlat) return { success: false, errMsg: '平台管理员不属于公司管' };
+        const cur = c.admins || [];
+        const has = cur.indexOf(target) >= 0;
+        const want = !!ev.on;
+        if (has === want) return { success: true, on: want };
+        const next = want ? cur.concat([target]) : cur.filter(function (o) { return o !== target; });
+        await col.doc(c._id).update({ data: { admins: next, updatedAt: db.serverDate() } });
+        return { success: true, on: want };
       }
       default:
         return { success: false, errMsg: '未知 action：' + (ev.action || '(空)') };

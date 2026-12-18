@@ -20,7 +20,19 @@ const _ = db.command;
 // 单次最多 50 个（云函数实际 timeout 只有 3 秒，见项目记忆；超量前端分片）
 const MAX_BATCH = 50;
 
+// 公司管理员（v1.5.99）：本人是某公司创建者，或被创建者列入该公司 admins 名单。
+// 只放通管理后台（订单/商品/客户/ERP 对接），不改定价档位；dbClean 等系统级功能不放通。
+async function isCompanyAdminOpenid(openid) {
+  if (!openid) return false;
+  try {
+    const a = await db.collection('customers').where({ ownerOpenid: openid }).limit(1).get();
+    if ((a.data || []).length > 0) return true;
+    const b = await db.collection('customers').where({ admins: openid }).limit(1).get();
+    return (b.data || []).length > 0;
+  } catch (e) { return false; }
+}
 async function isAdminOpenid(openid) {
+  if (await isCompanyAdminOpenid(openid)) return true; // v1.5.99 公司管理员放通管理后台
   const u = (await db.collection('users').where({ _openid: openid }).get()).data[0];
   return !!(u && u.role === 'admin');
 }

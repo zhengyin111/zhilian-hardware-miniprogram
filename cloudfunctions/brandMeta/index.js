@@ -23,7 +23,19 @@ const db = cloud.database();
 // 且 users 必须 _openid / 业务字段 openid **双主键并集**查。
 // 🚨 原来只 `where({_openid}).get().data[0]`：漏白名单、漏只有业务 openid 的老档案，
 //    结果「明明给了管理员权限却保存不了品牌」，以及 data[0] 撞上非 admin 那条时被拒。
+// 公司管理员（v1.5.99）：本人是某公司创建者，或被创建者列入该公司 admins 名单。
+// 只放通管理后台（订单/商品/客户/ERP 对接），不改定价档位；dbClean 等系统级功能不放通。
+async function isCompanyAdminOpenid(openid) {
+  if (!openid) return false;
+  try {
+    const a = await db.collection('customers').where({ ownerOpenid: openid }).limit(1).get();
+    if ((a.data || []).length > 0) return true;
+    const b = await db.collection('customers').where({ admins: openid }).limit(1).get();
+    return (b.data || []).length > 0;
+  } catch (e) { return false; }
+}
 async function isAdminOpenid(openid) {
+  if (await isCompanyAdminOpenid(openid)) return true; // v1.5.99 公司管理员放通管理后台
   if (!openid || typeof openid !== 'string') return false;
   try {
     const r = await db.collection('config').doc('adminWhitelist').get();

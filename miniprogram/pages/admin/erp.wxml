@@ -8,11 +8,13 @@
     <!-- 商品映射（逐型号对上管家婆商品编号）已合并到「商品管理 → 编辑商品 → ERP 映射」，
          客户映射已合并到「客户与授权管理」页。本页只保留 ERP 直连设置与诊断。 -->
     <view class="card tip">
-      <text>这里配置 ERP 账号与开关。开单本身在「订单管理 → 订单详情」里操作：改价、设整单折扣、点「开单到ERP」。</text>
-      <text>照着管家婆登录框从上到下抄四项，再点「测试连接」确认能通，最后打开「启用直连」。</text>
+      <text>开单本身在「订单管理 → 订单详情」里操作：改价、设整单折扣、点「开单到ERP」。</text>
+      <text wx:if="{{isPlatform}}">照着管家婆登录框从上到下抄四项（账套），再点「测试连接」确认能通，最后打开「启用直连」。公司管理员在下方只填自己的账号密码。</text>
+      <text wx:else>账套由平台管理员统一配置（全公司同账套）。你只需在下方填写<b>自己的 ERP 操作员账号和密码</b>，各人登录各人账号互不影响。</text>
       <text class="tip-warn">⚠️ 密码连错多次会被管家婆锁 15 分钟，别反复点测试。</text>
     </view>
-    <view class="card cfg-body">
+    <!-- 平台管理员：完整账套 + 账号 + 全局开单参数 -->
+    <view class="card cfg-body" wx:if="{{isPlatform}}">
       <view class="field">
         <text class="f-k">公司名称</text>
         <input class="f-v" placeholder="管家婆登录框第①项" value="{{company}}" bindinput="onCompany" />
@@ -68,7 +70,25 @@
         </view>
         <switch checked="{{autoPush}}" bindchange="onAutoPush" color="#2563EB" />
       </view>
-      <button class="btn-primary sm" bindtap="saveApiCfg">保存</button>
+      <button class="btn-primary sm" bindtap="saveApiCfg">保存（账套 + 全局参数）</button>
+    </view>
+
+    <!-- 公司管理员：只填自己的 ERP 操作员账号密码（同账套，账套信息只读） -->
+    <view class="card cfg-body" wx:else>
+      <view class="field">
+        <text class="f-k">账套（统一配置）</text>
+        <view class="f-v f-ro">{{company || '未配置'}} / {{dbName || '未配置'}}</view>
+      </view>
+      <text class="f-hint">全公司共用一个账套，客户/商品映射也全公司共用；各人只换登录的操作员账号。</text>
+      <view class="field">
+        <text class="f-k">我的 ERP 用户名</text>
+        <input class="f-v" placeholder="管家婆登录框第②项" value="{{user}}" bindinput="onUser" />
+      </view>
+      <view class="field">
+        <text class="f-k">我的 ERP 密码</text>
+        <input class="f-v" password="{{true}}" placeholder="{{hasPassword ? '已保存，留空表示不修改' : '管家婆登录框第③项'}}" value="{{password}}" bindinput="onPwd" />
+      </view>
+      <button class="btn-primary sm" bindtap="saveApiCfg">保存我的账号</button>
     </view>
 
     <view class="card">

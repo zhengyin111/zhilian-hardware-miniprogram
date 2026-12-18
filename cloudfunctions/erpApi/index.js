@@ -28,13 +28,21 @@ const LOGIN_URL = 'https://erplogin.hhyunerp.com/Account/UserLogin';
 const VCHTYPE_ORDER = '8'; // 销售订单
 
 // 会话缓存：云函数容器复用时省掉重复登录
-let SESSION = { cookie: '', base: '', at: 0 };
+// v1.5.99 多账号：每个 ERP 账号（cfg.user）独立持有会话 Cookie / 登录锁 / 页面实例 guid，
+// 互不串场 —— 员工各自用各自账号登录，A 账号被风控锁定不影响 B 账号。
+// SESSION / LOGIN_LOCK / PAGE_GUID 保留为「当前请求槽」，ensureSession 按 cfg.user 切换指针。
+let SESSIONS = {};     // user -> {cookie, base, at, user}
+let LOGIN_LOCKS = {};  // user -> {until, msg}
+let PAGE_GUIDS = {};   // user -> {guid, cookie, at}
+let SESSION = { cookie: '', base: '', at: 0, user: '' };
+function erpSKey(cfg) { return String((cfg && cfg.user) || ''); }
+function erpLock(cfg) { return LOGIN_LOCKS[erpSKey(cfg)] || { until: 0, msg: '' }; }
 // 页面实例 guid 的短期缓存：见 newPageGuid 的注释（减少每页 1 次出网）
-let PAGE_GUID = { guid: '', cookie: '', at: 0 };
+let PAGE_GUID = { guid: '', cookie: '', at: 0 };   // 当前请求槽的页面实例 guid（ensureSession 切换）
 const SESSION_TTL = 20 * 60 * 1000;
 // 登录熔断：一旦触发管家婆的账号风控，短时间内一律不再尝试，
 // 否则每次点击都会把锁定期往后推 15 分钟，永远解不开。
-let LOGIN_LOCK = { until: 0, msg: '' };
+let LOGIN_LOCK = { until: 0, msg: '' };   // 当前请求槽的锁（ensureSession 切换）
 
 function pad2(n) { return String(n).padStart(2, '0'); }
 function round2(n) { return Math.round((Number(n) || 0) * 100) / 100; }
@@ -156,13 +164,21 @@ function safeJson(o) {
 
 // force=true 时忽略缓存强制重登（用于会话失效后自动恢复）
 async function ensureSession(cfg, log, force) {
+  const skey = erpSKey(cfg);
+  if (SESSION.user !== skey) {
+    // 切账号：把当前槽指到该账号自己的会话 / 锁 / 页面实例
+    SESSION = SESSIONS[skey] || { cookie: '', base: '', at: 0, user: skey };
+    SESSION.user = skey;
+    LOGIN_LOCK = LOGIN_LOCKS[skey] || { until: 0, msg: '' };
+    PAGE_GUID = PAGE_GUIDS[skey] || { guid: '', cookie: '', at: 0 };
+  }
   if (!force && SESSION.cookie && SESSION.base && Date.now() - SESSION.at < SESSION_TTL) {
     return SESSION;
   }
-  if (LOGIN_LOCK.until > Date.now()) {
-    const wait = Math.ceil((LOGIN_LOCK.until - Date.now()) / 1000);
+  if (erpLock(cfg).until > Date.now()) {
+    const wait = Math.ceil((erpLock(cfg).until - Date.now()) / 1000);
     const e = new Error('管家婆已锁定该账号，本次不再重试（避免延长锁定）。\n' +
-      '剩余等待 ' + Math.floor(wait / 60) + ' 分 ' + (wait % 60) + ' 秒。\n' + LOGIN_LOCK.msg);
+      '剩余等待 ' + Math.floor(wait / 60) + ' 分 ' + (wait % 60) + ' 秒。\n' + erpLock(cfg).msg);
     e.locked = true;
     throw e;
   }
@@ -189,6 +205,7 @@ async function ensureSession(cfg, log, force) {
     if (String(code) === '-11003') {
       // 命中风控：本容器内直接熔断 20 分钟，别再往锁定里加码
       LOGIN_LOCK = { until: Date.now() + 20 * 60 * 1000, msg: text };
+      LOGIN_LOCKS[skey] = LOGIN_LOCK;   // 锁按账号记，A 账号被锁不影响 B 账号（v1.5.99）
     }
     const e = new Error(text);
     e.resultCode = String(code);
@@ -224,7 +241,8 @@ async function ensureSession(cfg, log, force) {
   }
   const cookie = jarStr(jar);
   if (!cookie) throw new Error('未拿到会话 Cookie');
-  SESSION = { cookie, base, at: Date.now() };
+  SESSION = { cookie, base, at: Date.now(), user: skey };
+  SESSIONS[skey] = SESSION;   // 各账号会话独立缓存（v1.5.99）
   // 换了会话就必须作废旧的页面实例 guid：它是绑定在旧 Cookie 上的，
   // 拿旧 guid 配新 Cookie 请求会得到「页面缓存已失效」。
   PAGE_GUID = { guid: '', cookie: '', at: 0 };
@@ -620,7 +638,37 @@ async function putConfig(patch) {
   return await getConfig();
 }
 
-async function resolveIsAdmin(openid) {
+// 个人 ERP 账号（v1.5.99）：erpAccounts 集合每 openid 一份 user/password。
+// 账套（company/dbName）跟全局配置 —— 同账套约束，员工只换操作员账号密码，映射表全公司共用。
+async function getPersonalErp(openid) {
+  if (!openid) return null;
+  try {
+    const r = await db.collection('erpAccounts').where({ _openid: openid }).limit(1).get();
+    const d = (r.data || [])[0];
+    return (d && d.user && d.password) ? d : null;
+  } catch (e) { return null; }
+}
+// 实际登录凭证 = 全局账套 + 个人账号密码覆盖（没有个人档就用平台账号，向后兼容）
+async function getConfigFor(openid) {
+  const cfg = await getConfig();
+  const p = await getPersonalErp(openid);
+  if (p) return Object.assign({}, cfg, { user: p.user, password: p.password, personal: true });
+  return cfg;
+}
+
+// 公司管理员（v1.5.99）：本人是某公司创建者，或被创建者列入该公司 admins 名单。
+// 只放通管理后台（订单/商品/客户/ERP 对接），不改定价档位；dbClean 等系统级功能不放通。
+async function isCompanyAdminOpenid(openid) {
+  if (!openid) return false;
+  try {
+    const a = await db.collection('customers').where({ ownerOpenid: openid }).limit(1).get();
+    if ((a.data || []).length > 0) return true;
+    const b = await db.collection('customers').where({ admins: openid }).limit(1).get();
+    return (b.data || []).length > 0;
+  } catch (e) { return false; }
+}
+// 平台管理员（原 resolveIsAdmin 本体）：白名单 或 users.role==='admin'
+async function isPlatformAdminOpenid(openid) {
   if (!openid) return false;
   // ① 白名单：doc().get() 返回**对象**，老代码写 res.data[0] 恒 undefined —— 白名单从来没生效过。
   //    这里的 openids 是「掉档自救」的兜底：role 被任何路径写乱，白名单仍把他认成管理员。
@@ -642,6 +690,12 @@ async function resolveIsAdmin(openid) {
     return hit(a.data) || hit(b.data);
   } catch (e) { return false; }
 
+}
+
+// v1.5.99：管理后台门禁 = 平台管理员 或 公司管理员（公司创建者 / admins 名单成员）
+async function resolveIsAdmin(openid) {
+  if (await isPlatformAdminOpenid(openid)) return true;
+  return await isCompanyAdminOpenid(openid);
 }
 
 /* ---------------- 开单 ---------------- */
@@ -2877,7 +2931,8 @@ async function jobStepCustQuery(id, job, cfg) {
     const msg = (e && e.message) || String(e);
     // 会话可能已过期：清缓存回到登录阶段重试一次（只重试一次，避免反复登录触发账号风控）
     if (!p.retried) {
-      SESSION = { cookie: '', base: '', at: 0 };
+      SESSION = { cookie: '', base: '', at: 0, user: '' };
+      SESSIONS = {}; PAGE_GUIDS = {}; LOGIN_LOCKS = {};   // v1.5.99 多账号：全量作废，各自重登
       PAGE_GUID = { guid: '', cookie: '', at: 0 };
       const patch = {
         log: tail(log.concat(['查询失败（' + msg + '），重建会话后重试一次'])),
@@ -5509,17 +5564,50 @@ exports.main = async (event) => {
   }
 
   try {
-    const cfg = await getConfig();
+    const cfg = await getConfigFor(OPENID);   // v1.5.99：个人 ERP 账号优先
     switch (ev.action) {
       case 'getConfig': {
+        // v1.5.99：回显 = 全局账套 + 个人账号（hasPassword/personal 反映「我的 ERP 账号」状态）
+        const p = await getPersonalErp(OPENID);
         return { success: true, config: {
           company: cfg.company || '', user: cfg.user || '', dbName: cfg.dbName || '',
           ktypeid: cfg.ktypeid || '00001', etypeid: cfg.etypeid || '', etypeName: cfg.etypeName || '',
           billPrefix: cfg.billPrefix || '', autoPush: !!cfg.autoPush,
-          hasPassword: !!cfg.password, enabled: !!cfg.enabled
+          hasPassword: !!(p ? p.password : cfg.password), enabled: !!cfg.enabled,
+          personal: !!p
         } };
       }
       case 'saveConfig': {
+        // ── 个人账号分支（v1.5.99）：只存 user/password，账套跟全局（同账套约束） ──
+        if (ev.personal) {
+          const user = (ev.user || '').trim();
+          if (!user) return { success: false, errMsg: 'ERP 账号必填' };
+          if (!ev.password && !cfg.personal) return { success: false, errMsg: 'ERP 密码必填' };
+          const g = await getConfig();
+          if (!g.company || !g.dbName) {
+            return { success: false, errMsg: '系统尚未配置 ERP 账套，请先由平台管理员在「账套设置」完成配置' };
+          }
+          try { await db.createCollection('erpAccounts'); } catch (e2) { /* 已存在 */ }
+          const password = ev.password
+            ? (/^[0-9a-fA-F]{40}$/.test(ev.password) ? ev.password : sha1(ev.password))
+            : cfg.password;
+          const doc = { _openid: OPENID, user: user, password: password, updatedAt: db.serverDate() };
+          const cur2 = await db.collection('erpAccounts').where({ _openid: OPENID }).get();
+          if (cur2.data && cur2.data.length) {
+            await db.collection('erpAccounts').doc(cur2.data[0]._id).set({ data: Object.assign({}, cur2.data[0], doc) });
+          } else {
+            await db.collection('erpAccounts').add({ data: Object.assign({ createdAt: db.serverDate() }, doc) });
+          }
+          // 账号变了：作废本人旧会话槽（其它账号的槽不动）
+          SESSION = { cookie: '', base: '', at: 0, user: '' };
+          delete SESSIONS[erpSKey(cfg)];
+          delete PAGE_GUIDS[erpSKey(cfg)];
+          return { success: true, personal: true, saved: { user: user, hasPassword: true, company: g.company || '', dbName: g.dbName || '' } };
+        }
+        // ── 全局账套分支：仅平台管理员（公司管理员改自己的账号走上面 personal 分支） ──
+        if (!(await isPlatformAdminOpenid(OPENID))) {
+          return { success: false, errMsg: '账套设置仅平台管理员可改；公司管理员请在「我的 ERP 账号」里配置自己的账号密码' };
+        }
         const patch = {
           company: (ev.company || '').trim(),
           user: (ev.user || '').trim(),
@@ -5538,7 +5626,8 @@ exports.main = async (event) => {
         // 但真正要填的是 value 里的账套编号。这个校验只会把正确操作判成错误。
         if (ev.password) patch.password = /^[0-9a-fA-F]{40}$/.test(ev.password) ? ev.password : sha1(ev.password);
         const back = await putConfig(patch);
-        SESSION = { cookie: '', base: '', at: 0 }; // 改配置后强制重登
+        SESSION = { cookie: '', base: '', at: 0, user: '' };
+      SESSIONS = {}; PAGE_GUIDS = {}; LOGIN_LOCKS = {};   // v1.5.99 多账号：全量作废，各自重登 // 改配置后强制重登
         return { success: true, saved: { company: back.company || '', user: back.user || '', dbName: back.dbName || '', hasPassword: !!back.password } };
       }
       case 'diag': {
@@ -5569,8 +5658,8 @@ exports.main = async (event) => {
         if (!cfg.company || !cfg.user || !cfg.password) {
           return { success: false, errMsg: '需要公司名称、用户名、密码才能查账套' };
         }
-        if (LOGIN_LOCK.until > Date.now()) {
-          const wait = Math.ceil((LOGIN_LOCK.until - Date.now()) / 1000);
+        if (erpLock(cfg).until > Date.now()) {
+          const wait = Math.ceil((erpLock(cfg).until - Date.now()) / 1000);
           return {
             success: false, locked: true,
             errMsg: '账号处于锁定中，本次不再尝试查询（避免延长锁定）。\n剩余 ' +
@@ -5926,8 +6015,8 @@ exports.main = async (event) => {
         if (!cfg.company || !cfg.user || !cfg.password || !cfg.dbName) {
           return { success: false, errMsg: 'ERP 账号未配置完整，无法验证映射' };
         }
-        if (LOGIN_LOCK.until > Date.now()) {
-          const wait = Math.ceil((LOGIN_LOCK.until - Date.now()) / 1000);
+        if (erpLock(cfg).until > Date.now()) {
+          const wait = Math.ceil((erpLock(cfg).until - Date.now()) / 1000);
           return { success: false, locked: true, errMsg: '账号锁定中，暂不能验证（剩余 ' + Math.floor(wait / 60) + ' 分 ' + (wait % 60) + ' 秒）' };
         }
         const name = (ev.name || '').trim();
@@ -5998,8 +6087,8 @@ exports.main = async (event) => {
         if (!cfg.company || !cfg.user || !cfg.password || !cfg.dbName) {
           return { success: false, errMsg: 'ERP 账号未配置完整' };
         }
-        if (LOGIN_LOCK.until > Date.now()) {
-          const wait = Math.ceil((LOGIN_LOCK.until - Date.now()) / 1000);
+        if (erpLock(cfg).until > Date.now()) {
+          const wait = Math.ceil((erpLock(cfg).until - Date.now()) / 1000);
           return { success: false, locked: true, errMsg: '账号锁定中，暂不能（剩余 ' + Math.floor(wait / 60) + ' 分 ' + (wait % 60) + ' 秒）' };
         }
         const kw = (ev.keyword || '').trim();
@@ -6071,8 +6160,8 @@ exports.main = async (event) => {
         if (!cfg.company || !cfg.user || !cfg.password || !cfg.dbName) {
           return { success: false, errMsg: 'ERP 账号未配置完整，无法同步职员列表' };
         }
-        if (LOGIN_LOCK.until > Date.now()) {
-          const wait = Math.ceil((LOGIN_LOCK.until - Date.now()) / 1000);
+        if (erpLock(cfg).until > Date.now()) {
+          const wait = Math.ceil((erpLock(cfg).until - Date.now()) / 1000);
           return { success: false, locked: true, errMsg: '账号锁定中，暂不能同步（剩余 ' + Math.floor(wait / 60) + ' 分 ' + (wait % 60) + ' 秒）' };
         }
         try {
@@ -6113,8 +6202,8 @@ exports.main = async (event) => {
         if (!cfg.company || !cfg.user || !cfg.password || !cfg.dbName) {
           return { success: false, errMsg: 'ERP 账号未配置完整，无法验证映射' };
         }
-        if (LOGIN_LOCK.until > Date.now()) {
-          const wait = Math.ceil((LOGIN_LOCK.until - Date.now()) / 1000);
+        if (erpLock(cfg).until > Date.now()) {
+          const wait = Math.ceil((erpLock(cfg).until - Date.now()) / 1000);
           return { success: false, locked: true, errMsg: '账号锁定中，暂不能验证（剩余 ' + Math.floor(wait / 60) + ' 分 ' + (wait % 60) + ' 秒）' };
         }
         const model = (ev.model || '').trim();

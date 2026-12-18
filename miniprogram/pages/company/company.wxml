@@ -63,7 +63,7 @@
       <view class="kv" wx:if="{{company.address}}"><text class="k">地址</text><text class="v">{{company.address}}</text></view>
     </view>
 
-    <!-- 成员列表：档位徽标（v1.5.97）；公司创建者 = 公司管理员，可给成员设权限 -->
+    <!-- 成员列表：档位徽标（v1.5.97）+ 公司管理员徽标（v1.5.99，创建者与被提名人统一显示） -->
     <view class="card">
       <view class="title">成员（{{company.members.length}}）</view>
       <view class="member" wx:for="{{company.members}}" wx:key="openid">
@@ -71,11 +71,12 @@
           <view class="member-name-row">
             <text class="member-name">{{item.name}}</text>
             <text class="tier-badge tb-{{item.tierKey || 'visitor'}}">{{item.tierText || '访客'}}</text>
-            <text wx:if="{{item.openid === company.ownerOpenid}}" class="tier-badge tb-owner">公司管理员</text>
+            <text wx:if="{{item.isCompanyAdmin}}" class="tier-badge tb-owner">公司管理员</text>
           </view>
           <text class="member-sub">{{item.phoneMask || '未绑定手机'}}</text>
         </view>
         <view class="member-ops" wx:if="{{company.isOwner && item.openid !== company.ownerOpenid}}">
+          <button class="btn-sm {{item.isCompanyAdmin ? 'btn-ok' : 'btn-ghost'}}" data-openid="{{item.openid}}" data-on="{{item.isCompanyAdmin ? 0 : 1}}" bindtap="doSetCompanyAdmin">{{item.isCompanyAdmin ? '取消管理' : '提为管理'}}</button>
           <button class="btn-sm btn-ghost" data-openid="{{item.openid}}" bindtap="openMemberPerm">权限</button>
           <button class="btn-sm btn-del" data-openid="{{item.openid}}" bindtap="doRemove">移除</button>
         </view>

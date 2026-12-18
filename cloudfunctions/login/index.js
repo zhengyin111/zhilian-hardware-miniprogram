@@ -53,6 +53,7 @@ function visitorPayload(openid) {
     phone: '',
     hideDealerPrice: false,
     showStock: false,
+    companyAdmin: false,
     certified: false,
     wxSynced: false,
     registered: false,
@@ -221,6 +222,16 @@ exports.main = async () => {
     hasAdmin = false;
   }
 
+  // 公司管理员（v1.5.99）：本人是某公司的创建者，或被创建者列入该公司 admins 名单。
+  // 用于前端放通管理后台入口（与平台管理员 users.role==='admin' 正交，不动定价档位）。
+  let companyAdmin = false;
+  try {
+    const ca = await db.collection('customers').where(_.or([
+      { ownerOpenid: OPENID }, { admins: OPENID }
+    ])).limit(1).get();
+    companyAdmin = (ca.data || []).length > 0;
+  } catch (e) { companyAdmin = false; }
+
   return {
     openid: OPENID,
     role: role,
@@ -241,6 +252,7 @@ exports.main = async () => {
     wxSynced: !!pick('wxSynced'),
     registered: !!pick('registered'),
     hasAdmin: hasAdmin,
+    companyAdmin: companyAdmin,
     dbReady: true
   };
 };

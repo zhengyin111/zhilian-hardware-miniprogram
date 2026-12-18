@@ -127,6 +127,16 @@ input.f-v {
   line-height: 56rpx;
   min-height: 56rpx;
 }
+/* 只读回显（v1.5.99 公司管理员看统一账套）：与输入框同高，弱化成不可编辑的观感 */
+.f-v.f-ro {
+  height: 56rpx;
+  line-height: 56rpx;
+  color: #6B7280;
+  background: rgba(255, 255, 255, 0.42);
+  border-radius: var(--radius-card);
+  padding: 0 16rpx;
+  box-sizing: border-box;
+}
 
 .hintline {
   margin-top: 20rpx;

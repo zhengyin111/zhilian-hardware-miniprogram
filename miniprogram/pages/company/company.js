@@ -155,6 +155,34 @@ Page({
     } catch (err) { wx.showToast({ title: err.message || '网络异常', icon: 'none' }); }
   },
 
+  // ===== 提名 / 取消公司管理员（v1.5.99）=====
+  // 公司管理员可进管理后台、自配个人 ERP 账号；档位（定价）仍由「权限」单独管理，两者正交。
+  async doSetCompanyAdmin(e) {
+    const d = e.currentTarget.dataset;
+    const openid = d.openid;
+    const on = String(d.on) === '1';
+    const members = (this.data.company && this.data.company.members) || [];
+    const m = members.find((x) => x.openid === openid);
+    const name = (m && m.name) || '该成员';
+    const r = await confirm({
+      title: on ? '提为公司管理员' : '取消公司管理员',
+      content: on
+        ? name + ' 将可以进入管理后台（订单 / 商品 / 客户 / ERP 对接），并使用自己的 ERP 账号密码登录。'
+        : '取消后 ' + name + ' 将无法再进入管理后台。',
+      confirmText: on ? '提为管理' : '取消管理'
+    });
+    if (!r.ok) return;
+    try {
+      const res = await callFunction('customers', { action: 'setCompanyAdmin', openid: openid, on: on });
+      if (res && res.success) {
+        wx.showToast({ title: on ? '已提为公司管理员' : '已取消公司管理员', icon: 'success' });
+        await this.load();
+      } else {
+        wx.showModal({ title: '操作失败', content: (res && res.errMsg) || '请稍后重试', showCancel: false });
+      }
+    } catch (err) { wx.showToast({ title: err.message || '网络异常', icon: 'none' }); }
+  },
+
   // ===== 成员权限设置（v1.5.97：公司创建者 = 公司管理员，统一管理成员权限档）=====
   // 档位与云端 setMemberPerm 对齐：访客（收回内部价）/ 工程商（可见成本价）/ 经销商（全品牌经销商价）。
   async openMemberPerm(e) {

@@ -26,7 +26,8 @@ App({
     wxSynced: false,   // 是否已同步微信头像昵称（点过「使用微信头像」后为真）
     needPrivacy: false,
     openid: '',
-    hasAdmin: false, // 系统是否已存在管理员（login 返回），控制开通入口默认显隐
+    hasAdmin: false,       // 系统是否已存在管理员（login 返回），控制开通入口默认显隐
+    companyAdmin: false,   // 本人是否公司管理员（v1.5.99 login 返回）
     dbReady: true, // 数据库集合是否已就绪（login 返回 dbReady），false 表示需重试初始化
     phone: '',     // 微信授权的真实手机号（users.phone），仅本人与管理员可见，不对外展示
     updateReady: false // 新版本包是否已后台下载完成（仅记录，不弹提示）
@@ -160,6 +161,7 @@ App({
       this.globalData.certified = !!result.certified;
       this.globalData.wxSynced = !!result.wxSynced;
       this.globalData.hasAdmin = result.hasAdmin || false;
+      this.globalData.companyAdmin = !!result.companyAdmin;   // v1.5.99 公司管理员（创建者/被提名成员）
       this.globalData.dbReady = result.dbReady !== false;
       this.globalData.phone = result.phone || '';
       wx.setStorageSync('openid', this.globalData.openid);

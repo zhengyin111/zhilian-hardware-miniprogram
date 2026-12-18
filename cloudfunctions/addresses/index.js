@@ -54,7 +54,19 @@ async function addAddr(col, owner, name, phone, address, extra) {
 
 // 管理员判定：与 login 同口径（白名单命中 或 users.role === 'admin'）。
 // 只有管理员才能代客读别人的地址簿（代客开单要用客户自己的收货地址）。
+// 公司管理员（v1.5.99）：本人是某公司创建者，或被创建者列入该公司 admins 名单。
+// 只放通管理后台（订单/商品/客户/ERP 对接），不改定价档位；dbClean 等系统级功能不放通。
+async function isCompanyAdminOpenid(openid) {
+  if (!openid) return false;
+  try {
+    const a = await db.collection('customers').where({ ownerOpenid: openid }).limit(1).get();
+    if ((a.data || []).length > 0) return true;
+    const b = await db.collection('customers').where({ admins: openid }).limit(1).get();
+    return (b.data || []).length > 0;
+  } catch (e) { return false; }
+}
 async function resolveIsAdmin(openid) {
+  if (await isCompanyAdminOpenid(openid)) return true; // v1.5.99 公司管理员放通管理后台
   try {
     const res = await db.collection('config').doc('adminWhitelist').get();
     const list = (res.data && res.data.openids) || [];
