@@ -4,6 +4,8 @@ const { claimAdmin, saveProfile, bindPhone } = require('../../services/user');
 const { confirm } = require('../../utils/modal');
 // 三栏左右切换的水滴过渡（custom-tab-bar 记方向，目标页 onShow 消费）
 const tabTransition = require('../../utils/tab-transition');
+// 「我的」待处理角标：各细分卡片数量 + 底部「我的」Tab 角标共用同一份云端计数（utils/todos.js）
+const todos = require('../../utils/todos');
 
 // 手机号脱敏：138****8888。WXML 不能调 JS 方法，必须在 JS 里算好再绑定。
 function maskPhone(p) {
@@ -82,17 +84,28 @@ Page({
     hideDealerPrice: false,    // 当前是否勾选隐藏（云端字段名沿用）
     // 「微信快捷登录」后弹出的手机号授权弹窗显隐
     showPhonePopup: false,
-    // 三栏切换进场动画类（tab-enter-left / tab-enter-right），播完由 JS 摘掉
+    // 待处理角标（v1.5.87）：0 不显示角标，避免常驻红点变噪音
+    badgeOrders: 0,      // 「我的订单」：本人未完成订单（待发货 + 已发货）—— 顾客/经销商视角
+    badgeQuotes: 0,      // 「我的报价单」：待提交草稿数
+    badgeAdminOrders: 0, // 「订单管理」：全站待办订单（待开单 ∪ 待发货）—— 管理员视角
+    badgeAdminCert: 0,   // 「客户与授权」：待审核工程商认证数 —— 管理员视角
+    // 三栏切换进场动画类（tab-enter-left / tab-enter-right），当前暂关，链路保留
     tabEnter: ''
   },
 
   onShow() {
-    // 液态玻璃底部 Tab Bar（custom-tab-bar）：同步当前选中项（2=我的）
+    // 液态玻璃底部 Tab Bar（custom-tab-bar）：同步当前选中项（2=我的）+ 水滴滑动 + 实时角标
     if (typeof this.getTabBar === 'function' && this.getTabBar()) {
-      this.getTabBar().setData({ selected: 2 });
+      this.getTabBar().selectTab(2);
     }
-    // 从其他 Tab 左右切过来时播「水滴」进场动画（navigateBack 返回不播）
+    // 页面进场动画按当前开关决定是否播放（v1.5.87 起暂关，只保留链路）
     tabTransition.applyEnter(this);
+    // 待处理角标：订阅共用计数（「我的」Tab 角标与各卡片角标同一来源），并刷新一次云端计数
+    if (!this._todoOff) {
+      this._todoOff = todos.onChange(() => this.applyTodos());
+    }
+    this.applyTodos();
+    todos.sync();
     // 先用当前 globalData 铺一版（不闪白），再等登录态落地后重铺一次。
     this.renderProfile();
 
@@ -120,6 +133,17 @@ Page({
 
     // 隐私授权前置：未同意隐私协议时先把官方隐私弹窗引导出来，否则点 getPhoneNumber 直接 fail 且连弹框都没有
     this.checkPrivacy();
+  },
+
+  // 待处理角标 → 各细分卡片（utils/todos 按当前身份换算好，这里只负责写进 data）
+  applyTodos() {
+    const b = todos.currentBadges() || {};
+    this.setData({
+      badgeOrders: Number(b.myOrders) || 0,
+      badgeQuotes: Number(b.quotes) || 0,
+      badgeAdminOrders: Number(b.adminOrders) || 0,
+      badgeAdminCert: Number(b.adminCert) || 0
+    });
   },
 
   // 把 globalData → 页面的整段映射集中在一处（onShow / 登录态变化 / 开通管理员后都复用它）。
@@ -533,6 +557,9 @@ Page({
     setViewAs(toDealer ? 'dealer' : '');
     wx.showToast({ title: toDealer ? '已切换为经销商' : '已切回管理员', icon: 'none' });
     this.renderProfile();
+    // 视角变了 → 各卡片 / Tab 角标按新身份重算（用缓存计数，不打接口）
+    todos.recompute();
+    this.applyTodos();
   },
 
   /* ===== 显示设置：隐藏成本价格（工程商 / 经销商 / 管理员可见） =====

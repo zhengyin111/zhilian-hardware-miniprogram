@@ -1,24 +1,28 @@
-// Claw/check-ui-liquid-glass.js —— iOS 27 液态玻璃回归守门（2026-12-18 建立，v1.5.86 扩围）
+// Claw/check-ui-liquid-glass.js —— iOS 27 液态玻璃 + 交互回归守门（2026-12-18 建立，v1.5.86 扩围，v1.5.87 迭代）
 //
-// v1.5.86 范围：
-//   ① 全局玻璃透明度再降一档（卡片 0.42→0.20；Tab Bar 0.46→0.22；选中态 0.12→0.05）
-//   ② 三栏（产品/购物车/我的）左右切换「水滴」进场动画（utils/tab-transition.js + 三页 + 全局 keyframes）
-//   ③ 首页品牌筛选从横排胶囊改为玻璃下拉（触发器 + 网格面板 + 多选 + 清空/完成）
-//   ④ 玻璃效果同步到 详情 / 购物车 / 订单列表 / 我的（全局 .glass-bg 晕染底 + 各页卡片玻璃化）
+// v1.5.87 范围：
+//   ① 底部 Tab Bar 选中高亮改为「水滴滑块」：切换时拉长左右滑动 + 拖尾光晕 + 落位回弹（参考录屏）
+//   ② 页面进场跳入动画（tab-enter-*）暂时关闭（用户反馈生硬）：开关 ENABLE_ENTER=false，链路保留
+//   ③ 品牌区：去掉右侧「品牌列表」按钮，整个品牌显示框本身可下拉（点框 / 下拉手势 / 底部把手）拉出全部品牌面板
+//   ④ 购物车角标实时化：utils/cart 增加 onCartBadgeChange 订阅，任何写购物车动作实时推给 Tab Bar
+//   ⑤ 「我的」待处理角标：cloudfunctions/pendingCounts（只 count）+ utils/todos + 我的页各细分卡片 + Tab Bar「我的」角标
+//   ⑥ 首页弹窗入口从「商品管理」移到「通知设置」
 //
 // 守的是什么：
 //   G1  全局玻璃令牌更透 + 描边/高光/阴影/Tab 让位 + 全局 .glass-bg 晕染底
 //   G2  app.json tabBar.custom=true，三页顺序不变；custom-tab-bar 四件套齐全
-//   G3  自定义 Tab Bar 玻璃胶囊：模糊 + 更透的底色/选中态 + 白描边 + 组件内局部令牌（防退化直角）+ 按压/aria
-//   G4  三个 tab 页 onShow 同步 selected（0 产品 / 1 购物车 / 2 我的）
-//   G5  购物车角标自绘（原生 setTabBarBadge 在 custom tabBar 下不生效）
+//   G3  自定义 Tab Bar 玻璃胶囊 + 水滴滑块（拉伸/拖尾/spring/瞬移关过渡）+ 高亮只在滑块上 + 双角标
+//   G4  三个 tab 页 onShow 调 selectTab（0 产品 / 1 购物车 / 2 我的）
+//   G5  角标实时化：购物车订阅 cart 变化 + 触发事件 + 购物车页 syncTabBadge
 //   G6  首页：晕染底 + 层级 + 玻璃搜索/库存条/类别栏 + 两处 tab-space
 //   G7  商品卡玻璃化，价格语义色 / 隐藏最低价判据 / 占位块不动
 //   G8  底部让位：购物车 footer、我的 .mine 留出胶囊高度 + 安全区
-//   G9  三栏切换水滴过渡：方向记录 → 目标页进场类 → 关键帧；三页根节点挂 {{tabEnter}}
-//   G10 品牌下拉：触发器/遮罩/面板/网格/清空/完成 + 无横排 brand-strip + JS 方法齐全
+//   G9  三栏切换：页面进场动画关闭（ENABLE_ENTER=false + 提前 return），但三页挂点 / 关键帧 / mark 起点链路保留
+//   G10 品牌区：原横排品牌条保留（catchtap 筛选）+ 整个品牌框可下拉（手势 / 把手 / bindtap），不再有右侧按钮
 //   G11 全页玻璃同步：详情 / 购物车 / 订单列表 / 我的均有 glass-bg 与卡片玻璃底
-//   G12 反向注入：旧透明度 / 关 custom / 缺 selected / 实底白卡 / 缺玻璃底 / 旧横排品牌必须被拒
+//   G12 反向注入：旧透明度 / 缺滑块 / 选中态抢底 / 关 custom / selected 错位 / 实底白卡 / 缺玻璃底 / 品牌旧结构必须被拒
+//   G13 「我的」待处理角标：pendingCounts 只 count + todos 换算 + 我的页四张卡片角标 + Tab 角标
+//   G14 首页弹窗入口：商品管理已移除，通知设置已接入
 //
 // 运行：node Claw/check-ui-liquid-glass.js
 const fs = require('fs');
@@ -28,6 +32,8 @@ const ROOT = path.join(__dirname, '..');
 const MP = path.join(ROOT, 'miniprogram');
 const read = rel => fs.readFileSync(path.join(MP, rel), 'utf8');
 const exists = rel => fs.existsSync(path.join(MP, rel));
+const readRepo = rel => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+const existsRepo = rel => fs.existsSync(path.join(ROOT, rel));
 
 let pass = 0, fail = 0;
 const queue = [];
@@ -46,6 +52,7 @@ const idxWxml = read('pages/index/index.wxml');
 const idxWxss = read('pages/index/index.wxss');
 const idxJs = read('pages/index/index.js');
 const cartJs = read('pages/cart/cart.js');
+const cartUtil = read('utils/cart.js');
 const cartWxml = read('pages/cart/cart.wxml');
 const cartWxss = read('pages/cart/cart.wxss');
 const mineJs = read('pages/mine/mine.js');
@@ -57,6 +64,13 @@ const orderWxml = read('pages/order/list.wxml');
 const orderWxss = read('pages/order/list.wxss');
 const cardJs = read('components/product-card/product-card.js');
 const cardWxss = read('components/product-card/product-card.wxss');
+const utilTabTransition = read('utils/tab-transition.js');
+const todosSrc = read('utils/todos.js');
+const productsWxml = read('pages/admin/products/products.wxml');
+const productsJs = read('pages/admin/products/products.js');
+const notifyWxml = read('pages/admin/notify.wxml');
+const notifyJs = read('pages/admin/notify.js');
+const pendingCf = readRepo('cloudfunctions/pendingCounts/index.js');
 
 /* ── 判据函数（前向 + 反向注入复用，防判据假绿） ── */
 
@@ -69,6 +83,12 @@ function gradAlphas(block, decl) {
   if (!g) return [];
   for (const x of g[0].matchAll(/rgba\(\s*[\d.]+\s*,\s*[\d.]+\s*,\s*[\d.]+\s*,\s*([\d.]+)\s*\)/g)) out.push(Number(x[1]));
   return out;
+}
+
+function blockOf(css, selector) {
+  const esc = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const m = css.match(new RegExp('(?:^|[\\s}])' + esc + '\\s*\\{[^}]*\\}'));
+  return m ? m[0] : '';
 }
 
 // G1 卡片渐变必须「更透」：每个 stop alpha 在 (0, 0.45]，且最低 stop ≤ 0.22（上一版 0.52→0.28）
@@ -114,14 +134,25 @@ function glassTabBarOk(wxml, wxss, js) {
   const localTokens = /--radius-pill:\s*999rpx/.test(wxss)
     && /--glass-border:\s*rgba\(255,\s*255,\s*255,\s*0\.88\)/.test(wxss)
     && /--glass-highlight:\s*inset 0 2rpx 2rpx/.test(wxss);
-  const bar = (wxss.match(/\.gt-bar\s*\{[^}]*\}/) || [''])[0];
-  const on = (wxss.match(/\.gt-on\s*\{[^}]*\}/) || [''])[0];
+  const bar = blockOf(wxss, '.gt-bar');
+  const dropIn = blockOf(wxss, '.gt-drop-in');
+  const on = blockOf(wxss, '.gt-on');
   const barAlphas = gradAlphas(bar, 'background');
-  const onAlphas = gradAlphas(on, 'background');
+  const dropAlphas = gradAlphas(dropIn, 'background');
   // 底色与选中态都必须比上一版（0.72→0.44 / 0.16→0.08）更透
   const barOk = barAlphas.length >= 2 && barAlphas.every(a => a > 0 && a <= 0.5) && Math.max.apply(null, barAlphas) <= 0.48;
-  const onOk = onAlphas.length >= 2 && onAlphas.every(a => a > 0 && a <= 0.12) && Math.max.apply(null, onAlphas) <= 0.12;
-  return localTokens && barOk && onOk
+  const dropOk = dropAlphas.length >= 2 && dropAlphas.every(a => a > 0 && a <= 0.12) && Math.max.apply(null, dropAlphas) <= 0.12;
+  // 选中高亮只能由滑动水滴承载：.gt-on 只留颜色，不许再铺底（否则滑动时新旧两栏同时亮）
+  const onNoBg = !!on && !/(?:^|[;\s])background(?:-color)?\s*:/.test(on);
+  const dropSlide = /gt-drop-track/.test(wxml) && /gt-drop-in/.test(wxml)
+    && /style="transform: translateX\(\{\{selected \* 100\}\}%\)"/.test(wxml)
+    && /class="gt-drop \{\{dropMoving \? 'gt-drop-moving ' \+ dropDir : ''\}\}/.test(wxml)
+    && /\.gt-drop\.gt-no-anim\s*\{\s*transition:\s*none;\s*\}/.test(wxss)
+    && /\.gt-drop\s*\{[^}]*transition:\s*transform 560ms cubic-bezier\(/.test(wxss)
+    && /\.gt-drop-moving \.gt-drop-in\s*\{[^}]*scale\(1\.16,\s*0\.82\)/.test(wxss)
+    && /\.gt-drop\.gt-drop-moving\.to-right::before\s*\{[^}]*translateX\(-18rpx\)/.test(wxss)
+    && /\.gt-drop\.gt-drop-moving\.to-left::before\s*\{[^}]*translateX\(18rpx\)/.test(wxss);
+  return localTokens && barOk && dropOk && onNoBg && dropSlide
     && /gt-bar/.test(wxml)
     && /backdrop-filter:\s*blur\(22px\)/.test(wxss)
     && /-webkit-backdrop-filter:\s*blur\(22px\)/.test(wxss)
@@ -131,19 +162,30 @@ function glassTabBarOk(wxml, wxss, js) {
     && /hover-class="tap-scale-pressed"/.test(wxml)
     && /aria-label="\{\{item\.text\}\}"/.test(wxml)
     && /wx\.switchTab/.test(js)
+    && /selectTab\s*\(idx\)/.test(js) && /_slideFrom\s*\(/.test(js)
+    && /tabTransition\.takeStart\(\)/.test(js) && /todos\.sync\(\)/.test(js)
+    && /refreshTodoBadge/.test(js) && /todos\.onChange/.test(js)
+    && /wx:if="\{\{index === 1 && cartBadge\}\}"/.test(wxml)
+    && /wx:if="\{\{index === 2 && todoBadge\}\}"/.test(wxml)
     && !/border[^;]*\b1rpx\b/.test(wxss);
 }
 
-// G4 三个 tab 页 selected 同步
+// G4 三个 tab 页 onShow 调 selectTab 同步选中
 function selectedSynced(src, idx) {
-  return new RegExp("getTabBar\\(\\)\\.setData\\(\\{\\s*selected:\\s*" + idx + "\\s*\\}\\)").test(src);
+  return new RegExp("getTabBar\\(\\)\\.selectTab\\(" + idx + "\\)").test(src)
+    || new RegExp("\\btb\\.selectTab\\(" + idx + "\\)").test(src);
 }
 
-// G5 角标自绘
-function badgeSelfDrawn(tabJs, cardJs, idxWxml, idxJs, cartJs) {
+// G5 角标实时化：自定义 Tab Bar 自绘 + 订阅 cart 写入
+function badgeSelfDrawn(tabJs, cardJs, idxWxml, idxJs, cartJs, cartUtilSrc) {
   return /cartCount\(\)/.test(tabJs)
     && /refreshBadge\s*\(/.test(tabJs)
     && /pageLifetimes/.test(tabJs)
+    && /attached\(\)\s*\{/.test(tabJs)
+    && /onCartBadgeChange/.test(tabJs)
+    && /onCartBadgeChange/.test(cartUtilSrc)
+    && /badgeTextOf/.test(cartUtilSrc)
+    && /badgeListeners/.test(cartUtilSrc)
     && /triggerEvent\('cartchange'/.test(cardJs)
     && /bind:cartchange="onCartChange"/.test(idxWxml)
     && /onCartChange\(\)[\s\S]{0,240}refreshBadge/.test(idxJs)
@@ -199,16 +241,17 @@ function clearanceOk(cartCss, mineCss, indexCss) {
     && /height:\s*var\(--glass-tab-space\)/.test(tab);
 }
 
-// G9 三栏切换水滴过渡
+// G9 三栏切换：进场动画暂关（开关 + 提前 return），链路 / 三页挂点 / 关键帧保留
 function tabTransitionOk(app, tabJs, idxJs, cartJs, mineJs, idxWxml, cartWxml, mineWxml, utilSrc) {
-  return /tab-enter-right\s*\{\s*animation:\s*tab-drop-from-right/.test(app)
+  const chain = /tab-enter-right\s*\{\s*animation:\s*tab-drop-from-right/.test(app)
     && /tab-enter-left\s*\{\s*animation:\s*tab-drop-from-left/.test(app)
     && /@keyframes tab-drop-from-right/.test(app)
     && /@keyframes tab-drop-from-left/.test(app)
-    && /scale\(/.test(app)
-    && /function mark\s*\(/.test(utilSrc) && /function consume\s*\(/.test(utilSrc) && /function applyEnter\s*\(/.test(utilSrc)
-    && /module\.exports\s*=\s*\{[^}]*mark[^}]*consume[^}]*applyEnter/.test(utilSrc)
+    && /function mark\s*\(/.test(utilSrc) && /function consume\s*\(/.test(utilSrc)
+    && /function takeStart\s*\(/.test(utilSrc) && /function applyEnter\s*\(/.test(utilSrc)
+    && /module\.exports\s*=\s*\{[^}]*mark[^}]*consume[^}]*takeStart[^}]*applyEnter/.test(utilSrc)
     && /tabTransition\.mark\(/.test(tabJs)
+    && /tabTransition\.takeStart\(\)/.test(tabJs)
     && /tabTransition\.applyEnter\(this\)/.test(idxJs)
     && /tabTransition\.applyEnter\(this\)/.test(cartJs)
     && /tabTransition\.applyEnter\(this\)/.test(mineJs)
@@ -216,22 +259,29 @@ function tabTransitionOk(app, tabJs, idxJs, cartJs, mineJs, idxWxml, cartWxml, m
     && /class="container \{\{tabEnter\}\}"/.test(cartWxml)
     && /class="mine \{\{tabEnter\}\}"/.test(mineWxml)
     && /tabEnter:\s*''/.test(idxJs) && /tabEnter:\s*''/.test(cartJs) && /tabEnter:\s*''/.test(mineJs);
+  // v1.5.87：用户反馈页面打开时跳入动画生硬 → 暂时关闭；只改开关即可重新开启
+  const dormant = /const ENABLE_ENTER = false;/.test(utilSrc)
+    && /function applyEnter\(page\)\s*\{\s*if \(!ENABLE_ENTER\) return;/.test(utilSrc);
+  return chain && dormant;
 }
 
-// G10 品牌区：原横排品牌条保留 + 新增「品牌列表」下拉（触发器/遮罩/面板/网格/清空/完成）
+// G10 品牌区：原横排品牌条保留 + 整个品牌框本身可下拉（无右侧按钮）
 function brandDropdownOk(wxml, css, js) {
   const hideBlock = js.slice(js.indexOf('onHide()'), js.indexOf('onCartChange('));
   const stripOk = /<scroll-view class="brand-strip"/.test(wxml)
-    && /class="bs-item bs-all[^"]*"[^>]*bindtap="onBrandTap" data-name=""/.test(wxml)
-    && /class="bs-item tap-bg[^"]*"[^>]*bindtap="onBrandTap" data-name="\{\{item\.name\}\}"/.test(wxml)
-    && /\.brand-strip\s*\{/.test(css)
+    && /class="bs-item bs-all[^"]*"[^>]*catchtap="onBrandTap" data-name=""/.test(wxml)
+    && /class="bs-item tap-bg[^"]*"[^>]*catchtap="onBrandTap" data-name="\{\{item\.name\}\}"/.test(wxml)
+    && /\.brand-strip\s*\{[^}]*position:\s*relative[^}]*z-index:\s*3/.test(css)
     && /\.bs-item\s*\{/.test(css);
-  const dropOk = /class="brand-row"/.test(wxml)
-    && /class="bd-trigger-slot"/.test(wxml)
-    && /class="bd-trigger tap-scale/.test(wxml)
-    && /bindtap="toggleBrandDrop"/.test(wxml)
-    && /class="bd-mask"[^>]*bindtap="closeBrandDrop"/.test(wxml)
-    && /class="bd-panel"/.test(wxml)
+  const boxOk = /class="brand-row"\s+bindtap="toggleBrandDrop"/.test(wxml)
+    && /class="bd-handle\b/.test(wxml)
+    && /class="bd-handle-chev"/.test(wxml)
+    && /bindtouchstart="onBrandTouchStart"/.test(wxml)
+    && /bindtouchmove="onBrandTouchMove"/.test(wxml)
+    && /bindtouchend="onBrandTouchEnd"/.test(wxml)
+    && !/bd-trigger/.test(wxml) && !/bd-trigger/.test(css)
+    && /class="bd-mask"[^>]*catchtap="closeBrandDrop"/.test(wxml)
+    && /class="bd-panel"[^>]*catchtap="noop"/.test(wxml)
     && /class="bd-grid"/.test(wxml)
     && /bindtap="onBrandTap" data-name="\{\{item\.name\}\}"/.test(wxml)
     && /bindtap="clearBrands"/.test(wxml)
@@ -239,16 +289,17 @@ function brandDropdownOk(wxml, css, js) {
     && /toggleBrandDrop\s*\(\)\s*\{/.test(js)
     && /closeBrandDrop\s*\(\)\s*\{/.test(js)
     && /clearBrands\s*\(\)\s*\{/.test(js)
+    && /onBrandTouchStart\s*\(/.test(js) && /onBrandTouchMove\s*\(/.test(js) && /onBrandTouchEnd\s*\(/.test(js)
     && /brandDropOpen:\s*false/.test(js)
-    && /brandDropText:\s*'全部品牌'/.test(js)
-    && /dropText = '已选 ' \+ sel\.length \+ ' 个品牌'/.test(js)
+    && /brandDropOpen:\s*true/.test(js)
     && /brandDropOpen:\s*false/.test(hideBlock)
-    && /\.brand-row\s*\{/.test(css)
-    && /\.brand-row \.bd-trigger\s*\{/.test(css)
+    && /\.brand-row\s*\{[^}]*flex-direction:\s*column/.test(css)
+    && /\.bd-handle\s*\{/.test(css)
+    && /\.bd-handle-up\s+\.bd-handle-chev/.test(css)
     && /\.brand-row \.bd-panel\s*\{[^}]*backdrop-filter:\s*blur\(22px\)/.test(css)
     && /\.brand-row \.bd-item\s*\{/.test(css)
     && /\.brand-row \.bd-item-on\s*\{/.test(css);
-  return stripOk && dropOk;
+  return stripOk && boxOk;
 }
 
 // G11 全页玻璃同步（详情 / 购物车 / 订单列表 / 我的）
@@ -277,6 +328,56 @@ function otherPagesGlassOk(cartWxml, cartCss, mineWxml, mineWxss, detailWxml, de
   return cartOk && mineOk && detailOk && orderOk;
 }
 
+// G13 「我的」待处理角标
+function todoBadgesOk(cfSrc, todosSrc, tabJs, tabWxml, mineWxml, mineJs, mineWxss) {
+  const cfOk = /exports\.main\s*=/.test(cfSrc)
+    && /collection\('orders'\)/.test(cfSrc)
+    && /erpStatus:\s*_\.neq\('synced'\)/.test(cfSrc)
+    && /status:\s*'pending'/.test(cfSrc)
+    && /status:\s*_\.in\(\['pending',\s*'shipped'\]\)/.test(cfSrc)
+    && /collection\('quotation'\)\.where\(\{\s*_openid:\s*OPENID,\s*status:\s*'draft'\s*\}\)\.count\(\)/.test(cfSrc)
+    && /'certApply\.status':\s*'pending'/.test(cfSrc)
+    && /\.count\(\)/.test(cfSrc)
+    && !/\.limit\(/.test(cfSrc); // 只做 count，不拉明细列表
+  const todosOk = /callFunction\('pendingCounts'/.test(todosSrc)
+    && /function sync\s*\(force\)/.test(todosSrc)
+    && /function currentBadges\s*\(\)/.test(todosSrc)
+    && /function onChange\s*\(fn\)/.test(todosSrc)
+    && /function recompute\s*\(\)/.test(todosSrc)
+    && /< 2000/.test(todosSrc)
+    && /tabTotal\s*=/.test(todosSrc)
+    && /adminView \? 0 : myOrders/.test(todosSrc)
+    && /adminView \? adminOrders : 0/.test(todosSrc)
+    && /module\.exports\s*=\s*\{[^}]*sync[^}]*currentBadges[^}]*onChange[^}]*recompute/.test(todosSrc);
+  const tabOk = /todos\.onChange\(/.test(tabJs)
+    && /refreshTodoBadge\s*\(\)/.test(tabJs)
+    && /todos\.sync\(\)/.test(tabJs)
+    && /todos\.currentBadges\(\)/.test(tabJs)
+    && /wx:if="\{\{index === 2 && todoBadge\}\}"/.test(tabWxml);
+  const mineOk = /badgeOrders:\s*0/.test(mineJs) && /badgeQuotes:\s*0/.test(mineJs)
+    && /badgeAdminOrders:\s*0/.test(mineJs) && /badgeAdminCert:\s*0/.test(mineJs)
+    && /applyTodos\s*\(\)/.test(mineJs)
+    && /todos\.sync\(\)/.test(mineJs)
+    && /todos\.recompute\(\)/.test(mineJs)
+    && /wx:if="\{\{badgeOrders > 0\}\}"\s+class="menu-badge"/.test(mineWxml)
+    && /wx:if="\{\{badgeQuotes > 0\}\}"\s+class="menu-badge"/.test(mineWxml)
+    && /wx:if="\{\{badgeAdminOrders > 0\}\}"\s+class="menu-badge"/.test(mineWxml)
+    && /wx:if="\{\{badgeAdminCert > 0\}\}"\s+class="menu-badge"/.test(mineWxml)
+    && /\.menu-badge\s*\{[^}]*background:\s*#DC2626/.test(mineWxss)
+    && /\.mi-r\s*\{/.test(mineWxss);
+  return cfOk && todosOk && tabOk && mineOk;
+}
+
+// G14 首页弹窗入口：商品管理 → 通知设置
+function popupEntryMovedOk(productsWxml, productsJs, notifyWxml, notifyJs) {
+  return !/goHomePopup/.test(productsWxml)
+    && !/goHomePopup\s*\(/.test(productsJs)
+    && !/>首页弹窗</.test(productsWxml)
+    && /<text class="sec-title">④ 首页弹窗<\/text>/.test(notifyWxml)
+    && /bindtap="goHomePopup"/.test(notifyWxml)
+    && /goHomePopup\s*\(\)\s*\{[^}]*\/pages\/admin\/popup\/popup/.test(notifyJs);
+}
+
 /* ── 断言 ── */
 
 t('G1 玻璃令牌：卡片更透（≤0.45 / 收尾 ≤0.22）+ 强档 + 描边高光 + 阴影 + Tab 让位', () => {
@@ -294,18 +395,18 @@ t('G2 app.json tabBar.custom=true 且三页顺序不变；custom-tab-bar 四件�
   ok(/TABS/.test(tabJs) && /\/pages\/index\/index[\s\S]*\/pages\/cart\/cart[\s\S]*\/pages\/mine\/mine/.test(tabJs), 'TABS 顺序必须与 app.json 一致');
 });
 
-t('G3 自定义 Tab Bar：玻璃胶囊 + 底色/选中态更透 + 局部令牌 + 按压/中文 aria-label', () => {
-  ok(glassTabBarOk(tabWxml, tabWxss, tabJs), '玻璃 Tab Bar 样式/反馈/无障碍不达标');
+t('G3 自定义 Tab Bar：玻璃胶囊 + 水滴滑块（拉伸/拖尾/spring/瞬移关过渡）+ 高亮只在滑块 + 双角标', () => {
+  ok(glassTabBarOk(tabWxml, tabWxss, tabJs), '玻璃 Tab Bar / 水滴滑块 / 角标结构不达标');
 });
 
-t('G4 三个 tab 页 onShow 同步 selected（0 产品 / 1 购物车 / 2 我的）', () => {
-  ok(selectedSynced(idxJs, 0), '首页未同步 selected: 0');
-  ok(selectedSynced(cartJs, 1), '购物车未同步 selected: 1');
-  ok(selectedSynced(mineJs, 2), '我的未同步 selected: 2');
+t('G4 三个 tab 页 onShow 调 selectTab（0 产品 / 1 购物车 / 2 我的）', () => {
+  ok(selectedSynced(idxJs, 0), '首页 onShow 未调 selectTab(0)');
+  ok(selectedSynced(cartJs, 1), '购物车 onShow 未调 selectTab(1)');
+  ok(selectedSynced(mineJs, 2), '我的 onShow 未调 selectTab(2)');
 });
 
-t('G5 购物车角标自绘（cartCount + cartchange + 首页/购物车刷新）', () => {
-  ok(badgeSelfDrawn(tabJs, cardJs, idxWxml, idxJs, cartJs), '自定义 Tab Bar 角标链路断了');
+t('G5 角标实时化：cart 订阅 onCartBadgeChange + 触发事件 + 购物车页 syncTabBadge', () => {
+  ok(badgeSelfDrawn(tabJs, cardJs, idxWxml, idxJs, cartJs, cartUtil), '自定义 Tab Bar 购物车角标实时链路断了');
 });
 
 t('G6 首页玻璃化：晕染底 + 层级 + 搜索/库存条/类别栏更透 + 两处 tab-space', () => {
@@ -321,35 +422,59 @@ t('G8 底部让位：购物车 footer / 我的 .mine 留出胶囊高度 + 安全
   ok(clearanceOk(cartWxss, mineWxss, idxWxss), '底部让位高度缺失（按钮/末尾卡片会被胶囊压住）');
 });
 
-t('G9 三栏切换水滴过渡：方向记录 → 目标页进场类 → 关键帧，三页根节点挂 tabEnter', () => {
+t('G9 三栏切换：进场动画暂关（ENABLE_ENTER=false + 提前 return），三页挂点 / 关键帧 / mark 链路保留', () => {
   ok(exists('utils/tab-transition.js'), 'utils/tab-transition.js 缺失');
-  ok(tabTransitionOk(appWxss, tabJs, idxJs, cartJs, mineJs, idxWxml, cartWxml, mineWxml, read('utils/tab-transition.js')), '三栏切换动画链路不完整');
+  ok(tabTransitionOk(appWxss, tabJs, idxJs, cartJs, mineJs, idxWxml, cartWxml, mineWxml, utilTabTransition), '三栏切换链路不完整或进场动画未关闭');
 });
 
-t('G10 品牌区：原横排品牌条保留（可横滑/多选）+ 新增「品牌列表」下拉（触发器/遮罩/面板/网格/清空/完成）', () => {
-  ok(brandDropdownOk(idxWxml, idxWxss, idxJs), '品牌横列被删或品牌下拉结构/逻辑缺失');
+t('G10 品牌区：横排品牌条保留（catchtap）+ 整个品牌框下拉（bindtap/手势/把手），无右侧按钮', () => {
+  ok(brandDropdownOk(idxWxml, idxWxss, idxJs), '品牌横列 / 品牌框下拉结构或逻辑不达标');
 });
 
 t('G11 全页玻璃同步：详情 / 购物车 / 订单列表 / 我的 都有玻璃底与玻璃卡', () => {
   ok(otherPagesGlassOk(cartWxml, cartWxss, mineWxml, mineWxss, detailWxml, detailWxss, orderWxml, orderWxss), '有页面还没接入玻璃底/玻璃卡片');
 });
 
-t('G12 反向注入：旧透明度 / 旧 Tab 底 / 关 custom / 缺 selected / 实底白卡 / 缺玻璃底 / 旧品牌条必须被拒', () => {
+t('G12 反向注入：旧透明度 / 缺滑块 / 选中态抢底 / 关 custom / 缺 selected / 实底白卡 / 旧品牌结构必须被拒', () => {
   ok(!glassCardMoreTransparent('--glass-card: linear-gradient(180deg, rgba(255, 255, 255, 0.52) 0%, rgba(255, 255, 255, 0.28) 100%);'), '判据失效：上一版卡片透明度（.52/.28）竟然通过');
   ok(!glassCardMoreTransparent('--glass-card: #fff;'), '判据失效：纯白卡竟然通过');
   ok(!glassTabBarOk(tabWxml, tabWxss.split('0.46').join('0.72').split('0.22').join('0.44'), tabJs), '判据失效：旧 Tab Bar 透明底（0.72/0.44）竟然通过');
   ok(!glassTabBarOk(tabWxml, tabWxss.split('0.12').join('0.16').split('0.05').join('0.08'), tabJs), '判据失效：旧选中态透明度（0.16/0.08）竟然通过');
+  ok(!glassTabBarOk(tabWxml, tabWxss.replace('.gt-on {\n  color: #2563EB;\n}', '.gt-on {\n  background: rgba(37, 99, 235, 0.3);\n  color: #2563EB;\n}'), tabJs), '判据失效：.gt-on 又自己铺底竟然通过');
+  ok(!glassTabBarOk(tabWxml.replace('gt-drop-track', 'gt-track-x'), tabWxss, tabJs), '判据失效：删掉水滴滑块竟然通过');
+  ok(!glassTabBarOk(tabWxml, tabWxss.replace('scale(1.16, 0.82)', 'scale(1, 1)'), tabJs), '判据失效：水滴不再拉伸（变回硬切）竟然通过');
+  ok(!glassTabBarOk(tabWxml, tabWxss, tabJs.replace('selectTab(idx)', 'setSelected(idx)')), '判据失效：tab bar 去掉 selectTab 竟然通过');
   ok(!tabBarConfigOk(Object.assign({}, appJson, { tabBar: Object.assign({}, appJson.tabBar, { custom: false }) })), '判据失效：custom:false 竟然通过');
-  ok(!selectedSynced(idxJs.replace('selected: 0', 'selected: 9'), 0), '判据失效：selected 错位竟然通过');
+  ok(!selectedSynced(idxJs.replace('selectTab(0)', 'selectTab(9)'), 0), '判据失效：selected 错位竟然通过');
   ok(!cardGlassOk(cardWxss.replace('var(--glass-card)', '#fff')), '判据失效：商品卡退回 #fff 实底竟然通过');
   ok(!clearanceOk(cartWxss.replace(/calc\(144rpx \+ env\(safe-area-inset-bottom, 0rpx\)\)/, '16rpx'), mineWxss, idxWxss), '判据失效：购物车底部未让位竟然通过');
-  ok(!badgeSelfDrawn(tabJs, cardJs.split("triggerEvent('cartchange'").join("triggerEvent('x'"), idxWxml, idxJs, cartJs), '判据失效：角标事件断链竟然通过');
+  ok(!badgeSelfDrawn(tabJs, cardJs.split("triggerEvent('cartchange'").join("triggerEvent('x'"), idxWxml, idxJs, cartJs, cartUtil), '判据失效：角标事件断链竟然通过');
+  ok(!badgeSelfDrawn(tabJs, cardJs, idxWxml, idxJs, cartJs, cartUtil.replaceAll('onCartBadgeChange', 'onX')), '判据失效：cart 实时订阅缺失竟然通过');
   ok(!glassTabBarOk(tabWxml, tabWxss.split('--radius-pill: 999rpx').join('/* removed */'), tabJs), '判据失效：Tab Bar 缺局部令牌（会退化成直角）竟然通过');
-  ok(!tabTransitionOk(appWxss.replaceAll('tab-enter-right', 'x'), tabJs, idxJs, cartJs, mineJs, idxWxml, cartWxml, mineWxml, read('utils/tab-transition.js')), '判据失效：去掉进场类竟然通过');
+  ok(!tabTransitionOk(appWxss.replaceAll('tab-enter-right', 'x'), tabJs, idxJs, cartJs, mineJs, idxWxml, cartWxml, mineWxml, utilTabTransition), '判据失效：去掉进场类竟然通过');
+  ok(!tabTransitionOk(appWxss, tabJs, idxJs, cartJs, mineJs, idxWxml, cartWxml, mineWxml, utilTabTransition.replace('if (!ENABLE_ENTER) return;', '')), '判据失效：进场动画开关移除（又播出生硬动画）竟然通过');
+  ok(!tabTransitionOk(appWxss, tabJs, idxJs.replace('tabTransition.applyEnter(this);', ''), cartJs, mineJs, idxWxml, cartWxml, mineWxml, utilTabTransition), '判据失效：首页拆掉 applyEnter 挂点竟然通过');
   ok(!otherPagesGlassOk(cartWxml.replace('class="glass-bg"', ''), cartWxss, mineWxml, mineWxss, detailWxml, detailWxss, orderWxml, orderWxss), '判据失效：购物车缺晕染底竟然通过');
-  ok(!brandDropdownOk(idxWxml.replace('class="brand-row"', 'class="brand-old"'), idxWxss, idxJs), '判据失效：缺下拉容器竟然通过');
+  ok(!brandDropdownOk(idxWxml.replace('class="brand-row" bindtap="toggleBrandDrop"', 'class="brand-old"'), idxWxss, idxJs), '判据失效：缺下拉容器竟然通过');
   ok(!brandDropdownOk(idxWxml.replace(/<scroll-view class="brand-strip"[\s\S]*?<\/scroll-view>/, ''), idxWxss, idxJs), '判据失效：删掉原横排品牌条竟然通过');
-  ok(!brandDropdownOk(idxWxml, idxWxss, idxJs.replace("brandDropText: '全部品牌'", 'x: 1')), '判据失效：缺品牌触发器文案初始值竟然通过');
+  ok(!brandDropdownOk(idxWxml.replace('class="brand-row" bindtap="toggleBrandDrop"', 'class="brand-row"'), idxWxss, idxJs), '判据失效：品牌框不能点按展开竟然通过');
+  ok(!brandDropdownOk(idxWxml.replace('catchtap="onBrandTap"', 'bindtap="onBrandTap"'), idxWxss, idxJs), '判据失效：品牌卡不再 catchtap（点卡会误触发下拉）竟然通过');
+  ok(!brandDropdownOk(idxWxml.replace('<view class="bd-handle', '<view class="bd-trigger-slot"><view class="bd-trigger">旧</view></view><view class="bd-handle'), idxWxss, idxJs), '判据失效：右侧旧「品牌列表」按钮回归竟然通过');
+  ok(!brandDropdownOk(idxWxml.replaceAll('bindtouchmove="onBrandTouchMove"', ''), idxWxss, idxJs), '判据失效：品牌框去掉下拉手势竟然通过');
+});
+
+t('G13 「我的」待处理角标：pendingCounts 只 count + todos 换算 + 我的页四张卡片角标 + Tab 角标', () => {
+  ok(existsRepo('cloudfunctions/pendingCounts/index.js'), 'cloudfunctions/pendingCounts/index.js 缺失');
+  ok(todoBadgesOk(pendingCf, todosSrc, tabJs, tabWxml, mineWxml, mineJs, mineWxss), '「我的」待处理角标链路不完整');
+  // 反向注入：去掉管理员认证待审计数 / 我的页少一张卡片角标 必须被拒
+  ok(!todoBadgesOk(pendingCf.replace("'certApply.status': 'pending'", "'certApply.status': 'x'"), todosSrc, tabJs, tabWxml, mineWxml, mineJs, mineWxss), '判据失效：云端漏认证待审计数竟然通过');
+  ok(!todoBadgesOk(pendingCf, todosSrc, tabJs, tabWxml, mineWxml.replace('badgeAdminCert > 0', 'badgeX > 0'), mineJs, mineWxss), '判据失效：我的页少一张卡片角标竟然通过');
+  ok(!todoBadgesOk(pendingCf, todosSrc.replace('adminView ? 0 : myOrders', '0'), tabJs, tabWxml, mineWxml, mineJs, mineWxss), '判据失效：todos 身份换算丢失竟然通过');
+});
+
+t('G14 首页弹窗入口：商品管理已移除，通知设置已接入', () => {
+  ok(popupEntryMovedOk(productsWxml, productsJs, notifyWxml, notifyJs), '首页弹窗入口迁移不完整');
+  ok(!popupEntryMovedOk(productsWxml, productsJs, notifyWxml.replace('bindtap="goHomePopup"', 'bindtap="x"'), notifyJs), '判据失效：通知设置缺入口竟然通过');
 });
 
 (async function run() {

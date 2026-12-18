@@ -148,12 +148,22 @@
     <view class="fe-btn">去完善</view>
   </view>
 
+  <!-- 菜单卡（v1.5.87）：待处理项各自带红色数量角标（我的订单 / 我的报价单 / 订单管理 / 客户与授权），
+       与底部「我的」Tab 角标同源（utils/todos.js → pendingCounts 云函数），0 时不渲染 -->
   <view class="menu card">
     <view class="menu-item tap-bg" bindtap="goOrders" hover-stay-time="80" hover-class="tap-bg-pressed">
-      <text>我的订单</text><text class="arrow">›</text>
+      <text>我的订单</text>
+      <view class="mi-r">
+        <text wx:if="{{badgeOrders > 0}}" class="menu-badge">{{badgeOrders > 99 ? '99+' : badgeOrders}}</text>
+        <text class="arrow">›</text>
+      </view>
     </view>
     <view class="menu-item tap-bg" bindtap="goQuotes" hover-stay-time="80" hover-class="tap-bg-pressed">
-      <text>我的报价单</text><text class="arrow">›</text>
+      <text>我的报价单</text>
+      <view class="mi-r">
+        <text wx:if="{{badgeQuotes > 0}}" class="menu-badge">{{badgeQuotes > 99 ? '99+' : badgeQuotes}}</text>
+        <text class="arrow">›</text>
+      </view>
     </view>
     <view class="menu-item tap-bg" bindtap="goAddresses" hover-stay-time="80" hover-class="tap-bg-pressed">
       <text>地址管理（收货地址）</text><text class="arrow">›</text>
@@ -165,13 +175,21 @@
       <text>工程商认证</text><text class="arrow">›</text>
     </view>
     <view wx:if="{{isAdmin}}" class="menu-item admin tap-bg" bindtap="goAdminOrders" hover-stay-time="80" hover-class="tap-bg-pressed">
-      <text>订单管理（改价 / 开单 / 发货）</text><text class="arrow">›</text>
+      <text>订单管理（改价 / 开单 / 发货）</text>
+      <view class="mi-r">
+        <text wx:if="{{badgeAdminOrders > 0}}" class="menu-badge">{{badgeAdminOrders > 99 ? '99+' : badgeAdminOrders}}</text>
+        <text class="arrow">›</text>
+      </view>
     </view>
     <view wx:if="{{isAdmin}}" class="menu-item admin tap-bg" bindtap="goAdminProducts" hover-stay-time="80" hover-class="tap-bg-pressed">
       <text>商品管理（上传 / 编辑 / 品牌 / ERP映射）</text><text class="arrow">›</text>
     </view>
     <view wx:if="{{isAdmin}}" class="menu-item admin tap-bg" bindtap="goAdminCustomers" hover-stay-time="80" hover-class="tap-bg-pressed">
-      <text>客户与授权 / ERP映射（建档 / 代客开单 / 按品牌放通）</text><text class="arrow">›</text>
+      <text>客户与授权 / ERP映射（建档 / 代客开单 / 按品牌放通）</text>
+      <view class="mi-r">
+        <text wx:if="{{badgeAdminCert > 0}}" class="menu-badge">{{badgeAdminCert > 99 ? '99+' : badgeAdminCert}}</text>
+        <text class="arrow">›</text>
+      </view>
     </view>
     <view wx:if="{{isAdmin}}" class="menu-item admin tap-bg" bindtap="goAdminNotify" hover-stay-time="80" hover-class="tap-bg-pressed">
       <text>通知设置（新订单提醒）</text><text class="arrow">›</text>

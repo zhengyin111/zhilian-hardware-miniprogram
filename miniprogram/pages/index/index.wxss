@@ -472,22 +472,25 @@ page {
   to { transform: rotate(360deg); }
 }
 
-/* ── 品牌区（v1.5.86）：保留原横排品牌条 + 新增「品牌列表」下拉 ──
-   横排条样式基本沿用上一版（只把透明度再降一档，配合全局玻璃），
-   下拉触发器固定在右侧，面板为玻璃网格卡。 */
+/* ── 品牌区（v1.5.87）：整个品牌显示框就是下拉口 ──
+   横排品牌条原样保留（只把透明度再降一档，配合全局玻璃）；
+   去掉右侧「品牌列表」按钮，改为框下沿居中的下拉把手：
+   点框内空白 / 把手，或按住往下拉，即拉出玻璃网格面板（可从面板多选/清空/完成）。 */
 .brand-row {
   position: relative;
   z-index: 20;
   flex-shrink: 0;
   width: 100%;
   display: flex;
-  align-items: center;
+  flex-direction: column;
+  align-items: stretch;
 }
 /* 品牌横列（原样）：上行小 logo + 品牌名，下行一句话简介，横向滚动。
-   padding-right 190rpx 给右侧「品牌列表」触发器让位，横滑时卡片能滑到最右不被压住。 */
+   z-index 抬到遮罩之上：展开面板时品牌框本身保持清晰（不下沉变暗）。 */
 .brand-strip {
-  flex: 1;
-  min-width: 0;
+  position: relative;
+  z-index: 3;
+  width: 100%;
   white-space: nowrap;
   padding: 12rpx 8rpx 10rpx 20rpx;
   background: transparent;
@@ -537,42 +540,48 @@ page {
 .bs-manage { border-style: dashed; border-color: #D1D5DB; }
 .bs-logo-manage { background: #E5E7EB; color: #6B7280; font-size: 22rpx; }
 
-/* 下拉触发器：右侧悬浮玻璃胶囊（「品牌列表 ▾」），不随横列滑走 */
-.bd-trigger-slot {
+/* 下拉把手：贴在品牌框下沿居中（不是右侧按钮），提示整个品牌框可以往下拉出全部品牌。
+   负 margin 让它几乎不增加品牌区高度（正好落在横列底部 10rpx 留白里）；展开后箭头翻转朝上 = 可收起。 */
+.bd-handle {
   position: relative;
   z-index: 3;
-  flex-shrink: 0;
-  padding-right: 16rpx;
-}
-.brand-row .bd-trigger {
+  align-self: center;
   display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 8rpx;
-  height: 56rpx;
-  padding: 0 16rpx 0 18rpx;
-  box-sizing: border-box;
+  justify-content: center;
+  gap: 3rpx;
+  width: 112rpx;
+  height: 30rpx;
+  margin-top: -12rpx;
   border-radius: var(--radius-pill);
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.58) 0%, rgba(255, 255, 255, 0.34) 100%);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.46) 0%, rgba(255, 255, 255, 0.22) 100%);
   border: 2rpx solid var(--glass-border);
-  box-shadow: var(--glass-highlight), 0 6rpx 16rpx rgba(30, 58, 138, 0.10);
+  box-shadow: var(--glass-highlight), 0 6rpx 14rpx rgba(30, 58, 138, 0.08);
   -webkit-backdrop-filter: blur(16px) saturate(160%);
   backdrop-filter: blur(16px) saturate(160%);
-  transition: background 200ms ease, border-color 200ms ease;
+  box-sizing: border-box;
 }
-.brand-row .bd-trigger-on {
-  background: linear-gradient(180deg, rgba(76, 131, 255, 0.90) 0%, rgba(37, 99, 235, 0.80) 100%);
-  border-color: rgba(255, 255, 255, 0.56);
-  box-shadow: inset 0 2rpx 2rpx rgba(255, 255, 255, 0.45), 0 8rpx 20rpx rgba(37, 99, 235, 0.28);
+.bd-handle-bar {
+  width: 40rpx;
+  height: 5rpx;
+  border-radius: var(--radius-pill);
+  background: rgba(107, 114, 128, 0.55);
+  transition: background 200ms ease;
 }
-.bd-trigger-txt { font-size: 22rpx; font-weight: 600; color: #1F2937; line-height: 1.2; white-space: nowrap; }
-.bd-trigger-on .bd-trigger-txt { color: #FFFFFF; }
-.bd-chev {
-  width: 14rpx; height: 14rpx; flex-shrink: 0;
-  border-right: 3rpx solid #6B7280; border-bottom: 3rpx solid #6B7280;
-  transform: rotate(45deg); margin-top: -8rpx;
-  transition: transform 200ms ease;
+.bd-handle-chev {
+  width: 12rpx;
+  height: 12rpx;
+  border-right: 3rpx solid #6B7280;
+  border-bottom: 3rpx solid #6B7280;
+  transform: rotate(45deg) translate(-2rpx, -2rpx);
+  transition: transform 200ms ease, border-color 200ms ease;
 }
-.bd-chev.up { transform: rotate(-135deg); margin-top: 4rpx; border-color: #FFFFFF; }
+.bd-handle-up .bd-handle-bar { background: rgba(37, 99, 235, 0.55); }
+.bd-handle-up .bd-handle-chev {
+  border-color: #2563EB;
+  transform: rotate(-135deg) translate(-2rpx, -2rpx);
+}
 
 /* 遮罩：盖住品牌条与下方页面，点空白收起（触发器/面板 z-index 更高不被压暗） */
 .bd-mask {

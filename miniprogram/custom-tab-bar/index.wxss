@@ -1,6 +1,7 @@
-/* 液态玻璃底部 Tab Bar（custom-tab-bar）
+/* 液态玻璃底部 Tab Bar（custom-tab-bar）v1.5.87
    外层只负责定位 + 安全区留白；pointer-events:none 让胶囊两侧的空白不拦截页面点击。
    玻璃质感：半透明白渐变 + backdrop-filter 模糊 + 白描边高光 + 外阴影。
+   选中高亮改由「水滴滑块 .gt-drop」承载：切换时拉长成液滴左右滑动 + 拖尾光晕 + 落位回弹。
    圆角只用全局令牌（--radius-pill），字号只用 22rpx 档。 */
 .gt-wrap {
   position: fixed;
@@ -18,6 +19,7 @@
   --glass-highlight: inset 0 2rpx 2rpx rgba(255, 255, 255, 0.92);
 }
 .gt-bar {
+  position: relative;
   pointer-events: auto;
   display: flex;
   align-items: center;
@@ -32,7 +34,74 @@
   -webkit-backdrop-filter: blur(22px) saturate(170%);
   backdrop-filter: blur(22px) saturate(170%);
 }
+
+/* ── 水滴滑块（v1.5.87）──
+   高亮不再直接铺在 .gt-on 上，而是由这一层单独承载：
+   切换时整块高亮像水滴一样从旧栏位滑到新栏位（translateX 由 WXML 按 selected 算），
+   滑行中横向拉长、纵向压扁 + 拖尾光晕，落位靠 spring 曲线回弹。
+   轨道内缩 10rpx / 上下 8rpx = 正好压在三个 .gt-item（flex:1，高 84rpx）上。 */
+.gt-drop-track {
+  position: absolute;
+  left: 10rpx;
+  right: 10rpx;
+  top: 8rpx;
+  bottom: 8rpx;
+  pointer-events: none;
+  z-index: 0;
+}
+.gt-drop {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 33.3333%;
+  transition: transform 560ms cubic-bezier(0.22, 1.32, 0.36, 1);
+  will-change: transform;
+}
+/* 瞬移到起点（缓存页首次对齐）时临时关掉过渡，避免「倒着滑一下」 */
+.gt-drop.gt-no-anim { transition: none; }
+/* 拖尾光晕：滑行时亮起，并朝行进反方向拉长（水滴拖尾） */
+.gt-drop::before {
+  content: '';
+  position: absolute;
+  left: 14%;
+  right: 14%;
+  top: 16%;
+  bottom: 16%;
+  border-radius: var(--radius-pill);
+  background: rgba(59, 130, 246, 0.34);
+  filter: blur(18rpx);
+  opacity: 0;
+  transform: scale(0.7, 1);
+  transition: opacity 180ms ease, transform 420ms ease;
+}
+.gt-drop.gt-drop-moving::before { opacity: 1; }
+.gt-drop.gt-drop-moving.to-right::before { transform: translateX(-18rpx) scale(1.28, 0.82); }
+.gt-drop.gt-drop-moving.to-left::before { transform: translateX(18rpx) scale(1.28, 0.82); }
+.gt-drop-in {
+  position: absolute;
+  left: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  border-radius: var(--radius-pill);
+  /* v1.5.86 透明档：选中底色浅蓝渐变 0.12→0.05，像浮在玻璃上的一滴光 */
+  background: linear-gradient(180deg, rgba(37, 99, 235, 0.12) 0%, rgba(37, 99, 235, 0.05) 100%);
+  border: 2rpx solid rgba(37, 99, 235, 0.16);
+  box-shadow: inset 0 2rpx 2rpx rgba(255, 255, 255, 0.62);
+  box-sizing: border-box;
+  transform-origin: center center;
+  transition: transform 360ms cubic-bezier(0.34, 1.56, 0.64, 1);
+  will-change: transform;
+}
+/* 滑行中：横向拉长 + 纵向压扁（液滴），落位时回弹成原来的胶囊 */
+.gt-drop-moving .gt-drop-in {
+  transform: scale(1.16, 0.82);
+  transition: transform 260ms cubic-bezier(0.3, 0.9, 0.3, 1);
+}
 .gt-item {
+  position: relative;
+  z-index: 1;
   flex: 1;
   min-width: 0;
   height: 84rpx;
@@ -44,15 +113,11 @@
   border-radius: var(--radius-pill);
   box-sizing: border-box;
   color: #6B7280;
-  transition: background-color 160ms ease;
+  transition: color 220ms ease;
 }
-/* 选中态：玻璃蓝高亮胶囊（不铺实心蓝底 —— 选中图标是品牌蓝图，实心蓝底会把它吞掉）
-   v1.5.86：选中态透明度同步降低（0.16→0.08 降为 0.12→0.05），更透、更像浮在玻璃上的光斑 */
+/* 选中态只负责图标 / 文字变蓝（高亮底由 .gt-drop 滑过来，不再在 .gt-on 上铺底） */
 .gt-on {
   color: #2563EB;
-  background: linear-gradient(180deg, rgba(37, 99, 235, 0.12) 0%, rgba(37, 99, 235, 0.05) 100%);
-  border-color: rgba(37, 99, 235, 0.16);
-  box-shadow: inset 0 2rpx 2rpx rgba(255, 255, 255, 0.62);
 }
 .gt-ic-wrap {
   position: relative;

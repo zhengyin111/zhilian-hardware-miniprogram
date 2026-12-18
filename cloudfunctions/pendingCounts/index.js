@@ -1,0 +1,79 @@
+// cloudfunctions/pendingCounts/index.js
+// 「我的」页待处理角标（v1.5.87）：只做 count，不返回任何明细，供两处共用：
+//   · 底部 Tab Bar「我的」角标 —— 有待处理时实时显示总件数
+//   · 「我的」页每个细分卡片（我的订单 / 我的报价单 / 订单管理 / 客户与授权）各自的数量角标
+//
+// 为什么单独开一个云函数：如果为了角标去调 getOrders / customers，会连带扫全量订单 / 用户 / 客户档案
+// （读额度故事参见 stockSnapshot 之前的读放大事故）。这里一次调用最多 4 次 count 查询，成本固定且很小。
+//
+// 返回：
+//   { success, isAdmin,
+//     myOrders,      // 本人未完成订单（待发货 + 已发货）数 —— 顾客视角「我的订单」角标
+//     quoteDraft,    // 本人待提交报价单（草稿）数 —— 所有人「我的报价单」角标
+//     adminOrders,   // 全站待办订单（待开单 ∪ 待发货，去重）数 —— 管理员「订单管理」角标
+//     adminCert }    // 待审核工程商认证申请数 —— 管理员「客户与授权」角标
+const cloud = require('wx-server-sdk');
+cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV });
+const db = cloud.database();
+const _ = db.command;
+
+// 管理员判定与 getOrders / login 同口径：config.adminWhitelist.openids 白名单 ∪ users.role === 'admin'
+async function resolveIsAdmin(openid) {
+  if (!openid) return false;
+  try {
+    const res = await db.collection('config').doc('adminWhitelist').get();
+    const d = res && res.data;
+    const doc = Array.isArray(d) ? d[0] : d;
+    const list = (doc && doc.openids) || [];
+    if (Array.isArray(list) && list.indexOf(openid) >= 0) return true;
+  } catch (e) { /* 配置缺失：继续按 users.role 判 */ }
+  try {
+    const [a, b] = await Promise.all([
+      db.collection('users').where({ _openid: openid }).field({ role: true }).get(),
+      db.collection('users').where({ openid: openid }).field({ role: true }).get()
+    ]);
+    const hit = (arr) => (arr || []).some((u) => u && u.role === 'admin');
+    return hit(a.data) || hit(b.data);
+  } catch (e) { return false; }
+}
+
+exports.main = async () => {
+  const { OPENID } = cloud.getWXContext();
+  if (!OPENID) return { success: false, errMsg: '未获取到 openid' };
+  const isAdmin = await resolveIsAdmin(OPENID);
+  const out = { success: true, isAdmin: isAdmin, myOrders: 0, quoteDraft: 0, adminOrders: 0, adminCert: 0 };
+
+  // ① 本人未完成订单：待发货(pending) + 已发货(shipped) 还没收货的都算「待处理」
+  //   口径与 getOrders 一致：自己下的单 ∪ 管理员代自己开的单（forCustomer.linkedOpenid）
+  try {
+    const r = await db.collection('orders').where(_.and([
+      _.or([{ _openid: OPENID }, { 'forCustomer.linkedOpenid': OPENID }]),
+      { status: _.in(['pending', 'shipped']) }
+    ])).count();
+    out.myOrders = (r && r.total) || 0;
+  } catch (e) { /* 单个统计失败不阻断其它角标 */ }
+
+  // ② 本人待提交报价单（草稿）：quotation.status === 'draft'
+  try {
+    const r = await db.collection('quotation').where({ _openid: OPENID, status: 'draft' }).count();
+    out.quoteDraft = (r && r.total) || 0;
+  } catch (e) {}
+
+  if (isAdmin) {
+    // ③ 全站待办订单：待开单（erpStatus !== 'synced'，含字段缺失的历史单）∪ 待发货（status === 'pending'）
+    //   用 OR 一次 count：同一张单既待开单又待发货只算 1 张，不会重复计数
+    try {
+      const r = await db.collection('orders').where(_.or([
+        { erpStatus: _.neq('synced') },
+        { status: 'pending' }
+      ])).count();
+      out.adminOrders = (r && r.total) || 0;
+    } catch (e) {}
+    // ④ 待审核的工程商认证申请（users.certApply.status === 'pending'）
+    try {
+      const r = await db.collection('users').where({ 'certApply.status': 'pending' }).count();
+      out.adminCert = (r && r.total) || 0;
+    } catch (e) {}
+  }
+  return out;
+};

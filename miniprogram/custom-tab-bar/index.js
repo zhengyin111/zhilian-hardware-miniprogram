@@ -1,12 +1,18 @@
-// custom-tab-bar —— iOS 27 液态玻璃底部 Tab Bar（2026-12-18，首页 + Tab Bar 试点）
+// custom-tab-bar —— iOS 27 液态玻璃底部 Tab Bar（v1.5.87：水滴滑块 + 角标实时同步）
 // 为什么必须自建：原生 tabBar 不支持背景模糊，做不出「浮在内容上方的玻璃胶囊」。
 // app.json 里 tabBar.custom=true 后，三个 tab 页的 onShow 都要调用：
-//   this.getTabBar().setData({ selected: N })   （0 产品 / 1 购物车 / 2 我的）
-// 角标同步：自定义 tabBar 下原生 wx.setTabBarBadge 不生效，
-// 这里直接读 utils/cart 的 cartCount() 自己画（页面 show / 加购 / 改数量时刷新）。
+//   const tb = typeof this.getTabBar === 'function' ? this.getTabBar() : null;
+//   if (tb) tb.selectTab(N)                    （0 产品 / 1 购物车 / 2 我的）
+// selectTab 会对齐选中项，并让「水滴滑块」从旧栏位滑到当前栏位（起点由 utils/tab-transition 记）。
+//
+// 角标同步（v1.5.87）：自定义 tabBar 下原生 wx.setTabBarBadge 不生效，
+// 这里自己画角标 —— 实例创建先算一次，并订阅 utils/cart 的 onCartBadgeChange：
+// 任何地方写了购物车（加购 / 改数量 / 清空 / 报价单回填）都会实时推最新件数，不再只靠切页刷新。
 const cartUtil = require('../utils/cart');
-// 三栏左右切换的水滴过渡：点 Tab 时记下方向，目标页 onShow 消费（见 utils/tab-transition.js）
+// 三栏左右切换的状态：页面进场动画开关（暂关）+ 水滴滑块起点（见 utils/tab-transition.js）
 const tabTransition = require('../utils/tab-transition');
+// 「我的」待处理角标（订单待办 / 报价单草稿 / 认证待审）：待处理总数实时挂到「我的」Tab 上
+const todos = require('../utils/todos');
 
 // 顺序必须与 app.json tabBar.list 完全一致：[0]=产品 [1]=购物车 [2]=我的
 const TABS = [
@@ -34,21 +40,101 @@ Component({
   data: {
     selected: 0,
     cartBadge: '',
+    todoBadge: '',
+    dropMoving: false, // 水滴正在滑行（横向拉长 + 纵向压扁 + 拖尾光晕）
+    dropDir: '',       // 滑行方向：to-right / to-left（决定拖尾光晕落在哪一侧）
+    dropNoAnim: false, // 先把水滴瞬移到起点时临时关掉过渡
     list: TABS
+  },
+  lifetimes: {
+    attached() {
+      // 角标是 cart / 待办列表的派生状态：实例一创建就先算一次（首屏就能看到已有数量）
+      this.refreshBadge();
+      this.refreshTodoBadge();
+      if (typeof cartUtil.onCartBadgeChange === 'function') {
+        this._offBadge = cartUtil.onCartBadgeChange((n, text) => {
+          if (this.data.cartBadge !== text) this.setData({ cartBadge: text });
+        });
+      }
+      this._offTodo = todos.onChange(() => this.refreshTodoBadge());
+    },
+    detached() {
+      if (this._offBadge) { this._offBadge(); this._offBadge = null; }
+      if (this._offTodo) { this._offTodo(); this._offTodo = null; }
+      if (this._slideT1) { clearTimeout(this._slideT1); this._slideT1 = null; }
+      if (this._slideT2) { clearTimeout(this._slideT2); this._slideT2 = null; }
+    }
   },
   pageLifetimes: {
     // 每次页面显示都按当前购物车重算角标（从详情页加购返回也能同步）
     show() {
       this.refreshBadge();
+      this.refreshTodoBadge();
     }
   },
   methods: {
     refreshBadge() {
-      let n = 0;
-      try { n = cartUtil.cartCount(); } catch (e) { n = 0; }
-      n = Number(n) || 0;
-      this.setData({ cartBadge: n <= 0 ? '' : (n > 99 ? '99+' : String(n)) });
+      let text = '';
+      try {
+        const n = cartUtil.cartCount();
+        text = typeof cartUtil.badgeTextOf === 'function'
+          ? cartUtil.badgeTextOf(n)
+          : (Number(n) <= 0 ? '' : (Number(n) > 99 ? '99+' : String(Number(n) || 0)));
+      } catch (e) { text = ''; }
+      if (this.data.cartBadge !== text) this.setData({ cartBadge: text });
     },
+
+    // 「我的」Tab 角标：有待处理时才显示总数（0 → 空串，不渲染红点）
+    refreshTodoBadge() {
+      let text = '';
+      try {
+        const b = todos.currentBadges();
+        const n = Number(b && b.tabTotal) || 0;
+        text = n <= 0 ? '' : (n > 99 ? '99+' : String(n));
+      } catch (e) { text = ''; }
+      if (this.data.todoBadge !== text) this.setData({ todoBadge: text });
+    },
+
+    // 页面 onShow 调用：对齐选中项 + 刷新角标；若有 Tab 切换记录，让水滴从旧栏位滑到当前栏位
+    selectTab(idx) {
+      idx = Number(idx) || 0;
+      this.refreshBadge();
+      // 每次进 tab 页都刷新一次待处理计数（内部 2 秒节流），「我的」角标保持实时
+      todos.sync();
+      this.refreshTodoBadge();
+      const from = tabTransition.takeStart();
+      const cur = Number(this.data.selected);
+      // 优先用切换记录里的起点（缓存页的 tab bar 可能还停在旧值上），否则从当前值出发
+      const start = (from >= 0 && from !== idx) ? from : cur;
+      if (start === idx) {
+        if (cur !== idx) this.setData({ selected: idx });
+        return;
+      }
+      this._slideFrom(start, idx);
+    },
+
+    // 水滴滑动三步：瞬移到起点 → 拉长成液滴滑向终点（拖尾光晕）→ 落位前收掉拉伸回弹
+    _slideFrom(from, to) {
+      if (this._slideT1) clearTimeout(this._slideT1);
+      if (this._slideT2) clearTimeout(this._slideT2);
+      this.setData({ selected: from, dropMoving: false, dropDir: '', dropNoAnim: true }, () => {
+        this._slideT1 = setTimeout(() => {
+          this._slideT1 = null;
+          this.setData({
+            dropNoAnim: false,
+            selected: to,
+            dropMoving: true,
+            dropDir: to > from ? 'to-right' : 'to-left'
+          });
+          // 接近落位时收掉拉伸，胶囊按 spring 曲线回弹落定（560ms 路程，360ms 收形）
+          this._slideT2 = setTimeout(() => {
+            this._slideT2 = null;
+            this.setData({ dropMoving: false });
+          }, 360);
+        }, 40);
+      });
+    },
+
     onTabTap(e) {
       const idx = Number(e.currentTarget.dataset.index);
       const item = TABS[idx];
@@ -60,7 +146,8 @@ Component({
         this.setData({ selected: idx });
         return;
       }
-      // 先记方向（旧 → 新），目标页 onShow 才能按左右滑入；再切选中态并跳转
+      // 先记「从哪一栏出发」：当前页马上被 switchTab 换掉，
+      // 水滴的左右滑动在目标页的 tab bar 上播（目标页 onShow → selectTab 取走起点）
       tabTransition.mark(Number(this.data.selected), idx);
       this.setData({ selected: idx });
       wx.switchTab({ url: item.pagePath });

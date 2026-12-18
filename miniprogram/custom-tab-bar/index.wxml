@@ -1,14 +1,23 @@
-<!-- 液态玻璃底部 Tab Bar：悬浮胶囊 + 背景模糊；两侧留空可穿透点击页面 -->
+<!-- 液态玻璃底部 Tab Bar（v1.5.87）：悬浮胶囊 + 背景模糊；两侧留空可穿透点击页面 -->
 <view class="gt-wrap">
   <view class="gt-bar">
+    <!-- 水滴滑块：选中高亮由它承载，切换时像水滴一样左右滑到新栏位（translateX 按 selected 算） -->
+    <view class="gt-drop-track">
+      <view class="gt-drop {{dropMoving ? 'gt-drop-moving ' + dropDir : ''}} {{dropNoAnim ? 'gt-no-anim' : ''}}"
+            style="transform: translateX({{selected * 100}}%)">
+        <view class="gt-drop-in"></view>
+      </view>
+    </view>
     <view wx:for="{{list}}" wx:key="pagePath"
           class="gt-item tap-scale {{selected === index ? 'gt-on' : ''}}"
           hover-class="tap-scale-pressed" hover-stay-time="80"
           data-index="{{index}}" bindtap="onTabTap" aria-label="{{item.text}}">
       <view class="gt-ic-wrap">
         <image class="gt-icon" src="{{selected === index ? item.activeIcon : item.icon}}" mode="aspectFit" />
-        <!-- 购物车角标：自定义 tabBar 下原生角标 API 不生效，自己画 -->
+        <!-- 购物车角标：自定义 tabBar 下原生角标 API 不生效，自己画（有商品实时显示件数） -->
         <text wx:if="{{index === 1 && cartBadge}}" class="gt-badge">{{cartBadge}}</text>
+        <!-- 「我的」角标：我的板块有待处理时实时显示总数 -->
+        <text wx:if="{{index === 2 && todoBadge}}" class="gt-badge">{{todoBadge}}</text>
       </view>
       <text class="gt-text">{{item.text}}</text>
     </view>

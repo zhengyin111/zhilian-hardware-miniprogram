@@ -936,9 +936,7 @@ Page({
 
   goUpload() { wx.navigateTo({ url: '/pages/admin/import' }); },
   goPrices() { wx.navigateTo({ url: '/pages/admin/prices/prices' }); },
-  // 首页运营弹窗（v1.5.24）：独立一页，因为它是「运营配置」不是「商品维护」，
-  // 混在商品列表的弹层里既装不下（图片+文案+跳转+人群+有效期），也找不到。
-  goHomePopup() { wx.navigateTo({ url: '/pages/admin/popup/popup' }); },
+  // 首页运营弹窗入口 v1.5.87 起移到「通知设置」页（pages/admin/notify）
 
   /* ===== 批量映射 ERP 商品 ===== */
   // 🚨 做法（2026-10-19 起）：先把管家婆商品档案整份拉成索引，再在本地逐个型号比对。

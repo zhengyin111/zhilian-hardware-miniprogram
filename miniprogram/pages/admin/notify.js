@@ -217,5 +217,10 @@ Page({
     } finally {
       this.setData({ testing: false });
     }
+  },
+
+  // 首页运营弹窗入口（v1.5.87：从「商品管理」移到通知设置，运营配置集中在一处）
+  goHomePopup() {
+    wx.navigateTo({ url: '/pages/admin/popup/popup' });
   }
 });

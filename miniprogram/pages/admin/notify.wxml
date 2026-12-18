@@ -102,5 +102,12 @@
       <view wx:if="{{testResult}}" class="test-result">{{testResult}}</view>
       <text class="sec-note">测试会按当前配置，对每类已填的 Webhook 各发一条对应内容（订单 / 缺货 / 认证）。企微群里应立即出现；微信通知在「服务通知」里看。</text>
     </view>
+
+    <!-- ④ 首页弹窗（v1.5.87：入口从「商品管理」移到通知设置，运营配置集中在这里） -->
+    <view class="card sec">
+      <text class="sec-title">④ 首页弹窗</text>
+      <text class="sec-guide">首页自动弹出的运营弹窗：图片 / 文案 / 跳转目标 / 人群 / 有效期都在里面配置，改完不用发版。</text>
+      <button class="btn-primary" bindtap="goHomePopup">打开首页弹窗设置</button>
+    </view>
   </block>
 </view>

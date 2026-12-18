@@ -48,25 +48,46 @@ function saveCart(cart) {
 // 底部购物车 tab 的角标：显示车内商品总件数（不是行数——
 // 客户加 20 件同一个型号，角标就该是 20，否则会低估待发货量）。
 // 超过 99 显示 99+，微信 tabBar 角标文字过长会被截断成乱码。
+//
+// v1.5.87：自定义玻璃 Tab Bar 自己画角标，原生 wx.setTabBarBadge 不生效。
+// 这里加一个「角标变化」订阅：任何入口（首页加购 / 详情加购 / 购物车改数量 /
+// 下单清空 / 报价单回填）写购物车都会走 saveCart → syncCartBadge，订阅方实时拿到最新件数，
+// 不用等切页或页面 onShow 才刷新。
+const badgeListeners = [];
+
+function badgeTextOf(n) {
+  n = Number(n) || 0;
+  return n <= 0 ? '' : (n > 99 ? '99+' : String(n));
+}
+
+// 订阅角标变化：fn(n, text)，返回取消订阅函数
+function onCartBadgeChange(fn) {
+  if (typeof fn !== 'function') return function () {};
+  badgeListeners.push(fn);
+  return function () {
+    const i = badgeListeners.indexOf(fn);
+    if (i >= 0) badgeListeners.splice(i, 1);
+  };
+}
+
 function syncCartBadge() {
   const CART_TAB_INDEX = 1; // app.json tabBar.list：[0]=产品 [1]=购物车 [2]=我的
+  let n = 0;
   try {
-    let n = 0;
-    getCart().forEach(function (i) {
-      const q = Number(i && i.quantity);
-      if (isFinite(q) && q > 0) n += Math.floor(q);
-    });
+    n = cartCount();
     if (n <= 0) {
       wx.removeTabBarBadge({ index: CART_TAB_INDEX, fail: function () {} });
-      return n;
+    } else {
+      wx.setTabBarBadge({ index: CART_TAB_INDEX, text: badgeTextOf(n), fail: function () {} });
     }
-    wx.setTabBarBadge({ index: CART_TAB_INDEX, text: n > 99 ? '99+' : String(n), fail: function () {} });
-    return n;
   } catch (e) {
-    // 非 tabBar 页面下 setTabBarBadge 会失败；这里吞掉异常，
-    // 等切回 tabBar 页面时由 onShow 再同步一次即可。
-    return 0;
+    // 非 tabBar 页面下 setTabBarBadge 会失败；但自定义角标仍要继续推送，不能在这里 return
   }
+  const text = badgeTextOf(n);
+  for (let i = 0; i < badgeListeners.length; i++) {
+    try { badgeListeners[i](n, text); } catch (e) { /* 单个订阅方异常不影响其它 */ }
+  }
+  return n;
 }
 
 function cartCount() {
@@ -315,6 +336,8 @@ module.exports = {
   saveCart,
   cartCount,
   syncCartBadge,
+  badgeTextOf,
+  onCartBadgeChange,
   getQuoteEdit,
   setQuoteEdit,
   clearQuoteEdit,

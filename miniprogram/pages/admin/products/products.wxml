@@ -41,12 +41,7 @@
       <text class="act-ico">▦</text>
       <text class="act-t">批量传图</text>
     </view>
-    <!-- 首页运营弹窗（v1.5.24）：图片 / 文案 / 跳转目标 / 人群 / 有效期都在这里配，
-         改完不用发版。频控与排队规则写在该页顶部。 -->
-    <view wx:if="{{isAdmin}}" class="act tap-bg" bindtap="goHomePopup" hover-stay-time="80" hover-class="tap-bg-pressed">
-      <text class="act-ico">◳</text>
-      <text class="act-t">首页弹窗</text>
-    </view>
+    <!-- 首页运营弹窗入口 v1.5.87 起移到「通知设置」页（运营配置不再和商品维护混在一起） -->
     <view wx:if="{{isAdmin}}" class="act {{selectMode ? 'act-danger' : ''}} tap-bg" bindtap="toggleSelectMode" hover-stay-time="80" hover-class="tap-bg-pressed">
       <text class="act-ico">{{selectMode ? '✕' : '☑'}}</text>
       <text class="act-t">{{selectMode ? '退出多选' : '批量删除'}}</text>

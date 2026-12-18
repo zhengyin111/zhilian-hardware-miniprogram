@@ -24,19 +24,20 @@
     <text class="af-cancel tap-scale" hover-class="tap-scale-pressed" hover-stay-time="80" bindtap="cancelAdminFor">取消</text>
   </view>
 
-  <!-- 品牌区（v1.5.86）：原来的横排品牌条**原样保留**（可横滑、多选、点「全部品牌」清空），
-       只是新增一个「品牌列表」下拉触发器：点开浮出玻璃面板，网格一眼看到全部品牌（可多选/清空/完成），
-       品牌越来越多时不必横向翻找。两者共用同一份 brandFilters / onBrandTap 状态，面板改选背后立即筛选。 -->
-  <view class="brand-row">
-    <scroll-view class="brand-strip" scroll-x enhanced show-scrollbar="{{false}}">
-      <view class="bs-item bs-all tap-bg {{brandSelCount === 0 ? 'bs-on' : ''}}" hover-class="tap-bg-pressed" hover-stay-time="80" bindtap="onBrandTap" data-name="">
+  <!-- 品牌区（v1.5.87）：原来的横排品牌条**原样保留**（可横滑、点选/多选、点「全部品牌」清空），
+       整个品牌显示框本身就是下拉口：点按框内空白 / 底部把手，或按住向下拉，即从框下沿拉出全部品牌玻璃面板
+       （网格多选）。不再在右侧放单独的「品牌列表」按钮；品牌卡仍是点按即筛选（catchtap 不冒泡触发下拉）。 -->
+  <view class="brand-row" bindtap="toggleBrandDrop">
+    <scroll-view class="brand-strip" scroll-x enhanced show-scrollbar="{{false}}"
+                 bindtouchstart="onBrandTouchStart" bindtouchmove="onBrandTouchMove" bindtouchend="onBrandTouchEnd" bindtouchcancel="onBrandTouchEnd">
+      <view class="bs-item bs-all tap-bg {{brandSelCount === 0 ? 'bs-on' : ''}}" hover-class="tap-bg-pressed" hover-stay-time="80" catchtap="onBrandTap" data-name="">
         <view class="bs-top">
           <view class="bs-logo bs-logo-all">全</view>
           <text class="bs-name bs-name-2line">全部
 品牌</text>
         </view>
       </view>
-      <view wx:for="{{brands}}" wx:key="name" class="bs-item tap-bg {{item.on ? 'bs-on' : ''}}" hover-class="tap-bg-pressed" hover-stay-time="80" bindtap="onBrandTap" data-name="{{item.name}}">
+      <view wx:for="{{brands}}" wx:key="name" class="bs-item tap-bg {{item.on ? 'bs-on' : ''}}" hover-class="tap-bg-pressed" hover-stay-time="80" catchtap="onBrandTap" data-name="{{item.name}}">
         <view class="bs-top">
           <!-- 品牌 LOGO + 品牌名（v1.5.20 起同时显示）：
                LOGO 定高 40rpx、宽度由 JS 按原图比例预算成 item.logoBoxW（40~132rpx），
@@ -50,18 +51,18 @@
       </view>
     </scroll-view>
 
-    <!-- 新增：下拉看全部品牌（固定在品牌条右侧，不随横滑跑掉） -->
-    <view class="bd-trigger-slot">
-      <view class="bd-trigger tap-scale {{brandDropOpen ? 'bd-trigger-on' : ''}}"
-            hover-class="tap-scale-pressed" hover-stay-time="80" bindtap="toggleBrandDrop"
-            aria-label="展开全部品牌列表，当前{{brandDropText}}">
-        <text class="bd-trigger-txt">品牌列表</text>
-        <view class="bd-chev {{brandDropOpen ? 'up' : ''}}"></view>
-      </view>
+    <!-- 下拉把手：贴在品牌框下沿居中（不是右侧按钮），提示整个品牌框可以下拉；
+         点它或按住往下拉都会展开/收起全部品牌面板（事件冒泡到 .brand-row 的 toggleBrandDrop） -->
+    <view class="bd-handle {{brandDropOpen ? 'bd-handle-up' : ''}}"
+          catchtouchstart="onBrandTouchStart" catchtouchmove="onBrandTouchMove" catchtouchend="onBrandTouchEnd" catchtouchcancel="onBrandTouchEnd"
+          aria-label="{{brandDropOpen ? '收起全部品牌' : '下拉查看全部品牌'}}">
+      <view class="bd-handle-bar"></view>
+      <view class="bd-handle-chev"></view>
     </view>
-    <view wx:if="{{brandDropOpen}}" class="bd-mask" bindtap="closeBrandDrop" catchtouchmove="noop" aria-label="收起品牌面板"></view>
+    <!-- 遮罩/面板都 catchtap：不冒泡回 .brand-row 的 toggleBrandDrop（否则点空白会关掉又立刻弹开） -->
+    <view wx:if="{{brandDropOpen}}" class="bd-mask" catchtap="closeBrandDrop" catchtouchmove="noop" aria-label="收起品牌面板"></view>
 
-    <!-- 下拉面板：整屏宽玻璃卡，网格列出全部品牌 -->
+    <!-- 下拉面板：从品牌框下沿拉出的整宽玻璃卡，网格列出全部品牌 -->
     <view wx:if="{{brandDropOpen}}" class="bd-panel" catchtap="noop">
       <view class="bd-head">
         <view class="bd-head-l">

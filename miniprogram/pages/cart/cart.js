@@ -48,12 +48,13 @@ Page({
   },
 
   onShow() {
-    // 液态玻璃底部 Tab Bar（custom-tab-bar）：同步当前选中项（1=购物车）与角标
+    // 液态玻璃底部 Tab Bar（custom-tab-bar）：同步当前选中项（1=购物车）+ 水滴滑动 + 角标
     if (typeof this.getTabBar === 'function' && this.getTabBar()) {
-      this.getTabBar().setData({ selected: 1 });
-      if (typeof this.getTabBar().refreshBadge === 'function') this.getTabBar().refreshBadge();
+      const tb = this.getTabBar();
+      tb.selectTab(1);
+      if (typeof tb.refreshBadge === 'function') tb.refreshBadge();
     }
-    // 从其他 Tab 左右切过来时播「水滴」进场动画（navigateBack 返回不播）
+    // 页面进场动画按当前开关决定是否播放（v1.5.87 起暂关，只保留链路）
     tabTransition.applyEnter(this);
     // 回到本页时清掉可能残留的拖拽态，避免列表被「锁」住无法滚动
     this._stopAuto && this._stopAuto();

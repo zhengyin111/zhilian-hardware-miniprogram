@@ -228,9 +228,8 @@ Page({
     brandFilters: [],
     brandSelCount: 0,    // 已选数量（WXML 不能对数组取 length，必须 JS 预计算）
     brandAllIntro: '',   // 兼容旧字段（v1.5.86 起横列改下拉，已不再渲染）
-    brandDropOpen: false,   // 品牌下拉面板是否展开
-    brandDropText: '全部品牌',  // 触发器文案：全部品牌 / 单个品牌名 / 已选 N 个品牌
-    tabEnter: '',        // 三栏切换进场动画类：tab-enter-left / tab-enter-right（播完由 JS 摘掉）
+    brandDropOpen: false,   // 品牌下拉面板是否展开（整个品牌框下拉，无右侧单独按钮）
+    tabEnter: '',        // 三栏切换进场动画类：tab-enter-left / tab-enter-right（当前暂关，链路保留）
     products: [],
     pageSize: 60,         // 首屏只渲前 60 款，滚动到底再追加（长列表性能，避免一次性渲上千卡片）
     authorized: false,
@@ -361,11 +360,11 @@ Page({
   },
 
   async onShow() {
-    // 液态玻璃底部 Tab Bar（custom-tab-bar）：同步当前选中项（0=产品）
+    // 液态玻璃底部 Tab Bar（custom-tab-bar）：同步当前选中项（0=产品）+ 水滴滑动 + 购物车角标
     if (typeof this.getTabBar === 'function' && this.getTabBar()) {
-      this.getTabBar().setData({ selected: 0 });
+      this.getTabBar().selectTab(0);
     }
-    // 从其他 Tab 左右切过来时播「水滴」进场动画（navigateBack 返回不播）
+    // 页面进场动画按当前开关决定是否播放（v1.5.87 起暂关，只保留链路）
     tabTransition.applyEnter(this);
     // 管理员刚改过弹窗配置（管理页保存后置位 popupDirty）：本次进首页重新判断一遍。
     // 否则本页实例已经「尝试过」，改完返回首页看不到效果，会被当成「保存没成功」。
@@ -1447,11 +1446,7 @@ async loadStock(opts) {
     //    没有这行 = 手机上还是旧包（体验版没更新成功），LOGO 结论全部作废重验。
     const logoCnt = brands.filter(function (b) { return b.logo; }).length;
     console.log('[品牌LOGO] v1.5.54 构建品牌条：' + brands.length + ' 个品牌，' + logoCnt + ' 个带 LOGO');
-    // 下拉触发器文案：未选 =「全部品牌」；选 1 个直接报品牌名；多个报「已选 N 个品牌」
-    let dropText = '全部品牌';
-    if (sel.length === 1) dropText = sel[0];
-    else if (sel.length > 1) dropText = '已选 ' + sel.length + ' 个品牌';
-    this.setData({ brands: brands, brandSelCount: sel.length, brandDropText: dropText });
+    this.setData({ brands: brands, brandSelCount: sel.length });
   },
 
   // 品牌 LOGO 加载失败（fileID 失效 / 换环境后文件没了 / 弱网首屏并发加载失败）：
@@ -1684,7 +1679,7 @@ async loadStock(opts) {
     this.applyFilter();
   },
 
-  // 品牌下拉：展开 / 收起 / 清空（v1.5.86）
+  // 品牌下拉：展开 / 收起 / 清空 + 下拉手势（v1.5.87：整个品牌显示框就是下拉口，不再有右侧按钮）
   // 面板里的多选仍走 onBrandTap：改选后背后列表立即筛选，品牌会越来越多也不怕横排溢出。
   toggleBrandDrop() {
     this.setData({ brandDropOpen: !this.data.brandDropOpen });
@@ -1695,6 +1690,27 @@ async loadStock(opts) {
   clearBrands() {
     if (!this.data.brandSelCount) return;
     this.onBrandTap({ currentTarget: { dataset: { name: '' } } });
+  },
+  // 往下拉品牌框：纵向位移明显且大于横向（横滑品牌条不触发）→ 展开全部品牌面板
+  onBrandTouchStart(e) {
+    const t = (e.touches && e.touches[0]) || null;
+    if (!t) return;
+    this._brandPull = { x: t.clientX, y: t.clientY, pulled: false };
+  },
+  onBrandTouchMove(e) {
+    const s = this._brandPull;
+    if (!s || s.pulled || this.data.brandDropOpen) return;
+    const t = (e.touches && e.touches[0]) || null;
+    if (!t) return;
+    const dy = t.clientY - s.y;
+    const dx = t.clientX - s.x;
+    if (dy > 24 && dy > Math.abs(dx) * 1.4) {
+      s.pulled = true;
+      this.setData({ brandDropOpen: true });
+    }
+  },
+  onBrandTouchEnd() {
+    this._brandPull = null;
   },
 
   // 点品牌项：**多选**。已选中的再点一次 = 取消；data-name 为空 = 清空选择还原全量。

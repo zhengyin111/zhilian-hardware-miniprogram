@@ -83,6 +83,21 @@
 .menu-item:last-child { border-bottom: none; }
 .menu-item.admin { color: #2563EB; font-weight: 500; }
 .arrow { color: #C0C4CC; font-size: 36rpx; }
+/* 菜单项右侧：待处理数量角标 + 箭头（v1.5.87） */
+.mi-r { display: flex; align-items: center; gap: 12rpx; flex-shrink: 0; }
+.menu-badge {
+  min-width: 32rpx;
+  height: 32rpx;
+  padding: 0 8rpx;
+  box-sizing: border-box;
+  border-radius: var(--radius-pill);
+  background: #DC2626;
+  color: #FFFFFF;
+  font-size: 22rpx;
+  font-weight: 600;
+  line-height: 32rpx;
+  text-align: center;
+}
 .tip { font-size: 24rpx; color: #8A8A93; line-height: 36rpx; }
 /* 微信授权（注册）卡片 */
 .reg { display: flex; flex-direction: column; gap: 16rpx; }

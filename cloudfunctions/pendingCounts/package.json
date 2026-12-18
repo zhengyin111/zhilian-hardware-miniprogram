@@ -1,0 +1,9 @@
+{
+  "name": "pendingCounts",
+  "version": "1.0.0",
+  "description": "「我的」待处理角标计数（订单待办 / 报价单草稿 / 认证待审核），只 count 不返明细",
+  "main": "index.js",
+  "dependencies": {
+    "wx-server-sdk": "~2.6.3"
+  }
+}
