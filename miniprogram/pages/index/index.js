@@ -359,13 +359,25 @@ Page({
     }).exec();
   },
 
-  async onShow() {
+  onShow() {
     // 液态玻璃底部 Tab Bar（custom-tab-bar）：同步当前选中项（0=产品）+ 水滴滑动 + 购物车角标
+    // —— 这是切到本页后第一件事，水滴动画的 setData 第一时间发出（v1.5.91）
     if (typeof this.getTabBar === 'function' && this.getTabBar()) {
       this.getTabBar().selectTab(0);
     }
     // 页面进场动画按当前开关决定是否播放（v1.5.87 起暂关，只保留链路）
     tabTransition.applyEnter(this);
+    // 其余加载整体推迟一拍（v1.5.91）：弹窗判断 / 授权 / 代客横幅 / 商品列表都会在
+    // 切页瞬间挤占逻辑层，把底栏水滴动画的首帧往后顶 —— 先让动画上屏，再干重活。
+    if (this._showDeferT) clearTimeout(this._showDeferT);
+    this._showDeferT = setTimeout(() => {
+      this._showDeferT = null;
+      this._afterShow();
+    }, 0);
+  },
+
+  // onShow 推迟一拍后才执行的加载（原 onShow 主体，逻辑不变）
+  async _afterShow() {
     // 管理员刚改过弹窗配置（管理页保存后置位 popupDirty）：本次进首页重新判断一遍。
     // 否则本页实例已经「尝试过」，改完返回首页看不到效果，会被当成「保存没成功」。
     const app0 = getApp();
@@ -399,6 +411,8 @@ Page({
   },
 
   onHide() {
+    // 推迟的 onShow 重活还没跑就切走了：直接作废，避免背后空跑一次完整加载
+    if (this._showDeferT) { clearTimeout(this._showDeferT); this._showDeferT = null; }
     if (this.timer) { clearTimeout(this.timer); this.timer = null; }
     // 离页收掉品牌下拉面板：否则切回来自动弹开，还顶着一层遮罩
     if (this.data.brandDropOpen) this.setData({ brandDropOpen: false });

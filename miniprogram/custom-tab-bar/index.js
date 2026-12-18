@@ -11,11 +11,15 @@
 //   ④ 点击时不再把旧页实例的 selected 改成目标栏，避免旧页上先滑一下 / 留下错值。
 //   selectTab() 保留为幂等对齐 + 兜底认领（正常路径动画早已开播，不会重播）。
 //
-// v1.5.90 再修（用户反馈：不要「先有选中框、动画再跟过来」，要动画到位后才点亮）：
-//   ⑤ 新增 lit（点亮栏位）：滑行期间旧栏位保持点亮，水滴落位（280ms 动画播完）才把
-//      图标/文字切到新栏位 —— 选中观感永远跟着水滴走，不再提前变蓝。
-//   ⑥ selectTab 里把 _tryStart（动画）提到角标计算之前，首页这类重渲染页面
-//      切进来时动画 setData 不再排在角标/待办同步后面，减少一帧延迟。
+// v1.5.91 再修（用户反馈：切首页延迟仍明显；会出现「动画没到位、选中先到位」）：
+//   ⑤ 新增 lit（点亮栏位）+ 动画事件驱动：滑行期间旧栏位保持点亮，bindanimationend
+//      （水滴 keyframes 真正播完）才把图标/文字切到新栏位 —— 点亮永远不跑在动画前面，
+//      即使主线程卡了动画延迟收尾，JS 定时器也不再提前点亮（兜底定时器只负责兜底）。
+//   ⑥ 离页即藏滑块：缓存页回显的第一帧，滑块按上次终位摆着 —— 看起来「选中框已经
+//      在目标位、动画才跟过来」。现在 pageLifetimes.hide 里把滑块藏掉 + 清点亮态，
+//      回页时由过渡认领唤出动画（0% = 旧栏位），绝不再先画终位。
+//   ⑦ selectTab 里把 _tryStart（动画）提到角标计算之前，动画 setData 不再排在
+//      角标/待办同步后面。首页 onShow 的加载重活也整体推迟一拍（见 pages/index）。
 //
 // 角标同步（v1.5.87）：自定义 tabBar 下原生 wx.setTabBarBadge 不生效，
 // 这里自己画角标 —— 实例创建先算一次，并订阅 utils/cart 的 onCartBadgeChange：
@@ -57,7 +61,8 @@ Component({
     dropDir: '',       // 滑行方向：to-right / to-left（决定拖尾光晕落在哪一侧）
     dropFrom: -1,      // 起点栏位（0/1/2；-1=无动画）—— CSS keyframes 的 from 位置
     dropNoAnim: false, // 临时关掉 transition（改由 keyframes 驱动）
-    lit: 0,            // 点亮栏位（图标/文字变蓝跟随它）：滑行中停在旧栏位，水滴落位才切到新栏位
+    dropHidden: false, // 本页不在前台时藏掉滑块：缓存页回显不能先画上次终位（v1.5.91）
+    lit: 0,            // 点亮栏位（图标/文字变蓝跟随它）：滑行中停在旧栏位，动画播完才切新栏位；-1=全灭
     list: TABS
   },
   lifetimes: {
@@ -65,7 +70,6 @@ Component({
       // 首帧就摆到「权威当前栏位」，并认领属于本页的过渡立刻开播：
       // 页面出现的同时水滴从旧栏位出发，不再等 onShow，也不会先跳到无关的栏位。
       const to = tabTransition.current();
-      if (Number(this.data.selected) !== to || this.data.lit !== to) this.setData({ selected: to, lit: to });
       this._tryStart(to);
       // 角标是 cart / 待办列表的派生状态：实例一创建就先算一次（首屏就能看到已有数量）
       this.refreshBadge();
@@ -80,7 +84,6 @@ Component({
     detached() {
       if (this._offBadge) { this._offBadge(); this._offBadge = null; }
       if (this._offTodo) { this._offTodo(); this._offTodo = null; }
-      if (this._slideT1) { clearTimeout(this._slideT1); this._slideT1 = null; }
       if (this._slideT2) { clearTimeout(this._slideT2); this._slideT2 = null; }
     }
   },
@@ -90,6 +93,14 @@ Component({
       this.refreshBadge();
       this.refreshTodoBadge();
       this._tryStart(tabTransition.current());
+    },
+    // 页面一旦离开前台就藏掉滑块 + 熄灭点亮态（v1.5.91）：
+    // 缓存页下次回显的第一帧绝不能是「上次终位」——那正是「选中框先到位、动画才跟过来」的根源。
+    // 回页时由 show → _tryStart 认领过渡重新唤出（0% = 旧栏位），无过渡则直接摆到权威栏位。
+    hide() {
+      if (this._slideT2) { clearTimeout(this._slideT2); this._slideT2 = null; }
+      this._animatingTo = -1;
+      this.setData({ dropHidden: true, lit: -1 });
     }
   },
   methods: {
@@ -135,7 +146,10 @@ Component({
         this._slideFrom(from, to);
         return;
       }
-      if (Number(this.data.selected) !== to || this.data.lit !== to) this.setData({ selected: to, lit: to });
+      // 无过渡（冷启动 / 从子页返回 / 过渡已过期）：直接摆到权威栏位并亮出来
+      if (Number(this.data.selected) !== to || this.data.lit !== to || this.data.dropHidden) {
+        this.setData({ selected: to, lit: to, dropHidden: false });
+      }
     },
 
     // 页面 onShow 调用：幂等对齐选中项 + 刷新角标；动画正常已在 attached/show 首帧开播。
@@ -151,30 +165,34 @@ Component({
     },
 
     // 水滴滑动：一次 setData 带上起点/终点/方向，滑行由 CSS keyframes 在该帧立刻开播。
-    // 旧实现先「瞬移回起点 → 等 setData 回调 → 再 setTimeout 40ms 才滑」，新页出现后还要等半秒，故废弃。
+    // 点亮（lit）由 bindanimationend 驱动（见 onDropLanded）：水滴 keyframes 播完才算「到位」，
+    // 定时器只做兜底 —— 事件没回调（如切页瞬间被隐藏）600ms 后强制落位。
     _slideFrom(from, to) {
-      if (this._slideT1) clearTimeout(this._slideT1);
       if (this._slideT2) clearTimeout(this._slideT2);
       this._animatingTo = to;
       this.setData({
         selected: to,
-        lit: from, // 滑行期间旧栏位保持点亮，水滴落位后才切到新栏位（v1.5.90）
+        lit: from, // 滑行期间旧栏位保持点亮，动画播完才切到新栏位（v1.5.91）
+        dropHidden: false,
         dropFrom: from,
         dropMoving: true,
         dropDir: to > from ? 'to-right' : 'to-left',
         dropNoAnim: true
       });
-      // 280ms 滑行到位：先把图标/文字点亮到新栏位（观感 = 水滴到了才变蓝）
-      this._slideT1 = setTimeout(() => {
-        this._slideT1 = null;
-        this.setData({ lit: to });
-      }, 280);
-      // 300ms 后摘掉动画类（transform 回到内联的 selected 终位，视觉无跳变）
-      this._slideT2 = setTimeout(() => {
-        this._slideT2 = null;
-        this._animatingTo = -1;
-        this.setData({ dropMoving: false, dropFrom: -1, dropNoAnim: false });
-      }, 300);
+      this._slideT2 = setTimeout(() => this._settle(to), 600);
+    },
+
+    // 水滴 keyframes（含内部液滴拉伸）播完：此刻才把点亮切到新栏位 —— 动画永远跑在选中前面
+    onDropLanded() {
+      if (!(this._animatingTo >= 0)) return; // 已被兜底/上一次落位处理过
+      this._settle(this._animatingTo);
+    },
+
+    // 落位：点亮切到目标栏 + 摘掉动画类（transform 回到内联的 selected 终位，视觉无跳变）
+    _settle(to) {
+      if (this._slideT2) { clearTimeout(this._slideT2); this._slideT2 = null; }
+      this._animatingTo = -1;
+      this.setData({ lit: to, dropMoving: false, dropFrom: -1, dropNoAnim: false });
     },
 
     onTabTap(e) {

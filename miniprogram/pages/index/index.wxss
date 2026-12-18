@@ -588,30 +588,30 @@ page {
   transform: rotate(-135deg) translate(-2rpx, -2rpx);
 }
 
-/* 遮罩：盖住品牌条与下方页面，点空白收起（触发器/面板 z-index 更高不被压暗） */
+/* 遮罩（v1.5.91 移出 .brand-row）：作为兄弟节点盖住下方页面。原来它画在品牌卡的
+   底色之上 —— 展开时卡面被压暗、面板却亮着，正是「看起来不是一张卡」的元凶之一。
+   z-index: 10 = 高于内容区(1)、低于品牌大卡(20)。 */
 .bd-mask {
   position: fixed; left: 0; top: 0; right: 0; bottom: 0;
-  z-index: 1;
+  z-index: 10;
   background: rgba(15, 23, 42, 0.16);
 }
 
-/* 展开面板（v1.5.90）：不再是浮在下面的第二张卡 —— 顶边直接焊在品牌大卡下沿
-   （上移 2rpx 盖住卡的底描边），上圆角/顶描边全部去掉，侧边与大卡对齐，
-   展开后观感 = 原品牌卡向下长出一截，始终是同一张卡。 */
+/* 展开面板（v1.5.91）：不再是第二张卡 —— 面板自带的底色/描边/阴影/模糊与卡片玻璃面
+   不同源（遮罩还只压卡片不压面板），拼起来永远是两张卡。现在面板是 .brand-row 的
+   普通子节点：透明坐在大卡的玻璃面上，展开 = 这张卡向下长出一截，材质零差异。 */
 .brand-row .bd-panel {
-  position: absolute;
-  left: 0; right: 0; top: calc(100% - 2rpx);
+  position: relative;
   z-index: 4;
+  width: 100%;
   display: flex; flex-direction: column;
-  padding: 20rpx;
+  padding: 4rpx 20rpx 20rpx;
   box-sizing: border-box;
-  border-radius: 0 0 var(--radius-card) var(--radius-card);
-  /* 与大卡同族的白面（比 v1.5.88 再实一点，展开后网格看得清） */
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.92) 0%, rgba(255, 255, 255, 0.78) 100%);
+  background: transparent;
   border: none;
-  box-shadow: 0 20rpx 48rpx rgba(30, 58, 138, 0.18);
-  -webkit-backdrop-filter: blur(22px) saturate(165%);
-  backdrop-filter: blur(22px) saturate(165%);
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
   animation: bd-pop 200ms cubic-bezier(0.2, 0.9, 0.3, 1.05);
   transform-origin: top center;
 }

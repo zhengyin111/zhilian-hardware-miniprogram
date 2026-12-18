@@ -58,10 +58,7 @@
           aria-label="{{brandDropOpen ? '收起全部品牌' : '下拉查看全部品牌'}}">
       <view class="bd-handle-chev"></view>
     </view>
-    <!-- 遮罩/面板都 catchtap：不冒泡回 .brand-row 的 toggleBrandDrop（否则点空白会关掉又立刻弹开） -->
-    <view wx:if="{{brandDropOpen}}" class="bd-mask" catchtap="closeBrandDrop" catchtouchmove="noop" aria-label="收起品牌面板"></view>
-
-    <!-- 下拉面板：从品牌框下沿拉出的整宽玻璃卡，网格列出全部品牌 -->
+    <!-- 下拉面板：品牌大卡的内嵌展开区（同一张卡、同一玻璃面），网格列出全部品牌 -->
     <view wx:if="{{brandDropOpen}}" class="bd-panel" catchtap="noop"
           bindtouchstart="onBrandPanelTouchStart" bindtouchmove="onBrandPanelTouchMove" bindtouchend="onBrandPanelTouchEnd" bindtouchcancel="onBrandPanelTouchEnd">
       <view class="bd-head">
@@ -98,6 +95,10 @@
       </view>
     </view>
   </view>
+
+  <!-- 遮罩移到 .brand-row 外面（v1.5.91）：兄弟节点画在卡片底色之下（z10 < 卡的 z20），
+       展开时品牌大卡整张保持明亮；z10 > 内容区(1) 仍然压暗下方商品列表 -->
+  <view wx:if="{{brandDropOpen}}" class="bd-mask" catchtap="closeBrandDrop" catchtouchmove="noop" aria-label="收起品牌面板"></view>
 
   <view class="home">
     <!-- 左侧：固定表头「产品类别」+ 可滚动的大类列表 + 权限卡 -->

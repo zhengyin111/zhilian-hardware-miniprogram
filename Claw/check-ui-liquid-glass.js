@@ -302,6 +302,18 @@ function brandDropdownOk(wxml, css, js) {
     && /border:\s*none/.test(handleBlock)
     && /box-shadow:\s*none/.test(handleBlock)
     && !/backdrop-filter/.test(handleBlock);
+  // v1.5.91：面板必须是品牌大卡的内嵌展开区（同一张卡）——
+  // 透明坐在卡面上，不允许自带底色/描边/阴影/模糊（那会拼成两张卡）；
+  // 遮罩必须移出品牌卡（z-index:10 画在卡面之下），否则展开时卡面被压暗、面板却亮着。
+  const panelBlock = (css.match(/\.brand-row \.bd-panel\s*\{[^}]*\}/) || [''])[0];
+  const panelSameCard = !!panelBlock
+    && /position:\s*relative/.test(panelBlock)
+    && /background:\s*transparent/.test(panelBlock)
+    && /border:\s*none/.test(panelBlock)
+    && /box-shadow:\s*none/.test(panelBlock)
+    && !/backdrop-filter:\s*blur/.test(panelBlock)
+    && !/linear-gradient/.test(panelBlock)
+    && /z-index:\s*10;\s*\n\s*background:\s*rgba\(15,\s*23,\s*42,\s*0\.16\)/.test(css);
   const boxOk = /class="brand-row"\s+bindtap="toggleBrandDrop"/.test(wxml)
     && /class="bd-handle\b/.test(wxml)
     && /class="bd-handle-chev"/.test(wxml)
@@ -324,8 +336,7 @@ function brandDropdownOk(wxml, css, js) {
     && /brandDropOpen:\s*false/.test(hideBlock)
     && /\.brand-row\s*\{[^}]*flex-direction:\s*column/.test(css)
     && /\.bd-handle-up\s+\.bd-handle-chev/.test(css)
-    && /\.brand-row \.bd-panel\s*\{[^}]*left:\s*0;[^}]*right:\s*0;/.test(css)
-    && /\.brand-row \.bd-panel\s*\{[^}]*backdrop-filter:\s*blur\(22px\)/.test(css)
+    && panelSameCard
     && /\.brand-row \.bd-item\s*\{/.test(css)
     && /\.brand-row \.bd-item-on\s*\{/.test(css);
   return stripOk && bigCard && innerFlat && handleNoCard && boxOk;
@@ -543,6 +554,8 @@ t('G12 反向注入：旧透明度 / 缺滑块 / 选中态抢底 / 关 custom / 
   ok(!brandDropdownOk(idxWxml.replaceAll('bindtouchmove="onBrandTouchMove"', ''), idxWxss, idxJs), '判据失效：品牌框去掉下拉手势竟然通过');
   ok(!brandDropdownOk(idxWxml, idxWxss.replace('background: var(--glass-card);\n  border: 2rpx solid var(--glass-border);\n  box-shadow: var(--glass-highlight), var(--glass-shadow);\n  -webkit-backdrop-filter: blur(18px) saturate(160%);', 'background: transparent;'), idxJs), '判据失效：品牌区没有大玻璃卡竟然通过');
   ok(!brandDropdownOk(idxWxml, idxWxss.replace(/\.bd-handle \{[\s\S]*?\n\}/, '.bd-handle { background: linear-gradient(180deg, rgba(255,255,255,0.46) 0%, rgba(255,255,255,0.22) 100%); border: 2rpx solid var(--glass-border); box-shadow: 0 6rpx 14rpx rgba(30,58,138,0.08); backdrop-filter: blur(16px); }'), idxJs), '判据失效：下拉箭头又单独做成小卡片竟然通过');
+  ok(!brandDropdownOk(idxWxml, idxWxss.replace(/(\.brand-row \.bd-panel\s*\{[^}]*?)background:\s*transparent;/, '$1background: linear-gradient(180deg, rgba(255,255,255,0.92) 0%, rgba(255,255,255,0.78) 100%);'), idxJs), '判据失效：面板又自带第二张卡的底色竟然通过');
+  ok(!brandDropdownOk(idxWxml, idxWxss.replace('z-index: 10;\n  background: rgba(15, 23, 42, 0.16);', 'z-index: 1;\n  background: rgba(15, 23, 42, 0.16);'), idxJs), '判据失效：遮罩又画回卡面之上（展开时卡面被压暗）竟然通过');
 });
 
 t('G13 「我的」待处理角标：pendingCounts 只 count + todos 换算 + 我的页四张卡片角标 + Tab 角标', () => {
@@ -609,8 +622,8 @@ t('G18 三级/二级页面玻璃铺开：订单/报价/通知/地址/公司/认�
   ok(!pageGlassOk(read('pages/mine/addresses.wxml'), read('pages/mine/addresses.wxss').replace(/z-index:\s*1/g, 'z-index: auto')), '判据失效：缺内容层级竟然通过');
 });
 
-t('G19 底部滑块时序（v1.5.89）：权威选中栏位 + 按目标认领过渡 + 首帧开播 + 280ms 短滑不再落后页面', () => {
-  const timingOk = (util, js, css) => /function current\s*\(/.test(util)
+t('G19 底部滑块时序（v1.5.91）：权威选中栏位 + 按目标认领过渡 + 首帧开播 + 280ms 短滑 + 动画播完才点亮 + 离页藏滑块', () => {
+  const timingOk = (util, js, css, wxml) => /function current\s*\(/.test(util)
     && /function claim\s*\(/.test(util)
     && /Number\(toIdx\) !== tr\.to/.test(util)          // 只有目标栏位那一页能认领，错页/过期作废
     && /tr\.path === pagePath/.test(util)                // 还要对得上目标页路径，预加载页抢不走
@@ -622,14 +635,20 @@ t('G19 底部滑块时序（v1.5.89）：权威选中栏位 + 按目标认领过
     && /attached\(\)\s*\{[\s\S]{0,500}this\._tryStart\(to\)/.test(js)  // 首帧开播，不等 onShow
     && /TABS\.findIndex/.test(js)                       // 起点认「当前真正显示的页面」
     && !/tabTransition\.mark\(Number\(this\.data\.selected\)/.test(js)   // 旧版错值起点已废弃
+    && /onDropLanded/.test(js)                          // v1.5.91 点亮由动画播完事件驱动
+    && /bindanimationend="onDropLanded"/.test(wxml)     // WXML 挂上动画结束回调
+    && /dropHidden:\s*true/.test(js)                    // 离页藏滑块，缓存页回显不许先画终位
     && /transition:\s*transform 280ms cubic-bezier\(/.test(css)
     && /animation-duration:\s*280ms/.test(css);
-  ok(timingOk(utilTabTransition, tabJs, tabWxss), '底部滑块时序仍可能串栏/慢半拍：检查 current/claim/首帧开播/280ms');
+  ok(timingOk(utilTabTransition, tabJs, tabWxss, tabWxml), '底部滑块时序仍可能串栏/慢半拍/选中先到位：检查 current/claim/首帧开播/280ms/动画点亮/离页藏滑块');
   // 反向注入自我校验
-  ok(!timingOk(utilTabTransition.replace('Number(toIdx) !== tr.to', 'false'), tabJs, tabWxss), '判据失效：错页也能认领过渡竟然通过');
-  ok(!timingOk(utilTabTransition, tabJs.replaceAll('tabTransition.current()', '0'), tabWxss), '判据失效：不读权威选中栏位竟然通过');
-  ok(!timingOk(utilTabTransition, tabJs.replace('this._tryStart(to);', ''), tabWxss), '判据失效：attached 不首帧开播竟然通过');
-  ok(!timingOk(utilTabTransition, tabJs, tabWxss.replace('animation-duration: 280ms', 'animation-duration: 560ms')), '判据失效：滑行又拖回半秒竟然通过');
+  ok(!timingOk(utilTabTransition.replace('Number(toIdx) !== tr.to', 'false'), tabJs, tabWxss, tabWxml), '判据失效：错页也能认领过渡竟然通过');
+  ok(!timingOk(utilTabTransition, tabJs.replaceAll('tabTransition.current()', '0'), tabWxss, tabWxml), '判据失效：不读权威选中栏位竟然通过');
+  ok(!timingOk(utilTabTransition, tabJs.replace('this._tryStart(to);', ''), tabWxss, tabWxml), '判据失效：attached 不首帧开播竟然通过');
+  ok(!timingOk(utilTabTransition, tabJs, tabWxss.replace('animation-duration: 280ms', 'animation-duration: 560ms'), tabWxml), '判据失效：滑行又拖回半秒竟然通过');
+  ok(!timingOk(utilTabTransition, tabJs.replaceAll('onDropLanded', 'onX'), tabWxss, tabWxml), '判据失效：点亮改回定时器驱动竟然通过');
+  ok(!timingOk(utilTabTransition, tabJs, tabWxss, tabWxml.replace('bindanimationend="onDropLanded"', '')), '判据失效：WXML 拆掉动画结束回调竟然通过');
+  ok(!timingOk(utilTabTransition, tabJs.replace(/dropHidden: true/g, 'dropHidden: false'), tabWxss, tabWxml), '判据失效：离页不再藏滑块竟然通过');
 });
 
 (async function run() {

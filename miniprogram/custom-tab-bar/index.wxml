@@ -2,10 +2,12 @@
 <view class="gt-wrap">
   <view class="gt-bar">
     <!-- 水滴滑块：选中高亮由它承载，切换时像水滴一样左右滑到新栏位（translateX 按 selected 算） -->
-    <!-- 起点/终点栏位通过 CSS 变量交给 keyframes（首帧即滑，无需等 JS 预摆位） -->
+    <!-- 起点/终点栏位通过 CSS 变量交给 keyframes（首帧即滑，无需等 JS 预摆位）；
+         bindanimationend：keyframes 真正播完才回调 onDropLanded 点亮新栏位 —— 点亮永远不跑在动画前面 -->
     <view class="gt-drop-track" style="--drop-from:{{dropFrom}};--drop-to:{{selected}};">
-      <view class="gt-drop {{dropMoving ? 'gt-drop-moving ' + dropDir : ''}} {{dropNoAnim ? 'gt-no-anim' : ''}}"
-            style="transform: translateX({{selected * 100}}%)">
+      <view class="gt-drop {{dropMoving ? 'gt-drop-moving ' + dropDir : ''}} {{dropNoAnim ? 'gt-no-anim' : ''}} {{dropHidden ? 'gt-drop-hidden' : ''}}"
+            style="transform: translateX({{selected * 100}}%)"
+            bindanimationend="onDropLanded">
         <view class="gt-drop-in"></view>
       </view>
     </view>

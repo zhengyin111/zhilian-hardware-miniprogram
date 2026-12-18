@@ -349,9 +349,13 @@ t('白天超 90 分钟没更新才标黄（夜里不标）', () => {
 // ────────────────────────────────────────────
 console.log('\n⑤ 源码守卫（定时器的起停与界面绑定）');
 t('onShow 里启动自动对齐', () => {
-  const m = idxSrc.match(/onShow\(\)[\s\S]*?\n  \},/);
-  assert.ok(m, '没找到 onShow');
-  assert.ok(/startStockAutoAlign\(\)/.test(m[0]), 'onShow 里没启动 = 页面停着时时间永远不动');
+  // v1.5.91 起 onShow 只做「底栏动画优先 + 推迟一拍调 _afterShow」，加载主体（含
+  // startStockAutoAlign）整体搬进 _afterShow —— 用户可见行为不变（进页即启动），判据跟随。
+  const mShow = idxSrc.match(/onShow\(\)[\s\S]*?\n  \},/);
+  assert.ok(mShow && /_afterShow\(\)/.test(mShow[0]), 'onShow 没有衔接 _afterShow（动画优先链路断了）');
+  const m = idxSrc.match(/async _afterShow\(\) \{[\s\S]*?\n  \},/);
+  assert.ok(m, '没找到 _afterShow');
+  assert.ok(/startStockAutoAlign\(\)/.test(m[0]), '_afterShow 里没启动 = 页面停着时时间永远不动');
 });
 t('onHide / onUnload 里停掉（不当后台空转）', () => {
   ['onHide', 'onUnload'].forEach((fn) => {
