@@ -3,15 +3,21 @@
    会把底部操作栏顶到屏幕外，看起来就是「取消/保存只显示一半」。 */
 page { height: 100%; overflow: hidden; }
 
-.container { height: 100%; width: 100%; overflow: hidden; display: flex; flex-direction: column; }
-.detail-scroll { flex: 1; min-height: 0; padding: 20rpx; width: 100%; min-width: 0; box-sizing: border-box; }
+.container { height: 100%; width: 100%; overflow: hidden; display: flex; flex-direction: column; position: relative; }
+/* 内容压在全球晕染底 .glass-bg（z-index:0）之上 */
+.detail-scroll { flex: 1; min-height: 0; padding: 20rpx; width: 100%; min-width: 0; box-sizing: border-box; position: relative; z-index: 1; }
 /* scroll-view 的 padding-bottom 在 iOS 上不参与 contentSize 计算，
    末尾元素会被裁掉一截 —— 用占位块代替内边距，保证能滚到底 */
 .scroll-tail { height: 32rpx; flex-shrink: 0; }
 .gallery {
   height: 480rpx; border-radius: var(--radius-card); overflow: hidden;
-  background: #F0F2F5; display: flex; align-items: center; justify-content: center;
+  /* 液态玻璃主图框：透明底 + 白描边高光 + 外阴影，图片本身不裁不改 */
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.40) 0%, rgba(255, 255, 255, 0.22) 100%);
+  border: 2rpx solid var(--glass-border);
+  box-shadow: var(--glass-highlight), var(--glass-shadow);
+  display: flex; align-items: center; justify-content: center;
   margin-bottom: 20rpx;
+  box-sizing: border-box;
   /* 右下角「查看大图」角标的定位基准 */
   position: relative;
 }
@@ -43,6 +49,14 @@ page { height: 100%; overflow: hidden; }
   transform: rotate(45deg);
 }
 .gz-txt { font-size: 22rpx; color: #fff; line-height: 1.2; }
+/* 详情页两张信息卡（.info.card / .params.card）统一换玻璃底：
+   价格档位仍由 price-tag 自己的语义浅底托住（零售绿 / 成本黄 / 经销红），不受影响 */
+.detail-scroll .card {
+  background: var(--glass-card);
+  border: 2rpx solid var(--glass-border);
+  box-shadow: var(--glass-highlight), var(--glass-shadow);
+  box-sizing: border-box;
+}
 .info { display: flex; flex-direction: column; gap: 12rpx; margin-bottom: 20rpx; }
 /* 型号与「复制型号+参数」同排：型号可能很长，必须 min-width:0 才肯换行，不能被复制按钮顶出去 */
 .info-head { display: flex; align-items: flex-start; gap: 16rpx; }
@@ -55,7 +69,7 @@ page { height: 100%; overflow: hidden; }
 /* 「参数」= 一句话卖点（原「简介」），标签 + 内容两栏，与下方「详细参数」区分开 */
 .param-line { display: flex; gap: 16rpx; align-items: flex-start; }
 .pl-label {
-  flex-shrink: 0; font-size: 22rpx; color: #8A8A93; background: #F5F6F8;
+  flex-shrink: 0; font-size: 22rpx; color: #6B7280; background: rgba(255, 255, 255, 0.50);
   padding: 4rpx 12rpx; border-radius: var(--radius-sm); line-height: 1.5;
 }
 .pl-value { flex: 1; min-width: 0; font-size: 26rpx; color: #6B7078; line-height: 1.5; word-break: break-all; }
@@ -63,7 +77,12 @@ page { height: 100%; overflow: hidden; }
 /* 复制兜底浮层：剪贴板接口失败时给用户一条能走通的路 */
 .copy-mask { position: fixed; inset: 0; background: rgba(0,0,0,.45); z-index: 100; display: flex; align-items: flex-end; }
 .copy-sheet {
-  width: 100%; background: #fff; border-radius: var(--radius-pill) var(--radius-pill) 0 0;
+  width: 100%;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.88) 0%, rgba(255, 255, 255, 0.76) 100%);
+  border-top: 2rpx solid var(--glass-border);
+  -webkit-backdrop-filter: blur(24px) saturate(160%);
+  backdrop-filter: blur(24px) saturate(160%);
+  border-radius: var(--radius-pill) var(--radius-pill) 0 0;
   padding: 32rpx 32rpx calc(32rpx + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 18rpx;
 }
 .cs-title { font-size: 26rpx; color: #6B7078; }
@@ -132,8 +151,14 @@ page { height: 100%; overflow: hidden; }
   padding: 8rpx 20rpx; background: #EBF2FF; border-radius: var(--radius-sm);
 }
 .footer {
+  position: relative; z-index: 1;
   display: flex; gap: 20rpx; padding: 16rpx 24rpx;
-  background: #fff; border-top: 2rpx solid #F0F2F5;
+  /* 液态玻璃底栏：半透明白 + 背景模糊 + 白描边，滚动内容从按钮后面透出来 */
+  background: rgba(255, 255, 255, 0.42);
+  border-top: 2rpx solid var(--glass-border);
+  box-shadow: 0 -8rpx 24rpx rgba(30, 58, 138, 0.06);
+  -webkit-backdrop-filter: blur(20px) saturate(160%);
+  backdrop-filter: blur(20px) saturate(160%);
   /* 不参与收缩：否则内容变长时操作栏会被压扁、按钮切掉半截 */
   flex-shrink: 0;
 }
@@ -145,7 +170,12 @@ page { height: 100%; overflow: hidden; }
   z-index: 1000; display: flex; align-items: flex-end;
 }
 .sheet {
-  width: 100%; background: #fff; border-radius: var(--radius-card) var(--radius-card) 0 0;
+  width: 100%;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.88) 0%, rgba(255, 255, 255, 0.76) 100%);
+  border-top: 2rpx solid var(--glass-border);
+  -webkit-backdrop-filter: blur(24px) saturate(160%);
+  backdrop-filter: blur(24px) saturate(160%);
+  border-radius: var(--radius-card) var(--radius-card) 0 0;
   padding: 32rpx; display: flex; flex-direction: column; gap: 24rpx;
 }
 .sheet-title { font-size: 32rpx; font-weight: 600; }
@@ -154,12 +184,12 @@ page { height: 100%; overflow: hidden; }
 .stepper { display: flex; align-items: center; gap: 20rpx; }
 .step-btn {
   width: 56rpx; height: 56rpx; border-radius: var(--radius-pill);
-  background: #F5F6F8; display: flex; align-items: center; justify-content: center;
+  background: rgba(255, 255, 255, 0.56); display: flex; align-items: center; justify-content: center;
   font-size: 36rpx; color: #18191C;
 }
 .step-input {
   width: 96rpx; height: 56rpx; line-height: 56rpx; text-align: center;
-  font-size: 30rpx; color: #18191C; background: #F5F6F8; border-radius: var(--radius-sm);
+  font-size: 30rpx; color: #18191C; background: rgba(255, 255, 255, 0.56); border-radius: var(--radius-sm);
 }
 .sheet-btns { display: flex; gap: 20rpx; }
 .sheet-btn { flex: 1; }

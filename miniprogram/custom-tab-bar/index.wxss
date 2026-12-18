@@ -25,7 +25,8 @@
   padding: 0 10rpx;
   box-sizing: border-box;
   border-radius: var(--radius-pill);
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.72) 0%, rgba(255, 255, 255, 0.44) 100%);
+  /* v1.5.86：底色更透（0.46→0.22，此前 0.72→0.44）—— 透出下方页面的晕染与内容 */
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.46) 0%, rgba(255, 255, 255, 0.22) 100%);
   border: 2rpx solid var(--glass-border);
   box-shadow: var(--glass-highlight), 0 16rpx 40rpx rgba(30, 58, 138, 0.16);
   -webkit-backdrop-filter: blur(22px) saturate(170%);
@@ -45,12 +46,13 @@
   color: #6B7280;
   transition: background-color 160ms ease;
 }
-/* 选中态：玻璃蓝高亮胶囊（不铺实心蓝底 —— 选中图标是品牌蓝图，实心蓝底会把它吞掉） */
+/* 选中态：玻璃蓝高亮胶囊（不铺实心蓝底 —— 选中图标是品牌蓝图，实心蓝底会把它吞掉）
+   v1.5.86：选中态透明度同步降低（0.16→0.08 降为 0.12→0.05），更透、更像浮在玻璃上的光斑 */
 .gt-on {
   color: #2563EB;
-  background: linear-gradient(180deg, rgba(37, 99, 235, 0.16) 0%, rgba(37, 99, 235, 0.08) 100%);
-  border-color: rgba(37, 99, 235, 0.24);
-  box-shadow: inset 0 2rpx 2rpx rgba(255, 255, 255, 0.78);
+  background: linear-gradient(180deg, rgba(37, 99, 235, 0.12) 0%, rgba(37, 99, 235, 0.05) 100%);
+  border-color: rgba(37, 99, 235, 0.16);
+  box-shadow: inset 0 2rpx 2rpx rgba(255, 255, 255, 0.62);
 }
 .gt-ic-wrap {
   position: relative;

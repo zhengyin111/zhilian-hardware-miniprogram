@@ -1,4 +1,7 @@
-<view class="mine">
+<view class="mine {{tabEnter}}">
+  <!-- 液态玻璃晕染底（app.wxss 全局 .glass-bg）；.mine-body 是内容层，压在晕染底之上 -->
+  <view class="glass-bg"></view>
+  <view class="mine-body">
   <!-- 个人资料主卡：三栏横排（头像｜昵称/角色/手机号｜切换按钮+隐藏成本价开关）。
        已认证徽章紧贴昵称、身份块简化成右上角胶囊按钮、公司/姓名移到编辑页不让卡片变高。
        「隐藏成本价格」开关：工程商/经销商/管理员可见，按身份藏掉其可见最低价档；访客不显示。 -->
@@ -191,4 +194,5 @@
   </view>
 
 
+  </view>
 </view>

@@ -6,6 +6,8 @@ const { waitReady, isCostAuthorized, isDealerAuthorized, isAdmin, canSeeDealerPr
 const { shareCard, timelineCard } = require('../../utils/share');
 // 统一交互反馈（v1.5.14）
 const fb = require('../../utils/feedback');
+// 三栏左右切换的水滴过渡（custom-tab-bar 记方向，目标页 onShow 消费）
+const tabTransition = require('../../utils/tab-transition');
 Page({
   onShareAppMessage() {
     return shareCard({ title: '数通&布线订单报价 · 购物车', path: '/pages/cart/cart' });
@@ -33,7 +35,8 @@ Page({
     dragKey: '',
     transforms: [],      // 每项的位移（px），拖动时周围卡片让位、自身跟随手指
     scrollTop: 0,        // 受控滚动位置，拖动到边缘时自动滚动
-    targetIndex: -1
+    targetIndex: -1,
+    tabEnter: ''         // 三栏切换进场动画类（tab-enter-left / tab-enter-right）
   },
 
   onLoad() {
@@ -50,6 +53,8 @@ Page({
       this.getTabBar().setData({ selected: 1 });
       if (typeof this.getTabBar().refreshBadge === 'function') this.getTabBar().refreshBadge();
     }
+    // 从其他 Tab 左右切过来时播「水滴」进场动画（navigateBack 返回不播）
+    tabTransition.applyEnter(this);
     // 回到本页时清掉可能残留的拖拽态，避免列表被「锁」住无法滚动
     this._stopAuto && this._stopAuto();
     this.setData({ dragging: false, dragKey: '', transforms: [], targetIndex: -1 });

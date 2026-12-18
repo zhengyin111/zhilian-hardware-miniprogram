@@ -5,6 +5,8 @@
 // 角标同步：自定义 tabBar 下原生 wx.setTabBarBadge 不生效，
 // 这里直接读 utils/cart 的 cartCount() 自己画（页面 show / 加购 / 改数量时刷新）。
 const cartUtil = require('../utils/cart');
+// 三栏左右切换的水滴过渡：点 Tab 时记下方向，目标页 onShow 消费（见 utils/tab-transition.js）
+const tabTransition = require('../utils/tab-transition');
 
 // 顺序必须与 app.json tabBar.list 完全一致：[0]=产品 [1]=购物车 [2]=我的
 const TABS = [
@@ -58,6 +60,8 @@ Component({
         this.setData({ selected: idx });
         return;
       }
+      // 先记方向（旧 → 新），目标页 onShow 才能按左右滑入；再切选中态并跳转
+      tabTransition.mark(Number(this.data.selected), idx);
       this.setData({ selected: idx });
       wx.switchTab({ url: item.pagePath });
     }

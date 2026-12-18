@@ -19,6 +19,8 @@ const rank = require('../../services/rank');
 const fb = require('../../utils/feedback');
 // 首页运营弹窗的决策层（频控 / 排队 / 时机）：v1.5.24 只做「站内页跳转」一种形态
 const popupUtil = require('../../utils/popup');
+// 三栏左右切换的水滴过渡（custom-tab-bar 记方向，目标页 onShow 消费）
+const tabTransition = require('../../utils/tab-transition');
 
 const SEARCH_DEBOUNCE = 180;
 
@@ -225,7 +227,10 @@ Page({
     // 选中的品牌名数组；空数组 = 全部品牌。多选用于「只看锐捷+胜为的交换机」这类跨品牌对比。
     brandFilters: [],
     brandSelCount: 0,    // 已选数量（WXML 不能对数组取 length，必须 JS 预计算）
-    brandAllIntro: '',   // 「全部品牌」卡的副文案：未选=综合选型简介，已选=「已选 N 个 · 点此清空」
+    brandAllIntro: '',   // 兼容旧字段（v1.5.86 起横列改下拉，已不再渲染）
+    brandDropOpen: false,   // 品牌下拉面板是否展开
+    brandDropText: '全部品牌',  // 触发器文案：全部品牌 / 单个品牌名 / 已选 N 个品牌
+    tabEnter: '',        // 三栏切换进场动画类：tab-enter-left / tab-enter-right（播完由 JS 摘掉）
     products: [],
     pageSize: 60,         // 首屏只渲前 60 款，滚动到底再追加（长列表性能，避免一次性渲上千卡片）
     authorized: false,
@@ -360,6 +365,8 @@ Page({
     if (typeof this.getTabBar === 'function' && this.getTabBar()) {
       this.getTabBar().setData({ selected: 0 });
     }
+    // 从其他 Tab 左右切过来时播「水滴」进场动画（navigateBack 返回不播）
+    tabTransition.applyEnter(this);
     // 管理员刚改过弹窗配置（管理页保存后置位 popupDirty）：本次进首页重新判断一遍。
     // 否则本页实例已经「尝试过」，改完返回首页看不到效果，会被当成「保存没成功」。
     const app0 = getApp();
@@ -394,6 +401,8 @@ Page({
 
   onHide() {
     if (this.timer) { clearTimeout(this.timer); this.timer = null; }
+    // 离页收掉品牌下拉面板：否则切回来自动弹开，还顶着一层遮罩
+    if (this.data.brandDropOpen) this.setData({ brandDropOpen: false });
     this.disarmHomePopup();
     this.stopStockAutoAlign();
     // 用户可能搜完/加购完直接退出：不冲队列这一批热度就丢了。
@@ -1438,7 +1447,11 @@ async loadStock(opts) {
     //    没有这行 = 手机上还是旧包（体验版没更新成功），LOGO 结论全部作废重验。
     const logoCnt = brands.filter(function (b) { return b.logo; }).length;
     console.log('[品牌LOGO] v1.5.54 构建品牌条：' + brands.length + ' 个品牌，' + logoCnt + ' 个带 LOGO');
-    this.setData({ brands: brands, brandSelCount: sel.length });
+    // 下拉触发器文案：未选 =「全部品牌」；选 1 个直接报品牌名；多个报「已选 N 个品牌」
+    let dropText = '全部品牌';
+    if (sel.length === 1) dropText = sel[0];
+    else if (sel.length > 1) dropText = '已选 ' + sel.length + ' 个品牌';
+    this.setData({ brands: brands, brandSelCount: sel.length, brandDropText: dropText });
   },
 
   // 品牌 LOGO 加载失败（fileID 失效 / 换环境后文件没了 / 弱网首屏并发加载失败）：
@@ -1671,7 +1684,20 @@ async loadStock(opts) {
     this.applyFilter();
   },
 
-  // 点品牌卡：**多选**。已选中的再点一次 = 取消；点「全部品牌」= 清空选择还原全量。
+  // 品牌下拉：展开 / 收起 / 清空（v1.5.86）
+  // 面板里的多选仍走 onBrandTap：改选后背后列表立即筛选，品牌会越来越多也不怕横排溢出。
+  toggleBrandDrop() {
+    this.setData({ brandDropOpen: !this.data.brandDropOpen });
+  },
+  closeBrandDrop() {
+    if (this.data.brandDropOpen) this.setData({ brandDropOpen: false });
+  },
+  clearBrands() {
+    if (!this.data.brandSelCount) return;
+    this.onBrandTap({ currentTarget: { dataset: { name: '' } } });
+  },
+
+  // 点品牌项：**多选**。已选中的再点一次 = 取消；data-name 为空 = 清空选择还原全量。
   // 左侧类别随选择取并集，并自动落到一个仍在选择范围内的类别。
   onBrandTap(e) {
     const name = e.currentTarget.dataset.name || '';

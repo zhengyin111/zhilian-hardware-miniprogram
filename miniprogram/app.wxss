@@ -36,11 +36,11 @@ page {
   /* ══ iOS 27 液态玻璃（Liquid Glass）令牌 · 首页 + 底部 Tab Bar 试点 ══
      做法：半透明填充渐变 + 背景模糊(backdrop-filter) + 白描边高光 + 内外阴影。
      说明：真实玻璃边缘折射 / 随设备转动的高光 WXSS 做不到，只能用静态渐变近似。
-     卡片透明度刻意比常规白卡更高（0.52→0.28），透出底层晕染背景；
+     卡片透明度刻意比常规白卡更高（v1.5.86 起再降一档：0.42→0.20），透出底层晕染背景；
      文字仍用深色，对比度由浅色底晕 + 卡片自身渐变顶住，不拿价格语义色做实验。
      圆角沿用三档令牌（--radius-card / --radius-sm / --radius-pill），不新增圆角值。 */
-  --glass-card: linear-gradient(180deg, rgba(255, 255, 255, 0.52) 0%, rgba(255, 255, 255, 0.28) 100%);
-  --glass-card-strong: linear-gradient(180deg, rgba(255, 255, 255, 0.76) 0%, rgba(255, 255, 255, 0.52) 100%);
+  --glass-card: linear-gradient(180deg, rgba(255, 255, 255, 0.42) 0%, rgba(255, 255, 255, 0.20) 100%);
+  --glass-card-strong: linear-gradient(180deg, rgba(255, 255, 255, 0.62) 0%, rgba(255, 255, 255, 0.38) 100%);
   --glass-border: rgba(255, 255, 255, 0.88);
   --glass-highlight: inset 0 2rpx 2rpx rgba(255, 255, 255, 0.92);
   --glass-shadow: 0 12rpx 28rpx rgba(30, 58, 138, 0.10);
@@ -192,3 +192,43 @@ button.button-hover { transform: scale(var(--press-scale)); opacity: 0.9; }
   animation: skeleton-shine 1.2s infinite;
 }
 @keyframes skeleton-shine { 100% { transform: translateX(100%); } }
+
+
+/* ══ 液态玻璃 · 全局晕染底（v1.5.86）══
+   所有接入玻璃的页面在根容器里放一个 <view class="glass-bg"></view>（position:fixed 不占布局、
+   pointer-events:none 不吃点击）；页面内容包一层 position:relative; z-index:1 压在它上面。
+   蓝 / 紫 / 青三团径向晕染 + 浅蓝灰底：卡片越透，越要靠这层托出「玻璃后面的颜色」。 */
+.glass-bg {
+  position: fixed;
+  left: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(120% 70% at 8% 0%, #C2D8FF 0%, rgba(194, 216, 255, 0) 62%),
+    radial-gradient(110% 70% at 100% 8%, #DCC8FF 0%, rgba(220, 200, 255, 0) 60%),
+    radial-gradient(120% 80% at 50% 100%, #BFF0E5 0%, rgba(191, 240, 229, 0) 64%),
+    #E9EEF8;
+}
+
+/* ══ 三栏（产品 / 购物车 / 我的）左右切换 · 水滴过渡（v1.5.86）══
+   为什么只做目标页进场：wx.switchTab 不支持自定义转场（旧页立刻销毁，做不出滑出）。
+   这里按点击方向给目标页套 .tab-enter-right / .tab-enter-left：
+   像水滴被弹开——横向挤扁(scaleX/Y) + 轻位移 + 回弹，560ms 后由 JS 摘掉类。
+   ⚠️ 动画不要写 fill-mode: both；否则 transform 常驻会让页内 position:fixed 的玻璃底/弹层改锚点。 */
+.tab-enter-right { animation: tab-drop-from-right 560ms cubic-bezier(0.16, 0.84, 0.28, 1); }
+.tab-enter-left { animation: tab-drop-from-left 560ms cubic-bezier(0.16, 0.84, 0.28, 1); }
+@keyframes tab-drop-from-right {
+  0%   { opacity: 0; transform: translate3d(64rpx, 0, 0) scale(0.955, 0.93); }
+  52%  { opacity: 1; transform: translate3d(-10rpx, 0, 0) scale(1.014, 1.016); }
+  76%  { opacity: 1; transform: translate3d(4rpx, 0, 0) scale(0.996, 0.995); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1, 1); }
+}
+@keyframes tab-drop-from-left {
+  0%   { opacity: 0; transform: translate3d(-64rpx, 0, 0) scale(0.955, 0.93); }
+  52%  { opacity: 1; transform: translate3d(10rpx, 0, 0) scale(1.014, 1.016); }
+  76%  { opacity: 1; transform: translate3d(-4rpx, 0, 0) scale(0.996, 0.995); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1, 1); }
+}

@@ -1,4 +1,4 @@
-<view class="container" style="{{rootH ? 'height:' + rootH + 'px' : ''}}">
+<view class="container {{tabEnter}}" style="{{rootH ? 'height:' + rootH + 'px' : ''}}">
   <!-- 液态玻璃底层：固定晕染渐变（蓝 / 紫 / 青），玻璃卡更透时能透出这层才有层次 -->
   <view class="glass-bg"></view>
   <!-- 代客开单横幅：管理员从「客户管理 → 代客开单」跳进来时，必须立刻看到「现在在替谁下单」。
@@ -24,29 +24,76 @@
     <text class="af-cancel tap-scale" hover-class="tap-scale-pressed" hover-stay-time="80" bindtap="cancelAdminFor">取消</text>
   </view>
 
-  <!-- 品牌横列：上行 logo(小) + 名称，下行简介。点品牌 = 左侧类别只看该品牌下的类别（**可多选**，取并集）；点「全部品牌」清空。
-       品牌的新增 / 编辑 / 删除已并入「商品管理」页。 -->
-  <scroll-view class="brand-strip" scroll-x enhanced show-scrollbar="{{false}}">
-    <view class="bs-item bs-all tap-bg {{brandSelCount === 0 ? 'bs-on' : ''}}" hover-class="tap-bg-pressed" hover-stay-time="80" bindtap="onBrandTap" data-name="">
-      <view class="bs-top">
-        <view class="bs-logo bs-logo-all">全</view>
-        <text class="bs-name bs-name-2line">全部
+  <!-- 品牌区（v1.5.86）：原来的横排品牌条**原样保留**（可横滑、多选、点「全部品牌」清空），
+       只是新增一个「品牌列表」下拉触发器：点开浮出玻璃面板，网格一眼看到全部品牌（可多选/清空/完成），
+       品牌越来越多时不必横向翻找。两者共用同一份 brandFilters / onBrandTap 状态，面板改选背后立即筛选。 -->
+  <view class="brand-row">
+    <scroll-view class="brand-strip" scroll-x enhanced show-scrollbar="{{false}}">
+      <view class="bs-item bs-all tap-bg {{brandSelCount === 0 ? 'bs-on' : ''}}" hover-class="tap-bg-pressed" hover-stay-time="80" bindtap="onBrandTap" data-name="">
+        <view class="bs-top">
+          <view class="bs-logo bs-logo-all">全</view>
+          <text class="bs-name bs-name-2line">全部
 品牌</text>
+        </view>
+      </view>
+      <view wx:for="{{brands}}" wx:key="name" class="bs-item tap-bg {{item.on ? 'bs-on' : ''}}" hover-class="tap-bg-pressed" hover-stay-time="80" bindtap="onBrandTap" data-name="{{item.name}}">
+        <view class="bs-top">
+          <!-- 品牌 LOGO + 品牌名（v1.5.20 起同时显示）：
+               LOGO 定高 40rpx、宽度由 JS 按原图比例预算成 item.logoBoxW（40~132rpx），
+               所以宽图不被压扁、方标两侧也不会留白边；品牌名紧随其后照常显示。
+               没上传或加载失败 → 退回「首字色块 + 品牌名」，永远不会是一张空白卡。 -->
+          <image wx:if="{{item.logo && !item.logoErr}}" class="bs-logo-img" style="width:{{item.logoBoxW}}rpx" src="{{item.logo}}" mode="aspectFit" data-name="{{item.name}}" binderror="onBrandLogoErr" />
+          <view wx:else class="bs-logo" style="background:{{item.color}}">{{item.mark}}</view>
+          <text class="bs-name">{{item.name}}</text>
+        </view>
+        <text class="bs-intro">{{item.intro}}</text>
+      </view>
+    </scroll-view>
+
+    <!-- 新增：下拉看全部品牌（固定在品牌条右侧，不随横滑跑掉） -->
+    <view class="bd-trigger-slot">
+      <view class="bd-trigger tap-scale {{brandDropOpen ? 'bd-trigger-on' : ''}}"
+            hover-class="tap-scale-pressed" hover-stay-time="80" bindtap="toggleBrandDrop"
+            aria-label="展开全部品牌列表，当前{{brandDropText}}">
+        <text class="bd-trigger-txt">品牌列表</text>
+        <view class="bd-chev {{brandDropOpen ? 'up' : ''}}"></view>
       </view>
     </view>
-    <view wx:for="{{brands}}" wx:key="name" class="bs-item tap-bg {{item.on ? 'bs-on' : ''}}" hover-class="tap-bg-pressed" hover-stay-time="80" bindtap="onBrandTap" data-name="{{item.name}}">
-      <view class="bs-top">
-        <!-- 品牌 LOGO + 品牌名（v1.5.20 起同时显示）：
-             LOGO 定高 40rpx、宽度由 JS 按原图比例预算成 item.logoBoxW（40~132rpx），
-             所以宽图不被压扁、方标两侧也不会留白边；品牌名紧随其后照常显示。
-             没上传或加载失败 → 退回「首字色块 + 品牌名」，永远不会是一张空白卡。 -->
-        <image wx:if="{{item.logo && !item.logoErr}}" class="bs-logo-img" style="width:{{item.logoBoxW}}rpx" src="{{item.logo}}" mode="aspectFit" data-name="{{item.name}}" binderror="onBrandLogoErr" />
-        <view wx:else class="bs-logo" style="background:{{item.color}}">{{item.mark}}</view>
-        <text class="bs-name">{{item.name}}</text>
+    <view wx:if="{{brandDropOpen}}" class="bd-mask" bindtap="closeBrandDrop" catchtouchmove="noop" aria-label="收起品牌面板"></view>
+
+    <!-- 下拉面板：整屏宽玻璃卡，网格列出全部品牌 -->
+    <view wx:if="{{brandDropOpen}}" class="bd-panel" catchtap="noop">
+      <view class="bd-head">
+        <view class="bd-head-l">
+          <text class="bd-title">全部品牌</text>
+          <text class="bd-sub">可多选</text>
+        </view>
+        <text class="bd-count">已选 {{brandSelCount}} / {{brands.length}}</text>
       </view>
-      <text class="bs-intro">{{item.intro}}</text>
+      <scroll-view scroll-y class="bd-scroll">
+        <view class="bd-grid">
+          <view wx:for="{{brands}}" wx:key="name"
+                class="bd-item tap-scale {{item.on ? 'bd-item-on' : ''}}"
+                hover-class="tap-scale-pressed" hover-stay-time="80"
+                bindtap="onBrandTap" data-name="{{item.name}}" aria-label="品牌 {{item.name}}">
+            <view wx:if="{{item.logo && !item.logoErr}}" class="bd-mark bd-mark-logo">
+              <image class="bd-logo" src="{{item.logo}}" mode="aspectFit" binderror="onBrandLogoErr" data-name="{{item.name}}" />
+            </view>
+            <view wx:else class="bd-mark" style="background:{{item.on ? 'rgba(255, 255, 255, 0.24)' : item.color}}">
+              <text class="bd-mark-txt">{{item.mark}}</text>
+            </view>
+            <text class="bd-name">{{item.name}}</text>
+          </view>
+          <text wx:if="{{brands.length === 0}}" class="bd-empty">暂无品牌，管理员可在「商品管理 → 品牌」里添加</text>
+        </view>
+      </scroll-view>
+      <view class="bd-foot">
+        <view class="bd-btn bd-clear tap-scale {{brandSelCount === 0 ? 'is-off' : ''}}"
+              hover-class="tap-scale-pressed" hover-stay-time="80" bindtap="clearBrands">清空</view>
+        <view class="bd-btn bd-ok tap-scale" hover-class="tap-scale-pressed" hover-stay-time="80" bindtap="closeBrandDrop">完成{{brandSelCount ? '（' + brandSelCount + '）' : ''}}</view>
+      </view>
     </view>
-  </scroll-view>
+  </view>
 
   <view class="home">
     <!-- 左侧：固定表头「产品类别」+ 可滚动的大类列表 + 权限卡 -->

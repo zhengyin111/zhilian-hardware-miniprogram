@@ -18,20 +18,9 @@ page {
   flex-direction: column;
   position: relative;
 }
-/* 液态玻璃底：固定晕染渐变（蓝 / 紫 / 青），玻璃卡透明度调高后透出这层才有层次。
-   z-index:0 + 顶层区块 z-index:1：光晕永远在内容与卡片下面，不吃点击。 */
-.glass-bg {
-  position: fixed;
-  left: 0; top: 0; right: 0; bottom: 0;
-  z-index: 0;
-  pointer-events: none;
-  background:
-    radial-gradient(120% 70% at 8% 0%, #C2D8FF 0%, rgba(194, 216, 255, 0) 62%),
-    radial-gradient(110% 70% at 100% 8%, #DCC8FF 0%, rgba(220, 200, 255, 0) 60%),
-    radial-gradient(120% 80% at 50% 100%, #BFF0E5 0%, rgba(191, 240, 229, 0) 64%),
-    #E9EEF8;
-}
-.admin-for, .brand-strip, .home { position: relative; z-index: 1; }
+/* 液态玻璃底 .glass-bg 已抽到 app.wxss（所有页面共用一份晕染底）。
+   本页层级：顶层区块 z-index:1 压在晕染底上；品牌下拉容器 z-index:20 才能盖住下方列表。 */
+.admin-for, .home { position: relative; z-index: 1; }
 /* ── 代客开单横幅（与购物车页同视觉）──
    必须 flex-shrink:0：.container 是纵向 flex，不钉住会被下面的 .home{flex:1} 挤成 0 高。 */
 .admin-for { display: flex; align-items: center; gap: 12rpx; background: #fff7e8; border: 1px solid #f5d8a3; border-radius: var(--radius-sm); padding: 14rpx 20rpx; margin: 16rpx 16rpx 0; flex-shrink: 0; }
@@ -63,7 +52,7 @@ page {
   flex-shrink: 0;
   height: 100%;
   box-sizing: border-box;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.60) 0%, rgba(255, 255, 255, 0.38) 100%);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.40) 0%, rgba(255, 255, 255, 0.22) 100%);
   border-right: 2rpx solid var(--glass-border);
   display: flex;
   flex-direction: column;
@@ -192,7 +181,7 @@ page {
   height: 60rpx;
   padding: 0 20rpx;
   box-sizing: border-box;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.78) 0%, rgba(255, 255, 255, 0.56) 100%);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.54) 0%, rgba(255, 255, 255, 0.32) 100%);
   border: 2rpx solid var(--glass-border);
   border-radius: var(--radius-pill);
   box-shadow: var(--glass-highlight), 0 8rpx 20rpx rgba(30, 58, 138, 0.08);
@@ -226,7 +215,7 @@ page {
   margin: 6rpx 16rpx 0;
   padding: 8rpx 14rpx;
   box-sizing: border-box;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.70) 0%, rgba(255, 255, 255, 0.46) 100%);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.46) 0%, rgba(255, 255, 255, 0.26) 100%);
   border: 2rpx solid var(--glass-border);
   border-radius: var(--radius-card);
   box-shadow: var(--glass-highlight), 0 8rpx 20rpx rgba(30, 58, 138, 0.08);
@@ -483,16 +472,26 @@ page {
   to { transform: rotate(360deg); }
 }
 
-/* ── 品牌横列（首页顶部）：上行小 logo + 品牌名，下行一句话简介，横向滚动 ──
-   v1.5.18 压扁：logo 48 → 40rpx、名称 26 → 24rpx、简介 20 → 19rpx、
-   内边距 14 → 10rpx、行间距 8 → 5rpx，单卡约 158 → 100rpx，整条 186 → 122rpx。
-   这一块只是「换个品牌的筛选入口」，占掉近两行商品位不值。 */
-.brand-strip {
+/* ── 品牌区（v1.5.86）：保留原横排品牌条 + 新增「品牌列表」下拉 ──
+   横排条样式基本沿用上一版（只把透明度再降一档，配合全局玻璃），
+   下拉触发器固定在右侧，面板为玻璃网格卡。 */
+.brand-row {
+  position: relative;
+  z-index: 20;
   flex-shrink: 0;
   width: 100%;
+  display: flex;
+  align-items: center;
+}
+/* 品牌横列（原样）：上行小 logo + 品牌名，下行一句话简介，横向滚动。
+   padding-right 190rpx 给右侧「品牌列表」触发器让位，横滑时卡片能滑到最右不被压住。 */
+.brand-strip {
+  flex: 1;
+  min-width: 0;
   white-space: nowrap;
-  padding: 12rpx 20rpx 10rpx;
-  background: var(--color-bg);
+  padding: 12rpx 8rpx 10rpx 20rpx;
+  background: transparent;
+  box-sizing: border-box;
 }
 .bs-item {
   display: inline-flex;
@@ -502,7 +501,7 @@ page {
   gap: 5rpx;
   /* 钉住最小高：「全部品牌」没有简介行，不钉就会比别家矮一截，横列高矮不齐 */
   min-height: 100rpx;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.62) 0%, rgba(255, 255, 255, 0.40) 100%);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.54) 0%, rgba(255, 255, 255, 0.30) 100%);
   border: 2rpx solid var(--glass-border);
   border-radius: var(--radius-card);
   box-shadow: var(--glass-highlight), 0 6rpx 16rpx rgba(30, 58, 138, 0.06);
@@ -513,7 +512,7 @@ page {
 }
 .bs-item.bs-on {
   border-color: rgba(37, 99, 235, 0.55);
-  background: linear-gradient(180deg, rgba(37, 99, 235, 0.20) 0%, rgba(37, 99, 235, 0.10) 100%);
+  background: linear-gradient(180deg, rgba(37, 99, 235, 0.18) 0%, rgba(37, 99, 235, 0.08) 100%);
 }
 .bs-top { display: flex; align-items: center; gap: 10rpx; }
 .bs-logo {
@@ -523,11 +522,7 @@ page {
   flex-shrink: 0;
 }
 .bs-logo-all { background: #4B5563; font-size: 22rpx; font-weight: 600; }
-/* 品牌 LOGO（v1.5.19 上传，v1.5.20 起与品牌名同现）：定高 40rpx + 按原图比例定宽。
-   宽度由 JS 算成内联 style（40~132rpx），这里的 80rpx 只是兜底值：
-   万一 JS 那层没算出宽度，也不会退化成 320×240 的默认大图把横列撑破。
-   为什么不用 widthFix / heightFix：两者依赖基础库版本，回退成 scaleToFill 会把
-   LOGO 直接拉变形；定框 + aspectFit 在任何版本下都只缩放、不裁切。 */
+/* 品牌 LOGO：定高 40rpx + JS 按原图比例算宽（40~132rpx），aspectFit 只缩放不裁切 */
 .bs-logo-img {
   width: 80rpx; height: 40rpx;
   flex-shrink: 0;
@@ -541,6 +536,131 @@ page {
 }
 .bs-manage { border-style: dashed; border-color: #D1D5DB; }
 .bs-logo-manage { background: #E5E7EB; color: #6B7280; font-size: 22rpx; }
+
+/* 下拉触发器：右侧悬浮玻璃胶囊（「品牌列表 ▾」），不随横列滑走 */
+.bd-trigger-slot {
+  position: relative;
+  z-index: 3;
+  flex-shrink: 0;
+  padding-right: 16rpx;
+}
+.brand-row .bd-trigger {
+  display: flex;
+  align-items: center;
+  gap: 8rpx;
+  height: 56rpx;
+  padding: 0 16rpx 0 18rpx;
+  box-sizing: border-box;
+  border-radius: var(--radius-pill);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.58) 0%, rgba(255, 255, 255, 0.34) 100%);
+  border: 2rpx solid var(--glass-border);
+  box-shadow: var(--glass-highlight), 0 6rpx 16rpx rgba(30, 58, 138, 0.10);
+  -webkit-backdrop-filter: blur(16px) saturate(160%);
+  backdrop-filter: blur(16px) saturate(160%);
+  transition: background 200ms ease, border-color 200ms ease;
+}
+.brand-row .bd-trigger-on {
+  background: linear-gradient(180deg, rgba(76, 131, 255, 0.90) 0%, rgba(37, 99, 235, 0.80) 100%);
+  border-color: rgba(255, 255, 255, 0.56);
+  box-shadow: inset 0 2rpx 2rpx rgba(255, 255, 255, 0.45), 0 8rpx 20rpx rgba(37, 99, 235, 0.28);
+}
+.bd-trigger-txt { font-size: 22rpx; font-weight: 600; color: #1F2937; line-height: 1.2; white-space: nowrap; }
+.bd-trigger-on .bd-trigger-txt { color: #FFFFFF; }
+.bd-chev {
+  width: 14rpx; height: 14rpx; flex-shrink: 0;
+  border-right: 3rpx solid #6B7280; border-bottom: 3rpx solid #6B7280;
+  transform: rotate(45deg); margin-top: -8rpx;
+  transition: transform 200ms ease;
+}
+.bd-chev.up { transform: rotate(-135deg); margin-top: 4rpx; border-color: #FFFFFF; }
+
+/* 遮罩：盖住品牌条与下方页面，点空白收起（触发器/面板 z-index 更高不被压暗） */
+.bd-mask {
+  position: fixed; left: 0; top: 0; right: 0; bottom: 0;
+  z-index: 1;
+  background: rgba(15, 23, 42, 0.16);
+}
+
+/* 展开面板：整条宽玻璃卡，浮在品牌条下方 */
+.brand-row .bd-panel {
+  position: absolute;
+  left: 16rpx; right: 16rpx; top: calc(100% + 2rpx);
+  z-index: 4;
+  display: flex; flex-direction: column;
+  padding: 20rpx;
+  box-sizing: border-box;
+  border-radius: var(--radius-card);
+  background: var(--glass-card-strong);
+  border: 2rpx solid var(--glass-border);
+  box-shadow: var(--glass-highlight), 0 20rpx 48rpx rgba(30, 58, 138, 0.18);
+  -webkit-backdrop-filter: blur(22px) saturate(165%);
+  backdrop-filter: blur(22px) saturate(165%);
+  animation: bd-pop 200ms cubic-bezier(0.2, 0.9, 0.3, 1.05);
+  transform-origin: top center;
+}
+@keyframes bd-pop {
+  from { opacity: 0; transform: translateY(-8rpx) scale(0.98); }
+  to   { opacity: 1; transform: translateY(0) scale(1); }
+}
+.bd-head { display: flex; align-items: center; justify-content: space-between; gap: 12rpx; padding: 0 4rpx 14rpx; }
+.bd-head-l { display: flex; align-items: baseline; gap: 10rpx; }
+.bd-title { font-size: 26rpx; font-weight: 600; color: #111827; }
+.bd-sub { font-size: 22rpx; color: #6B7280; }
+.bd-count { font-size: 22rpx; color: #2563EB; font-weight: 500; flex-shrink: 0; }
+.bd-scroll { max-height: 480rpx; }
+.bd-grid { display: flex; flex-wrap: wrap; gap: 12rpx; padding-bottom: 4rpx; }
+.brand-row .bd-item {
+  width: 216rpx;
+  height: 68rpx;
+  display: flex; align-items: center; gap: 8rpx;
+  padding: 0 10rpx;
+  box-sizing: border-box;
+  min-width: 0;
+  border-radius: var(--radius-card);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.48) 0%, rgba(255, 255, 255, 0.24) 100%);
+  border: 2rpx solid rgba(255, 255, 255, 0.78);
+}
+.brand-row .bd-item-on {
+  background: linear-gradient(180deg, rgba(76, 131, 255, 0.90) 0%, rgba(37, 99, 235, 0.80) 100%);
+  border-color: rgba(255, 255, 255, 0.52);
+  box-shadow: 0 6rpx 16rpx rgba(37, 99, 235, 0.26);
+}
+.bd-mark {
+  width: 34rpx; height: 34rpx; flex-shrink: 0;
+  border-radius: var(--radius-sm);
+  display: flex; align-items: center; justify-content: center;
+  overflow: hidden;
+}
+.bd-mark-logo { background: rgba(255, 255, 255, 0.82); }
+.bd-logo { width: 34rpx; height: 34rpx; display: block; }
+.bd-mark-txt { font-size: 22rpx; font-weight: 600; color: #FFFFFF; line-height: 1; }
+.bd-name {
+  flex: 1; min-width: 0;
+  font-size: 24rpx; color: #374151; font-weight: 500;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.brand-row .bd-item-on .bd-name { color: #FFFFFF; font-weight: 600; }
+.bd-empty { width: 100%; font-size: 22rpx; color: #6B7280; line-height: 1.5; padding: 12rpx 4rpx; }
+.bd-foot { display: flex; align-items: center; justify-content: space-between; gap: 16rpx; padding-top: 16rpx; }
+.brand-row .bd-btn {
+  height: 64rpx;
+  display: flex; align-items: center; justify-content: center;
+  border-radius: var(--radius-pill);
+  font-size: 24rpx; font-weight: 600;
+  box-sizing: border-box;
+}
+.bd-clear {
+  padding: 0 32rpx; color: #4B5563;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.50) 0%, rgba(255, 255, 255, 0.26) 100%);
+  border: 2rpx solid rgba(255, 255, 255, 0.85);
+}
+.bd-clear.is-off { color: #A1A1AA; opacity: 0.7; }
+.bd-ok {
+  flex: 1; padding: 0 24rpx; color: #FFFFFF;
+  background: linear-gradient(180deg, rgba(76, 131, 255, 0.92) 0%, rgba(37, 99, 235, 0.84) 100%);
+  border: 2rpx solid rgba(255, 255, 255, 0.5);
+  box-shadow: 0 6rpx 16rpx rgba(37, 99, 235, 0.24);
+}
 
 /* ══════════ 运营弹窗（v1.5.24）══════════
    几何对齐 375 基准的设计稿（换算成 750 设计宽度 ×2）：

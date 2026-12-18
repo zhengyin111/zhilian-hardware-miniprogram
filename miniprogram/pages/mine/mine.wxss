@@ -1,8 +1,28 @@
 .mine {
+  position: relative;
   padding: 24rpx;
   /* 悬浮玻璃 Tab Bar 占位：页面滚动到底时最后一张卡能完整露在胶囊上方 */
   padding-bottom: calc(160rpx + env(safe-area-inset-bottom, 0rpx));
+}
+/* 内容层压在 .glass-bg 之上（z-index:0 → 1） */
+.mine-body {
+  position: relative; z-index: 1;
   display: flex; flex-direction: column; gap: 20rpx;
+}
+/* 液态玻璃卡片（v1.5.86）：本页所有 .card 统一换玻璃底 + 白描边高光 + 外阴影，
+   其它页面的 .card 仍是实底白卡，不影响管理端表格类页面 */
+.mine .card {
+  background: var(--glass-card);
+  border: 2rpx solid var(--glass-border);
+  box-shadow: var(--glass-highlight), var(--glass-shadow);
+  box-sizing: border-box;
+}
+/* 带语义底色的提示卡：保留色相，改成半透明玻璃渐变（可读性不让位） */
+.mine .fill-entry {
+  background: linear-gradient(180deg, rgba(255, 247, 237, 0.66) 0%, rgba(255, 247, 237, 0.36) 100%);
+}
+.mine .privacy-tip {
+  background: linear-gradient(180deg, rgba(235, 242, 255, 0.66) 0%, rgba(235, 242, 255, 0.36) 100%);
 }
 /* 个人资料主卡：三栏横排（头像｜昵称/角色/手机号｜切换按钮+隐藏价格开关），
    对齐目标截图。头像用圆角方形而非正圆；认证徽章紧贴昵称、操作列整体右对齐。 */
@@ -58,7 +78,7 @@
 .menu { padding: 0 24rpx; }
 .menu-item {
   display: flex; align-items: center; justify-content: space-between;
-  padding: 32rpx 0; border-bottom: 2rpx solid #F5F6F8; font-size: 30rpx; color: #18191C;
+  padding: 32rpx 0; border-bottom: 2rpx solid rgba(17, 24, 39, 0.06); font-size: 30rpx; color: #18191C;
 }
 .menu-item:last-child { border-bottom: none; }
 .menu-item.admin { color: #2563EB; font-weight: 500; }
@@ -79,7 +99,13 @@
 }
 .popup {
   width: 560rpx; box-sizing: border-box;
-  background: #fff; border-radius: var(--radius-card); padding: 48rpx 40rpx 40rpx;
+  /* 登录弹窗是表单，玻璃底要比页面卡片实一档，保证输入框与协议勾选可读 */
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.90) 0%, rgba(255, 255, 255, 0.76) 100%);
+  border: 2rpx solid var(--glass-border);
+  box-shadow: var(--glass-highlight), 0 24rpx 56rpx rgba(30, 58, 138, 0.20);
+  -webkit-backdrop-filter: blur(24px) saturate(160%);
+  backdrop-filter: blur(24px) saturate(160%);
+  border-radius: var(--radius-card); padding: 48rpx 40rpx 40rpx;
   display: flex; flex-direction: column; align-items: center; gap: 20rpx;
 }
 .popup-title { font-size: 36rpx; font-weight: 600; color: #18191C; }
@@ -118,8 +144,8 @@
 .claim-title { font-size: 28rpx; font-weight: 600; color: #18191C; }
 .claim-tip { font-size: 22rpx; color: #8A8A93; line-height: 32rpx; }
 .claim-input {
-  height: 80rpx; padding: 0 20rpx; border: 2rpx solid #E5E7EB; border-radius: var(--radius-sm);
-  font-size: 28rpx; color: #18191C; background: #fff;
+  height: 80rpx; padding: 0 20rpx; border: 2rpx solid rgba(255, 255, 255, 0.9); border-radius: var(--radius-sm);
+  font-size: 28rpx; color: #18191C; background: rgba(255, 255, 255, 0.52); box-sizing: border-box;
 }
 .claim-btn { margin-top: 4rpx; }
 /* 隐私授权前置提示条（未同意隐私协议时出现，引导先同意再登录） */
@@ -152,7 +178,7 @@
 .fill-label { font-size: 24rpx; color: #8A8A93; flex-shrink: 0; }
 .fill-input {
   width: 100%; box-sizing: border-box; height: 80rpx; padding: 0 20rpx;
-  border: 2rpx solid #E5E7EB; border-radius: var(--radius-sm); font-size: 28rpx; color: #18191C; background: #fff;
+  border: 2rpx solid rgba(255, 255, 255, 0.9); border-radius: var(--radius-sm); font-size: 28rpx; color: #18191C; background: rgba(255, 255, 255, 0.52);
 }
 .fill-confirm { width: 100%; margin-top: 4rpx; }
 

@@ -1,16 +1,35 @@
-.olist { padding: 0 0 24rpx; background: #F5F6F8; min-height: 100vh; display: flex; flex-direction: column; }
+.olist {
+  position: relative;
+  padding: 0 0 24rpx;
+  background: transparent;      /* 晕染底由 .glass-bg 提供（app.wxss 全局） */
+  min-height: 100vh;
+  display: flex; flex-direction: column;
+}
+/* 内容压在全球晕染底（z-index:0）之上 */
+.fold-bar, .day-head, .day-body, .empty, .o-more { position: relative; z-index: 1; }
 
-/* 搜索 + 筛选 吸顶 */
+/* 搜索 + 筛选 吸顶：半透明浅玻璃条 + 模糊，滚动时订单卡从下面透出来 */
 .toolbar {
   position: sticky; top: 0; z-index: 10;
-  background: #F5F6F8;
+  background: linear-gradient(180deg, rgba(244, 247, 253, 0.86) 0%, rgba(244, 247, 253, 0.64) 100%);
+  border-bottom: 2rpx solid rgba(255, 255, 255, 0.62);
+  -webkit-backdrop-filter: blur(20px) saturate(160%);
+  backdrop-filter: blur(20px) saturate(160%);
   padding: 16rpx 24rpx 8rpx;
   display: flex; flex-direction: column; gap: 12rpx;
+  box-sizing: border-box;
 }
+/* 搜索框：玻璃胶囊（与首页搜索框同材质，透明度再低一档） */
 .search-bar2 {
   display: flex; align-items: center; gap: 12rpx;
   height: 72rpx; padding: 0 24rpx;
-  background: #fff; border-radius: var(--radius-pill);
+  box-sizing: border-box;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.56) 0%, rgba(255, 255, 255, 0.34) 100%);
+  border: 2rpx solid var(--glass-border);
+  border-radius: var(--radius-pill);
+  box-shadow: var(--glass-highlight), 0 8rpx 20rpx rgba(30, 58, 138, 0.08);
+  -webkit-backdrop-filter: blur(14px) saturate(160%);
+  backdrop-filter: blur(14px) saturate(160%);
 }
 .s-ico { font-size: 26rpx; color: #8A8A93; flex-shrink: 0; }
 .s-input { flex: 1; height: 72rpx; line-height: 72rpx; font-size: 28rpx; color: #18191C; }
@@ -30,11 +49,22 @@
 .seg-bar::-webkit-scrollbar { display: none; }
 .seg {
   flex: 0 0 auto; font-size: 24rpx; color: #4B5563;
-  padding: 12rpx 28rpx; background: #fff; border-radius: var(--radius-pill);
+  padding: 12rpx 28rpx;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.54) 0%, rgba(255, 255, 255, 0.32) 100%);
+  border: 2rpx solid var(--glass-border);
+  box-shadow: var(--glass-highlight), 0 6rpx 14rpx rgba(30, 58, 138, 0.06);
+  border-radius: var(--radius-pill);
+  box-sizing: border-box;
   /* 改成 flex 居中：加了角标子元素后，纯 text-align 已无法让「文字+角标」整体居中 */
   display: flex; align-items: center; justify-content: center; gap: 8rpx;
 }
-.seg-on { color: #fff; background: #2563EB; font-weight: 600; }
+/* 选中态：玻璃蓝（蓝渐变压到 0.94→0.86 保证白字对比度），不是实心色块 */
+.seg-on {
+  color: #fff; font-weight: 600;
+  background: linear-gradient(180deg, rgba(76, 131, 255, 0.94) 0%, rgba(37, 99, 235, 0.86) 100%);
+  border-color: rgba(255, 255, 255, 0.50);
+  box-shadow: 0 6rpx 16rpx rgba(37, 99, 235, 0.26);
+}
 
 /* 待办角标：红色数字 =「有几张单等我处理」。
    选中态（蓝底）下仍保持红底 —— 角标表达的是紧迫度，不是选中状态，
@@ -68,8 +98,11 @@
 .day-arrow {
   margin-left: auto; flex-shrink: 0;
   width: 72rpx; height: 72rpx; border-radius: var(--radius-pill);
-  background: #EEF2FF;
+  background: linear-gradient(180deg, rgba(238, 242, 255, 0.82) 0%, rgba(238, 242, 255, 0.56) 100%);
+  border: 2rpx solid var(--glass-border);
+  box-shadow: var(--glass-highlight);
   display: flex; align-items: center; justify-content: center;
+  box-sizing: border-box;
 }
 .day-arrow:active { background: #DCE6FF; }
 .day-arrow-tri { width: 0; height: 0; }
@@ -88,8 +121,15 @@
 }
 .day-body { padding: 8rpx 24rpx 0; display: flex; flex-direction: column; gap: 16rpx; }
 
-.o-card { display: flex; flex-direction: column; gap: 12rpx; }
-.o-clickable { border: 2rpx solid #2563EB; }
+/* 订单卡：玻璃底（覆盖全局 .card 的实白底），可点卡的蓝描边改半透明蓝玻璃 */
+.olist .o-card {
+  display: flex; flex-direction: column; gap: 12rpx;
+  background: var(--glass-card);
+  border: 2rpx solid var(--glass-border);
+  box-shadow: var(--glass-highlight), var(--glass-shadow);
+  box-sizing: border-box;
+}
+.olist .o-card.o-clickable { border: 2rpx solid rgba(37, 99, 235, 0.50); }
 .o-head { display: flex; align-items: center; justify-content: space-between; }
 .o-no { font-size: 26rpx; color: #4B5563; }
 
@@ -126,7 +166,7 @@
 
 .o-prod { display: flex; align-items: center; justify-content: space-between; font-size: 26rpx; color: #18191C; }
 .o-pqty { color: #8A8A93; }
-.o-foot { display: flex; align-items: center; justify-content: space-between; border-top: 2rpx solid #F5F6F8; padding-top: 12rpx; }
+.o-foot { display: flex; align-items: center; justify-content: space-between; border-top: 2rpx solid rgba(17, 24, 39, 0.06); padding-top: 12rpx; }
 .o-amt { display: flex; align-items: baseline; gap: 12rpx; flex-wrap: wrap; }
 .o-total { font-size: 28rpx; font-weight: 700; color: #EF4444; }
 .o-sub { font-size: 22rpx; color: #8A8A93; }
@@ -137,12 +177,12 @@
    不可删 = 灰色说明文字，直接把原因写死在卡片上。 */
 .o-delfoot {
   display: flex; align-items: center; justify-content: flex-end;
-  border-top: 2rpx solid #F5F6F8; padding-top: 12rpx;
+  border-top: 2rpx solid rgba(255, 255, 255, 0.55); padding-top: 12rpx;
 }
 .o-del {
   font-size: 24rpx; color: #DC2626;
   padding: 8rpx 28rpx; border-radius: var(--radius-pill);
-  border: 2rpx solid #FCA5A5; background: #FEF2F2;
+  border: 2rpx solid #FCA5A5; background: rgba(254, 242, 242, 0.72);
 }
 .o-del:active { background: #FEE2E2; }
 .o-del.is-busy { color: #9CA3AF; border-color: #E5E7EB; background: #F3F4F6; }
@@ -166,5 +206,7 @@
 .fold-btn {
   font-size: 24rpx; color: #2563EB;
   padding: 8rpx 24rpx; border-radius: var(--radius-pill);
-  background: #EFF6FF; border: 2rpx solid #BFDBFE;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.54) 0%, rgba(255, 255, 255, 0.32) 100%);
+  border: 2rpx solid var(--glass-border);
+  box-shadow: var(--glass-highlight);
 }

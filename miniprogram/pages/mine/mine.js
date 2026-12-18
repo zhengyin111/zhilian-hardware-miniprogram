@@ -2,6 +2,8 @@
 const { getRole, isB2BAuthorized, isAdmin, isRealAdmin, isDealerPriceHidden, setHideDealerLocal, getViewAs, setViewAs, waitReady, isRegistered } = require('../../utils/auth');
 const { claimAdmin, saveProfile, bindPhone } = require('../../services/user');
 const { confirm } = require('../../utils/modal');
+// 三栏左右切换的水滴过渡（custom-tab-bar 记方向，目标页 onShow 消费）
+const tabTransition = require('../../utils/tab-transition');
 
 // 手机号脱敏：138****8888。WXML 不能调 JS 方法，必须在 JS 里算好再绑定。
 function maskPhone(p) {
@@ -79,7 +81,9 @@ Page({
     showDealerToggle: false,   // 是否展示该开关
     hideDealerPrice: false,    // 当前是否勾选隐藏（云端字段名沿用）
     // 「微信快捷登录」后弹出的手机号授权弹窗显隐
-    showPhonePopup: false
+    showPhonePopup: false,
+    // 三栏切换进场动画类（tab-enter-left / tab-enter-right），播完由 JS 摘掉
+    tabEnter: ''
   },
 
   onShow() {
@@ -87,6 +91,8 @@ Page({
     if (typeof this.getTabBar === 'function' && this.getTabBar()) {
       this.getTabBar().setData({ selected: 2 });
     }
+    // 从其他 Tab 左右切过来时播「水滴」进场动画（navigateBack 返回不播）
+    tabTransition.applyEnter(this);
     // 先用当前 globalData 铺一版（不闪白），再等登录态落地后重铺一次。
     this.renderProfile();
 

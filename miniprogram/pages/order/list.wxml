@@ -1,4 +1,6 @@
 <view class="olist">
+  <!-- 液态玻璃晕染底（app.wxss 全局 .glass-bg） -->
+  <view class="glass-bg"></view>
   <!-- 搜索 + 状态筛选（吸顶） -->
   <view class="toolbar">
     <view class="search-bar2">

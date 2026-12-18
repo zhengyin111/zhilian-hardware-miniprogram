@@ -1,4 +1,6 @@
-<view class="container">
+<view class="container {{tabEnter}}">
+  <!-- 液态玻璃晕染底（app.wxss 全局 .glass-bg），玻璃卡片透出这层才有层次 -->
+  <view class="glass-bg"></view>
   <!-- 报价单项目名称栏（常驻顶部）：
        普通态 —— 填项目名称，点「存为报价单」直接保存；
        编辑态 —— 报价单列表点开时进入，购物车即该单编辑器，保存回写原单、不新增。 -->

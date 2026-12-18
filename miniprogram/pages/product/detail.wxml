@@ -1,4 +1,6 @@
 <view class="container" wx:if="{{product}}">
+  <!-- 液态玻璃晕染底（app.wxss 全局 .glass-bg） -->
+  <view class="glass-bg"></view>
   <scroll-view scroll-y class="detail-scroll">
     <!-- 管理员编辑入口（仅管理员可见）：直接进入商品管理那套完整编辑器 -->
     <view wx:if="{{isAdmin}}" class="edit-bar">

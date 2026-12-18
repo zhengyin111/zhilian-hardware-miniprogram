@@ -1,10 +1,17 @@
 /* 小程序里 100vh 已是「去掉原生 tabBar 后的可视区高度」，
    早前写 calc(100vh - 100rpx) 会少算 100rpx，导致底部操作栏悬在中间、下方留灰条 */
-.container { height: 100vh; width: 100%; overflow: hidden; display: flex; flex-direction: column; }
+.container { height: 100vh; width: 100%; overflow: hidden; display: flex; flex-direction: column; position: relative; }
+/* 内容层压在 .glass-bg（z-index:0）之上 */
+.quote-wrap, .admin-for, .cart-tools, .cart-list { position: relative; z-index: 1; }
 .cart-list { flex: 1; min-height: 0; padding: 20rpx; width: 100%; min-width: 0; box-sizing: border-box; }
+/* 液态玻璃购物车卡（v1.5.86）：半透明白渐变 + 白描边高光 + 外阴影，透出晕染底 */
 .cart-item {
   display: flex; align-items: flex-start; gap: 16rpx;
-  background: #fff; border-radius: var(--radius-card); padding: 20rpx; margin-bottom: 16rpx;
+  background: var(--glass-card);
+  border: 2rpx solid var(--glass-border);
+  box-shadow: var(--glass-highlight), var(--glass-shadow);
+  border-radius: var(--radius-card); padding: 20rpx; margin-bottom: 16rpx;
+  box-sizing: border-box;
 }
 /* 主列：上排图片+信息，下排价格（与产品列表一致） */
 .ci-main {
@@ -16,7 +23,7 @@
 }
 .ci-thumb {
   width: 120rpx; height: 120rpx; border-radius: var(--radius-sm); overflow: hidden;
-  background: #F0F2F5; flex-shrink: 0; display: flex; align-items: center; justify-content: center;
+  background: rgba(255, 255, 255, 0.50); flex-shrink: 0; display: flex; align-items: center; justify-content: center;
 }
 .ci-img { width: 100%; height: 100%; }
 .ci-ph { font-size: 22rpx; color: #8A8A93; text-align: center; }
@@ -60,7 +67,7 @@
 .grip-icon {
   width: 48rpx; padding: 12rpx 0;
   display: flex; flex-direction: column; align-items: center; gap: 4rpx;
-  background: #F0F2F5; border-radius: var(--radius-sm);
+  background: rgba(255, 255, 255, 0.46); border-radius: var(--radius-sm);
 }
 .grip-arr { font-size: 30rpx; line-height: 1.1; color: #9CA3AF; }
 /* 价格区：三档价按统一配色 —— 经销商=红 / 成本=黄 / 零售=绿 */
@@ -81,13 +88,13 @@
    margin-left:auto 保证始终贴右（无经销商价时第二行只剩步进器，不会跑到左边） */
 .stepper { display: flex; align-items: center; gap: 8rpx; flex-shrink: 0; margin-left: auto; }
 .step-btn {
-  width: 40rpx; height: 40rpx; border-radius: var(--radius-pill); background: #F5F6F8;
+  width: 40rpx; height: 40rpx; border-radius: var(--radius-pill); background: rgba(255, 255, 255, 0.50);
   display: flex; align-items: center; justify-content: center; font-size: 28rpx; color: #18191C;
 }
 .step-input {
   width: 56rpx; height: 40rpx; line-height: 40rpx;
   font-size: 24rpx; color: var(--color-text);
-  text-align: center; background: #F7F8FA; border-radius: var(--radius-sm); padding: 0;
+  text-align: center; background: rgba(255, 255, 255, 0.46); border-radius: var(--radius-sm); padding: 0;
 }
 /* 拖拽态 */
 .cart-item.dragging { position: relative; z-index: 20; box-shadow: 0 8rpx 24rpx rgba(0,0,0,0.12); }
@@ -108,11 +115,19 @@
 .quote-wrap { flex-shrink: 0; margin: 16rpx 16rpx 0; }
 .quote-bar {
   display: flex; align-items: center; gap: 12rpx;
-  background: #fff; border: 2rpx dashed #D6DBE3; border-radius: var(--radius-sm); padding: 12rpx 20rpx;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.50) 0%, rgba(255, 255, 255, 0.28) 100%);
+  border: 2rpx dashed rgba(255, 255, 255, 0.92); border-radius: var(--radius-card); padding: 12rpx 20rpx;
+  box-shadow: var(--glass-highlight), 0 8rpx 20rpx rgba(30, 58, 138, 0.06);
+  -webkit-backdrop-filter: blur(14px) saturate(160%);
+  backdrop-filter: blur(14px) saturate(160%);
+  box-sizing: border-box;
 }
-/* 编辑态：实线蓝框 + 浅蓝底，与普通态的「草稿输入」观感区分 */
-.quote-bar.qe-mode { border: 2rpx solid #C8D9FF; background: #EEF4FF; }
-.qb-tag { font-size: 22rpx; color: #2563eb; border: 1px solid #9db8f5; border-radius: var(--radius-sm); padding: 2rpx 10rpx; flex-shrink: 0; background: #fff; }
+/* 编辑态：实线蓝框 + 浅蓝玻璃，与普通态的「草稿输入」观感区分 */
+.quote-bar.qe-mode {
+  border: 2rpx solid rgba(37, 99, 235, 0.42);
+  background: linear-gradient(180deg, rgba(219, 234, 254, 0.62) 0%, rgba(219, 234, 254, 0.38) 100%);
+}
+.qb-tag { font-size: 22rpx; color: #2563eb; border: 2rpx solid #9db8f5; border-radius: var(--radius-sm); padding: 2rpx 10rpx; flex-shrink: 0; background: rgba(255, 255, 255, 0.72); }
 .qb-input {
   flex: 1; min-width: 0; height: 60rpx; line-height: 60rpx;
   font-size: 28rpx; font-weight: 600; color: #1d3f8f;
@@ -147,8 +162,11 @@
   flex-shrink: 0;
   display: flex; align-items: center; gap: 12rpx;
   padding: 16rpx 24rpx calc(144rpx + env(safe-area-inset-bottom, 0rpx));
-  background: rgba(255, 255, 255, 0.72);
-  border-top: 2rpx solid rgba(255, 255, 255, 0.75);
+  /* 底栏同样走玻璃：更透（0.42）+ 背景模糊，按钮坐在悬浮胶囊上方 */
+  background: rgba(255, 255, 255, 0.42);
+  border-top: 2rpx solid var(--glass-border);
+  -webkit-backdrop-filter: blur(20px) saturate(160%);
+  backdrop-filter: blur(20px) saturate(160%);
 }
 .footer-btn { flex: 1; min-width: 0; width: auto; }
 /* 存为报价单：与 btn-ghost / btn-primary 完全同规格（88rpx 高、胶囊圆角、flex 居中）。
