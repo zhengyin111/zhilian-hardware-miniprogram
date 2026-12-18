@@ -55,7 +55,9 @@
   top: 0;
   bottom: 0;
   width: 33.3333%;
-  transition: transform 560ms cubic-bezier(0.22, 1.32, 0.36, 1);
+  /* v1.5.89：560ms → 280ms。页面是瞬间切过去的，滑块半秒后才落位会显得「总比页面慢一拍」；
+     缩短到一眨眼的时长，仍保留水滴拉伸/拖尾/回弹，但视觉上与页面同步 */
+  transition: transform 280ms cubic-bezier(0.22, 1.32, 0.36, 1);
   will-change: transform;
 }
 /* 瞬移到起点（缓存页首次对齐）时临时关掉过渡，避免「倒着滑一下」 */
@@ -91,25 +93,26 @@
   box-shadow: inset 0 2rpx 2rpx rgba(255, 255, 255, 0.62);
   box-sizing: border-box;
   transform-origin: center center;
-  transition: transform 360ms cubic-bezier(0.34, 1.56, 0.64, 1);
+  transition: transform 200ms cubic-bezier(0.34, 1.56, 0.64, 1);
   will-change: transform;
 }
 /* 滑行中：横向拉长 + 纵向压扁（液滴），落位时回弹成原来的胶囊 */
 .gt-drop-moving .gt-drop-in {
   transform: scale(1.16, 0.82);
-  transition: transform 260ms cubic-bezier(0.3, 0.9, 0.3, 1);
+  transition: transform 160ms cubic-bezier(0.3, 0.9, 0.3, 1);
 }
-/* v1.5.88 首帧开播：整段滑行 + 液滴拉伸/回弹全部由 keyframes 驱动，
-   不再依赖「先瞬移回起点 → setData 回调 → 40ms 定时器」，新页出现的同时水滴就出发 */
+/* 首帧开播：整段滑行 + 液滴拉伸/回弹全部由 keyframes 驱动（v1.5.89 在 attached 首帧就带上这些类），
+   不再依赖「先瞬移回起点 → setData 回调 → 40ms 定时器」；
+   --drop-from / --drop-to 由 WXML 按权威选中栏位写入，keyframes 的 0% 就是旧栏位，绝不会先跳到无关栏位 */
 .gt-drop.gt-drop-moving {
-  animation-duration: 560ms;
+  animation-duration: 280ms;
   animation-timing-function: cubic-bezier(0.22, 1.32, 0.36, 1);
   animation-fill-mode: both;
 }
 .gt-drop.gt-drop-moving.to-right { animation-name: gt-drop-to-right; }
 .gt-drop.gt-drop-moving.to-left { animation-name: gt-drop-to-left; }
 .gt-drop.gt-drop-moving .gt-drop-in {
-  animation: gt-drop-squash 560ms cubic-bezier(0.22, 1.32, 0.36, 1) both;
+  animation: gt-drop-squash 280ms cubic-bezier(0.22, 1.32, 0.36, 1) both;
 }
 @keyframes gt-drop-to-right {
   0% { transform: translateX(calc(var(--drop-from, 0) * 100%)); }

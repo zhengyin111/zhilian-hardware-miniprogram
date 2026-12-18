@@ -154,7 +154,7 @@ function glassTabBarOk(wxml, wxss, js) {
     && /style="transform: translateX\(\{\{selected \* 100\}\}%\)"/.test(wxml)
     && /class="gt-drop \{\{dropMoving \? 'gt-drop-moving ' \+ dropDir : ''\}\}/.test(wxml)
     && /\.gt-drop\.gt-no-anim\s*\{\s*transition:\s*none;\s*\}/.test(wxss)
-    && /\.gt-drop\s*\{[^}]*transition:\s*transform 560ms cubic-bezier\(/.test(wxss)
+    && /\.gt-drop\s*\{[^}]*transition:\s*transform 280ms cubic-bezier\(/.test(wxss)
     && /\.gt-drop-moving \.gt-drop-in\s*\{[^}]*scale\(1\.16,\s*0\.82\)/.test(wxss)
     && /\.gt-drop\.gt-drop-moving\.to-right::before\s*\{[^}]*translateX\(-18rpx\)/.test(wxss)
     && /\.gt-drop\.gt-drop-moving\.to-left::before\s*\{[^}]*translateX\(18rpx\)/.test(wxss);
@@ -607,6 +607,29 @@ t('G18 三级/二级页面玻璃铺开：订单/报价/通知/地址/公司/认�
   ok(!pageGlassOk(read('pages/order/detail.wxml').replace('class="glass-bg"', 'class="x"'), read('pages/order/detail.wxss')), '判据失效：缺晕染底竟然通过');
   ok(!pageGlassOk(read('pages/admin/customers.wxml'), read('pages/admin/customers.wxss').replace(/var\(--glass-card(?:-strong)?\)/g, '#fff')), '判据失效：实底白卡竟然通过');
   ok(!pageGlassOk(read('pages/mine/addresses.wxml'), read('pages/mine/addresses.wxss').replace(/z-index:\s*1/g, 'z-index: auto')), '判据失效：缺内容层级竟然通过');
+});
+
+t('G19 底部滑块时序（v1.5.89）：权威选中栏位 + 按目标认领过渡 + 首帧开播 + 280ms 短滑不再落后页面', () => {
+  const timingOk = (util, js, css) => /function current\s*\(/.test(util)
+    && /function claim\s*\(/.test(util)
+    && /Number\(toIdx\) !== tr\.to/.test(util)          // 只有目标栏位那一页能认领，错页/过期作废
+    && /tr\.path === pagePath/.test(util)                // 还要对得上目标页路径，预加载页抢不走
+    && /currentIdx = to;/.test(util)                    // 点下即把权威选中态归到目标栏
+    && /module\.exports\s*=\s*\{[^}]*claim/.test(util)
+    && /tabTransition\.current\(\)/.test(js)
+    && /tabTransition\.claim\(to, this\._ownPath\(\)\)/.test(js)
+    && /tabTransition\.mark\(from, idx, item\.pagePath\)/.test(js)
+    && /attached\(\)\s*\{[\s\S]{0,500}this\._tryStart\(to\)/.test(js)  // 首帧开播，不等 onShow
+    && /TABS\.findIndex/.test(js)                       // 起点认「当前真正显示的页面」
+    && !/tabTransition\.mark\(Number\(this\.data\.selected\)/.test(js)   // 旧版错值起点已废弃
+    && /transition:\s*transform 280ms cubic-bezier\(/.test(css)
+    && /animation-duration:\s*280ms/.test(css);
+  ok(timingOk(utilTabTransition, tabJs, tabWxss), '底部滑块时序仍可能串栏/慢半拍：检查 current/claim/首帧开播/280ms');
+  // 反向注入自我校验
+  ok(!timingOk(utilTabTransition.replace('Number(toIdx) !== tr.to', 'false'), tabJs, tabWxss), '判据失效：错页也能认领过渡竟然通过');
+  ok(!timingOk(utilTabTransition, tabJs.replaceAll('tabTransition.current()', '0'), tabWxss), '判据失效：不读权威选中栏位竟然通过');
+  ok(!timingOk(utilTabTransition, tabJs.replace('this._tryStart(to);', ''), tabWxss), '判据失效：attached 不首帧开播竟然通过');
+  ok(!timingOk(utilTabTransition, tabJs, tabWxss.replace('animation-duration: 280ms', 'animation-duration: 560ms')), '判据失效：滑行又拖回半秒竟然通过');
 });
 
 (async function run() {
