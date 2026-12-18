@@ -659,19 +659,18 @@ page {
 .brand-row .bd-item-on .bd-name { color: #FFFFFF; font-weight: 600; }
 .bd-empty { width: 100%; font-size: 22rpx; color: #6B7280; line-height: 1.5; padding: 12rpx 4rpx; }
 .bd-foot { display: flex; align-items: center; justify-content: space-between; gap: 16rpx; padding-top: 16rpx; }
-/* 收起箭头（v1.5.94）：展开后顶部把手隐藏，上箭头移到面板底部按钮条中间 ——
-   与「从底部上滑收起」手势同区，观感 = 从底部往上收；点按它也收起。
-   与清空按钮同族玻璃描边（无独立阴影/模糊，仍是同一张卡）。 */
+/* 收起箭头（v1.5.95）：裸箭头（无框/无底/无阴影），放在「清空/完成」按钮条下方居中 ——
+   点按即收起，手势区也在这里（上滑/点按都在卡片最底部），与顶部把手（收起态）呼应。
+   箭头本体很小，热区由加高的透明容器承担。 */
 .bd-up {
-  height: 64rpx;
-  width: 72rpx;
-  flex-shrink: 0;
+  height: 44rpx;
+  margin-top: 2rpx;
   display: flex;
   align-items: center;
   justify-content: center;
-  border-radius: var(--radius-card);
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.50) 0%, rgba(255, 255, 255, 0.26) 100%);
-  border: 2rpx solid rgba(255, 255, 255, 0.85);
+  background: transparent;
+  border: none;
+  box-shadow: none;
   box-sizing: border-box;
 }
 .bd-up-chev {

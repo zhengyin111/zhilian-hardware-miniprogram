@@ -86,16 +86,19 @@
         </view>
       </scroll-view>
       <!-- 底部按钮条：这里绑上滑收起手势（v1.5.90 从面板整体挪到 foot —— 面板中间是
-           scroll-y 滚动区，触摸会被滚动吞掉，「从下方上滑收回」之前因此没反应）；
-           中间的上箭头（v1.5.94）= 收起入口：点按收起，整条底部上滑也收起 -->
+           scroll-y 滚动区，触摸会被滚动吞掉，「从下方上滑收回」之前因此没反应） -->
       <view class="bd-foot"
             bindtouchstart="onBrandPanelTouchStart" bindtouchmove="onBrandPanelTouchMove" bindtouchend="onBrandPanelTouchEnd" bindtouchcancel="onBrandPanelTouchEnd">
         <view class="bd-btn bd-clear tap-scale {{brandSelCount === 0 ? 'is-off' : ''}}"
               hover-class="tap-scale-pressed" hover-stay-time="80" bindtap="clearBrands">清空</view>
-        <view class="bd-up tap-scale" hover-class="tap-scale-pressed" hover-stay-time="80" catchtap="closeBrandDrop" aria-label="收起全部品牌">
-          <view class="bd-up-chev"></view>
-        </view>
         <view class="bd-btn bd-ok tap-scale" hover-class="tap-scale-pressed" hover-stay-time="80" bindtap="closeBrandDrop">完成{{brandSelCount ? '（' + brandSelCount + '）' : ''}}</view>
+      </view>
+      <!-- 收起箭头（v1.5.95）：裸箭头（无框无底），放在按钮条下方居中，点按即收起；
+           手势同样落在这里（上滑/点按都在卡片最底部） -->
+      <view class="bd-up"
+            bindtouchstart="onBrandPanelTouchStart" bindtouchmove="onBrandPanelTouchMove" bindtouchend="onBrandPanelTouchEnd" bindtouchcancel="onBrandPanelTouchEnd"
+            catchtap="closeBrandDrop" aria-label="收起全部品牌">
+        <view class="bd-up-chev"></view>
       </view>
     </view>
   </view>
