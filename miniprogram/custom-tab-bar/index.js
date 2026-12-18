@@ -21,6 +21,15 @@
 //   ⑦ selectTab 里把 _tryStart（动画）提到角标计算之前，动画 setData 不再排在
 //      角标/待办同步后面。首页 onShow 的加载重活也整体推迟一拍（见 pages/index）。
 //
+// v1.5.93 再修（用户反馈：水滴没到位，选中就先亮了）：
+//   ⑧ 点亮事件加「滑行时长守卫」：水滴滑行 280ms，animationend 若在开播后 240ms 内到达，
+//      必然不是「水滴滑完」（子元素液滴动画冒泡 / WebView 渲染卡顿时的异常回调），
+//      直接忽略 —— 点亮永远不会早于水滴大半程。真实事件无论动画何时开播（晚开播晚结束）
+//      都会在真正落位那一刻到达，守卫按开播时间戳计算，不误伤。
+//   ⑨ 兜底点亮改从「渲染层真正开播」起算：定时器放进 setData 回调（回调触发 = 样式已
+//      提交、keyframes 已开播）+400ms（280ms 滑行 + 120ms 余量）。旧版从 JS 时间起算
+//      600ms，首页这类重渲染页面首帧卡顿会把动画开播拖晚，定时器跑到动画前面 → 提前亮。
+//
 // 角标同步（v1.5.87）：自定义 tabBar 下原生 wx.setTabBarBadge 不生效，
 // 这里自己画角标 —— 实例创建先算一次，并订阅 utils/cart 的 onCartBadgeChange：
 // 任何地方写了购物车（加购 / 改数量 / 清空 / 报价单回填）都会实时推最新件数，不再只靠切页刷新。
@@ -84,6 +93,7 @@ Component({
     detached() {
       if (this._offBadge) { this._offBadge(); this._offBadge = null; }
       if (this._offTodo) { this._offTodo(); this._offTodo = null; }
+      if (this._slideT1) { clearTimeout(this._slideT1); this._slideT1 = null; }
       if (this._slideT2) { clearTimeout(this._slideT2); this._slideT2 = null; }
     }
   },
@@ -98,6 +108,7 @@ Component({
     // 缓存页下次回显的第一帧绝不能是「上次终位」——那正是「选中框先到位、动画才跟过来」的根源。
     // 回页时由 show → _tryStart 认领过渡重新唤出（0% = 旧栏位），无过渡则直接摆到权威栏位。
     hide() {
+      if (this._slideT1) { clearTimeout(this._slideT1); this._slideT1 = null; }
       if (this._slideT2) { clearTimeout(this._slideT2); this._slideT2 = null; }
       this._animatingTo = -1;
       this.setData({ dropHidden: true, lit: -1 });
@@ -164,27 +175,39 @@ Component({
       this.refreshTodoBadge();
     },
 
-    // 水滴滑动：一次 setData 带上起点/终点/方向，滑行由 CSS keyframes 在该帧立刻开播。
-    // 点亮（lit）由 bindanimationend 驱动（见 onDropLanded）：水滴 keyframes 播完才算「到位」，
-    // 定时器只做兜底 —— 事件没回调（如切页瞬间被隐藏）600ms 后强制落位。
+    // 水滴滑动：一次 setData 带上起点/终点/方向，滑行由 CSS keyframes 驱动。
+    // 点亮（lit）由 bindanimationend 驱动并带时长守卫（见 onDropLanded）：水滴滑完才算「到位」；
+    // 兜底定时器在 setData 回调（渲染层开播）后才挂，从动画真正开播起算 400ms —— 绝不早亮。
     _slideFrom(from, to) {
-      if (this._slideT2) clearTimeout(this._slideT2);
+      if (this._slideT1) { clearTimeout(this._slideT1); this._slideT1 = null; }
+      if (this._slideT2) { clearTimeout(this._slideT2); this._slideT2 = null; }
       this._animatingTo = to;
+      this._slideAt = Date.now(); // 开播（JS 侧）时间戳：onDropLanded 用它过滤提前到达的伪事件
       this.setData({
         selected: to,
-        lit: from, // 滑行期间旧栏位保持点亮，动画播完才切到新栏位（v1.5.91）
+        lit: from, // 滑行期间旧栏位保持点亮，水滴滑完才切到新栏位
         dropHidden: false,
         dropFrom: from,
         dropMoving: true,
         dropDir: to > from ? 'to-right' : 'to-left',
         dropNoAnim: true
+      }, () => {
+        // setData 回调 = 渲染层已提交本次样式、keyframes 此刻才真正开播。
+        // 兜底从这里起算 400ms（280ms 滑行 + 120ms 余量）：animationend 丢失也不会早亮。
+        // 旧版从 JS 时间起算 600ms：首页等重渲染页面首帧卡顿拖晚动画开播，定时器跑到动画前面。
+        this._slideT1 = setTimeout(() => this._settle(to), 400);
       });
-      this._slideT2 = setTimeout(() => this._settle(to), 600);
+      // 极端兜底：setData 回调丢失（理论不会发生）也要在 900ms 内强制落位
+      this._slideT2 = setTimeout(() => this._settle(to), 900);
     },
 
-    // 水滴 keyframes（含内部液滴拉伸）播完：此刻才把点亮切到新栏位 —— 动画永远跑在选中前面
+    // 水滴 keyframes（含内部液滴拉伸）播完：此刻才把点亮切到新栏位 —— 动画永远跑在选中前面。
+    // 时长守卫：滑行 280ms，开播后 240ms 内到达的 animationend 一律是伪事件
+    // （子元素液滴动画冒泡 / WebView 渲染卡顿时的异常回调），忽略，绝不能用它提前点亮。
+    // 真实事件跟随动画实际结束时间（晚开播就晚到），按开播时间戳算守卫不会误伤。
     onDropLanded() {
       if (!(this._animatingTo >= 0)) return; // 已被兜底/上一次落位处理过
+      if (Date.now() - (this._slideAt || 0) < 240) return; // 滑行未过大半程：伪事件，忽略
       this._settle(this._animatingTo);
     },
 

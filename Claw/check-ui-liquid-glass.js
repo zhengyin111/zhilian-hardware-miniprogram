@@ -637,6 +637,8 @@ t('G19 底部滑块时序（v1.5.91）：权威选中栏位 + 按目标认领过
     && !/tabTransition\.mark\(Number\(this\.data\.selected\)/.test(js)   // 旧版错值起点已废弃
     && /onDropLanded/.test(js)                          // v1.5.91 点亮由动画播完事件驱动
     && /bindanimationend="onDropLanded"/.test(wxml)     // WXML 挂上动画结束回调
+    && /Date\.now\(\) - \(this\._slideAt \|\| 0\) < 240/.test(js)  // v1.5.93 伪事件守卫：点亮不早于滑行大半程
+    && /this\._slideT1 = setTimeout\(\(\) => this\._settle\(to\), 400\)/.test(js)  // 兜底从渲染层开播起算（setData 回调内），不再从 JS 时间起算
     && /dropHidden:\s*true/.test(js)                    // 离页藏滑块，缓存页回显不许先画终位
     && /transition:\s*transform 280ms cubic-bezier\(/.test(css)
     && /animation-duration:\s*280ms/.test(css);
@@ -649,6 +651,8 @@ t('G19 底部滑块时序（v1.5.91）：权威选中栏位 + 按目标认领过
   ok(!timingOk(utilTabTransition, tabJs.replaceAll('onDropLanded', 'onX'), tabWxss, tabWxml), '判据失效：点亮改回定时器驱动竟然通过');
   ok(!timingOk(utilTabTransition, tabJs, tabWxss, tabWxml.replace('bindanimationend="onDropLanded"', '')), '判据失效：WXML 拆掉动画结束回调竟然通过');
   ok(!timingOk(utilTabTransition, tabJs.replace(/dropHidden: true/g, 'dropHidden: false'), tabWxss, tabWxml), '判据失效：离页不再藏滑块竟然通过');
+  ok(!timingOk(utilTabTransition, tabJs.replace('Date.now() - (this._slideAt || 0) < 240', '0 < 0'), tabWxss, tabWxml), '判据失效：伪事件守卫被拆掉（提前到达的事件也点亮）竟然通过');
+  ok(!timingOk(utilTabTransition, tabJs.replace('this._slideT1 = setTimeout(() => this._settle(to), 400)', 'this._slideT1 = setTimeout(() => this._settle(to), 40)'), tabWxss, tabWxml), '判据失效：兜底定时器不等渲染层开播就早早点亮竟然通过');
 });
 
 (async function run() {
