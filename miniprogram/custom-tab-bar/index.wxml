@@ -1,0 +1,16 @@
+<!-- 液态玻璃底部 Tab Bar：悬浮胶囊 + 背景模糊；两侧留空可穿透点击页面 -->
+<view class="gt-wrap">
+  <view class="gt-bar">
+    <view wx:for="{{list}}" wx:key="pagePath"
+          class="gt-item tap-scale {{selected === index ? 'gt-on' : ''}}"
+          hover-class="tap-scale-pressed" hover-stay-time="80"
+          data-index="{{index}}" bindtap="onTabTap" aria-label="{{item.text}}">
+      <view class="gt-ic-wrap">
+        <image class="gt-icon" src="{{selected === index ? item.activeIcon : item.icon}}" mode="aspectFit" />
+        <!-- 购物车角标：自定义 tabBar 下原生角标 API 不生效，自己画 -->
+        <text wx:if="{{index === 1 && cartBadge}}" class="gt-badge">{{cartBadge}}</text>
+      </view>
+      <text class="gt-text">{{item.text}}</text>
+    </view>
+  </view>
+</view>

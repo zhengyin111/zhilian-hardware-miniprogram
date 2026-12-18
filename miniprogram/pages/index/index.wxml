@@ -1,4 +1,6 @@
 <view class="container" style="{{rootH ? 'height:' + rootH + 'px' : ''}}">
+  <!-- 液态玻璃底层：固定晕染渐变（蓝 / 紫 / 青），玻璃卡更透时能透出这层才有层次 -->
+  <view class="glass-bg"></view>
   <!-- 代客开单横幅：管理员从「客户管理 → 代客开单」跳进来时，必须立刻看到「现在在替谁下单」。
        以前只在 storage 里记一笔、界面毫无提示，管理员看到的只有「跳到了产品列表」，
        会以为点错了 / 报错了。这里常驻显示 + 可取消。 -->
@@ -62,6 +64,8 @@
         >
           <text>{{item.name}}</text>
         </view>
+        <!-- 悬浮玻璃 Tab Bar 占位：类别滚到底部时不被胶囊压住 -->
+        <view class="tab-space"></view>
       </scroll-view>
     </view>
 
@@ -178,7 +182,7 @@
             <view class="list-sep-line"></view>
           </view>
           <!-- ⚠️ 监听 open 而不是 tap：见 product-card.js onTap 的说明（tap 会被原生冒泡二次触发） -->
-          <product-card product="{{item}}" qty-nonce="{{qtyNonce}}" show-stock="{{isAdmin}}" stock-loading="{{stockLoading}}" bind:open="goDetail"></product-card>
+          <product-card product="{{item}}" qty-nonce="{{qtyNonce}}" show-stock="{{isAdmin}}" stock-loading="{{stockLoading}}" bind:open="goDetail" bind:cartchange="onCartChange"></product-card>
         </view>
         <view wx:if="{{!loading && products.length === 0}}" class="empty">
           <!-- 空态文案：仅在有搜索词、或库中已有商品（只是当前分类为空）时提示；库为空时不再弹导入引导 -->
@@ -194,6 +198,8 @@
           </view>
           <view class="empty-btn tap-scale" hover-class="tap-scale-pressed" hover-stay-time="80" bindtap="reload">重新加载</view>
         </view>
+        <!-- 悬浮玻璃 Tab Bar 占位：最后一张商品卡不被胶囊压住 -->
+        <view class="tab-space"></view>
       </scroll-view>
     </view>
   </view>

@@ -138,17 +138,21 @@ Component({
       // 购物车数量变化会影响库存告警等级（加购量超库存要变红），必须重算而不是只改数字
       this.setData({ cartQty: q }, this.applyStock.bind(this));
       wx.showToast({ title: '已加入购物车', icon: 'none' });
+      // 通知宿主页刷新底部玻璃 Tab Bar 的购物车角标
+      this.triggerEvent('cartchange', { qty: q });
     },
     onMinus() {
       const p = this.properties.product;
       const q = changeCartQty(p, -1);
       this.setData({ cartQty: q }, this.applyStock.bind(this));
+      this.triggerEvent('cartchange', { qty: q });
     },
     // 中间数字点击/失焦直接编辑数量：输入即按用户填写值设定（最小 1，避免误删）
     onQtyCommit(e) {
       const p = this.properties.product;
       const q = setCartQty(p, e.detail.value);
       this.setData({ cartQty: q }, this.applyStock.bind(this));
+      this.triggerEvent('cartchange', { qty: q });
     }
   }
 });

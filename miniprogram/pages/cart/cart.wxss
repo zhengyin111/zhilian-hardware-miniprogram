@@ -140,10 +140,15 @@
 .ct-clear { font-size: 24rpx; color: var(--color-dealer); padding: 6rpx 0 6rpx 16rpx; }
 
 /* ── 底部操作栏：三个等宽按钮 ── */
+/* 自定义液态玻璃 Tab Bar 悬浮在页面底部（不再有原生 tabBar 占位），
+   底部操作栏必须自带「让位高度」：按钮坐在胶囊上方，背景半透明让玻璃胶囊透出底。
+   144rpx = 16 间距 + 104 胶囊高 + 16 胶囊下边距 + 8 余量。 */
 .footer {
   flex-shrink: 0;
   display: flex; align-items: center; gap: 12rpx;
-  padding: 16rpx 24rpx; background: #fff; border-top: 2rpx solid #F0F2F5;
+  padding: 16rpx 24rpx calc(144rpx + env(safe-area-inset-bottom, 0rpx));
+  background: rgba(255, 255, 255, 0.72);
+  border-top: 2rpx solid rgba(255, 255, 255, 0.75);
 }
 .footer-btn { flex: 1; min-width: 0; width: auto; }
 /* 存为报价单：与 btn-ghost / btn-primary 完全同规格（88rpx 高、胶囊圆角、flex 居中）。

@@ -1,0 +1,90 @@
+/* 液态玻璃底部 Tab Bar（custom-tab-bar）
+   外层只负责定位 + 安全区留白；pointer-events:none 让胶囊两侧的空白不拦截页面点击。
+   玻璃质感：半透明白渐变 + backdrop-filter 模糊 + 白描边高光 + 外阴影。
+   圆角只用全局令牌（--radius-pill），字号只用 22rpx 档。 */
+.gt-wrap {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 1000;
+  padding: 0 24rpx calc(20rpx + env(safe-area-inset-bottom, 0rpx));
+  box-sizing: border-box;
+  pointer-events: none;
+  /* ⚠️ custom-tab-bar 渲染在页面 WXML 树之外，拿不到 app.wxss 里定义在 page 上的 CSS 变量
+     （实测圆角/描边全部失效变成直角）。这里按 app.wxss 同值补一份局部令牌，改全局令牌时同步改这里。 */
+  --radius-pill: 999rpx;
+  --glass-border: rgba(255, 255, 255, 0.88);
+  --glass-highlight: inset 0 2rpx 2rpx rgba(255, 255, 255, 0.92);
+}
+.gt-bar {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  height: 104rpx;
+  padding: 0 10rpx;
+  box-sizing: border-box;
+  border-radius: var(--radius-pill);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.72) 0%, rgba(255, 255, 255, 0.44) 100%);
+  border: 2rpx solid var(--glass-border);
+  box-shadow: var(--glass-highlight), 0 16rpx 40rpx rgba(30, 58, 138, 0.16);
+  -webkit-backdrop-filter: blur(22px) saturate(170%);
+  backdrop-filter: blur(22px) saturate(170%);
+}
+.gt-item {
+  flex: 1;
+  min-width: 0;
+  height: 84rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8rpx;
+  border: 2rpx solid transparent;
+  border-radius: var(--radius-pill);
+  box-sizing: border-box;
+  color: #6B7280;
+  transition: background-color 160ms ease;
+}
+/* 选中态：玻璃蓝高亮胶囊（不铺实心蓝底 —— 选中图标是品牌蓝图，实心蓝底会把它吞掉） */
+.gt-on {
+  color: #2563EB;
+  background: linear-gradient(180deg, rgba(37, 99, 235, 0.16) 0%, rgba(37, 99, 235, 0.08) 100%);
+  border-color: rgba(37, 99, 235, 0.24);
+  box-shadow: inset 0 2rpx 2rpx rgba(255, 255, 255, 0.78);
+}
+.gt-ic-wrap {
+  position: relative;
+  width: 36rpx;
+  height: 36rpx;
+  flex-shrink: 0;
+}
+.gt-icon {
+  width: 36rpx;
+  height: 36rpx;
+  display: block;
+}
+.gt-text {
+  font-size: 22rpx;
+  line-height: 1;
+  font-weight: 500;
+}
+.gt-on .gt-text {
+  font-weight: 600;
+}
+.gt-badge {
+  position: absolute;
+  top: -12rpx;
+  right: -20rpx;
+  min-width: 30rpx;
+  height: 30rpx;
+  padding: 0 6rpx;
+  box-sizing: border-box;
+  border-radius: var(--radius-pill);
+  background: #EF4444;
+  color: #FFFFFF;
+  font-size: 22rpx;
+  line-height: 30rpx;
+  font-weight: 600;
+  text-align: center;
+  box-shadow: 0 0 0 2rpx #FFFFFF;
+}

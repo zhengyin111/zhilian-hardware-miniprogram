@@ -1,4 +1,9 @@
-.mine { padding: 24rpx; display: flex; flex-direction: column; gap: 20rpx; }
+.mine {
+  padding: 24rpx;
+  /* 悬浮玻璃 Tab Bar 占位：页面滚动到底时最后一张卡能完整露在胶囊上方 */
+  padding-bottom: calc(160rpx + env(safe-area-inset-bottom, 0rpx));
+  display: flex; flex-direction: column; gap: 20rpx;
+}
 /* 个人资料主卡：三栏横排（头像｜昵称/角色/手机号｜切换按钮+隐藏价格开关），
    对齐目标截图。头像用圆角方形而非正圆；认证徽章紧贴昵称、操作列整体右对齐。 */
 .profile { display: block; }

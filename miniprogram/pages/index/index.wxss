@@ -16,7 +16,22 @@ page {
   overflow: hidden;
   display: flex;
   flex-direction: column;
+  position: relative;
 }
+/* 液态玻璃底：固定晕染渐变（蓝 / 紫 / 青），玻璃卡透明度调高后透出这层才有层次。
+   z-index:0 + 顶层区块 z-index:1：光晕永远在内容与卡片下面，不吃点击。 */
+.glass-bg {
+  position: fixed;
+  left: 0; top: 0; right: 0; bottom: 0;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(120% 70% at 8% 0%, #C2D8FF 0%, rgba(194, 216, 255, 0) 62%),
+    radial-gradient(110% 70% at 100% 8%, #DCC8FF 0%, rgba(220, 200, 255, 0) 60%),
+    radial-gradient(120% 80% at 50% 100%, #BFF0E5 0%, rgba(191, 240, 229, 0) 64%),
+    #E9EEF8;
+}
+.admin-for, .brand-strip, .home { position: relative; z-index: 1; }
 /* ── 代客开单横幅（与购物车页同视觉）──
    必须 flex-shrink:0：.container 是纵向 flex，不钉住会被下面的 .home{flex:1} 挤成 0 高。 */
 .admin-for { display: flex; align-items: center; gap: 12rpx; background: #fff7e8; border: 1px solid #f5d8a3; border-radius: var(--radius-sm); padding: 14rpx 20rpx; margin: 16rpx 16rpx 0; flex-shrink: 0; }
@@ -48,8 +63,8 @@ page {
   flex-shrink: 0;
   height: 100%;
   box-sizing: border-box;
-  background: #fff;
-  border-right: 2rpx solid #F0F2F5;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.60) 0%, rgba(255, 255, 255, 0.38) 100%);
+  border-right: 2rpx solid var(--glass-border);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -62,8 +77,8 @@ page {
   flex-shrink: 0;
   height: 78rpx;
   box-sizing: border-box;
-  border-bottom: 2rpx solid #F0F2F5;
-  background: #fff;
+  border-bottom: 2rpx solid rgba(255, 255, 255, 0.72);
+  background: transparent;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -118,10 +133,11 @@ page {
   box-sizing: border-box;
 }
 .cat-active {
-  background: #F5F6F8;
+  background: linear-gradient(180deg, rgba(37, 99, 235, 0.16) 0%, rgba(37, 99, 235, 0.08) 100%);
   color: #2563EB;
   font-weight: 600;
   border-left-color: #2563EB;
+  border-radius: var(--radius-sm);
 }
 
 /* 「产品类别」标题下的小提示：引导用户轻触分类、点全部看所有 */
@@ -165,17 +181,23 @@ page {
 .search-bar {
   flex-shrink: 0;
   padding: 8rpx 16rpx;
-  background: var(--color-card);
-  border-bottom: 2rpx solid #F0F2F5;
+  background: transparent;
+  border-bottom: 2rpx solid rgba(255, 255, 255, 0.62);
 }
+/* 玻璃搜索胶囊：半透明白渐变 + 白描边高光 + 外阴影 + 轻模糊（小元素，性能可承受） */
 .search-box {
   display: flex;
   align-items: center;
   gap: 10rpx;
   height: 60rpx;
   padding: 0 20rpx;
-  background: var(--color-bg);
+  box-sizing: border-box;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.78) 0%, rgba(255, 255, 255, 0.56) 100%);
+  border: 2rpx solid var(--glass-border);
   border-radius: var(--radius-pill);
+  box-shadow: var(--glass-highlight), 0 8rpx 20rpx rgba(30, 58, 138, 0.08);
+  -webkit-backdrop-filter: blur(14px) saturate(160%);
+  backdrop-filter: blur(14px) saturate(160%);
 }
 .search-ico { font-size: 26rpx; color: var(--color-text-3); flex-shrink: 0; }
 .search-input {
@@ -201,9 +223,13 @@ page {
   gap: 10rpx;
   /* v1.5.18 压扁：上下 10 → 6rpx，正文 20 → 19rpx，副行 18 → 17rpx（整条 81 → 65rpx）。
      这条只是在「库存新不新」，两行字足够，不该占掉小半屏商品位。 */
-  padding: 6rpx 16rpx;
-  background: var(--color-card);
-  border-bottom: 2rpx solid #F0F2F5;
+  margin: 6rpx 16rpx 0;
+  padding: 8rpx 14rpx;
+  box-sizing: border-box;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.70) 0%, rgba(255, 255, 255, 0.46) 100%);
+  border: 2rpx solid var(--glass-border);
+  border-radius: var(--radius-card);
+  box-shadow: var(--glass-highlight), 0 8rpx 20rpx rgba(30, 58, 138, 0.08);
 }
 .stock-bar-l { flex: 1; min-width: 0; }
 /* 主行：绝对时间 + 相对时间同一行（相对时间用弱一档的颜色，但仍比副行显眼） */
@@ -313,11 +339,16 @@ page {
      flex:1 + min-height:0 撑满搜索栏以下区域。两侧各自独立滚动，互不干扰。 */
   flex: 1;
   min-height: 0;
-  padding: 16rpx;
-  padding-bottom: calc(20rpx + env(safe-area-inset-bottom, 0rpx));
+  padding: 16rpx 16rpx 0;
   width: 100%;
   min-width: 0;
   box-sizing: border-box;
+}
+/* 悬浮玻璃 Tab Bar 占位（列表 / 类别两处滚动区底部都放一个）：
+   没有它最后一张卡、最后一项类别会被固定在底部的玻璃胶囊压住，滚到底也露不全。 */
+.tab-space {
+  flex-shrink: 0;
+  height: var(--glass-tab-space);
 }
 .list-item { margin-bottom: 16rpx; }
 /* ── 搜索结果里的「其他类别」分界条（v1.5.0）──
@@ -332,7 +363,7 @@ page {
 .list-sep-line {
   flex: 1;
   height: 2rpx;
-  background: #E5E7EB;
+  background: rgba(107, 114, 128, 0.18);
 }
 .list-sep-txt {
   flex-shrink: 0;
@@ -393,7 +424,8 @@ page {
 .sk-card {
   display: flex;
   flex-direction: column;
-  background: #fff;
+  background: var(--glass-card);
+  border: 2rpx solid var(--glass-border);
   border-radius: var(--radius-card);
   padding: 12rpx;
   gap: 6rpx;
@@ -470,14 +502,19 @@ page {
   gap: 5rpx;
   /* 钉住最小高：「全部品牌」没有简介行，不钉就会比别家矮一截，横列高矮不齐 */
   min-height: 100rpx;
-  background: #fff;
-  border: 2rpx solid transparent;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.62) 0%, rgba(255, 255, 255, 0.40) 100%);
+  border: 2rpx solid var(--glass-border);
   border-radius: var(--radius-card);
+  box-shadow: var(--glass-highlight), 0 6rpx 16rpx rgba(30, 58, 138, 0.06);
   padding: 10rpx 16rpx;
   margin-right: 16rpx;
   vertical-align: top;
+  box-sizing: border-box;
 }
-.bs-item.bs-on { border-color: var(--color-primary); background: var(--color-primary-bg); }
+.bs-item.bs-on {
+  border-color: rgba(37, 99, 235, 0.55);
+  background: linear-gradient(180deg, rgba(37, 99, 235, 0.20) 0%, rgba(37, 99, 235, 0.10) 100%);
+}
 .bs-top { display: flex; align-items: center; gap: 10rpx; }
 .bs-logo {
   width: 40rpx; height: 40rpx; border-radius: var(--radius-sm);

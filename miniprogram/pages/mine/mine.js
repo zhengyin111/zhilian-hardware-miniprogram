@@ -83,6 +83,10 @@ Page({
   },
 
   onShow() {
+    // 液态玻璃底部 Tab Bar（custom-tab-bar）：同步当前选中项（2=我的）
+    if (typeof this.getTabBar === 'function' && this.getTabBar()) {
+      this.getTabBar().setData({ selected: 2 });
+    }
     // 先用当前 globalData 铺一版（不闪白），再等登录态落地后重铺一次。
     this.renderProfile();
 

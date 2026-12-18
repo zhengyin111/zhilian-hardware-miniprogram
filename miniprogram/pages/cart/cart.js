@@ -45,6 +45,11 @@ Page({
   },
 
   onShow() {
+    // 液态玻璃底部 Tab Bar（custom-tab-bar）：同步当前选中项（1=购物车）与角标
+    if (typeof this.getTabBar === 'function' && this.getTabBar()) {
+      this.getTabBar().setData({ selected: 1 });
+      if (typeof this.getTabBar().refreshBadge === 'function') this.getTabBar().refreshBadge();
+    }
     // 回到本页时清掉可能残留的拖拽态，避免列表被「锁」住无法滚动
     this._stopAuto && this._stopAuto();
     this.setData({ dragging: false, dragKey: '', transforms: [], targetIndex: -1 });
@@ -184,6 +189,13 @@ Page({
     const totalCents = items.reduce(function (s, i) { return s + Math.round((i.quantity * i.unitPrice) * 100); }, 0);
     const total = totalCents / 100;
     this.setData({ items, total, totalText: total.toFixed(2) });
+    this.syncTabBadge();
+  },
+
+  // 自定义玻璃 Tab Bar 的购物车角标：数量变更后重算（原生 wx.setTabBarBadge 在自定义 tabBar 下不生效）
+  syncTabBadge() {
+    const tb = typeof this.getTabBar === 'function' ? this.getTabBar() : null;
+    if (tb && typeof tb.refreshBadge === 'function') tb.refreshBadge();
   },
 
   // 回源补齐：权限内的价档（成本价 / 经销商价）+ 产品类别（老数据可能缺 categoryId，

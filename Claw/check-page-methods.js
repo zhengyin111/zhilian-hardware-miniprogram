@@ -25,7 +25,9 @@ const MINI = path.join(ROOT, 'miniprogram');
 const BUILTIN = new Set([
   'setData', 'selectComponent', 'selectAllComponents', 'createSelectorQuery',
   'createIntersectionObserver', 'animate', 'getOpenerEventChannel', 'groupSetData',
-  'triggerEvent', 'hasOwnProperty', 'apply', 'call', 'bind', 'toString', 'valueOf'
+  'triggerEvent', 'hasOwnProperty', 'apply', 'call', 'bind', 'toString', 'valueOf',
+  // 官方 Page 实例方法：app.json tabBar.custom=true 时用来取自定义 tabBar 组件实例
+  'getTabBar'
 ]);
 
 // 第三方库不算（minified / vendor）

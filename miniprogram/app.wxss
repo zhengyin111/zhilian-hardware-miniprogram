@@ -33,6 +33,18 @@ page {
   --tap-min: 88rpx;
   --press-bg: rgba(17, 24, 39, 0.05);
   --press-bg-brand: var(--color-primary-bg);
+  /* ══ iOS 27 液态玻璃（Liquid Glass）令牌 · 首页 + 底部 Tab Bar 试点 ══
+     做法：半透明填充渐变 + 背景模糊(backdrop-filter) + 白描边高光 + 内外阴影。
+     说明：真实玻璃边缘折射 / 随设备转动的高光 WXSS 做不到，只能用静态渐变近似。
+     卡片透明度刻意比常规白卡更高（0.52→0.28），透出底层晕染背景；
+     文字仍用深色，对比度由浅色底晕 + 卡片自身渐变顶住，不拿价格语义色做实验。
+     圆角沿用三档令牌（--radius-card / --radius-sm / --radius-pill），不新增圆角值。 */
+  --glass-card: linear-gradient(180deg, rgba(255, 255, 255, 0.52) 0%, rgba(255, 255, 255, 0.28) 100%);
+  --glass-card-strong: linear-gradient(180deg, rgba(255, 255, 255, 0.76) 0%, rgba(255, 255, 255, 0.52) 100%);
+  --glass-border: rgba(255, 255, 255, 0.88);
+  --glass-highlight: inset 0 2rpx 2rpx rgba(255, 255, 255, 0.92);
+  --glass-shadow: 0 12rpx 28rpx rgba(30, 58, 138, 0.10);
+  --glass-tab-space: calc(150rpx + env(safe-area-inset-bottom, 0rpx));
 
   font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Helvetica Neue', sans-serif;
   font-size: 28rpx;

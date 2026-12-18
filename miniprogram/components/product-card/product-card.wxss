@@ -1,8 +1,12 @@
 .pc-card {
   display: flex;
   flex-direction: column;
-  background: #fff;
+  /* 液态玻璃卡片（首页试点）：透明度比概念稿更高（0.52→0.28），透出首页晕染底；
+     文字与价格语义色不变 —— 价格档位仍由各自浅底 chip 承托，不靠整卡白底保可读。 */
+  background: var(--glass-card);
+  border: 2rpx solid var(--glass-border);
   border-radius: var(--radius-card);
+  box-shadow: var(--glass-highlight), var(--glass-shadow);
   padding: 12rpx;
   gap: 6rpx;
   /* 基线高度 230rpx（3 行参数 + 1 行型号 + 价格两行 84rpx + 内外边距），
@@ -11,6 +15,7 @@
      绝大多数卡片仍是同一高度，只有长型号卡片略高。 */
   min-height: 230rpx;
   overflow: hidden;
+  box-sizing: border-box;
 }
 /* 上排：图片（左） + 型号 / 简介 / 参数（右）。flex:1 吃掉剩余高度并把价格区顶到底，
    内容过长时在 .pc-info 内裁切，不影响卡片等高。 */

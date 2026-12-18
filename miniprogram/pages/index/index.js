@@ -356,6 +356,10 @@ Page({
   },
 
   async onShow() {
+    // 液态玻璃底部 Tab Bar（custom-tab-bar）：同步当前选中项（0=产品）
+    if (typeof this.getTabBar === 'function' && this.getTabBar()) {
+      this.getTabBar().setData({ selected: 0 });
+    }
     // 管理员刚改过弹窗配置（管理页保存后置位 popupDirty）：本次进首页重新判断一遍。
     // 否则本页实例已经「尝试过」，改完返回首页看不到效果，会被当成「保存没成功」。
     const app0 = getApp();
@@ -395,6 +399,13 @@ Page({
     // 用户可能搜完/加购完直接退出：不冲队列这一批热度就丢了。
     // flushNow 不 await、不弹错，纯粹是后台补一刀。
     rank.flushNow();
+  },
+
+  // 商品卡加购/减购后刷新底部玻璃 Tab Bar 的购物车角标
+  // （自定义 tabBar 下原生 wx.setTabBarBadge 不生效，角标由 custom-tab-bar 自己画）
+  onCartChange() {
+    const tb = typeof this.getTabBar === 'function' ? this.getTabBar() : null;
+    if (tb && typeof tb.refreshBadge === 'function') tb.refreshBadge();
   },
 
   onUnload() {
