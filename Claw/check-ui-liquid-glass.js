@@ -1184,6 +1184,58 @@ t('G30 商品管理顶部操作区随列表下滑自动收起（v1.5.143）：�
 });
 
 
+t('G31 雪堆下沿必须是明显波浪（v1.5.144）：不再沿用 v1.5.142 的细雪泪平底轮廓，雪丘起伏 + 下垂雪泪并存', () => {
+  const themeSrc3 = read('utils/theme.js');
+  const mB = themeSrc3.match(/const SNOW_SVG_B64 = '([^']+)'/);
+  ok(!!mB, 'theme.js 缺少 SNOW_SVG_B64');
+  const svg = mB ? Buffer.from(mB[1], 'base64').toString('utf8') : '';
+  const dM = svg.match(/\bd="([^"]+)"/);
+  ok(!!dM, '雪堆 SVG 缺少 path');
+  const d = dM ? dM[1] : '';
+
+  // 拆出 C 命令的段端点（每段最后一个点）与全部 y：端点 y 在 60~80 为雪丘下凸波峰，<=32 为波谷，>=85 为雪泪
+  const ends = [];
+  const allY = [];
+  const segRe = /([ML])\s*(-?[\d.]+)\s+(-?[\d.]+)|C\s*([-\d.\s,]+)/g;
+  let mm;
+  while ((mm = segRe.exec(d))) {
+    if (mm[1]) { ends.push([Number(mm[2]), Number(mm[3])]); }
+    else {
+      const nums = (mm[4].match(/-?[\d.]+/g) || []).map(Number);
+      for (let i = 1; i < nums.length; i += 2) allY.push(nums[i]);
+      ends.push([nums[nums.length - 2], nums[nums.length - 1]]);
+    }
+  }
+  const snowWaveOk = (path) => {
+    if (!/^M0 0 L400 0 L400/.test(path)) return false;
+    const e2 = [];
+    const y2 = [];
+    let m2;
+    const re2 = /([ML])\s*(-?[\d.]+)\s+(-?[\d.]+)|C\s*([-\d.\s,]+)/g;
+    while ((m2 = re2.exec(path))) {
+      if (m2[1]) { e2.push([Number(m2[2]), Number(m2[3])]); }
+      else {
+        const nums = (m2[4].match(/-?[\d.]+/g) || []).map(Number);
+        for (let i = 1; i < nums.length; i += 2) y2.push(nums[i]);
+        e2.push([nums[nums.length - 2], nums[nums.length - 1]]);
+      }
+    }
+    // 底边端点（去掉最前面的 M0 0 / L400 0 两点）
+    const bottom = e2.slice(2).filter(([x, y]) => y > 0);
+    const crests = bottom.filter(([x, y]) => y >= 60 && y <= 82 && x > 0 && x < 400);
+    const valleys = bottom.filter(([x, y]) => y <= 32);
+    const drips = y2.filter((y) => y >= 86);
+    return crests.length >= 4 && valleys.length >= 3 && drips.length >= 2
+      && (Math.max.apply(null, bottom.map((p) => p[1])) - Math.min.apply(null, bottom.map((p) => p[1]))) >= 36;
+  };
+  ok(snowWaveOk(d), '雪堆下沿仍是平底/微起伏（像一条直线）：需要 4 道明显雪丘波浪 + 下垂雪泪');
+  console.log('    [雪堆端点] ' + JSON.stringify(ends.filter(([x, y]) => y > 0).map(([x, y]) => Math.round(y))));
+  // 反向：换回 v1.5.142 的平底细雪泪轮廓必须判失败
+  const flatD = 'M0 0 L400 0 L400 34 L392 34 C 388 34 386 40 385 78 C 384 92 376 92 375 78 C 373 44 372 36 366 36 L358 36 C 354 36 352 44 351 64 C 350 76 343 76 342 64 C 340 44 338 38 332 38 L300 38 C 296 38 294 46 293 70 C 292 84 284 84 283 70 C 281 46 279 40 272 40 L120 40 C 114 40 112 48 111 88 C 110 104 101 104 100 88 C 98 50 96 42 88 42 L60 42 C 55 42 53 50 52 72 C 51 86 43 86 42 72 C 40 50 38 44 30 44 L0 44 Z';
+  ok(!snowWaveOk(flatD), '判据失效：v1.5.142 的平底细雪泪轮廓竟然通过');
+});
+
+
 (async function run() {
   for (const [name, fn] of queue) {
     try { await fn(); pass++; console.log('  ✓ ' + name); }
