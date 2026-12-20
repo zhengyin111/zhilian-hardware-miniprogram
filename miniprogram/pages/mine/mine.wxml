@@ -6,10 +6,11 @@
   <!-- 个人资料主卡：三栏横排（头像｜昵称/角色/手机号｜切换按钮+隐藏成本价开关）。
        已认证徽章紧贴昵称、身份块简化成右上角胶囊按钮、公司/姓名移到编辑页不让卡片变高。
        「隐藏成本价格」开关：工程商/经销商/管理员可见，按身份藏掉其可见最低价档；访客不显示。 -->
-  <view class="profile card snow-top card-tap" hover-class="card-tap-pressed" hover-start-time="0" hover-stay-time="80">
+  <!-- v1.5.129：头像主卡不再整卡按下缩小 —— 点头像只缩头像块，点切换只缩切换按钮 -->
+  <view class="profile card snow-top">
     <view class="profile-top">
       <!-- 左：头像（圆角方形）+ 右下角编辑角标 -->
-      <view class="avatar-wrap {{registered ? 'tappable' : ''}} tap-bg" bindtap="{{registered ? 'goEdit' : ''}}" hover-stay-time="80" hover-class="tap-bg-pressed">
+      <view class="avatar-wrap {{registered ? 'tappable' : ''}} tap-bg tap-scale" bindtap="{{registered ? 'goEdit' : ''}}" hover-stay-time="80" hover-class="tap-scale-pressed">
         <image wx:if="{{avatarUrl}}" src="{{avatarUrl}}" mode="aspectFill" class="avatar" />
         <!-- 占位头像：品牌色圆 + 昵称首字；没有昵称时落人像剪影（wxss 背景图）。
              不要退回「我」字方块——灰色方块比灰头像更像「没登录」，是观感落差的主要来源。 -->
@@ -29,7 +30,7 @@
 
       <!-- 右：身份切换按钮 + 隐藏价格开关（仅管理员视角显示，条件原样保留） -->
       <view class="profile-actions">
-        <view wx:if="{{realIsAdmin}}" class="pa-switch-btn tap-bg" bindtap="switchIdentity" hover-stay-time="80" hover-class="tap-bg-pressed">{{identityBtn}}</view>
+        <view wx:if="{{realIsAdmin}}" class="pa-switch-btn tap-bg tap-scale" bindtap="switchIdentity" hover-stay-time="80" hover-class="tap-scale-pressed">{{identityBtn}}</view>
         <view wx:if="{{showDealerToggle}}" class="pa-price-row">
           <text class="pa-price-label">隐藏成本价格</text>
           <switch class="pa-switch" checked="{{hideDealerPrice}}" bindchange="onToggleHideDealer" color="#2563EB" aria-label="隐藏成本价格" />
