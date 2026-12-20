@@ -9,7 +9,7 @@
 
   <!-- 产品清单：可上下滑动检查；底部合计与「生成报价单」固定在底部不动 -->
   <scroll-view scroll-y class="list">
-    <view wx:for="{{items}}" wx:key="key" class="q-item card snow-top">
+    <view wx:for="{{items}}" wx:key="key" class="q-item card {{index === 0 ? 'snow-top' : ''}}">
       <view class="qi-name">{{item.model}} <text class="qi-unit">{{item.unit}}</text></view>
       <view class="qi-grid">
         <block wx:if="{{showCost}}">

@@ -11,7 +11,7 @@
   <view wx:elif="{{!list.length}}" class="empty">还没有收货地址，点下方按钮新增</view>
   <view wx:elif="{{!rows.length}}" class="empty">没搜到匹配的地址</view>
 
-  <view wx:for="{{rows}}" wx:key="_id" class="addr card snow-top card-tap" hover-class="card-tap-pressed" hover-start-time="0" hover-stay-time="80">
+  <view wx:for="{{rows}}" wx:key="_id" class="addr card {{index === 0 ? 'snow-top' : ''}} card-tap" hover-class="card-tap-pressed" hover-start-time="0" hover-stay-time="80">
     <view class="addr-main tap-bg" bindtap="openEdit" data-id="{{item._id}}" hover-stay-time="80" hover-class="tap-bg-pressed">
       <view class="row1">
         <text class="name">{{item.name}}</text>

@@ -33,7 +33,7 @@
     <text class="fold-btn tap-scale" bindtap="toggleAllDays" hover-stay-time="80" hover-class="tap-scale-pressed">{{allCollapsed ? '全部展开' : '全部折叠'}}</text>
   </view>
 
-  <block wx:for="{{dayGroups}}" wx:key="date">
+  <block wx:for="{{dayGroups}}" wx:for-index="gi" wx:key="date">
     <view class="day-head tap-bg" bindtap="toggleDay" data-date="{{item.date}}" hover-stay-time="80" hover-class="tap-bg-pressed">
       <text class="day-label">{{item.label}}</text>
       <text class="day-count">{{item.orders.length}} 单</text>
@@ -47,9 +47,10 @@
       <!-- 点击整卡 = 进入订单详情（管理员与顾客同一口径）。
            旧版「点卡片直接退回购物车」已下线：管理员点单通常是要开单/发货，
            被塞进购物车等于打断动线；要改数量请在详情页点「退回购物车编辑」。 -->
+      <!-- v1.5.130：积雪只盖每页第一张卡 —— 同一个列表里后面的订单卡（哪怕第二张）不再积雪 -->
       <view
-        wx:for="{{item.orders}}" wx:for-item="o" wx:key="orderId"
-        class="o-card card o-clickable tap-bg snow-top card-tap"
+        wx:for="{{item.orders}}" wx:for-item="o" wx:for-index="oi" wx:key="orderId"
+        class="o-card card o-clickable tap-bg {{gi === 0 && oi === 0 ? 'snow-top' : ''}} card-tap"
         data-id="{{o.orderId}}"
         data-no="{{o.orderNo}}"
         bindtap="goDetail" hover-class="card-tap-pressed" hover-start-time="0" hover-stay-time="80">

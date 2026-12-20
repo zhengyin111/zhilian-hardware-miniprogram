@@ -156,7 +156,7 @@
         <view wx:if="{{loading}}" class="loading">读取中…</view>
 
         <block wx:elif="{{list.length}}">
-          <view class="card {{selectMode ? 'card-sel' : ''}} {{selectedMap[item.id] ? 'card-on' : ''}} {{item.visHidden === 1 ? 'card-hidden' : ''}} tap-bg snow-top card-tap" wx:for="{{list}}" wx:key="id" data-id="{{item.id}}" bindtap="onCardTap" hover-class="card-tap-pressed" hover-start-time="0" hover-stay-time="80">
+          <view class="card {{selectMode ? 'card-sel' : ''}} {{selectedMap[item.id] ? 'card-on' : ''}} {{item.visHidden === 1 ? 'card-hidden' : ''}} {{index === 0 ? 'snow-top' : ''}} tap-bg card-tap" wx:for="{{list}}" wx:key="id" data-id="{{item.id}}" bindtap="onCardTap" hover-class="card-tap-pressed" hover-start-time="0" hover-stay-time="80">
             <view class="cb-col"><view class="checkbox {{selectedMap[item.id] ? 'cb-on' : ''}}"><text wx:if="{{selectedMap[item.id]}}" class="cb-tick">✓</text></view></view>
             <view class="card-img">
               <image wx:if="{{item.images[0]}}" class="card-img-el" src="{{item.images[0]}}" mode="aspectFill" />
