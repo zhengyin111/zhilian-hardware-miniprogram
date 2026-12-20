@@ -725,7 +725,7 @@ t('G20 交互修正（v1.5.127/128）：按压缩小改为对应区块/按钮自
   ok(!pressOk(cardWxml.replace('<view class="pc-card">', '<view class="pc-card" hover-class="card-tap-pressed">'), cardWxss, cardJs), '判据失效：整卡缩放回潮竟然通过');
 
   // ② 切页不闪白：page 自身的底 = 玻璃晕染底；原生导航栏/窗口底色随当前主题同步；首帧 data 就带主题变量
-  const flashOk = (app, themeCss, thJs, appJ, tj, tab, idx) => /page\s*\{[^}]*background:\s*var\(--glass-bg-canvas/.test(themeCss)
+  const flashOk = (app, themeCss, thJs, appJ, tj, tab, idx) => /page\s*\{[^}]*background-color:\s*var\(--page-bg-solid[^}]*background-image:\s*var\(--glass-bg-image/.test(themeCss)
     && /function applyNativeChrome\s*\(\s*\)/.test(thJs)
     && /setNavigationBarColor/.test(thJs) && /setBackgroundColor/.test(thJs)
     && /notify\s*\(\s*\)\s*\{[\s\S]{0,120}applyNativeChrome\(\)/.test(thJs)
@@ -736,7 +736,7 @@ t('G20 交互修正（v1.5.127/128）：按压缩小改为对应区块/按钮自
     && tj.light && tj.dark && tj.light.bgColor === '#E9EEF8' && tj.dark.bgColor === '#0C1526'
     && /class="glass-bg"/.test(idx);
   ok(flashOk(appWxss, appWxss, themeJs, appJs, themeJson, tabJs, idxWxml), '切页闪白防线缺失：page 底色/原生配色同步/首帧主题变量/theme.json 基色/底栏首帧主题');
-  ok(!flashOk(appWxss, appWxss.replace(/background:\s*var\(--glass-bg-canvas[^;]*;/, ''), themeJs, appJs, themeJson, tabJs, idxWxml), '判据失效：page 没有晕染底竟然通过');
+  ok(!flashOk(appWxss, appWxss.replace(/background-image:\s*var\(--glass-bg-image[^;]*;/, '').replace(/--glass-bg-image:\s*radial-gradient[^;]*;/, ''), themeJs, appJs, themeJson, tabJs, idxWxml), '判据失效：page 没有晕染底竟然通过');
   ok(!flashOk(appWxss, appWxss, themeJs, appJs, { light: { bgColor: '#ffffff' }, dark: themeJson.dark }, tabJs, idxWxml), '判据失效：浅色窗口底仍是白色竟然通过');
   ok(!flashOk(appWxss, appWxss, themeJs.replace('applyNativeChrome();\n  const s = pageStyle();', 'const s = pageStyle();'), appJs, themeJson, tabJs, idxWxml), '判据失效：主题变化不同步原生配色竟然通过');
   ok(!flashOk(appWxss, appWxss, themeJs, appJs, themeJson, tabJs.replace('themeStyle: INIT_THEME_STYLE', "themeStyle: ''"), idxWxml), '判据失效：底栏首帧主题变量留空竟然通过');

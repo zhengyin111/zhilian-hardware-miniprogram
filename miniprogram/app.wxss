@@ -278,9 +278,12 @@ page {
   /* v1.5.127：页面自身的底就是玻璃晕染底（原先只有 --color-bg 浅灰底）。
      切 tab / 首次渲染时，.glass-bg 与页面内容还没画出来的那一帧露出的也是同一张晕染底，
      暗色下不会再先闪一下白；日间与夜间都随 --glass-bg-canvas 变量（含 page-meta 内联）切换。 */
-  /* 先写纯色底兜底：即便个别内核还没解析出变量里的渐变，首帧也只会是同一基色，不会露出默认白底 */
+  /* v1.5.132：底色拆成「纯色底 + 背景图层」两条独立声明 ——
+     旧版把 gradient 列表连最终色一起塞进 var() 的 background 简写，个别内核解析失败会整条丢弃、露出白底。
+     现在就算图层变量没解析，background-color 也稳稳托住当前主题基色。 */
+  --glass-bg-image: radial-gradient(120% 70% at 8% 0%, #C2D8FF 0%, rgba(194, 216, 255, 0) 62%), radial-gradient(110% 70% at 100% 8%, #DCC8FF 0%, rgba(220, 200, 255, 0) 60%), radial-gradient(120% 80% at 50% 100%, #BFF0E5 0%, rgba(191, 240, 229, 0) 64%);
   background-color: var(--page-bg-solid, #E9EEF8);
-  background: var(--glass-bg-canvas, #E9EEF8);
+  background-image: var(--glass-bg-image, none);
 }
 @media (prefers-color-scheme: dark) {
   /* 与 utils/theme.js 的 DARK_VARS 保持一致，保证系统跟随在 page-meta 注入前也已变暗 */
@@ -316,13 +319,14 @@ page {
       radial-gradient(110% 70% at 100% 8%, rgba(108, 74, 182, 0.32) 0%, rgba(108, 74, 182, 0) 60%),
       radial-gradient(120% 80% at 50% 100%, rgba(23, 108, 92, 0.32) 0%, rgba(23, 108, 92, 0) 64%),
       #0C1526;
+    --glass-bg-image: radial-gradient(120% 70% at 8% 0%, rgba(56, 89, 168, 0.38) 0%, rgba(56, 89, 168, 0) 62%), radial-gradient(110% 70% at 100% 8%, rgba(108, 74, 182, 0.32) 0%, rgba(108, 74, 182, 0) 60%), radial-gradient(120% 80% at 50% 100%, rgba(23, 108, 92, 0.32) 0%, rgba(23, 108, 92, 0) 64%);
   }
 }
 
 /* 晕染底改走变量：日间默认值不变，暗色由上覆写 */
 .glass-bg {
   background-color: var(--page-bg-solid, #E9EEF8);
-  background: var(--glass-bg-canvas);
+  background-image: var(--glass-bg-image, none);
 }
 
 /* 圣诞彩带（v1.5.113）：只缠绕卡片四周，不再整卡铺满斜纹。
