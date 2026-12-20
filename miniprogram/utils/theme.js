@@ -6,7 +6,7 @@
 //   · pageStyle()：返回一段内联 CSS（注入 <page-meta page-style>）——
 //     ① 手动模式时显式写出整套变量（内联优先级最高，能压过 app.wxss 的
 //        @media(prefers-color-scheme) 系统跟随规则，实现「系统暗但我强制日间」）；
-//     ② 圣诞主题时注入彩带变量 --card-ring 与卡顶积雪 --snow-cap
+//     ② 圣诞主题时注入彩带变量 --card-ring 与卡顶积雪颜色 --snow-fill
 //        （app.wxss 的 .card::before / .card.snow-top::after 分别消费）。
 //   · themed(PageConfig)：页面包装器 —— 注入 themeStyle 数据 + 订阅变化，页面 wxml
 //     第一行加 <page-meta page-style="{{themeStyle}}" /> 即可全页生效。
@@ -68,13 +68,11 @@ const XMAS_RING = [
   '--xmas-edge: 6rpx',
   '--card-ring: repeating-linear-gradient(45deg, rgba(224, 49, 49, 0.92) 0 8rpx, rgba(255, 255, 255, 0.94) 8rpx 16rpx, rgba(47, 158, 68, 0.92) 16rpx 24rpx, rgba(255, 255, 255, 0.94) 24rpx 32rpx)'
 ].join('; ');
-// 卡顶积雪（v1.5.145 波浪改到上方）：SVG 仍用 v1.5.144 已验证可渲染的单路径结构（M0 0 起手、顶部实心、
-// 下沿波浪），CSS 侧用 `transform: scaleY(-1)` 把整个 ::after 垂直翻转显示 → 上沿变成向上雪丘波浪、底边平直。
-// 源 path：顶实心到 y=98，底沿 5 段 C 向下鼓（谷 98 → 翻转后 y=22；峰 114.5 → 翻转后 5.5），L0 0 Z。
-// 容器 75rpx 高、top:-15rpx → 卡顶线在 SVG y=24，谷 22 高于卡顶线（盖住顶部 6rpx 彩带），底边 120 落到卡内 60rpx。
-// ⚠️ 微信 SVG 光栅化：非 M0 0 起手的路径 / <g transform> / 多子路径挖空 都会被渲染成矩形，改样式勿动结构。
-const SNOW_SVG_B64 = 'PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA0MDAgMTIwIiBwcmVzZXJ2ZUFzcGVjdFJhdGlvPSJub25lIj4KPGRlZnM+CjxsaW5lYXJHcmFkaWVudCBpZD0iZyIgeDE9IjAiIHkxPSIwIiB4Mj0iMCIgeTI9IjEiPgo8c3RvcCBvZmZzZXQ9IjAiIHN0b3AtY29sb3I9IiNmZmZmZmYiLz4KPHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjZWFmMmZmIi8+CjwvbGluZWFyR3JhZGllbnQ+CjwvZGVmcz4KPHBhdGggZmlsbD0idXJsKCNnKSIgZD0iTTAgMCBMNDAwIDAgTDQwMCA5OCBDIDM3NSAxMjAsIDM1MCAxMjAsIDMyNSA5OCBDIDI5Ny4zMyAxMjAsIDI2OS42NyAxMjAsIDI0MiA5OCBDIDIxNCAxMjAsIDE4NiAxMjAsIDE1OCA5OCBDIDEzMC4zMyAxMjAsIDEwMi42NyAxMjAsIDc1IDk4IEMgNTAgMTIwLCAyNSAxMjAsIDAgOTggTDAgMCBaIi8+Cjwvc3ZnPg==';
-const XMAS_SNOW_CAP = '--snow-cap: url("data:image/svg+xml;base64,' + SNOW_SVG_B64 + '")';
+// 卡顶积雪（v1.5.147）：雪堆改用纯 CSS 径向渐变拼合（5 个雪丘 + 4 条下落雪泪），
+// 不再走内联 SVG —— 微信 SVG 光栅化会把非 M0 0 起手 / 双曲边的路径退化成矩形，
+// 无法同时画出「顶部向上雪丘 + 下沿雪泪」。渐变层由 app.wxss 的 ::after 消费；
+// 非圣诞主题不注入 --snow-fill → 渐变全部透明，不显示积雪。
+const XMAS_SNOW_FILL = '--snow-fill: #F7FBFF';
 
 let systemDark = false;
 try {
@@ -164,7 +162,7 @@ function isDark() {
 function pageStyle() {
   const parts = [];
   parts.push(isDark() ? DARK_VARS : LIGHT_VARS); // 手动模式显式覆写；system 模式也写出当前解析值（跟随变化即时刷新）
-  if (getTheme() === 'christmas') parts.push(XMAS_RING, XMAS_SNOW_CAP);
+  if (getTheme() === 'christmas') parts.push(XMAS_RING, XMAS_SNOW_FILL);
   return parts.join('; ') + ';';
 }
 

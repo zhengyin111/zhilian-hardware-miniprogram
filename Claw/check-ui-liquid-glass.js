@@ -1080,18 +1080,23 @@ t('G27 圣诞装饰内沿完整显示 + 商品管理夜间白块暗化（v1.5.14
   ok(!ribbonInsetOk(appCss4.replace(/(\.card::before,[\s\S]*?)left: 0;/, '$1left: calc(-1 * var(--xmas-edge, 6rpx));')), '判据失效：彩带外扩竟然通过');
   ok(!ribbonInsetOk(appCss4.replace(/z-index:\s*2;\s*\n  pointer-events: none;\s*\n\}\n\/\* 积雪/, 'z-index: -1;\n  pointer-events: none;\n}\n/* 积雪')), '判据失效：彩带 z-index:-1 竟然通过');
 
-  // ② 雪堆 ::after 容器：卡顶上方伸出 15rpx（< 列表 16rpx 留白，不被裁）、高 75rpx，
-  //    且必须带 transform: translateY(40rpx) scaleY(-1)（把「顶平底波浪」SVG 翻转成「上沿波浪」并下移到位）
+  // ② 雪堆 ::after 容器（v1.5.147）：卡顶上方伸出 20rpx、高 86rpx；用纯 CSS 径向渐变拼出
+  //    向上雪丘 + 下落雪泪（微信 SVG 光栅化会把双曲边路径退化成矩形，已弃用内联 SVG）
   const snowInsetOk = (css) => {
     const m = css.match(/\.card\.snow-top::after,\s*\n\.brand-row\.snow-top::after\s*\{[^}]*\}/);
     if (!m) return false;
     const body = m[0].replace(/\/\*[\s\S]*?\*\//g, '');
-    return /left:\s*10rpx;\s*right:\s*10rpx;\s*top:\s*-15rpx;\s*height:\s*75rpx;/.test(body)
-      && /transform:\s*translateY\(40rpx\)\s+scaleY\(-1\);/.test(body);
+    const grads = body.match(/radial-gradient\(/g) || [];
+    return /left:\s*10rpx;\s*right:\s*10rpx;\s*top:\s*-20rpx;\s*height:\s*86rpx;/.test(body)
+      && /background-image:/.test(body)
+      && /var\(--snow-fill, transparent\)/.test(body)
+      && grads.length >= 8
+      && !/transform:/.test(body)
+      && !/url\(/.test(body);
   };
-  ok(snowInsetOk(appCss4), '雪堆容器/翻转参数不符（应 left/right 10rpx、top -15rpx、height 75rpx、translateY(40rpx) scaleY(-1)）');
-  ok(!snowInsetOk(appCss4.replace('top: -15rpx; height: 75rpx;', 'top: -40rpx; height: 100rpx;')), '判据失效：雪堆伸出过深竟然通过');
-  ok(!snowInsetOk(appCss4.replace('transform: translateY(40rpx) scaleY(-1);', 'transform: scaleY(-1);')), '判据失效：只写 scaleY(-1)（实测翻转不生效）竟然通过');
+  ok(snowInsetOk(appCss4), '雪堆容器/渐变参数不符（应 left/right 10rpx、top -20rpx、height 86rpx、≥8 层径向渐变、不含 SVG/transform）');
+  ok(!snowInsetOk(appCss4.replace('top: -20rpx;\n  height: 86rpx;', 'top: -40rpx;\n  height: 100rpx;')), '判据失效：雪堆伸出过深竟然通过');
+  ok(!snowInsetOk(appCss4.replace('background-image:\n    radial-gradient', 'background-image:\n    url("x.png"), radial-gradient')), '判据失效：雪堆回退图片/SVG 竟然通过');
 
   // ③ 商品管理页夜间白块：可见性操作条 / 文本域 / 勾选框全部走主题变量，不再写死浅色
   const vbDarkOk = (css) => /\.vb-item\s*\{[^}]*background:\s*var\(--color-bg-soft\)/.test(css)
@@ -1133,27 +1138,15 @@ t('G28 商品管理左右分栏独立滚动（v1.5.141）：page 锁视口高禁
 });
 
 
-t('G29 雪堆压在顶部彩带之上 + 夜间下拉刷新不再白底（v1.5.145）：雪 SVG 源底线 y=98（翻转后谷 22 高于卡顶线 24）露出盖住彩带 / 刷新底与转圈跟随主题', () => {
+t('G29 圣诞雪堆改用 CSS 渐变并仅圣诞注入颜色 + 夜间下拉刷新不再白底（v1.5.147）：--snow-fill 只在圣诞注入 / 刷新底与转圈跟随主题', () => {
   const themeSrc2 = read('utils/theme.js');
   const prodWxml3 = read('pages/admin/products/products.wxml');
 
-  // ① 雪堆源 SVG：顶边实心到 y=98、底沿 5 道向下雪丘（控制 y=120 / 谷 y=98），CSS 翻转后谷在 120-98=22（高于卡顶线 24），
-  //    顶部 6rpx 彩带被雪盖住（v1.5.145 波浪改到上沿后的新判据）
-  const mB64 = themeSrc2.match(/const SNOW_SVG_B64 = '([^']+)'/);
-  ok(!!mB64, 'theme.js 缺少 SNOW_SVG_B64');
-  const svgDecoded = mB64 ? Buffer.from(mB64[1], 'base64').toString('utf8') : '';
-  const snowTopOk = (svg) => {
-    const dm = svg.match(/\bd="([^"]+)"/);
-    if (!dm) return false;
-    const d = dm[1];
-    // 源路径：顶实心到 y=98（翻转后为底 y=22 谷线，高于卡顶线 24 → 盖住顶部彩带）+ 5 段向下雪丘 C（y 控制 120 → 翻转后向上峰 5.5）
-    if (!/^M0 0 L400 0 L400 98 /.test(d) || !/L0 0 Z$/.test(d)) return false;
-    const cs = d.match(/C\s*[\d.]+\s+120,\s*[\d.]+\s+120,\s*[\d.]+\s+98/g) || [];
-    return cs.length >= 4;
-  };
-  ok(snowTopOk(svgDecoded), '雪堆上沿谷点低于卡顶线（22.7）：波谷处露空，顶部彩带会从谷底露出');
-  ok(!snowTopOk(svgDecoded.replace(/L400 98/, 'L400 120')), '判据失效：源底线降到 120（翻转后谷 0 露出彩带）竟然通过');
-  ok(!snowTopOk(svgDecoded.replace(/d="M0 0 L400 0[^"]+"/, 'd="M0 0 L400 0 L400 32 C 377.5 32, 372.5 72, 350 72 C 333.8 72, 330.2 28, 314 28 L30 44 L0 44 Z"')), '判据失效：原始底波浪雪 SVG 竟然通过');
+  // ① 雪堆改纯 CSS 渐变（v1.5.147）：theme.js 仅圣诞主题注入 --snow-fill（非圣诞不注入 → 雪不显示）
+  ok(/const XMAS_SNOW_FILL = '--snow-fill: #F7FBFF';/.test(themeSrc2), 'theme.js 缺少圣诞雪堆颜色变量 --snow-fill');
+  ok(/parts\.push\(XMAS_RING, XMAS_SNOW_FILL\)/.test(themeSrc2), '圣诞主题未注入 --snow-fill：雪堆不显示');
+  ok(!/SNOW_SVG_B64|--snow-cap|scaleY\(-1\)/.test(themeSrc2), 'theme.js 仍残留内联 SVG/翻转雪堆旧方案');
+  ok(!/parts\.push\(XMAS_RING, XMAS_SNOW_FILL\)/.test(themeSrc2.replace('parts.push(XMAS_RING, XMAS_SNOW_FILL);', 'parts.push(XMAS_RING);')), '判据失效：圣诞主题不注入 --snow-fill 竟然通过');
 
   // ② 下拉刷新底色/转圈不再写死 transparent 或落回原生默认白底，绑定主题数据
   const refreshBindOk = (w) => /refresher-background="\{\{themeRefresherBg\}\}"/.test(w)
@@ -1197,55 +1190,63 @@ t('G30 商品管理顶部操作区随列表下滑自动收起（v1.5.143）：�
 });
 
 
-t('G31 雪堆波浪必须在上面（v1.5.145）：SVG 源为「顶平 + 底 5 道向下雪丘 C」，CSS translateY(40rpx) scaleY(-1) 翻转后 → 上沿 5 道向上雪丘（谷 22 ≤ 卡顶线 24 盖住彩带、峰≈5.5）+ 平直底边', () => {
-  const themeSrc3 = read('utils/theme.js');
+
+t('G31 雪堆在卡片顶部向上 + 雪泪下落（v1.5.147）：纯 CSS 径向渐变 4 个向上雪丘（峰高出卡顶≥10rpx）+ 4 条雪泪垂下；商品列表首卡留顶空不被 scroll-view 裁掉', () => {
   const appCss5 = read('app.wxss');
-  const mB = themeSrc3.match(/const SNOW_SVG_B64 = '([^']+)'/);
-  ok(!!mB, 'theme.js 缺少 SNOW_SVG_B64');
-  const svg = mB ? Buffer.from(mB[1], 'base64').toString('utf8') : '';
-  const dM = svg.match(/\bd="([^"]+)"/);
-  ok(!!dM, '雪堆 SVG 缺少 path');
-  const d = dM ? dM[1] : '';
+  const prodCss5 = read('pages/admin/products/products.wxss');
+  const mBlock = appCss5.match(/\.card\.snow-top::after,\s*\n\.brand-row\.snow-top::after\s*\{[^}]*\}/);
+  ok(!!mBlock, 'app.wxss 缺少雪堆 ::after 块');
+  const body = mBlock ? mBlock[0] : '';
 
-  // 解析源形状（翻转前）：底边雪丘向下凸（谷 y=98、峰≈114.5），顶边实心到 y=0
-  const srcOk = (path) => {
-    const head = path.match(/^M0 0 L400 0 L400 ([\d.]+) /);
-    if (!head) return false;
-    const base = Number(head[1]);
-    const re = /C\s*(-?[\d.]+)\s+(-?[\d.]+),\s*(-?[\d.]+)\s+(-?[\d.]+),\s*(-?[\d.]+)\s+(-?[\d.]+)/g;
-    let cm, prev = base, count = 0, ok = true, last = 0, prevX = 400;
-    while ((cm = re.exec(path))) {
-      const c1y = Number(cm[2]), c2y = Number(cm[4]), ey = Number(cm[6]), ex = Number(cm[5]);
-      const mid = (prev + 3 * c1y + 3 * c2y + ey) / 8; // 向下鼓的峰
-      if (!(ey >= base - 1 && ey <= base + 1)) ok = false;      // 雪丘端点回到同一谷线
-      if (!(c1y <= 120 && c2y <= 120)) ok = false;              // 控制点不得越出 viewBox 底
-      if (!(mid >= base + 10)) ok = false;                      // 波形幅度足够（翻转后可见）
-      if (!(ex < prevX)) ok = false;                            // 一路向右（源底边从右往左？不，源是自右向左）
-      prev = ey; prevX = ex; count++; last = cReLast(re);
-    }
-    function cReLast(r) { return r.lastIndex; }
-    const tail = path.slice(last).trim();
-    if (tail !== 'L0 0 Z' && tail !== 'L0 0Z') return false;
-    if (count < 4) return false;
-    // 翻转（y' = 120 - y）后判定：谷点 y'=120-base 必须 ≤ 卡顶线 24（盖住顶部 6rpx 彩带）
-    const dispValley = 120 - base;
-    if (!(dispValley >= 16 && dispValley <= 24)) return false;
-    return ok;
+  const parseShapes = (cssBody) => {
+    const re = /radial-gradient\(ellipse\s+([\d.]+)%\s+([\d.]+)%\s+at\s+([\d.]+)%\s+([\d.]+)%/g;
+    const out = [];
+    let mm;
+    while ((mm = re.exec(cssBody))) out.push({ rx: +mm[1], ry: +mm[2], x: +mm[3], y: +mm[4] });
+    return out;
   };
-  ok(srcOk(d), '雪堆源路径不是「顶平 + 底 5 道向下雪丘」或翻转后谷点低过卡顶线：波浪盖不住顶部彩带');
-  // CSS 必须翻转（translateY(40rpx) scaleY(-1)）才能把波浪翻到上沿
-  const flipCssOk = (css) => /\.card\.snow-top::after,\s*\n\.brand-row\.snow-top::after\s*\{[^}]*transform:\s*translateY\(40rpx\)\s+scaleY\(-1\);/.test(css);
-  ok(flipCssOk(appCss5), '雪堆未做 scaleY(-1) 翻转：波浪会留在下沿（顶平底波浪 = v1.5.144 旧问题）');
-  ok(!flipCssOk(appCss5.replace('transform: translateY(40rpx) scaleY(-1);', 'transform: none;')), '判据失效：未翻转竟然通过');
+  const H = 86, CARD_TOP = 20; // 容器 top -20rpx / height 86rpx → 卡顶线在容器 y=20rpx
+  const geomOk = (cssBody) => {
+    const shapes = parseShapes(cssBody);
+    const mounds = shapes.filter(s => s.rx >= 10 && s.ry >= 15); // 宽椭圆 = 雪丘
+    const drips = shapes.filter(s => s.rx <= 3 && s.ry >= 8);    // 细椭圆 = 雪泪
+    if (mounds.length < 4 || drips.length < 3) return false;
+    // 雪丘：峰顶高出卡顶 ≥10rpx（向上鼓起），底部压进卡内 ≥12rpx（盖住顶部 6rpx 彩带）
+    if (!mounds.every(s => {
+      const peak = (s.y - s.ry) / 100 * H;
+      const base = (s.y + s.ry) / 100 * H;
+      return peak <= CARD_TOP - 10 && base >= CARD_TOP + 12;
+    })) return false;
+    // 雪丘横向连成整条雪盖：左右边缘不留空、相邻横向间距不超过半径之和
+    const ms = mounds.slice().sort((a, b) => a.x - b.x);
+    if (!(ms[0].x - ms[0].rx <= 0 && ms[ms.length - 1].x + ms[ms.length - 1].rx >= 100)) return false;
+    for (let i = 1; i < ms.length; i++) {
+      if (ms[i].x - ms[i - 1].x > ms[i].rx + ms[i - 1].rx) return false;
+    }
+    // 雪泪：上端接在雪体里（顶部 ≤ 卡顶下 18rpx），下端垂入卡内 ≥32rpx（y ≥ 52rpx）
+    if (!drips.every(s => {
+      const top = (s.y - s.ry) / 100 * H;
+      const bottom = (s.y + s.ry) / 100 * H;
+      return top <= CARD_TOP + 18 && bottom >= CARD_TOP + 32 && s.x > 0 && s.x < 100;
+    })) return false;
+    return true;
+  };
 
-  console.log('    [雪堆源 path] ' + d.slice(0, 80));
-  // 反向：v1.5.144 的旧路径（顶平底波浪+雪泪，翻转后谷 88 埋进卡里）必须判失败
-  const oldD = 'M0 0 L400 0 L400 32 C 377.5 32, 372.5 72, 350 72 C 333.8 72, 330.2 28, 314 28 C 312 28, 310 34, 309 56 C 308.5 72, 308 82, 306 86 C 304 90, 296 90, 294 86 C 292 82, 291.5 72, 291 56 C 290 34, 288 28, 286 28 C 269.8 28, 266.2 66, 250 66 C 227.5 66, 222.5 26, 200 26 C 177.5 26, 172.5 74, 150 74 C 133.8 74, 130.2 28, 114 28 C 112 28, 110 34, 109 56 C 108.5 72, 108 86, 106 90 C 104 94, 96 94, 94 90 C 92 86, 91.5 72, 91 56 C 90 34, 88 28, 86 28 C 69.8 28, 66.2 68, 50 68 C 27.5 68, 22.5 30, 0 30 L0 0 Z';
-  ok(!srcOk(oldD), '判据失效：v1.5.144 旧路径（谷 32）竟然通过');
-  // 反向：幅度不足（控制点 100）必须判失败
-  ok(!srcOk(d.replace(/ 120/g, ' 102')), '判据失效：波形幅度过小竟然通过');
-  // 反向：谷线掉到 104（翻转后谷 16 但仍 120-104=16 ≤24 通过?）——改 base 测试界限：base=94（翻转后谷 26 >24）应失败
-  ok(!srcOk(d.replace(/L400 98/, 'L400 94').replace(/ 98/g, ' 94')), '判据失效：谷线 94（翻转后 26 低于卡顶线 24，露彩带）竟然通过');
+  ok(geomOk(body), '雪堆几何不符：需 4 个顶部向上雪丘（峰高出卡顶≥10rpx）+ 雪泪从下沿垂下（垂入卡内≥32rpx）');
+  // 反向：去掉雪泪（只剩雪丘）必须失败
+  const noDrip = body.split('\n').filter(l => !/radial-gradient\(ellipse\s+1\./.test(l)).join('\n');
+  ok(!geomOk(noDrip), '判据失效：去掉雪泪竟然通过');
+  // 反向：雪丘下沉到容器中部（中心 29%→40%），不再向上鼓出卡顶
+  ok(!geomOk(body.replace(/at (\d+)% 29%/g, 'at $1% 40%')), '判据失效：雪丘不向上鼓出卡顶竟然通过');
+  // 反向：雪丘压扁（ry 24%→12%），高度不足
+  ok(!geomOk(body.replace(/ellipse 16% 24%/g, 'ellipse 16% 12%')), '判据失效：雪丘高度不足竟然通过');
+  // 反向：雪泪缩成小点（ry 16%→4%），垂不下来
+  ok(!geomOk(body.replace(/ellipse 1\.(\d+)% \d+%/g, 'ellipse 1.$1% 4%')), '判据失效：雪泪短到垂不下来竟然通过');
+
+  // 商品列表：scroll-view 在内容区顶边裁切，首卡必须留足顶部空位（≥20rpx）才能露出向上雪丘
+  const firstCardRoomOk = (css) => /\.list\s+\.card\.snow-top\s*\{\s*margin-top:\s*(2[0-9]|3[0-9])rpx;\s*\}/.test(css);
+  ok(firstCardRoomOk(prodCss5), '商品列表首卡未留顶部空位：scroll-view 会裁掉向上伸出的雪丘');
+  ok(!firstCardRoomOk(prodCss5.replace('margin-top: 24rpx;', 'margin-top: 0rpx;')), '判据失效：首卡无顶部留白竟然通过');
 });
 
 (async function run() {

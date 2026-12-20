@@ -350,23 +350,31 @@ page {
   z-index: 2;
   pointer-events: none;
 }
-/* 积雪（v1.5.117，v1.5.118 按用户要求恢复上一版）：只有每页第一张卡（.snow-top）放一堆实心雪，
-   其余卡只留彩带。--snow-cap 是整块内联 SVG（起伏雪丘 + 下垂雪泪），background-size:100% 100%
-   铺满容器；容器 top 为负、下沿压进卡面，形成雪堆盖在卡顶的观感；不吃点击。 */
+/* 积雪（v1.5.147）：只有每页第一张卡（.snow-top）放一堆雪，其余卡只留彩带。
+   纯 CSS 径向渐变拼合，不用内联 SVG：微信会把双曲边 / 非 M0 0 起手的 SVG 路径退化成矩形。
+   容器 top:-20rpx、高 86rpx → 卡顶线在容器 y=20rpx：
+   · 4 个宽椭圆雪丘（中心 y≈25~26rpx，上沿顶到 4~7rpx = 卡顶上方 13~16rpx，向上鼓起成雪堆）；
+   · 4 条细椭圆雪泪（中心 y≈42~47rpx，从雪丘底部往下垂到 52~63rpx = 卡内 16~21px，雪泪下落）；
+   · 层与层同色实心，并集即为「上沿雪丘 + 下沿雪泪」的雪堆轮廓。
+   --snow-fill 仅在圣诞主题由 theme.js 注入；其它主题为透明渐变（不显示）。 */
 .card.snow-top::after,
 .brand-row.snow-top::after {
   content: '';
   position: absolute;
-  /* v1.5.145：波浪改到雪堆上沿 → 雪堆自卡顶上方伸出 15rpx（小于各列表容器 16rpx 的留白，不被裁），
-     下沿平直压进卡内盖住顶部彩带；容器总高 75rpx（上 15 + 卡内 60），卡顶线在 SVG y=24。
-     SVG 画的是“顶平底波浪”，这里把整个伪元素垂直翻转（scaleY(-1)）→ 波浪显示在上沿。 */
-  left: 10rpx; right: 10rpx; top: -15rpx; height: 75rpx;
-  background: var(--snow-cap, none);
+  left: 10rpx;
+  right: 10rpx;
+  top: -20rpx;
+  height: 86rpx;
+  background-image:
+    radial-gradient(ellipse 15% 22% at 10% 30%, var(--snow-fill, transparent) 99%, rgba(247,251,255,0) 100%),
+    radial-gradient(ellipse 16% 24% at 37% 29%, var(--snow-fill, transparent) 99%, rgba(247,251,255,0) 100%),
+    radial-gradient(ellipse 15% 22% at 63% 30%, var(--snow-fill, transparent) 99%, rgba(247,251,255,0) 100%),
+    radial-gradient(ellipse 16% 24% at 90% 29%, var(--snow-fill, transparent) 99%, rgba(247,251,255,0) 100%),
+    radial-gradient(ellipse 1.4% 16% at 24% 52%, var(--snow-fill, transparent) 99%, rgba(247,251,255,0) 100%),
+    radial-gradient(ellipse 1.2% 12% at 46% 49%, var(--snow-fill, transparent) 99%, rgba(247,251,255,0) 100%),
+    radial-gradient(ellipse 1.6% 18% at 67% 55%, var(--snow-fill, transparent) 99%, rgba(247,251,255,0) 100%),
+    radial-gradient(ellipse 1.3% 14% at 86% 51%, var(--snow-fill, transparent) 99%, rgba(247,251,255,0) 100%);
   background-repeat: no-repeat;
-  background-size: 100% 100%;
-  /* ⚠️ 必须保留 translateY 前缀：微信只写 scaleY(-1) 时翻转不生效（实测仍顶平底波浪）；
-     带 translateY(40rpx) 才按 y' = 40rpx - y 翻转并下移，使波浪处于卡顶上沿 */
-  transform: translateY(40rpx) scaleY(-1);
   z-index: 3;
   pointer-events: none;
 }
