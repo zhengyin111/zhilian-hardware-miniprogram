@@ -1064,6 +1064,46 @@ t('G26 夜间强制加载不再露日间底色图（v1.5.139）：base app.wxss 
   ok(!/page\s*\{[^}]*background:\s*var\(--color-bg-soft\)/.test(read('pages/admin/erp.wxss')), 'ERP 页 page 仍写死日间浅底');
 });
 
+t('G27 圣诞装饰内沿完整显示 + 商品管理夜间白块暗化（v1.5.140）：彩带贴卡内沿不依赖外扩 / 雪堆收进卡顶不被裁成直线 / 可见性操作条跟随主题变量', () => {
+  const appCss4 = read('app.wxss');
+  const prodCss = read('pages/admin/products/products.wxss');
+
+  // ① 彩带 ::before 必须内收（四边 0）+ 抬到卡片背景之上，scroll-view 不再裁掉左右两侧
+  const ribbonInsetOk = (css) => {
+    const m = css.match(/\.card::before,\s*\n\.brand-row::before,\s*\n\.xmas-ribbon::before\s*\{[^}]*\}/);
+    if (!m) return false;
+    return /left:\s*0;/.test(m[0]) && /right:\s*0;/.test(m[0]) && /top:\s*0;/.test(m[0]) && /bottom:\s*0;/.test(m[0])
+      && !/calc\(-1 \* var\(--xmas-edge/.test(m[0])
+      && /z-index:\s*[1-9]/.test(m[0]);
+  };
+  ok(ribbonInsetOk(appCss4), '彩带伪元素仍向卡外扩/压在卡片背景之下：列表页左右两侧彩带会被滚动容器裁掉');
+  ok(!ribbonInsetOk(appCss4.replace(/(\.card::before,[\s\S]*?)left: 0;/, '$1left: calc(-1 * var(--xmas-edge, 6rpx));')), '判据失效：彩带外扩竟然通过');
+  ok(!ribbonInsetOk(appCss4.replace(/z-index:\s*2;\s*\n  pointer-events: none;\s*\n\}\n\/\* 积雪/, 'z-index: -1;\n  pointer-events: none;\n}\n/* 积雪')), '判据失效：彩带 z-index:-1 竟然通过');
+
+  // ② 雪堆 ::after 必须收在卡片内顶部（top:0），不能再越出卡顶被裁成一条白线
+  const snowInsetOk = (css) => {
+    const m = css.match(/\.card\.snow-top::after,\s*\n\.brand-row\.snow-top::after\s*\{[^}]*\}/);
+    if (!m) return false;
+    const body = m[0].replace(/\/\*[\s\S]*?\*\//g, '');
+    return /top:\s*0;/.test(body) && !/top:\s*-/.test(body);
+  };
+  ok(snowInsetOk(appCss4), '雪堆仍用负 top 伸出卡外：会被列表容器裁得只剩一条白线和雪泪');
+  ok(!snowInsetOk(appCss4.replace('top: 0; height: 60rpx;', 'top: -30rpx; height: 92rpx;')), '判据失效：雪堆负 top 竟然通过');
+
+  // ③ 商品管理页夜间白块：可见性操作条 / 文本域 / 勾选框全部走主题变量，不再写死浅色
+  const vbDarkOk = (css) => /\.vb-item\s*\{[^}]*background:\s*var\(--color-bg-soft\)/.test(css)
+    && /\.vb-t\s*\{[^}]*color:\s*var\(--t2/.test(css)
+    && /\.vb-s\s*\{[^}]*color:\s*var\(--t3/.test(css)
+    && !/#F7F8FA/i.test(css);
+  ok(vbDarkOk(prodCss), '商品管理页可见性操作条仍写死浅色底/字色：夜间模式出现白色方块');
+  ok(!vbDarkOk(prodCss.replace('background: var(--color-bg-soft);', 'background: #F7F8FA;')), '判据失效：vb-item 写死白底竟然通过');
+  const fieldDarkOk = (css) => /\.field-ta\s*\{[^}]*background:\s*var\(--color-input-bg\)/.test(css)
+    && /\.checkbox\s*\{[^}]*border:\s*2rpx solid var\(--color-border\)/.test(css);
+  ok(fieldDarkOk(prodCss), '商品管理页输入域/勾选框仍写死浅色边底（夜间发白）');
+  ok(!fieldDarkOk(prodCss.replace('background: var(--color-input-bg);', 'background: #F7F8FA;')), '判据失效：field-ta 写死白底竟然通过');
+});
+
+
 (async function run() {
   for (const [name, fn] of queue) {
     try { await fn(); pass++; console.log('  ✓ ' + name); }

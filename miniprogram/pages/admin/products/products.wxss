@@ -180,7 +180,7 @@
 /* 多选：卡片左侧勾选框 + 选中高亮（用 box-shadow 环，避免加 border 引起尺寸位移） */
 .cb-col { width: 0; overflow: hidden; flex-shrink: 0; display: flex; align-items: center; justify-content: center; }
 .card-sel .cb-col { width: 56rpx; }
-.checkbox { width: 40rpx; height: 40rpx; border-radius: var(--radius-card); border: 2rpx solid #C7CDD6; background: var(--color-card); display: flex; align-items: center; justify-content: center; }
+.checkbox { width: 40rpx; height: 40rpx; border-radius: var(--radius-card); border: 2rpx solid var(--color-border); background: var(--color-card); display: flex; align-items: center; justify-content: center; }
 .cb-on { background: #2563EB; border-color: #2563EB; }
 .cb-tick { color: #fff; font-size: 26rpx; line-height: 1; }
 .card-on { box-shadow: 0 0 0 2rpx #2563EB, 0 2rpx 8rpx rgba(37,99,235,0.18); }
@@ -229,16 +229,18 @@
   display: flex; gap: 12rpx; padding: 12rpx 24rpx; flex-shrink: 0;
   background: var(--color-card); border-bottom: 2rpx solid #EDEFF2;
 }
+/* v1.5.140：夜间模式跟随主题变量（原先写死浅灰底，夜间会变成刺眼白色方块） */
 .vb-item {
   flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center;
-  justify-content: center; padding: 12rpx 4rpx; border-radius: var(--radius-sm); background: #F7F8FA;
+  justify-content: center; padding: 12rpx 4rpx; border-radius: var(--radius-sm);
+  background: var(--color-bg-soft); border: 2rpx solid var(--color-border);
 }
 .vb-t { font-size: 24rpx; color: var(--t2, #374151); font-weight: 500; }
 .vb-s { font-size: 24rpx; color: var(--t3, #9CA3AF); margin-top: 0rpx; }
 
 /* v1.3.54 按型号删除弹层 */
 .field-ta {
-  width: 100%; background: #F7F8FA; border: 2rpx solid var(--color-border); border-radius: var(--radius-sm);
+  width: 100%; background: var(--color-input-bg); border: 2rpx solid var(--color-border); border-radius: var(--radius-sm);
   padding: 0 20rpx; font-size: 24rpx; box-sizing: border-box;
 }
 .delm-ops { padding: 0 24rpx 12rpx; flex-shrink: 0; }

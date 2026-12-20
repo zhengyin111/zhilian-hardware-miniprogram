@@ -326,16 +326,19 @@ page {
   position: relative;
   z-index: 0;
 }
+/* v1.5.140：彩带改为贴在卡片**内沿**（不再向外扩 6rpx）并抬到卡片背景之上。
+   外扩版在 scroll-view 列表里会被滚动容器裁掉左右两侧（商品管理页只剩上下彩带），
+   内收后四边在卡片内沿完整可见，且不依赖父级 overflow。 */
 .card::before,
 .brand-row::before,
 .xmas-ribbon::before {
   content: '';
   position: absolute;
-  left: calc(-1 * var(--xmas-edge, 6rpx));
-  right: calc(-1 * var(--xmas-edge, 6rpx));
-  top: calc(-1 * var(--xmas-edge, 6rpx));
-  bottom: calc(-1 * var(--xmas-edge, 6rpx));
-  border-radius: calc(var(--radius-card) + 6rpx);
+  left: 0;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  border-radius: var(--radius-card);
   background-image:
     var(--card-ring, none), var(--card-ring, none),
     var(--card-ring, none), var(--card-ring, none);
@@ -344,7 +347,7 @@ page {
     var(--xmas-edge, 6rpx) 100%, var(--xmas-edge, 6rpx) 100%;
   background-position: 0 0, 0 100%, 0 0, 100% 0;
   background-repeat: no-repeat;
-  z-index: -1;
+  z-index: 2;
   pointer-events: none;
 }
 /* 积雪（v1.5.117，v1.5.118 按用户要求恢复上一版）：只有每页第一张卡（.snow-top）放一堆实心雪，
@@ -354,7 +357,8 @@ page {
 .brand-row.snow-top::after {
   content: '';
   position: absolute;
-  left: 12rpx; right: 12rpx; top: -30rpx; height: 92rpx;
+  /* v1.5.140：雪堆收进卡片顶部（原 top:-30rpx 伸到卡外，被滚动容器/上一张卡裁得只剩一条白线和雪泪尖 → 像直线） */
+  left: 12rpx; right: 12rpx; top: 0; height: 60rpx;
   background: var(--snow-cap, none);
   background-repeat: no-repeat;
   background-size: 100% 100%;
