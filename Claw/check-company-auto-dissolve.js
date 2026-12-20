@@ -1,6 +1,6 @@
 // Claw/check-company-auto-dissolve.js —— v1.5.155 守门
 // 规则（用户口径）：
-//   1. 自行注册公司的主账号 = 创始人；公司档案主账号（我的公司 owner / 手动建档公司 linkedOpenid）都算创始人。
+//   1. 自行注册公司的主账号 = 创始人（只认自建档案 owner）；手动建档档案关联账号不是创始人。
 //   2. 自行注册公司的主账号后续加入别的公司时：自动解散自己的公司（我的公司档案），以员工身份加入对方公司。
 //   3. 只解散「我的公司」档案（createdBy:'user' && ownerOpenid===本人）；手动建档客户档案与 ERP 绑定绝不能被删。
 // 用内存数据库桩真跑 customers 云函数（不触网、不碰生产数据）。
@@ -213,13 +213,13 @@ async function as(openid, action, data) { CURRENT_OPENID = openid; return call(a
   r = await as('empF2', 'acceptInvite', { id: 'invHack' });
   check('普通员工接受别家邀请被拒，不删 D/G 档案、不退出 D', r.success === false && /已属于一家公司/.test(r.errMsg || '') && (await doc('customers', dId)) !== null && (await doc('customers', dId)).members.indexOf('empF2') >= 0 && (await doc('customers', gId)) !== null, JSON.stringify(r));
 
-  console.log('8) 反向注入：静态断言（云端 founder 规则覆盖全部档案）');
+  console.log('8) 反向注入：静态断言（云端 founder 只认自建档案 owner）');
   const fs = require('fs');
   const src = fs.readFileSync(path.resolve(__dirname, '../cloudfunctions/customers/index.js'), 'utf8');
-  const cb = src.slice(src.indexOf('// 公司内部身份（v1.5.114'), src.indexOf('// 关联的注册账号**现在还在不在 users 里**'));
-  check('companyRoles 遍历不再跳过手动建档档案', !/if \(!isOwnCompanyArchive\(c\)\) return;\s*\n\s*const owner/.test(cb));
-  check('创始人取 primaryOpenidOf(c)（我的公司 owner / 手动档案 linkedOpenid）', /const owner = primaryOpenidOf\(c\);/.test(cb) && /if \(owner\) companyRoles\[owner\] = 'founder'/.test(cb));
-  check('ownCompanyBy 仍只记我的公司档案', /if \(!isOwnCompanyArchive\(c\)\) return;/.test(cb.slice(cb.indexOf('ownCompanyBy'))));
+  const cb = src.slice(src.indexOf('// 公司内部身份：'), src.indexOf('// 关联的注册账号**现在还在不在 users 里**'));
+  check('创始人只认自建档案 owner（isOwn && owner）', /const isOwn = isOwnCompanyArchive\(c\);/.test(cb) && /if \(isOwn && owner\) companyRoles\[owner\] = 'founder'/.test(cb));
+  check('手动建档档案主账号不再标创始人', !/if \(owner\) companyRoles\[owner\] = 'founder'/.test(cb));
+  check('ownCompanyBy 仍只记我的公司档案', /if \(!isOwn\) return;/.test(cb.slice(cb.indexOf('ownCompanyBy'))));
   const autoFn = src.slice(src.indexOf('async function autoDissolveOwnCompanies'), src.indexOf('// 邀请/申请接收方查重'));
   check('自动解散只删 createdBy:user 且 ownerOpenid===本人', /c\.createdBy !== 'user' \|\| c\.ownerOpenid !== openid\) continue;/.test(autoFn));
   check('自动解散只删我的公司档案：仅对自建档案 doc(c._id).remove()，没有别的客户档案删除', /const st = await col\.doc\(c\._id\)\.remove\(\)/.test(autoFn) && (autoFn.match(/\.remove\(\)/g) || []).length === 2);

@@ -368,6 +368,26 @@ function buildCompanyGroups(list) {
       if (d) return d;
       return String(a.displayName || a.nick || a.name || '').localeCompare(String(b.displayName || b.nick || b.name || ''));
     });
+    // v1.5.157 单创始人防御：一张公司卡最多一个「创始人」。
+    // 云端已只把自建档案 owner 标创始人；但历史脏数据里同一公司名可能落两位 founder
+    //（例：同一家公司被两个账号各自创建过自建档案），此处兜底只留一位，其余降为管理员，
+    // 避免展开卡片看到两个「创始人」。优先保留带 ownCompany（正式公司档案）的那位。
+    const founders = g.members.filter(function (m) { return m.companyRole === 'founder'; });
+    if (founders.length > 1) {
+      founders.sort(function (a, b) {
+        return (b.ownCompany ? 1 : 0) - (a.ownCompany ? 1 : 0);
+      });
+      for (let fi = 1; fi < founders.length; fi++) {
+        founders[fi].companyRole = 'admin';
+        founders[fi].companyRoleText = '管理员';
+      }
+      // 降级后重新排序，保证保留的创始人仍在最前
+      g.members.sort(function (a, b) {
+        const d = (COMPANY_ROLE_RANK[b.companyRole] || 1) - (COMPANY_ROLE_RANK[a.companyRole] || 1);
+        if (d) return d;
+        return String(a.displayName || a.nick || a.name || '').localeCompare(String(b.displayName || b.nick || b.name || ''));
+      });
+    }
     g.memberCount = g.members.length;
     g.perm = bestPermOf(g.members);                                   // 身份跟随公司（取最强档展示）
     g.anyPending = g.members.some(function (m) { return m.certPending; });              // 认证状态跟随公司

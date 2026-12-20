@@ -21,7 +21,7 @@ function ok(cond, name) { if (cond) { pass++; console.log('  ✅ ' + name); } el
 
 // ---------- 云端部分 ----------
 function cloudBlock() {
-  const a = cloudSrc.indexOf('// 公司内部身份（v1.5.114');
+  const a = cloudSrc.indexOf('// 公司内部身份：');
   const b = cloudSrc.indexOf('// 关联的注册账号**现在还在不在 users 里**', a);
   return a >= 0 && b > a ? cloudSrc.slice(a, b) : '';
 }
@@ -32,9 +32,10 @@ function cloudRowBlock() {
 const cb = cloudBlock();
 ok(!!cb, '定位云端公司身份计算代码块');
 ok(/const ownCompanyBy = \{\};/.test(cb), '云端新增 ownCompanyBy 映射（openid → 我的公司档案名）');
-// v1.5.155：创始人不再只认「我的公司」档案 —— 全部公司档案的主账号都算创始人
-ok(/const owner = primaryOpenidOf\(c\);/.test(cb) && /if \(owner\) companyRoles\[owner\] = 'founder';/.test(cb), '所有公司档案主账号（含手动建档公司 linkedOpenid）都计为创始人');
-ok(/if \(!isOwnCompanyArchive\(c\)\) return;/.test(cb.slice(cb.indexOf('ownCompanyBy'))), 'ownCompanyBy 仍只记我的公司档案');
+// v1.5.157：创始人只认「用户自己创建的公司」（自建档案 owner），手动建档档案主账号不再标创始人
+ok(/const isOwn = isOwnCompanyArchive\(c\);/.test(cb) && /if \(isOwn && owner\) companyRoles\[owner\] = 'founder';/.test(cb), '创始人只认自建档案 owner（手动建档 linkedOpenid 不算）');
+ok(!/if \(owner\) companyRoles\[owner\] = 'founder';/.test(cb), '反向注入：不再把所有档案主账号都标创始人');
+ok(/if \(!isOwn\) return;/.test(cb.slice(cb.indexOf('ownCompanyBy'))), 'ownCompanyBy 仍只记我的公司档案');
 ok(/\[owner\]\.concat\(admins, members\)\.forEach/.test(cb), '我的公司档案 owner / admins / members 都记入 ownCompanyBy');
 ok(/ownCompanyBy\[o\] = compName/.test(cb), 'ownCompanyBy 写入档案公司名');
 ok(/ownCompany: \(u\._openid && ownCompanyBy\[u\._openid\]\) \|\| ''/.test(cloudRowBlock()), '云端注册客户行带出 ownCompany 字段');
@@ -119,6 +120,15 @@ const p1 = Object.assign({}, founderRow, { openid: 'p1', docId: 'p1', ownCompany
 const p2 = Object.assign({}, founderRow, { openid: 'p2', docId: 'p2', ownCompany: '', company: '许昌鑫域安防', companyRole: 'member', companyRoleText: '员工' });
 const g4 = runGroups([p1, p2]);
 ok(g4.length === 1 && g4[0].members.length === 2, '同名公司（未绑 ERP）仍归为同一张公司卡');
+
+// 场景 5（v1.5.157）：同一张公司卡里出现两个创始人 → 只保留一位，其余降为管理员
+const dupFounderA = Object.assign({}, founderRow, { openid: 'dfA', docId: 'dfA', ownCompany: '安阳市学诚网络科技有限公司', displayName: '创始人甲' });
+const dupFounderB = Object.assign({}, founderRow, { openid: 'dfB', docId: 'dfB', ownCompany: '', company: '安阳市学诚网络科技有限公司', displayName: '创始人乙' });
+const g5 = runGroups([dupFounderA, dupFounderB, Object.assign({}, empRow1, { ownCompany: '' })]);
+ok(g5.length === 1, '重名创始人：三人仍归同一张公司卡');
+ok(g5[0] && g5[0].members.filter(function (m) { return m.companyRole === 'founder'; }).length === 1, '单创始人防御：一张公司卡最多一个创始人');
+ok(g5[0] && g5[0].members[0].companyRole === 'founder' && g5[0].members[0].displayName === '创始人甲', '保留带 ownCompany 的创始人（正式公司档案 owner）');
+ok(g5[0] && g5[0].members.some(function (m) { return m.displayName === '创始人乙' && m.companyRole === 'admin' && m.companyRoleText === '管理员'; }), '多余创始人降级为管理员，文案同步改「管理员」');
 
 // 反向注入：旧版「只按 eid / company / openid 单键」分组会把创始人拆开
 function oldGroupCount(rows) {

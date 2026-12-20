@@ -1149,11 +1149,13 @@ exports.main = async (event) => {
           // 告诉前端：这是员工自己的公司档案，不是「手动新增客户」，不进手动列表、不参与合并/取消合并
           c.isOwnCompany = isOwnCompanyArchive(c);
         });
-        // 公司内部身份（v1.5.114；v1.5.155 扩展到全部公司档案）：
-        // 创始人 = 公司档案主账号（自行注册公司的主账号 primaryOpenidOf），
-        // 管理员 = admins 名单，其余 = 员工。之前只认「我的公司」档案，手动建档公司的主账号
-        // 全被标成「员工」→ 好多公司卡看不到创始人。
-        // 管理员在客户管理展开公司卡时要能一眼分清谁是谁，并按身份排序，而不是一视同仁全是「员工」。
+        // 公司内部身份：
+        // 创始人 = 用户「自行创建」的公司档案（我的公司 / createdBy:'user'）的创建者 ownerOpenid。
+        //   ⚠️ v1.5.157 修正：v1.5.155 曾把「手动建档档案的主账号 linkedOpenid」也算创始人，
+        //   结果同一家公司既有自建档案又有手动建档档案（学诚 / 齐享 / 测试）时，
+        //   前端按公司名并到一张卡 → 出现两个创始人。手动建档是管理员录入的客户资料，
+        //   其关联账号不是「创建公司的人」，只能算管理员 / 员工。规则回归：谁创建公司谁是创始人。
+        // 管理员 = admins 名单，其余 = 员工。
         const companyRoles = {};
         // v1.5.154：「我的公司」档案里的公司名（openid → 公司名）。
         // 创始人/成员在 users 里填的公司名常留空或写别名（例：齐享的创始人资料里 company 为空），
@@ -1161,10 +1163,12 @@ exports.main = async (event) => {
         // 真正的公司卡就看不到创始人了。带出 ownCompany 让前端按公司档案名归并。
         const ownCompanyBy = {};
         list.forEach(function (c) {
+          const isOwn = isOwnCompanyArchive(c);
           const owner = primaryOpenidOf(c);
           const admins = Array.isArray(c.admins) ? c.admins : [];
           const members = Array.isArray(c.members) ? c.members : [];
-          if (owner) companyRoles[owner] = 'founder';
+          // 创始人只认「用户自己创建的公司」档案的创建者；手动建档档案的主账号不标创始人。
+          if (isOwn && owner) companyRoles[owner] = 'founder';
           admins.forEach(function (o) {
             if (o && companyRoles[o] !== 'founder') companyRoles[o] = 'admin';
           });
@@ -1172,7 +1176,7 @@ exports.main = async (event) => {
             if (o && !companyRoles[o]) companyRoles[o] = 'member';
           });
           // ownCompany 只记「我的公司」档案：手动建档公司不参与前端按档案名归并
-          if (!isOwnCompanyArchive(c)) return;
+          if (!isOwn) return;
           const compName = String(c.company || '').trim();
           if (compName) {
             [owner].concat(admins, members).forEach(function (o) {
