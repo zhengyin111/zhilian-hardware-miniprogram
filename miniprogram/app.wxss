@@ -350,18 +350,17 @@ page {
   z-index: 2;
   pointer-events: none;
 }
-/* 积雪（v1.5.148）：只有每页第一张卡（.snow-top）放一堆雪，其余卡只留彩带。
-   --snow-cap 内联 SVG（不规则雪丘波浪 + 底边齐平彩带 + 3 条垂落雪泪），background-size:100% 100% 铺满容器。
-   容器 top:-30rpx / height:90rpx：卡顶线在 SVG y=40、顶部 6rpx 彩带下沿 y=48；
-   雪堆平底压在 y=48（与彩带齐平），雪丘向上起伏高出卡顶 8~26rpx，雪泪向下垂入卡内 16~22px。
-   不再用 scaleY(-1) 翻转（会连雪泪一起翻到上方）。 */
+/* 积雪（v1.5.150）：只有每页第一张卡（.snow-top）放一堆雪，其余卡只留彩带。
+   --snow-cap 内联 SVG 恢复旧版波浪雪堆：上沿圆润起伏雪丘 + 底部 5 条细长尖头雪泪（不再用椭圆雪泪）。
+   容器 top:-27rpx / height:90rpx（viewBox 120 → 0.75rpx/单位）：卡顶线在 SVG y=36、顶部 6rpx 彩带下沿 y=44；
+   雪堆平底压在 y=34~44（与彩带齐平），雪丘峰顶 y≈4 向上高出卡顶约 24rpx，雪泪垂入卡内 30~51rpx。 */
 .card.snow-top::after,
 .brand-row.snow-top::after {
   content: '';
   position: absolute;
   left: 10rpx;
   right: 10rpx;
-  top: -30rpx;
+  top: -27rpx;
   height: 90rpx;
   background: var(--snow-cap, none);
   background-repeat: no-repeat;

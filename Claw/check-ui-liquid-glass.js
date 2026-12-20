@@ -1080,20 +1080,20 @@ t('G27 圣诞装饰内沿完整显示 + 商品管理夜间白块暗化（v1.5.14
   ok(!ribbonInsetOk(appCss4.replace(/(\.card::before,[\s\S]*?)left: 0;/, '$1left: calc(-1 * var(--xmas-edge, 6rpx));')), '判据失效：彩带外扩竟然通过');
   ok(!ribbonInsetOk(appCss4.replace(/z-index:\s*2;\s*\n  pointer-events: none;\s*\n\}\n\/\* 积雪/, 'z-index: -1;\n  pointer-events: none;\n}\n/* 积雪')), '判据失效：彩带 z-index:-1 竟然通过');
 
-  // ② 雪堆 ::after 容器（v1.5.148）：回到内联 SVG 雪堆（不规则雪丘 + 平底齐彩带 + 3 条雪泪），
-  //    容器 left/right 10rpx、top -30rpx、height 90rpx，不再翻转（scaleY(-1) 会把雪泪翻到上方）
+  // ② 雪堆 ::after 容器（v1.5.150）：内联 SVG 恢复旧版波浪雪堆（上沿圆润雪丘 + 底部 5 条细长尖头雪泪），
+  //    容器 left/right 10rpx、top -27rpx、height 90rpx，不用翻转/渐变
   const snowInsetOk = (css) => {
     const m = css.match(/\.card\.snow-top::after,\s*\n\.brand-row\.snow-top::after\s*\{[^}]*\}/);
     if (!m) return false;
     const body = m[0].replace(/\/\*[\s\S]*?\*\//g, '');
-    return /left:\s*10rpx;\s*right:\s*10rpx;\s*top:\s*-30rpx;\s*height:\s*90rpx;/.test(body)
+    return /left:\s*10rpx;\s*right:\s*10rpx;\s*top:\s*-27rpx;\s*height:\s*90rpx;/.test(body)
       && /background:\s*var\(--snow-cap, none\);/.test(body)
       && /background-size:\s*100% 100%;/.test(body)
       && !/transform:/.test(body)
       && !/radial-gradient/.test(body);
   };
-  ok(snowInsetOk(appCss4), '雪堆容器不符（应 left/right 10rpx、top -30rpx、height 90rpx、var(--snow-cap) 铺满、无 transform/渐变）');
-  ok(!snowInsetOk(appCss4.replace('top: -30rpx;\n  height: 90rpx;', 'top: -60rpx;\n  height: 120rpx;')), '判据失效：雪堆伸出过深竟然通过');
+  ok(snowInsetOk(appCss4), '雪堆容器不符（应 left/right 10rpx、top -27rpx、height 90rpx、var(--snow-cap) 铺满、无 transform/渐变）');
+  ok(!snowInsetOk(appCss4.replace('top: -27rpx;\n  height: 90rpx;', 'top: -60rpx;\n  height: 120rpx;')), '判据失效：雪堆伸出过深竟然通过');
   ok(!snowInsetOk(appCss4.replace('background: var(--snow-cap, none);', 'background: none;')), '判据失效：雪堆无背景图竟然通过');
   ok(!snowInsetOk(appCss4.replace('z-index: 3;\n  pointer-events: none;\n}', 'z-index: 3;\n  transform: scaleY(-1);\n  pointer-events: none;\n}')), '判据失效：雪堆又加翻转竟然通过');
 
@@ -1137,11 +1137,11 @@ t('G28 商品管理左右分栏独立滚动（v1.5.141）：page 锁视口高禁
 });
 
 
-t('G29 圣诞雪堆内联 SVG 仅圣诞注入 --snow-cap + 夜间下拉刷新不再白底（v1.5.148）：非圣诞不显示雪 / 刷新底与转圈跟随主题', () => {
+t('G29 圣诞雪堆内联 SVG 仅圣诞注入 --snow-cap + 夜间下拉刷新不再白底（v1.5.150）：非圣诞不显示雪 / 刷新底与转圈跟随主题', () => {
   const themeSrc2 = read('utils/theme.js');
   const prodWxml3 = read('pages/admin/products/products.wxml');
 
-  // ① 圣诞雪堆（v1.5.148）：theme.js 内联 SVG 仅圣诞主题注入 --snow-cap
+  // ① 圣诞雪堆（v1.5.150）：theme.js 内联 SVG 仅圣诞主题注入 --snow-cap
   ok(/const SNOW_SVG_B64 = '[A-Za-z0-9+/=]+';/.test(themeSrc2), 'theme.js 缺少 SNOW_SVG_B64');
   ok(/const XMAS_SNOW_CAP = '--snow-cap: url\("data:image\/svg\+xml;base64,' \+ SNOW_SVG_B64 \+ '"\)';/.test(themeSrc2), 'theme.js 缺少 XMAS_SNOW_CAP 注入串');
   ok(/if \(getTheme\(\) === 'christmas'\) parts\.push\(XMAS_RING, XMAS_SNOW_CAP\);/.test(themeSrc2), '--snow-cap 未限定仅在圣诞主题注入');
@@ -1192,7 +1192,7 @@ t('G30 商品管理顶部操作区随列表下滑自动收起（v1.5.143）：�
 
 
 
-t('G31 雪堆回到旧版不规则雪丘 + 平底齐彩带 + 3 条雪泪（v1.5.148）：内联 SVG 上沿起伏波浪（峰谷高度/间距不规则）、底边 y=48 映射到卡内 6rpx 与彩带下沿齐平、3 条长短不一雪泪垂下', () => {
+t('G31 雪堆恢复旧版好看波浪 + 细长尖头雪泪（v1.5.150）：上沿圆润起伏雪丘（不规则波浪）、底部 5 条窄长尖头雪泪（不是椭圆）、平底 y=44 映射卡内 6rpx 与彩带齐平、雪泪垂入卡内 30~51rpx', () => {
   const themeSrc3 = read('utils/theme.js');
   const appCss5 = read('app.wxss');
   const prodCss5 = read('pages/admin/products/products.wxss');
@@ -1210,7 +1210,6 @@ t('G31 雪堆回到旧版不规则雪丘 + 平底齐彩带 + 3 条雪泪（v1.5.
   const cssTop = boxM ? Number(boxM[1]) : 0;
   const cssH = boxM ? Number(boxM[2]) : 0;
 
-  // 解析本路径用到的 M/L/C/Z 命令
   const parsePath = (path) => {
     const toks = path.match(/[MLCZ]|-?\d+(?:\.\d+)?/g) || [];
     const segs = [];
@@ -1232,17 +1231,9 @@ t('G31 雪堆回到旧版不规则雪丘 + 平底齐彩带 + 3 条雪泪（v1.5.
     }
     return segs;
   };
-  const pathOk = (path) => {
-    if (!/^M0 0 /.test(path) || !/L0 0 Z$/.test(path)) return false;
+  // 返回解析出的雪堆结构特征，供正常路径和反向注入共用
+  const analyze = (path) => {
     const sg = parsePath(path);
-    // ① 底边平直 y=48：左右立边都落到 48，底部中段有 ≥3 段 y=48 水平基线
-    if (!sg.some(s => s.cmd === 'L' && s.x === 0 && s.y === 48)) return false;
-    if (!sg.some(s => s.cmd === 'L' && s.x === 400 && s.y === 48)) return false;
-    const flatBaseCount = sg.filter(s => s.cmd === 'L' && s.y === 48 && s.x > 0 && s.x < 400).length;
-    if (flatBaseCount < 3) return false;
-    if (!sg.some(s => s.cmd === 'L' && s.x === 400 && s.y === 30)) return false;
-
-    // ② 底部雪泪：按 L 分隔的连续 C 段分组，max y > 60 的为向下垂落雪泪
     const groups = [];
     let cur = [];
     for (const s of sg) {
@@ -1250,65 +1241,94 @@ t('G31 雪堆回到旧版不规则雪丘 + 平底齐彩带 + 3 条雪泪（v1.5.
       else if (s.cmd === 'C') cur.push(s);
     }
     if (cur.length) groups.push(cur);
-    const segMaxY = (g) => Math.max(...g.flatMap(s => [s.y, s.y1, s.y2]));
-    const drips = groups.filter(g => segMaxY(g) > 60);
-    if (drips.length < 3) return false;
-    const dripMax = drips.map(segMaxY);
-    if (!dripMax.every(v => v >= 74)) return false;             // 雪泪垂入卡内足够长
-    if (new Set(dripMax).size < 2) return false;                // 长短不一（不规则）
-    if (drips.some(g => Math.min(...g.map(s => s.y0)) < 47)) return false; // 雪泪必须从平底（y=48）接出
-
-    // ③ 上沿不规则雪丘波浪：右立边之后、L0 0 之前的 C 段，顶点交替形成峰/谷
-    const rBaseIdx = sg.findIndex(s => s.cmd === 'L' && s.x === 400 && s.y === 48);
-    const topSegs = [];
-    for (let k = rBaseIdx + 1; k < sg.length; k++) {
-      if (sg[k].cmd === 'C') topSegs.push(sg[k]);
-      else if (sg[k].cmd === 'L' && sg[k].x === 0 && sg[k].y === 0) break;
+    const top = groups[0] || [];
+    const drips = [];
+    for (let gi = 1; gi < groups.length; gi++) {
+      const g = groups[gi];
+      const ys = g.flatMap(s => [s.y0, s.y1, s.y2, s.y]);
+      const maxY = Math.max(...ys);
+      if (maxY <= 60 || g.length < 3) continue;
+      // 取垂得最深的一段 C（雪泪尖端），统计它的横向跨度判断是否细长（椭圆雪泪会很宽）
+      let tip = g[0];
+      let tipY = -1;
+      for (const s of g) {
+        const sy = Math.max(s.y0, s.y1, s.y2, s.y);
+        if (sy > tipY) { tipY = sy; tip = s; }
+      }
+      const xs = [tip.x0, tip.x1, tip.x2, tip.x];
+      const width = Math.max(...xs) - Math.min(...xs);
+      const baseY = g[0].y0;
+      drips.push({ maxY, width, baseY, length: maxY - baseY });
     }
-    if (topSegs.length < 6) return false;
-    const upY = [30];
-    topSegs.forEach(s => upY.push(s.y));
-    const peakYs = upY.filter(y => y <= 14);
-    const valleyYs = upY.filter(y => y >= 24);
-    if (peakYs.length < 3 || valleyYs.length < 3) return false;
-    if (Math.max(...upY) - Math.min(...upY) < 16) return false; // 起伏幅度够大
-    if (new Set(peakYs).size < 2 || new Set(valleyYs).size < 2) return false; // 高低不规则
-    const topXs = topSegs.map(s => s.x);
+    const Ls = sg.filter(s => s.cmd === 'L');
+    const baseYs = Ls.filter(s => s.x > 0 && s.x < 400 && s.y >= 30 && s.y <= 50).map(s => s.y);
+    const topYs = top.flatMap(s => [s.y0, s.y1, s.y2, s.y]);
+    const topXs = top.map(s => s.x);
     const gaps = new Set();
     for (let k = 1; k < topXs.length; k++) gaps.add(Math.round(topXs[k] - topXs[k - 1]));
-    if (gaps.size < 2) return false;                            // 横向间距不规则
+    return { sg, top, drips, baseYs, topYs, gaps };
+  };
+  const pathOk = (path) => {
+    if (!/^M0 30\s/.test(path.replace(/\s+/g, ' ')) && !/^M0 30\n/.test(path)) return false;
+    if (!/L0 44 Z$/.test(path)) return false;
+    const a = analyze(path);
+    // ① 上沿波浪：≥4 段 C 组成，波峰波谷起伏明显且高低/横向间距不规则
+    if (a.top.length < 4) return false;
+    if (Math.min(...a.topYs) > 8 || Math.max(...a.topYs) < 36) return false; // 起伏幅度 ≥20
+    const crests = a.top.slice(0, -1).map(s => Math.min(s.y1, s.y2, s.y));
+    if (new Set(crests.map(v => Math.round(v / 4))).size < 2) return false; // 波峰高低不一
+    if (a.gaps.size < 3) return false;                                     // 横向间距不规则
+    // ② 底边平直分段（y 34~44 阶梯状收边，最深处 y=44 与彩带下沿齐平）
+    if (a.baseYs.length < 5) return false;
+    if (Math.max(...a.baseYs) < 42 || Math.min(...a.baseYs) > 35) return false;
+    // ③ 5 条细长雪泪：窄（尖端横向跨度 ≤12 单位，不是椭圆）、够长（≥30 单位）、从底边接出、长短不一
+    if (a.drips.length < 5) return false;
+    if (!a.drips.every(x => x.width <= 12)) return false;
+    if (!a.drips.every(x => x.length >= 30)) return false;
+    if (!a.drips.every(x => x.baseY >= 33 && x.baseY <= 45)) return false;
+    if (new Set(a.drips.map(x => x.maxY)).size < 4) return false;
     return true;
   };
-  ok(pathOk(d), '雪堆轮廓不符：需上沿不规则雪丘波浪（峰谷≥3 且高低/间距不一）+ 底边 y=48 平直 + ≥3 条长短不一雪泪垂下');
-
-  // 几何换算：底边 y=48 → 卡内 6rpx，必须与顶部彩带宽度 6rpx 齐平
-  const ribbonM = themeSrc3.match(/--xmas-edge:\s*(\d+)rpx/);
-  const ribbonEdge = ribbonM ? Number(ribbonM[1]) : 6;
-  const baselineCard = (48 / 120) * cssH + cssTop; // 正=卡顶下方
-  ok(Math.abs(baselineCard - ribbonEdge) < 0.6, '雪堆平底与彩带不齐平（底边在卡内 ' + baselineCard + 'rpx，彩带 ' + ribbonEdge + 'rpx）');
-  const peakCard = (5 / 120) * cssH + cssTop;
-  const valleyCard = (30 / 120) * cssH + cssTop;
-  ok(peakCard <= -10 && valleyCard <= -2, '雪堆没有整体在卡顶上方（峰 ' + peakCard + 'rpx / 谷 ' + valleyCard + 'rpx）');
-
-  // 反向注入
-  const flatTop = d.replace(/L400 30 C[\s\S]*?L0 0 Z/, 'L400 30 L0 30 L0 0 Z');
-  ok(!pathOk(flatTop), '判据失效：抹平上沿波浪竟然通过');
-  const noDrip = d.replace(/L80 48 C[\s\S]*?L322 48/, 'L322 48');
-  ok(!pathOk(noDrip), '判据失效：去掉雪泪竟然通过');
-  const evenDrip = d
-    .replace('C78 62 78 76 82 82 C85 87 91 87 94 82 C98 76 98 62 97 48', 'C78 60 78 72 82 78 C85 84 91 84 94 78 C98 72 98 60 97 48')
-    .replace('C228 64 229 84 233 92 C236 97 245 97 248 92 C252 84 252 64 250 48', 'C228 60 229 76 233 78 C236 84 245 84 248 78 C252 76 252 60 250 48')
-    .replace('C321 56 321 66 323 72 C325 77 330 77 332 72 C335 66 335 56 334 48', 'C321 60 321 72 323 78 C325 84 330 84 332 78 C335 72 335 60 334 48');
-  ok(!pathOk(evenDrip), '判据失效：雪泪等长竟然通过');
-  const regularWave = d.replace(/L400 30 C[\s\S]*?L0 0 Z/,
-    'L400 30 C384 8 366 8 350 8 C334 8 316 26 300 26 C284 26 266 8 250 8 C234 8 216 26 200 26 C184 26 166 8 150 8 C134 8 116 26 100 26 C84 26 66 8 50 8 C34 8 16 26 0 26 L0 0 Z');
-  ok(!pathOk(regularWave), '判据失效：等高等距波浪（不规则度不足）竟然通过');
-  const lowBase = d.replace(/ 48/g, ' 54');
-  const baselineCardBad = (54 / 120) * cssH + cssTop;
-  ok(!pathOk(lowBase) && Math.abs(baselineCardBad - ribbonEdge) > 2, '判据失效：底边不齐彩带竟然通过');
+  ok(pathOk(d), '雪堆轮廓不符：需旧版圆润波浪（≥4 峰且高低/间距不规则）+ 底部 5 条细长尖头雪泪（尖宽≤12 单位、长≥30 单位、长短不一）');
   ok(pathOk(d), '原路径应通过（自检）');
 
-  // 商品列表首卡：留足顶部空位（≥30rpx）露出上伸雪丘
+  // 几何换算（viewBox 120 → cssH/120 rpx 每单位）：y=44 底边 → 卡内 6rpx 与彩带下沿齐平；
+  // 雪丘峰顶 y≈4 向上高出卡顶 ≥10rpx；雪泪最深 y=104 垂入卡内 ≥28rpx
+  const ribbonM = themeSrc3.match(/--xmas-edge:\s*(\d+)rpx/);
+  const ribbonEdge = ribbonM ? Number(ribbonM[1]) : 6;
+  const scale = cssH / 120;
+  const baselineCard = 44 * scale + cssTop;
+  ok(Math.abs(baselineCard - ribbonEdge) < 0.6, '雪堆平底与彩带不齐平（底边在卡内 ' + baselineCard + 'rpx，彩带 ' + ribbonEdge + 'rpx）');
+  const peakCard = 4 * scale + cssTop;
+  ok(peakCard <= -10, '雪丘没有向上高出卡顶（峰 ' + peakCard + 'rpx）');
+  const deepestDrip = Math.max(...analyze(d).drips.map(x => x.maxY)) * scale + cssTop;
+  const shortestDrip = Math.min(...analyze(d).drips.map(x => x.maxY)) * scale + cssTop;
+  ok(deepestDrip >= 28 && shortestDrip >= 20, '雪泪没有垂进卡内（最深 ' + deepestDrip + 'rpx / 最短 ' + shortestDrip + 'rpx）');
+
+  // 反向注入
+  const flatTop = d.replace(/M0 30[\s\S]*?L400 34/, 'M0 30 L400 30 L400 34');
+  ok(!pathOk(flatTop), '判据失效：抹平上沿波浪竟然通过');
+  const regularWave = d.replace(/M0 30[\s\S]*?L400 34/,
+    'M0 22 C 80 6, 40 38, 80 22 C 160 6, 120 38, 160 22 C 240 6, 200 38, 240 22 C 320 6, 280 38, 320 22 C 360 6, 340 38, 400 24 L400 34');
+  ok(!pathOk(regularWave), '判据失效：等高等距规律波浪竟然通过');
+  const noDrip = d.replace(/L400 34[\s\S]*?L0 44 Z/, 'L400 44 L0 44 Z');
+  ok(!pathOk(noDrip), '判据失效：去掉雪泪竟然通过');
+  const ovalDrip = d.replace('C 384 92 376 92 375 78', 'C 393 92 367 92 366 78');
+  ok(!pathOk(ovalDrip), '判据失效：椭圆宽雪泪竟然通过');
+  const equalDrip = d
+    .replace('C 384 92 376 92 375 78', 'C 384 80 376 80 375 64')
+    .replace('C 350 76 343 76 342 64', 'C 350 80 343 80 342 64')
+    .replace('C 292 84 284 84 283 70', 'C 292 80 284 80 283 64')
+    .replace('C 110 104 101 104 100 88', 'C 110 80 101 80 100 64')
+    .replace('C 51 86 43 86 42 72', 'C 51 80 43 80 42 64');
+  ok(!pathOk(equalDrip), '判据失效：雪泪等长竟然通过');
+  ok(!pathOk(d.replace('C 55 42 53 50 52 72 C 51 86 43 86 42 72', 'C 55 42 53 48 52 58 C 51 66 43 66 42 58')), '判据失效：雪泪太短竟然通过');
+  const lowBaseCss = appCss5.replace('top: -27rpx;\n  height: 90rpx;', 'top: -40rpx;\n  height: 90rpx;');
+  const lowBox = lowBaseCss.match(/top:\s*(-?\d+)rpx;\s*height:\s*(\d+)rpx;/);
+  const lowBaseCard = 44 * (Number(lowBox[2]) / 120) + Number(lowBox[1]);
+  ok(Math.abs(lowBaseCard - ribbonEdge) > 2, '判据失效：底边不齐彩带竟然通过');
+
+  // 商品列表首卡：留足顶部空位（≥30rpx）露出上伸雪丘（峰顶高出卡顶约 24rpx）
   const firstCardRoomOk = (css) => /\.list\s+\.card\.snow-top\s*\{\s*margin-top:\s*(3[0-9]|4[0-9])rpx;\s*\}/.test(css);
   ok(firstCardRoomOk(prodCss5), '商品列表首卡未留顶部空位：scroll-view 会裁掉向上伸出的雪丘');
   ok(!firstCardRoomOk(prodCss5.replace('margin-top: 36rpx;', 'margin-top: 0rpx;')), '判据失效：首卡无顶部留白竟然通过');
