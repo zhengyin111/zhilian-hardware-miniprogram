@@ -357,11 +357,16 @@ page {
 .brand-row.snow-top::after {
   content: '';
   position: absolute;
-  /* v1.5.140：雪堆收进卡片顶部（原 top:-30rpx 伸到卡外，被滚动容器/上一张卡裁得只剩一条白线和雪泪尖 → 像直线） */
-  left: 12rpx; right: 12rpx; top: 0; height: 60rpx;
+  /* v1.5.145：波浪改到雪堆上沿 → 雪堆自卡顶上方伸出 15rpx（小于各列表容器 16rpx 的留白，不被裁），
+     下沿平直压进卡内盖住顶部彩带；容器总高 75rpx（上 15 + 卡内 60），卡顶线在 SVG y=24。
+     SVG 画的是“顶平底波浪”，这里把整个伪元素垂直翻转（scaleY(-1)）→ 波浪显示在上沿。 */
+  left: 10rpx; right: 10rpx; top: -15rpx; height: 75rpx;
   background: var(--snow-cap, none);
   background-repeat: no-repeat;
   background-size: 100% 100%;
+  /* ⚠️ 必须保留 translateY 前缀：微信只写 scaleY(-1) 时翻转不生效（实测仍顶平底波浪）；
+     带 translateY(40rpx) 才按 y' = 40rpx - y 翻转并下移，使波浪处于卡顶上沿 */
+  transform: translateY(40rpx) scaleY(-1);
   z-index: 3;
   pointer-events: none;
 }

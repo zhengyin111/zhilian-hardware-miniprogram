@@ -68,10 +68,12 @@ const XMAS_RING = [
   '--xmas-edge: 6rpx',
   '--card-ring: repeating-linear-gradient(45deg, rgba(224, 49, 49, 0.92) 0 8rpx, rgba(255, 255, 255, 0.94) 8rpx 16rpx, rgba(47, 158, 68, 0.92) 16rpx 24rpx, rgba(255, 255, 255, 0.94) 24rpx 32rpx)'
 ].join('; ');
-// 卡顶积雪（v1.5.142 顶边封实盖住彩带；v1.5.144 找回波浪）：顶边 y=0 实心铺满（盖住顶部 6rpx 彩带），
-// 下沿是明显起伏的雪丘波浪（y≈26~74 交替，4 道波峰波谷）+ 两处下垂雪泪（x=100/300 到 y≈90）。
-// 纯白→淡蓝填充，边界清晰。v1.5.142 只把顶边拉平、下沿沿用旧轮廓的细雪泪，远看就是一条直线。
-const SNOW_SVG_B64 = 'PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA0MDAgMTIwIiBwcmVzZXJ2ZUFzcGVjdFJhdGlvPSJub25lIj4KPGRlZnM+CjxsaW5lYXJHcmFkaWVudCBpZD0iZyIgeDE9IjAiIHkxPSIwIiB4Mj0iMCIgeTI9IjEiPgo8c3RvcCBvZmZzZXQ9IjAiIHN0b3AtY29sb3I9IiNmZmZmZmYiLz4KPHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjZWFmMmZmIi8+CjwvbGluZWFyR3JhZGllbnQ+CjwvZGVmcz4KPHBhdGggZmlsbD0idXJsKCNnKSIgZD0iTTAgMCBMNDAwIDAgTDQwMCAzMiBDIDM3Ny41IDMyLCAzNzIuNSA3MiwgMzUwIDcyIEMgMzMzLjggNzIsIDMzMC4yIDI4LCAzMTQgMjggQyAzMTIgMjgsIDMxMCAzNCwgMzA5IDU2IEMgMzA4LjUgNzIsIDMwOCA4MiwgMzA2IDg2IEMgMzA0IDkwLCAyOTYgOTAsIDI5NCA4NiBDIDI5MiA4MiwgMjkxLjUgNzIsIDI5MSA1NiBDIDI5MCAzNCwgMjg4IDI4LCAyODYgMjggQyAyNjkuOCAyOCwgMjY2LjIgNjYsIDI1MCA2NiBDIDIyNy41IDY2LCAyMjIuNSAyNiwgMjAwIDI2IEMgMTc3LjUgMjYsIDE3Mi41IDc0LCAxNTAgNzQgQyAxMzMuOCA3NCwgMTMwLjIgMjgsIDExNCAyOCBDIDExMiAyOCwgMTEwIDM0LCAxMDkgNTYgQyAxMDguNSA3MiwgMTA4IDg2LCAxMDYgOTAgQyAxMDQgOTQsIDk2IDk0LCA5NCA5MCBDIDkyIDg2LCA5MS41IDcyLCA5MSA1NiBDIDkwIDM0LCA4OCAyOCwgODYgMjggQyA2OS44IDI4LCA2Ni4yIDY4LCA1MCA2OCBDIDI3LjUgNjgsIDIyLjUgMzAsIDAgMzAgTDAgMCBaIi8+Cjwvc3ZnPg==';
+// 卡顶积雪（v1.5.145 波浪改到上方）：SVG 仍用 v1.5.144 已验证可渲染的单路径结构（M0 0 起手、顶部实心、
+// 下沿波浪），CSS 侧用 `transform: scaleY(-1)` 把整个 ::after 垂直翻转显示 → 上沿变成向上雪丘波浪、底边平直。
+// 源 path：顶实心到 y=98，底沿 5 段 C 向下鼓（谷 98 → 翻转后 y=22；峰 114.5 → 翻转后 5.5），L0 0 Z。
+// 容器 75rpx 高、top:-15rpx → 卡顶线在 SVG y=24，谷 22 高于卡顶线（盖住顶部 6rpx 彩带），底边 120 落到卡内 60rpx。
+// ⚠️ 微信 SVG 光栅化：非 M0 0 起手的路径 / <g transform> / 多子路径挖空 都会被渲染成矩形，改样式勿动结构。
+const SNOW_SVG_B64 = 'PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA0MDAgMTIwIiBwcmVzZXJ2ZUFzcGVjdFJhdGlvPSJub25lIj4KPGRlZnM+CjxsaW5lYXJHcmFkaWVudCBpZD0iZyIgeDE9IjAiIHkxPSIwIiB4Mj0iMCIgeTI9IjEiPgo8c3RvcCBvZmZzZXQ9IjAiIHN0b3AtY29sb3I9IiNmZmZmZmYiLz4KPHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjZWFmMmZmIi8+CjwvbGluZWFyR3JhZGllbnQ+CjwvZGVmcz4KPHBhdGggZmlsbD0idXJsKCNnKSIgZD0iTTAgMCBMNDAwIDAgTDQwMCA5OCBDIDM3NSAxMjAsIDM1MCAxMjAsIDMyNSA5OCBDIDI5Ny4zMyAxMjAsIDI2OS42NyAxMjAsIDI0MiA5OCBDIDIxNCAxMjAsIDE4NiAxMjAsIDE1OCA5OCBDIDEzMC4zMyAxMjAsIDEwMi42NyAxMjAsIDc1IDk4IEMgNTAgMTIwLCAyNSAxMjAsIDAgOTggTDAgMCBaIi8+Cjwvc3ZnPg==';
 const XMAS_SNOW_CAP = '--snow-cap: url("data:image/svg+xml;base64,' + SNOW_SVG_B64 + '")';
 
 let systemDark = false;
