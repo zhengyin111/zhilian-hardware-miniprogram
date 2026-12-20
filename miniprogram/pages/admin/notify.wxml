@@ -10,7 +10,7 @@
 
   <block wx:else>
     <!-- ① 企业微信「消息推送」：按通知类型分别配置 Webhook（v1.5.97 移除教程说明块） -->
-    <view class="card sec">
+    <view class="card sec snow-top">
       <text class="sec-title">① 企业微信「消息推送」（原「群机器人」）</text>
 
       <!-- 订单消息 -->

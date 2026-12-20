@@ -987,6 +987,38 @@ t('G24 单页面三栏收尾（v1.5.137）：切栏回来品牌一行不塌 / �
   ok(!goOk2(getOrdersCf.replace(/if \(realAdmin\) ands\.push\(\{ createdByAdmin: db\.command\.neq\(true\) \}\);?/, '')), '判据失效：getOrders 不排除代客单竟然通过');
 });
 
+
+t('G25 圣诞装饰与购物车拖拽（v1.5.138）：通知首卡积雪 / 弹窗页不被 overflow 裁掉彩带积雪 / 拖拽缩放 1.05·0.95', () => {
+  const appCss2 = read('app.wxss');
+  const notifyW = read('pages/admin/notify.wxml');
+  const popupW = read('pages/admin/popup/popup.wxml');
+  const popupC = read('pages/admin/popup/popup.wxss');
+  const cartJs2 = read('components/tab-cart/tab-cart.js');
+
+  // ① 通知设置第一张卡（①企微消息推送）必须有 snow-top
+  const notifySnowOk = (w) => /class="card sec snow-top">\s*<text class="sec-title">① 企业微信/.test(w);
+  ok(notifySnowOk(notifyW), '通知设置第一张卡缺 snow-top（首卡没有雪堆）');
+  ok(!notifySnowOk(notifyW.replace('class="card sec snow-top"', 'class="card sec"')), '判据失效：通知首卡无雪堆竟然通过');
+
+  // ② 首页弹窗页：卡片不得 overflow:hidden（会裁掉 ::before 彩带外沿与 ::after 雪堆顶部 → 雪堆只剩一条线、四周无彩带）
+  const popupCardOk = (css) => !/\.card\s*\{[^}]*overflow:\s*hidden/.test(css);
+  ok(popupCardOk(popupC), '首页弹窗 .card 仍有 overflow:hidden：彩带被裁在卡内、雪堆被裁成一条线');
+  ok(!popupCardOk(popupC.replace('border-radius: var(--radius-card); margin-bottom: 20rpx;', 'border-radius: var(--radius-card); margin-bottom: 20rpx; overflow: hidden;')), '判据失效：.card overflow:hidden 竟然通过');
+
+  // ③ 说明卡 .tip 与弹窗列表项 .item 挂 xmas-ribbon（非 .card 容器也要缠绕彩带），全局支持该工具类
+  const ribbonOk = (w) => /class="tip xmas-ribbon"/.test(w) && /class="item xmas-ribbon \{\{item\.enabled/.test(w);
+  ok(ribbonOk(popupW), '首页弹窗 .tip / .item 未挂 xmas-ribbon（卡片周围没有彩带）');
+  ok(!ribbonOk(popupW.replace('class="tip xmas-ribbon"', 'class="tip"')), '判据失效：tip 无彩带竟然通过');
+  const cssRibbonOk = (css) => /\.xmas-ribbon\s*\{[^}]*position:\s*relative/.test(css) && /\.xmas-ribbon::before\s*\{/.test(css);
+  ok(cssRibbonOk(appCss2), 'app.wxss 未定义 .xmas-ribbon 彩带（非 .card 卡片无彩带）');
+  ok(!cssRibbonOk(appCss2.replace('.xmas-ribbon::before', '.xmas-ribbon-before')), '判据失效：xmas-ribbon::before 缺失竟然通过');
+
+  // ④ 购物车拖动：选中卡放大 1.05、其余相邻卡缩小 0.95
+  const dragScaleOk = (js) => /i === index \? 1\.05 : 0\.95/.test(js) && !/i === index \? 1\.1 : 0\.9/.test(js);
+  ok(dragScaleOk(cartJs2), '购物车拖拽缩放不是 1.05 / 0.95');
+  ok(!dragScaleOk(cartJs2.replace('i === index ? 1.05 : 0.95', 'i === index ? 1.1 : 0.9')), '判据失效：拖拽缩放 1.1/0.9 竟然通过');
+});
+
 (async function run() {
   for (const [name, fn] of queue) {
     try { await fn(); pass++; console.log('  ✓ ' + name); }

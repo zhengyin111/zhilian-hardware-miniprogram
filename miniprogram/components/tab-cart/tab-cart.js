@@ -37,7 +37,7 @@ const __pageCfg = ({
     dragging: false,
     dragKey: '',
     transforms: [],      // 每项的位移（px），按「新顺序占位布局」计算，拖动项吸附到目标槽位
-    scales: [],          // 每项缩放：拖动项 1.1，其余卡 0.9
+    scales: [],          // 每项缩放：拖动项 1.05，其余卡 0.95
     scrollTop: 0,        // 受控滚动位置，拖动到边缘时自动滚动
     targetIndex: -1,
     tabEnter: ''         // 三栏切换进场动画类（tab-enter-left / tab-enter-right）
@@ -381,7 +381,7 @@ const __pageCfg = ({
           dragging: true,
           dragKey: key,
           transforms: that.data.items.map(function () { return 0; }),
-          scales: that.data.items.map(function (it, i) { return i === index ? 1.1 : 0.9; }),
+          scales: that.data.items.map(function (it, i) { return i === index ? 1.05 : 0.95; }),
           scrollTop: that._scrollTop,
           targetIndex: index
         });
@@ -409,7 +409,7 @@ const __pageCfg = ({
   // 根据手指位置计算落点与各项位移（含自动滚动后的最新 scrollTop）
   // v1.5.123：不再让拖动项任意浮在手指间 —— 按拖动卡中心最近的「槽位中心」判定目标；
   // 目标确定后，把所有卡片按「新顺序的自然占位」算出位移，拖动项吸附到目标槽位，
-  // 相邻卡同步让位并缩到 0.9；目标没变时不 setData，避免每帧跨桥导致卡顿。
+  // 相邻卡同步让位并缩到 0.95；目标没变时不 setData，避免每帧跨桥导致卡顿。
   _updateDrag(y) {
     if (!this._tops || !this._heights) return;
     const items = this.data.items || [];

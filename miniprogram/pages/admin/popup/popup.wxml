@@ -14,7 +14,7 @@
   <block wx:if="{{isAdmin}}">
     <!-- 规则说明：这些是「弹窗会不会烦人 / 会不会弹错人」的全部决定因素，直接写在页面上，
          否则半年后没人记得为什么用户一天只看得到一次 -->
-    <view class="tip">
+    <view class="tip xmas-ribbon">
       <text class="tip-t">首页弹窗 · 站内页跳转</text>
       <text class="tip-l">· 每人每天最多看到 1 次（所有弹窗合计）</text>
       <text class="tip-l">· 连续关掉 3 次，自动静默 7 天</text>
@@ -43,7 +43,7 @@
       <view wx:if="{{loading}}" class="empty">读取中…</view>
       <view wx:elif="{{items.length === 0}}" class="empty">还没有弹窗。点下面「新增弹窗」建一条。</view>
 
-      <view wx:for="{{items}}" wx:key="id" class="item {{item.enabled ? '' : 'item-off'}}">
+      <view wx:for="{{items}}" wx:key="id" class="item xmas-ribbon {{item.enabled ? '' : 'item-off'}}">
         <image class="item-img" src="{{item.image}}" mode="aspectFill" />
         <view class="item-main">
           <text class="item-t">{{item.title || item.titleFallback}}</text>

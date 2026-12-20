@@ -19,7 +19,7 @@ page { background: var(--color-bg-soft); }
 
 .card {
   background: var(--glass-card); border: 2rpx solid var(--glass-border); box-shadow: var(--glass-highlight), var(--glass-shadow);
-  border-radius: var(--radius-card); margin-bottom: 20rpx; overflow: hidden;
+  border-radius: var(--radius-card); margin-bottom: 20rpx;
 }
 .row { display: flex; align-items: center; justify-content: space-between; padding: 24rpx; gap: 20rpx; }
 .row-main { flex: 1; min-width: 0; }

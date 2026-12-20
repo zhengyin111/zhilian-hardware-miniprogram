@@ -97,7 +97,7 @@
   font-size: 24rpx; color: var(--color-text);
   text-align: center; background: var(--glass-card); border-radius: var(--radius-sm); padding: 0;
 }
-/* 拖拽态（v1.5.123）：拖动中卡片放大 1.1、其余相邻卡缩小 0.9（scale 由 WXML 内联拼在 translateY 后）；
+/* 拖拽态（v1.5.123）：拖动中卡片放大 1.05、其余相邻卡缩小 0.95（scale 由 WXML 内联拼在 translateY 后）；
    目标切换 / 自动滚动时用 transform 过渡，让卡片平滑「吸附」到相邻槽位、让位卡同步滑开；
    松手后清掉拖拽类与内联 transform，数据已重排到目标占位，视觉无缝落位。 */
 .cart-list.dragging-list .cart-item {

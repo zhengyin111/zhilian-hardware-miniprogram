@@ -332,12 +332,14 @@ page {
 /* 圣诞彩带（v1.5.113）：只缠绕卡片四周，不再整卡铺满斜纹。
    四条细边各自取同一条彩带渐变；卡片自身背景盖住内侧，内容区保持干净、边界一眼可辨。 */
 .card,
-.brand-row {
+.brand-row,
+.xmas-ribbon {
   position: relative;
   z-index: 0;
 }
 .card::before,
-.brand-row::before {
+.brand-row::before,
+.xmas-ribbon::before {
   content: '';
   position: absolute;
   left: calc(-1 * var(--xmas-edge, 6rpx));
