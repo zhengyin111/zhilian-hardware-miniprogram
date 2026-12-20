@@ -575,9 +575,12 @@ page {
   justify-content: center;
   gap: 0;
   width: 100%;
-  height: auto;
+  /* v1.5.133：收起态与展开态共用固定 56rpx 高、零内距 —— 箭头翻转 / 冒出「上滑收起」文字时
+     卡片总高不再跟着变（旧版收起 12+12+16=40rpx、展开 56rpx，切换时卡片会跳 16rpx）。 */
+  height: 56rpx;
+  min-height: 56rpx;
   margin-top: -0rpx;
-  padding: 12rpx 0 16rpx;
+  padding: 0;
   background: transparent;
   border: none;
   box-shadow: none;
@@ -603,8 +606,7 @@ page {
 .bd-handle-open {
   flex-direction: row;
   gap: 8rpx;
-  min-height: 56rpx;
-  padding: 10rpx 0 12rpx;
+  /* v1.5.133：高度/内距沿用 .bd-handle 的固定 56rpx（不再单独改 min-height/padding），保证按钮翻转时卡高不变 */
 }
 .bd-handle-txt {
   font-size: 22rpx;
