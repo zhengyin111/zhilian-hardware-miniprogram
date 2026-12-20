@@ -319,7 +319,9 @@
   50%      { transform: translateY(-3rpx) rotate(3deg); }
 }
 /* 卡通圣诞老人（v1.5.115）：用几块圆角色块拼出帽子 / 脸 / 白胡子 / 红衣，
-   彻底替掉 🎅 表情；尺寸仍走设计刻度，外观在小尺寸下也能认出来。 */
+   彻底替掉 🎅 表情；尺寸仍走设计刻度，外观在小尺寸下也能认出来。
+   v1.5.153 修复穿模：帽子层级必须在头之上（z-index 3 > 头 1 / 胡子 2），
+   且整体上移（top -6rpx）让白帽檐只压额头、不遮眼睛。 */
 .xmas-santa {
   right: 6rpx;
   bottom: calc(22rpx + env(safe-area-inset-bottom, 0rpx));
@@ -329,12 +331,12 @@
 }
 .santa-hat {
   position: absolute;
-  top: 2rpx; left: 16rpx;
+  top: -6rpx; left: 16rpx;
   width: 42rpx; height: 28rpx;
   background: #D93025;
   border-radius: var(--radius-card) var(--radius-card) var(--radius-sm) var(--radius-sm);
   transform: rotate(-10deg);
-  z-index: 0;
+  z-index: 3;
 }
 .santa-hat::after {
   content: '';
