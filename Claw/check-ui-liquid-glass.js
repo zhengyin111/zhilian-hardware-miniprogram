@@ -753,7 +753,7 @@ t('G20 交互修正（v1.5.127/128）：按压缩小改为对应区块/按钮自
       && /catchtouchmove="onBrandTouchMove"/.test(handleTag)
       && /catchtouchend="onBrandTouchEnd"/.test(handleTag)
       && /class="bd-handle-txt">上滑收起/.test(wxml.slice(handleAt))
-      && /\.bd-handle\s*\{[^}]*[\s;{ ]height:\s*56rpx[^}]*min-height:\s*56rpx[^}]*padding:\s*0;/.test(css)
+      && /\.bd-handle\s*\{[^}]*[\s;{ ]height:\s*40rpx[^}]*min-height:\s*40rpx[^}]*padding:\s*0;/.test(css)
       && /\.bd-handle-open\s*\{[^}]*flex-direction:\s*row[^}]*gap:\s*8rpx/.test(css)
       && !/\.bd-handle-open\s*\{[^}]*(?:height|min-height|padding)\s*:/.test(css)
       && /\.bd-handle-up\s+\.bd-handle-chev,\s*\n\.bd-handle-open\s+\.bd-handle-chev\s*\{[^}]*rotate\(-135deg\)/.test(css);
@@ -765,7 +765,7 @@ t('G20 交互修正（v1.5.127/128）：按压缩小改为对应区块/按钮自
     .replace(/<view class="bd-handle [\s\S]*?<\/view>\s*<\/view>\n/, '')
     .replace('<view wx:if="{{brandDropOpen || brandDropClosing}}" class="bd-reveal', '<view class="bd-handle {{brandDropOpen || brandDropClosing || brandDragging ? \'bd-handle-open\' : \'\'}}" catchtouchstart="onBrandTouchStart" catchtouchmove="onBrandTouchMove" catchtouchend="onBrandTouchEnd"><view class="bd-handle-chev"></view><text class="bd-handle-txt">上滑收起</text></view><view wx:if="{{brandDropOpen || brandDropClosing}}" class="bd-reveal');
   ok(!anchorOk(oldOrder, idxWxss), '判据失效：把手放回面板之前（旧布局）竟然通过');
-  ok(!anchorOk(idxWxml, idxWxss.replace(/(\.bd-handle\s*\{[^}]*?[\s;{ ])height:\s*56rpx/, '$1height: 24rpx')), '判据失效：底部热区高度丢失竟然通过');
+  ok(!anchorOk(idxWxml, idxWxss.replace(/(\.bd-handle\s*\{[^}]*?[\s;{ ])height:\s*40rpx/, '$1height: 24rpx')), '判据失效：底部热区高度丢失竟然通过');
   ok(!anchorOk(idxWxml, idxWxss.replace('.bd-handle-open {\n  flex-direction: row;\n  gap: 8rpx;', '.bd-handle-open {\n  flex-direction: row;\n  gap: 8rpx;\n  min-height: 72rpx;')), '判据失效：展开态把手单独改高（切换时卡高跳动）竟然通过');
 });
 
