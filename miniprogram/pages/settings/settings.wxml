@@ -75,5 +75,8 @@
     </view>
   </view>
 
+  <!-- v1.5.158：版本号放通用设置最底部，体验版/线上版取上传版本号，开发版回落兜底 -->
+  <view class="ver-line" aria-label="小程序版本号">小程序版本 {{appVersion}}</view>
+
   <view class="tail"></view>
 </view>

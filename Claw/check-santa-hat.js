@@ -137,7 +137,14 @@ function cssOk(src) {
   if (!/animation-delay:\s*1\.2s/.test(S)) return false;
   if (/\.santa-(hat|head|beard|eye|body)\b/.test(src)) return false; // 旧 CSS 部件不得回潮
   if (!/pointer-events:\s*none/.test(D)) return false;
-  if (!/animation:\s*xs-bob\s/.test(D) || !/@keyframes\s+xs-bob\s*\{/.test(src)) return false;
+  // v1.5.158：圣诞老人沿中线左右摇晃 —— 绕底部中心、专属 xs-santa-sway 动画，不带上下位移。
+  if (!/transform-origin:\s*bottom center/.test(S)) return false;
+  if (!/animation:\s*xs-santa-sway\s/.test(S)) return false;
+  // keyframes 内含多个 `{...}` 帧，贪婪匹配到最外层闭合括号，不能用 [^}]* 只截到第一帧
+  const sway = (src.match(/@keyframes\s+xs-santa-sway\s*\{[\s\S]*?\n\}/) || [''])[0];
+  if (!/rotate\(-7deg\)/.test(sway) || !/rotate\(7deg\)/.test(sway)) return false;
+  if (/translateY/.test(sway)) return false; // 左右摇摆不得夹带上下颠
+  if (!/@keyframes\s+xs-bob\s*\{/.test(src)) return false; // 父级 xs-bob 仍在（圣诞树等摆件共用）
   return true;
 }
 function wxmlOk(src) {
@@ -149,7 +156,8 @@ function wxmlOk(src) {
 // ── 正向：当前仓库必须通过 ──
 ok(/<!-- 圣诞老人（v1\.5\.156）/.test(wxml), 'WXML 圣诞老人注释已标注 v1.5.156 矢量方案');
 ok(wxmlOk(wxml), 'WXML 圣诞老人为单个空 view（xmas-deco xmas-santa），无旧 CSS 部件残留');
-ok(cssOk(wxss), 'WXSS 圣诞老人整图 SVG：72×96rpx 与 viewBox 同比、原位置右侧、不挡点击、带浮动摇摆');
+ok(cssOk(wxss), 'WXSS 圣诞老人整图 SVG：72×96rpx 与 viewBox 同比、原位置右侧、不挡点击、沿中线左右摇摆');
+ok(/transform-origin:\s*bottom center/.test(block(wxss, '.xmas-santa')) && /animation:\s*xs-santa-sway/.test(block(wxss, '.xmas-santa')), 'v1.5.158 圣诞老人绕底部中心用专属 xs-santa-sway 左右摇摆');
 
 const m = wxss.match(/\.xmas-santa\s*\{[^}]*background-image:\s*url\("data:image\/svg\+xml;base64,([A-Za-z0-9+/=]+)"\)/);
 const rawB64 = m ? m[1] : '';
@@ -179,6 +187,10 @@ ok(!cssOk(withSvg(svg.replace(hatRaw, ''))), '反向注入：删掉红帽只留�
 ok(!cssOk(withSvg(svg.replace(eyeR, ''))), '反向注入：少一只豆豆眼 → 判据失败');
 ok(!cssOk(withSvg(svg.replace(handR, handR.replace('cx="105"', 'cx="118"')))), '反向注入：招手的手越出画布右边界 → 判据失败');
 ok(!cssOk(wxss.replace(/(\.xmas-santa\s*\{[\s\S]*?)background-size:\s*100% 100%;/, '$1background-size: 80% 80%;')), '反向注入：背景不铺满（SVG 变形/留白）→ 判据失败');
+// 左右摇摆判据的反向注入
+ok(!cssOk(wxss.replace(/transform-origin: bottom center;/g, 'transform-origin: center;')), '反向注入：圣诞老人旋转轴改回元素中心（绕右侧上下晃）→ 判据失败');
+ok(!cssOk(wxss.replace('animation: xs-santa-sway 2.6s ease-in-out infinite;', 'animation: xs-bob 2.6s ease-in-out infinite;')), '反向注入：改回上下颠的 xs-bob → 判据失败');
+ok(!cssOk(wxss.replace('50%      { transform: rotate(7deg); }', '50%      { transform: translateY(-6rpx) rotate(7deg); }')), '反向注入：左右摇摆夹带上下位移 → 判据失败');
 // 旧版 CSS 部件回潮
 ok(!cssOk(wxss + '\n.santa-hat { position: absolute; z-index: 0; }'), '反向注入：旧 .santa-hat 部件回潮 → 判据失败');
 ok(!wxmlOk(wxml.replace('class="xmas-deco xmas-santa" aria-hidden="true"></view>', 'class="xmas-deco xmas-santa" aria-hidden="true"><view class="santa-hat"></view></view>')), '反向注入：WXML 里又塞回旧帽子子节点 → 判据失败');

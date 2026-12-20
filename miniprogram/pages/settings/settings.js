@@ -4,6 +4,7 @@ const { themed } = require('../../utils/theme');
 const theme = require('../../utils/theme');
 const { callFunction } = require('../../utils/cloud');
 const applog = require('../../utils/applog');
+const version = require('../../utils/version');
 
 Page(themed({
   data: {
@@ -23,13 +24,15 @@ Page(themed({
     fbText: '',
     fbImages: [],     // 本地临时路径（提交时上传云存储换 fileID）
     fbBusy: false,
-    logCount: 80
+    logCount: 80,
+    // v1.5.158：版本号（体验版/线上版取上传版本号，开发版回落兜底常量）
+    appVersion: version.getVersionLabel()
   },
 
   onLoad() {
     const mode = theme.getMode();
     const t = theme.getTheme();
-    this.setData({ mode: mode, theme: t, modeLabel: this._modeLabel(mode), themeLabel: t === 'christmas' ? '圣诞' : '通用' });
+    this.setData({ mode: mode, theme: t, modeLabel: this._modeLabel(mode), themeLabel: t === 'christmas' ? '圣诞' : '通用', appVersion: version.getVersionLabel() });
   },
 
   _modeLabel(m) {

@@ -114,6 +114,16 @@
 .log-entry { margin-top: 0; }
 .set-card.log-entry .set-note { margin-top: 8rpx; }
 
+/* v1.5.158：通用设置最底部版本号，居中灰字，不抢操作焦点 */
+.ver-line {
+  margin-top: 8rpx;
+  padding: 12rpx 0 4rpx;
+  text-align: center;
+  font-size: 22rpx;
+  color: var(--t3, #8A8A93);
+  letter-spacing: 1rpx;
+}
+
 .tail { height: calc(40rpx + env(safe-area-inset-bottom, 0rpx)); }
 
 /* 液态玻璃铺开：内容压在晕染底上 */
