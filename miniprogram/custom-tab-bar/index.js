@@ -256,6 +256,8 @@ Component({
       if (from === idx) { this.setData({ selected: idx, lit: idx }); return; }
       // 记下「从哪一栏出发 → 到哪一栏 + 目标页路径」：只有目标页 tab bar 能认领；旧页实例不做 setData，避免先滑一下
       tabTransition.mark(from, idx, item.pagePath);
+      // v1.5.131：切 tab 之前再同步一次原生窗口/导航栏配色（赶在目标页创建之前压掉白底）
+      try { themeUtil.applyNativeChrome(); } catch (e) {}
       wx.switchTab({ url: item.pagePath });
     }
   }

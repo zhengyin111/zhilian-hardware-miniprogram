@@ -268,6 +268,8 @@ page {
   --t3: var(--color-text-3);
   --sheet-bg: rgba(255, 255, 255, 0.96);
   --mask-soft: rgba(15, 23, 42, 0.16);
+  /* v1.5.131：页面基础纯色（与晕染底最终色一致）—— 切 tab 首帧 WebView 还没解析渐变前的兜底色 */
+  --page-bg-solid: #E9EEF8;
   --glass-bg-canvas:
     radial-gradient(120% 70% at 8% 0%, #C2D8FF 0%, rgba(194, 216, 255, 0) 62%),
     radial-gradient(110% 70% at 100% 8%, #DCC8FF 0%, rgba(220, 200, 255, 0) 60%),
@@ -276,6 +278,8 @@ page {
   /* v1.5.127：页面自身的底就是玻璃晕染底（原先只有 --color-bg 浅灰底）。
      切 tab / 首次渲染时，.glass-bg 与页面内容还没画出来的那一帧露出的也是同一张晕染底，
      暗色下不会再先闪一下白；日间与夜间都随 --glass-bg-canvas 变量（含 page-meta 内联）切换。 */
+  /* 先写纯色底兜底：即便个别内核还没解析出变量里的渐变，首帧也只会是同一基色，不会露出默认白底 */
+  background-color: var(--page-bg-solid, #E9EEF8);
   background: var(--glass-bg-canvas, #E9EEF8);
 }
 @media (prefers-color-scheme: dark) {
@@ -290,6 +294,7 @@ page {
     --t1: #F2F4F8;
     --t2: #CBD3E0;
     --t3: #A2ADBD;
+    --page-bg-solid: #0C1526;
     --color-primary: #7EAEFF;
     --color-primary-bg: rgba(59, 130, 246, 0.18);
     --color-bg: #0B1220;
@@ -316,6 +321,7 @@ page {
 
 /* 晕染底改走变量：日间默认值不变，暗色由上覆写 */
 .glass-bg {
+  background-color: var(--page-bg-solid, #E9EEF8);
   background: var(--glass-bg-canvas);
 }
 

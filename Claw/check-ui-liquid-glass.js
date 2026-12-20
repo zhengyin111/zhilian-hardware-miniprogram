@@ -766,6 +766,67 @@ t('G20 交互修正（v1.5.127/128）：按压缩小改为对应区块/按钮自
   ok(!anchorOk(idxWxml, idxWxss.replace(/min-height:\s*56rpx/, 'min-height: 24rpx')), '判据失效：底部热区高度丢失竟然通过');
 });
 
+t('G21 交互收口（v1.5.129~131）：购物车/头像卡不再整卡缩 / 积雪只在首卡 / 切 tab 纯色底兜底', () => {
+  const cartW = read('pages/cart/cart.wxml');
+  const mineW = read('pages/mine/mine.wxml');
+  const orderW = read('pages/order/list.wxml');
+  const genW = read('pages/quote/generate.wxml');
+  const addrW = read('pages/mine/addresses.wxml');
+  const prodW = read('pages/admin/products/products.wxml');
+  const idxCss = read('pages/index/index.wxss');
+  const cartCss = read('pages/cart/cart.wxss');
+  const mineCss = read('pages/mine/mine.wxss');
+  const appCss = read('app.wxss');
+  const themeJs = read('utils/theme.js');
+  const appJs = read('app.js');
+  const tabJs = read('custom-tab-bar/index.js');
+
+  // ① 卡片按压：购物车条 / 头像主卡根节点不再挂钩整卡缩放；详情区、头像、切换按钮各自 tap-scale
+  const cartOk = (w) => /class="cart-item [^"]*"/.test(w)
+    && !/class="cart-item[^"]*card-tap/.test(w)
+    && !/class="cart-item[^"]*"[^>]*hover-class="card-tap-pressed"/.test(w)
+    && /class="ci-top tap-bg tap-scale" catchtap="goDetail"[^>]*hover-class="tap-scale-pressed"/.test(w)
+    && /class="step-btn tap-scale"[\s\S]*?hover-class="tap-scale-pressed"/.test(w);
+  ok(cartOk(cartW), '购物车仍整卡缩放：根节点须去掉 card-tap/card-tap-pressed，改为 .ci-top 与加减按钮自身缩');
+  ok(!cartOk(cartW.replace('class="cart-item ', 'class="cart-item card-tap ')), '判据失效：购物车根节点挂回 card-tap 竟然通过');
+  ok(!cartOk(cartW.replace('class="ci-top tap-bg tap-scale"', 'class="ci-top tap-bg"')), '判据失效：购物车详情区没有自身缩放竟然通过');
+
+  const profileOk = (w) => /<view class="profile card snow-top">/.test(w)
+    && !/class="profile[^"]*card-tap/.test(w)
+    && /class="avatar-wrap [^"]*tap-scale"/.test(w)
+    && /class="pa-switch-btn tap-bg tap-scale"[^>]*hover-class="tap-scale-pressed"/.test(w);
+  ok(profileOk(mineW), '我的头像主卡仍整卡缩放：根节点须去掉 card-tap，头像/切换按钮各自 tap-scale');
+  ok(!profileOk(mineW.replace('<view class="profile card snow-top">', '<view class="profile card snow-top card-tap" hover-class="card-tap-pressed">')), '判据失效：头像主卡挂回整卡缩放竟然通过');
+
+  // ② 积雪只盖每页第一张卡：订单列表第二张及以后不再 snow-top
+  const snowOk = (order, gen, addr, prod) => /class="o-card card o-clickable tap-bg \{\{gi === 0 && oi === 0 \? 'snow-top' : ''\}\} card-tap"/.test(order)
+    && /wx:for="\{\{dayGroups\}\}" wx:for-index="gi"/.test(order)
+    && /wx:for="\{\{item.orders\}\}" wx:for-item="o" wx:for-index="oi"/.test(order)
+    && !/class="o-card[^"]*snow-top card-tap"/.test(order)
+    && /class="q-item card \{\{index === 0 \? 'snow-top' : ''\}\}"/.test(gen)
+    && /class="addr card \{\{index === 0 \? 'snow-top' : ''\}\} card-tap"/.test(addr)
+    && /class="card [^"]*\{\{index === 0 \? 'snow-top' : ''\}\} tap-bg card-tap"/.test(prod);
+  ok(snowOk(orderW, genW, addrW, prodW), '积雪范围不对：列表里只有第一张卡该积雪（第二张订单卡不能带 snow-top）');
+  ok(!snowOk(orderW.replace("gi === 0 && oi === 0 ? 'snow-top' : ''", "gi === 0 ? 'snow-top' : ''"), genW, addrW, prodW), '判据失效：按日期组每张首单都积雪竟然通过');
+  ok(!snowOk(orderW.replace("{{gi === 0 && oi === 0 ? 'snow-top' : ''}}", 'snow-top'), genW, addrW, prodW), '判据失效：订单卡写死 snow-top 竟通过');
+
+  // ③ 切 tab 防白闪：纯色底兜底（page/glass-bg/tab 根容器）+ 原生窗口同步提前到启动与 switchTab 之前
+  const flashOk = (themeJs, appW, appJ, appJson, tabJs, idxW, cartWx, mineWx) => /'--page-bg-solid: #E9EEF8'/.test(themeJs)
+    && /'--page-bg-solid: #0C1526'/.test(themeJs)
+    && /--page-bg-solid:\s*#E9EEF8/.test(appW) && /--page-bg-solid:\s*#0C1526/.test(appW)
+    && /page\s*\{[^}]*background-color:\s*var\(--page-bg-solid/.test(appW)
+    && /\.glass-bg\s*\{[^}]*background-color:\s*var\(--page-bg-solid/.test(appW)
+    && /backgroundColorTop"?\s*:\s*["']@bgColor["']/.test(appJson) && /backgroundColorBottom"?\s*:\s*["']@bgColor["']/.test(appJson)
+    && /onLaunch\(\)\s*\{[\s\S]{0,260}applyNativeChrome\(\)/.test(appJ)
+    && /themeUtil\.applyNativeChrome\(\)[\s\S]{0,80}wx\.switchTab/.test(tabJs)
+    && /\.container\s*\{[^}]*background-color:\s*var\(--page-bg-solid/.test(idxW)
+    && /\.container\s*\{[^}]*background-color:\s*var\(--page-bg-solid/.test(cartWx)
+    && /\.mine\s*\{[^}]*background-color:\s*var\(--page-bg-solid/.test(mineWx);
+  ok(flashOk(themeJs, appCss, appJs, read('app.json'), tabJs, idxCss, cartCss, mineCss), '切 tab 白闪兜底不足：缺纯色底 / 原生窗口同步提前');
+  ok(!flashOk(themeJs.replace("'--page-bg-solid: #0C1526',", ''), appCss, appJs, read('app.json'), tabJs, idxCss, cartCss, mineCss), '判据失效：夜间纯色底缺失竟然通过');
+  ok(!flashOk(themeJs, appCss, appJs, read('app.json'), tabJs.replace(/try \{ themeUtil\.applyNativeChrome\(\); \} catch \(e\) \{\}\n\s*/, ''), idxCss, cartCss, mineCss), '判据失效：切页前不同步原生配色竟然通过');
+});
+
 (async function run() {
   for (const [name, fn] of queue) {
     try { await fn(); pass++; console.log('  ✓ ' + name); }

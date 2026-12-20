@@ -20,6 +20,7 @@ page {
   display: flex;
   flex-direction: column;
   position: relative;
+  background-color: var(--page-bg-solid, #E9EEF8);
 }
 /* 液态玻璃底 .glass-bg 已抽到 app.wxss（所有页面共用一份晕染底）。
    本页层级：顶层区块 z-index:1 压在晕染底上；品牌下拉容器 z-index:20 才能盖住下方列表。 */

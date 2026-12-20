@@ -68,7 +68,9 @@
     "navigationBarTitleText": "数通&布线订单报价",
     "navigationBarTextStyle": "@navTxtStyle",
     "backgroundColor": "@bgColor",
-    "backgroundTextStyle": "@bgTxtStyle"
+    "backgroundTextStyle": "@bgTxtStyle",
+    "backgroundColorTop": "@bgColor",
+    "backgroundColorBottom": "@bgColor"
   },
   "tabBar": {
     "custom": true,

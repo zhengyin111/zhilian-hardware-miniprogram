@@ -35,6 +35,9 @@ App({
   },
 
   onLaunch() {
+    // v1.5.131：启动第一件事先按当前解析主题同步原生导航栏 / 窗口底色（不等首屏 onShow），
+    // 否则强制夜间时冷启动/切页瞬间还是 theme.json 的系统浅色底。
+    try { theme.applyNativeChrome(); } catch (e) {}
     // 先接管 console 并记一条启动，之后的日志（含云函数失败）都能进最近日志缓冲
     applog.install();
     applog.record('app', 'onLaunch');
