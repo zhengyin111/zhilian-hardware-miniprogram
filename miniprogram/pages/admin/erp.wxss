@@ -1,6 +1,7 @@
 /* pages/admin/erp.wxss */
 page {
-  background: var(--color-bg-soft);
+  /* v1.5.139：不再写死日间浅底（强制夜间加载时会先闪浅色） */
+  background: transparent;
   height: 100%;
 }
 

@@ -66,7 +66,8 @@ page {
   font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Helvetica Neue', sans-serif;
   font-size: 28rpx;
   color: var(--color-text);
-  background-color: var(--color-bg);
+  /* v1.5.139：page 根不再写死浅色底——夜间强制（系统浅色）下新页加载首帧会露出日间底色；
+     底色统一由 page-meta 的 root-background-color/background-color（原生层）与内联主题变量提供。 */
   box-sizing: border-box;
 }
 
@@ -231,11 +232,8 @@ button.button-hover { transform: scale(var(--press-scale)); opacity: 0.9; }
   bottom: 0;
   z-index: 0;
   pointer-events: none;
-  background:
-    radial-gradient(120% 70% at 8% 0%, #C2D8FF 0%, rgba(194, 216, 255, 0) 62%),
-    radial-gradient(110% 70% at 100% 8%, #DCC8FF 0%, rgba(220, 200, 255, 0) 60%),
-    radial-gradient(120% 80% at 50% 100%, #BFF0E5 0%, rgba(191, 240, 229, 0) 64%),
-    #E9EEF8;
+  /* v1.5.139：背景色/晕染图统一交给下方主题 .glass-bg（内联主题变量 + 系统暗色 @media），
+     这里不再写死日间径向渐变——否则强制夜间时新页加载首帧会先露出日间底色图。 */
 }
 
 /* ══ 三栏（产品 / 购物车 / 我的）左右切换 · 水滴过渡（v1.5.86）══
@@ -268,22 +266,12 @@ page {
   --t3: var(--color-text-3);
   --sheet-bg: rgba(255, 255, 255, 0.96);
   --mask-soft: rgba(15, 23, 42, 0.16);
-  /* v1.5.131：页面基础纯色（与晕染底最终色一致）—— 切 tab 首帧 WebView 还没解析渐变前的兜底色 */
-  --page-bg-solid: #E9EEF8;
-  --glass-bg-canvas:
-    radial-gradient(120% 70% at 8% 0%, #C2D8FF 0%, rgba(194, 216, 255, 0) 62%),
-    radial-gradient(110% 70% at 100% 8%, #DCC8FF 0%, rgba(220, 200, 255, 0) 60%),
-    radial-gradient(120% 80% at 50% 100%, #BFF0E5 0%, rgba(191, 240, 229, 0) 64%),
-    #E9EEF8;
-  /* v1.5.127：页面自身的底就是玻璃晕染底（原先只有 --color-bg 浅灰底）。
-     切 tab / 首次渲染时，.glass-bg 与页面内容还没画出来的那一帧露出的也是同一张晕染底，
-     暗色下不会再先闪一下白；日间与夜间都随 --glass-bg-canvas 变量（含 page-meta 内联）切换。 */
-  /* v1.5.132：底色拆成「纯色底 + 背景图层」两条独立声明 ——
-     旧版把 gradient 列表连最终色一起塞进 var() 的 background 简写，个别内核解析失败会整条丢弃、露出白底。
-     现在就算图层变量没解析，background-color 也稳稳托住当前主题基色。 */
-  --glass-bg-image: radial-gradient(120% 70% at 8% 0%, #C2D8FF 0%, rgba(194, 216, 255, 0) 62%), radial-gradient(110% 70% at 100% 8%, #DCC8FF 0%, rgba(220, 200, 255, 0) 60%), radial-gradient(120% 80% at 50% 100%, #BFF0E5 0%, rgba(191, 240, 229, 0) 64%);
-  background-color: var(--page-bg-solid, #E9EEF8);
-  background-image: var(--glass-bg-image, none);
+  /* v1.5.139：不在 base page 规则里写死日间底色变量/渐变！
+     v1.5.127~132 曾在此定义浅色 --glass-bg-image/--page-bg-solid 并直接画在 page 上，
+     强制夜间（系统浅色）时新页面 WebView 先解析 app.wxss，page 首帧就按这里画出一整张日间晕染底图，
+     等 page-meta 内联主题变量生效才变暗 —— 用户看到「加载时先闪日间底色图」。
+     现在底色变量只由 page-meta 内联 page-style（themed 初始 data 已带当前主题）和系统暗色 @media 提供；
+     解析到内联样式前 page 保持透明，露出的原生层由 root-background-color 决定（夜间即 #0C1526）。 */
 }
 @media (prefers-color-scheme: dark) {
   /* 与 utils/theme.js 的 DARK_VARS 保持一致，保证系统跟随在 page-meta 注入前也已变暗 */
@@ -325,7 +313,8 @@ page {
 
 /* 晕染底改走变量：日间默认值不变，暗色由上覆写 */
 .glass-bg {
-  background-color: var(--page-bg-solid, #E9EEF8);
+  /* v1.5.139：缺变量时不再落回日间浅色兜底，改为透明（露原生 root-background-color） */
+  background-color: var(--page-bg-solid, transparent);
   background-image: var(--glass-bg-image, none);
 }
 

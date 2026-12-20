@@ -122,12 +122,16 @@ function glassTokensOk(src) {
 
 // 全局晕染底：固定定位、不吃点击、三团径向渐变
 function globalBackdropOk(src) {
-  const m = src.match(/\.glass-bg\s*\{[^}]*\}/);
-  if (!m) return false;
-  return /position:\s*fixed/.test(m[0])
-    && /pointer-events:\s*none/.test(m[0])
-    && /radial-gradient\(/.test(m[0])
-    && /z-index:\s*0/.test(m[0]);
+  // v1.5.139：.glass-bg 拆成定位块 + 主题变量块（不再写死日间渐变，渐变由 --glass-bg-image 提供）
+  const blocks = src.match(/\.glass-bg\s*\{[^}]*\}/g) || [];
+  if (!blocks.length) return false;
+  const all = blocks.join('\n');
+  return /position:\s*fixed/.test(all)
+    && /pointer-events:\s*none/.test(all)
+    && /z-index:\s*0/.test(all)
+    && /background-color:\s*var\(--page-bg-solid,\s*transparent\)/.test(all)
+    && /background-image:\s*var\(--glass-bg-image,\s*none\)/.test(all)
+    && /radial-gradient\(/.test(src);
 }
 
 // G2 / G3 Tab Bar 配置与玻璃胶囊
@@ -728,8 +732,19 @@ t('G20 交互修正（v1.5.127/128）：按压缩小改为对应区块/按钮自
   ok(!pressOk(cardWxml.replace(/(<view wx:if="\{\{cartQty === 0\}\}" class="pc-add[^>]*?hover-class=")tap-scale-pressed/, '$1tap-bg-pressed'), cardWxss, cardJs), '判据失效：加号没挂自身缩小竟然通过');
   ok(!pressOk(cardWxml.replace('<view class="pc-card">', '<view class="pc-card" hover-class="card-tap-pressed">'), cardWxss, cardJs), '判据失效：整卡缩放回潮竟然通过');
 
-  // ② 切页不闪白：page 自身的底 = 玻璃晕染底；原生导航栏/窗口底色随当前主题同步；首帧 data 就带主题变量
-  const flashOk = (app, themeCss, thJs, appJ, tj, tab, idx) => /page\s*\{[^}]*background-color:\s*var\(--page-bg-solid[^}]*background-image:\s*var\(--glass-bg-image/.test(themeCss)
+  // ② 切页不闪白：base app.wxss 不写死日间底色变量/渐变（v1.5.139：改由 page-meta 内联主题变量 + @media 暗色提供）；
+  //    原生导航栏/窗口底色随当前主题同步；首帧 data 就带主题变量
+  const dayBgLeakOk = (css) => {
+    const base = css.split('@media (prefers-color-scheme: dark)')[0];
+    return !/#E9EEF8|#C2D8FF|#DCC8FF|#BFF0E5/.test(css)
+      && !/--page-bg-solid:\s*#E9EEF8/.test(css)
+      && !/--glass-bg-image:\s*radial-gradient/.test(base)
+      && !/background-image:\s*var\(--glass-bg-image/.test(base)
+      && !/background-color:\s*var\(--color-bg\)/.test(base)
+      && /\.glass-bg\s*\{[^}]*background-color:\s*var\(--page-bg-solid,\s*transparent\)/.test(css)
+      && /\.glass-bg\s*\{[^}]*background-image:\s*var\(--glass-bg-image,\s*none\)/.test(css);
+  };
+  const flashOk = (app, themeCss, thJs, appJ, tj, tab, idx) => dayBgLeakOk(themeCss)
     && /function applyNativeChrome\s*\(\s*\)/.test(thJs)
     && /setNavigationBarColor/.test(thJs) && /setBackgroundColor/.test(thJs)
     && /notify\s*\(\s*\)\s*\{[\s\S]{0,120}applyNativeChrome\(\)/.test(thJs)
@@ -740,7 +755,7 @@ t('G20 交互修正（v1.5.127/128）：按压缩小改为对应区块/按钮自
     && tj.light && tj.dark && tj.light.bgColor === '#E9EEF8' && tj.dark.bgColor === '#0C1526'
     && /class="glass-bg"/.test(idx);
   ok(flashOk(appWxss, appWxss, themeJs, appJs, themeJson, tabJs, idxWxml), '切页闪白防线缺失：page 底色/原生配色同步/首帧主题变量/theme.json 基色/底栏首帧主题');
-  ok(!flashOk(appWxss, appWxss.replace(/background-image:\s*var\(--glass-bg-image[^;]*;/, '').replace(/--glass-bg-image:\s*radial-gradient[^;]*;/, ''), themeJs, appJs, themeJson, tabJs, idxWxml), '判据失效：page 没有晕染底竟然通过');
+  ok(!flashOk(appWxss, appWxss.replace('background-color: var(--page-bg-solid, transparent);', 'background-color: var(--page-bg-solid, #E9EEF8);'), themeJs, appJs, themeJson, tabJs, idxWxml), '判据失效：.glass-bg 落回日间浅色兜底竟然通过');
   ok(!flashOk(appWxss, appWxss, themeJs, appJs, { light: { bgColor: '#ffffff' }, dark: themeJson.dark }, tabJs, idxWxml), '判据失效：浅色窗口底仍是白色竟然通过');
   ok(!flashOk(appWxss, appWxss, themeJs.replace('applyNativeChrome();\n  const s = pageStyle();', 'const s = pageStyle();'), appJs, themeJson, tabJs, idxWxml), '判据失效：主题变化不同步原生配色竟然通过');
   ok(!flashOk(appWxss, appWxss, themeJs, appJs, themeJson, tabJs.replace('themeStyle: INIT_THEME_STYLE', "themeStyle: ''"), idxWxml), '判据失效：底栏首帧主题变量留空竟然通过');
@@ -821,9 +836,9 @@ t('G21 交互收口（v1.5.129~131）：购物车/头像卡不再整卡缩 / 积
   // ③ 切 tab 防白闪：纯色底兜底（page/glass-bg/tab 根容器）+ 原生窗口同步提前到启动与 switchTab 之前
   const flashOk = (themeJs, appW, appJ, appJson, tabJs, idxW, cartWx, mineWx) => /'--page-bg-solid: #E9EEF8'/.test(themeJs)
     && /'--page-bg-solid: #0C1526'/.test(themeJs)
-    && /--page-bg-solid:\s*#E9EEF8/.test(appW) && /--page-bg-solid:\s*#0C1526/.test(appW)
-    && /page\s*\{[^}]*background-color:\s*var\(--page-bg-solid/.test(appW)
-    && /\.glass-bg\s*\{[^}]*background-color:\s*var\(--page-bg-solid/.test(appW)
+    && /--page-bg-solid:\s*#0C1526/.test(appW)
+    && !/--page-bg-solid:\s*#E9EEF8/.test(appW.split('@media (prefers-color-scheme: dark)')[0])
+    && /\.glass-bg\s*\{[^}]*background-color:\s*var\(--page-bg-solid,\s*transparent\)/.test(appW)
     && /backgroundColorTop"?\s*:\s*["']@bgColor["']/.test(appJson) && /backgroundColorBottom"?\s*:\s*["']@bgColor["']/.test(appJson)
     && /onLaunch\(\)\s*\{[\s\S]{0,260}applyNativeChrome\(\)/.test(appJ)
     && /try \{ themeUtil\.applyNativeChrome\(\); \} catch \(e\) \{\}/.test(tabJs) && !/wx\.switchTab\s*\(/.test(tabJs)
@@ -1017,6 +1032,36 @@ t('G25 圣诞装饰与购物车拖拽（v1.5.138）：通知首卡积雪 / 弹�
   const dragScaleOk = (js) => /i === index \? 1\.05 : 0\.95/.test(js) && !/i === index \? 1\.1 : 0\.9/.test(js);
   ok(dragScaleOk(cartJs2), '购物车拖拽缩放不是 1.05 / 0.95');
   ok(!dragScaleOk(cartJs2.replace('i === index ? 1.05 : 0.95', 'i === index ? 1.1 : 0.9')), '判据失效：拖拽缩放 1.1/0.9 竟然通过');
+});
+
+
+t('G26 夜间强制加载不再露日间底色图（v1.5.139）：base app.wxss 无浅色默认底 / 根容器兜底透明 / 弹窗与ERP页 page 不再写死浅底', () => {
+  const appCss3 = read('app.wxss');
+  const baseCss = appCss3.split('@media (prefers-color-scheme: dark)')[0];
+  const dayLeak = (css) => /#E9EEF8|#C2D8FF|#DCC8FF|#BFF0E5/.test(css)
+    || /--page-bg-solid:\s*#E9EEF8/.test(css)
+    || /background-image:\s*var\(--glass-bg-image/.test(css.split('@media (prefers-color-scheme: dark)')[0])
+    || /background-color:\s*var\(--color-bg\)/.test(css.split('@media (prefers-color-scheme: dark)')[0]);
+  ok(!dayLeak(appCss3), 'app.wxss 仍写死日间底色/晕染底图：强制夜间时新页加载首帧会先画日间底色');
+  ok(dayLeak(baseCss + "\n.glass-bg { background-color: var(--page-bg-solid, #E9EEF8); }"), '判据失效：浅色默认底探测函数失效');
+
+  const fallbackOk = (css) => /\.glass-bg\s*\{[^}]*background-color:\s*var\(--page-bg-solid,\s*transparent\)/.test(css)
+    && /\.glass-bg\s*\{[^}]*background-image:\s*var\(--glass-bg-image,\s*none\)/.test(css);
+  ok(fallbackOk(appCss3), '.glass-bg 仍带浅色兜底（缺变量时露日间浅底）');
+  ok(!fallbackOk(appCss3.replace('var(--page-bg-solid, transparent)', 'var(--page-bg-solid, #E9EEF8)')), '判据失效：.glass-bg 浅色兜底竟然通过');
+
+  const roots = [
+    ['pages/index/index.wxss', /\.container\s*\{[^}]*background-color:\s*var\(--page-bg-solid,\s*transparent\)/],
+    ['components/tab-cart/tab-cart.wxss', /\.container\s*\{[^}]*background-color:\s*var\(--page-bg-solid,\s*transparent\)/],
+    ['components/tab-mine/tab-mine.wxss', /\.mine\s*\{[^}]*background-color:\s*var\(--page-bg-solid,\s*transparent\)/],
+    ['pages/cart/cart.wxss', /background-color:\s*var\(--page-bg-solid,\s*transparent\)/],
+    ['pages/mine/mine.wxss', /background-color:\s*var\(--page-bg-solid,\s*transparent\)/]
+  ];
+  ok(roots.every(([f, re]) => re.test(read(f))), '三栏根容器/壳页仍用 #E9EEF8 浅色兜底（强制夜间加载会露浅底）');
+  ok(!roots.every(([f, re]) => re.test(read(f).replace('var(--page-bg-solid, transparent)', 'var(--page-bg-solid, #E9EEF8)'))), '判据失效：根容器浅色兜底竟然通过');
+
+  ok(!/page\s*\{\s*background:\s*var\(--color-bg-soft\)/.test(read('pages/admin/popup/popup.wxss')), '首页弹窗页 page 仍写死日间浅底（强制夜间加载先闪浅色）');
+  ok(!/page\s*\{[^}]*background:\s*var\(--color-bg-soft\)/.test(read('pages/admin/erp.wxss')), 'ERP 页 page 仍写死日间浅底');
 });
 
 (async function run() {

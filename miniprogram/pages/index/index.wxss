@@ -20,7 +20,7 @@ page {
   display: flex;
   flex-direction: column;
   position: relative;
-  background-color: var(--page-bg-solid, #E9EEF8);
+  background-color: var(--page-bg-solid, transparent);
 }
 /* v1.5.136：内部栏位容器（同一 WebView 内的产品 / 购物车 / 我的），占满剩余高度；
    组件宿主标签也强制成纵向 flex，保证内部 .container / scroll-view 的 100% 高度有参照 */

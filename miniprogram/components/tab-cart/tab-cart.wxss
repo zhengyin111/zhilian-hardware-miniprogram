@@ -1,7 +1,7 @@
 /* 小程序里 100vh 已是「去掉原生 tabBar 后的可视区高度」，
    早前写 calc(100vh - 100rpx) 会少算 100rpx，导致底部操作栏悬在中间、下方留灰条 */
 /* v1.5.136：作为单页面三栏里的视图组件，父容器决定高度，撑满宿主即可（不再用 100vh） */
-.container { height: 100%; width: 100%; overflow: hidden; display: flex; flex-direction: column; position: relative; background-color: var(--page-bg-solid, #E9EEF8); }
+.container { height: 100%; width: 100%; overflow: hidden; display: flex; flex-direction: column; position: relative; background-color: var(--page-bg-solid, transparent); }
 /* 内容层压在 .glass-bg（z-index:0）之上 */
 .quote-wrap, .admin-for, .cart-tools, .cart-list { position: relative; z-index: 1; }
 .cart-list { flex: 1; min-height: 0; padding: 20rpx; width: 100%; min-width: 0; box-sizing: border-box; }

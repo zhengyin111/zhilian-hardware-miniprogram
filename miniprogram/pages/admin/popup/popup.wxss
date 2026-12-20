@@ -1,5 +1,5 @@
 /* pages/admin/popup/popup.wxss */
-page { background: var(--color-bg-soft); }
+/* v1.5.139：夜间强制时 page 上的日间浅色底会先于主题变量露出，改由全局 .glass-bg/page-meta 负责 */
 .page { position: relative; min-height: 100vh; padding: 20rpx 20rpx 180rpx; box-sizing: border-box; }
 
 .diag { background: var(--color-cost-bg); border: 0rpx solid var(--glass-border); box-shadow: var(--glass-highlight); border-radius: var(--radius-card); padding: 24rpx; }

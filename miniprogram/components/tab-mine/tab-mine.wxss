@@ -3,7 +3,7 @@
   padding: 24rpx;
   /* 悬浮玻璃 Tab Bar 占位：页面滚动到底时最后一张卡能完整露在胶囊上方 */
   padding-bottom: calc(160rpx + env(safe-area-inset-bottom, 0rpx));
-  background-color: var(--page-bg-solid, #E9EEF8);
+  background-color: var(--page-bg-solid, transparent);
 }
 /* 内容层压在 .glass-bg 之上（z-index:0 → 1） */
 .mine-body {
