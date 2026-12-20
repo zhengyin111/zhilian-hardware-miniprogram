@@ -76,7 +76,7 @@
 
     <!-- v1.5.111 公司卡片聚合：列表只显示「公司 + 映射的 ERP 客户名」，员工折叠进公司卡片。
          认证状态 / 身份 / ERP 映射跟随公司展示；员工行只保留 删除 / 备注（+ 待认证的通过/驳回）。 -->
-    <view wx:for="{{companyGroups}}" wx:for-index="gi" wx:key="key" class="c card card-tap" hover-class="card-tap-pressed" hover-start-time="0" hover-stay-time="80">
+    <view wx:for="{{companyGroups}}" wx:for-index="gi" wx:key="key" class="c card">
       <view class="c-top tap-bg" data-gi="{{gi}}" bindtap="toggleCompany" hover-stay-time="80" hover-class="tap-bg-pressed">
         <view class="c-id">
           <text wx:if="{{tab === 'all'}}" class="c-tag tag-src-reg">注册</text>
@@ -149,7 +149,7 @@
       <block wx:else>该分栏下还没有手动新增客户</block>
     </view>
 
-    <view wx:for="{{archiveFiltered}}" wx:for-index="idx" wx:key="_id" class="c card card-tap" hover-class="card-tap-pressed" hover-start-time="0" hover-stay-time="80">
+    <view wx:for="{{archiveFiltered}}" wx:for-index="idx" wx:key="_id" class="c card">
       <view class="c-top">
         <view class="c-id">
           <text wx:if="{{tab === 'all'}}" class="c-tag tag-src-arch">手动</text>

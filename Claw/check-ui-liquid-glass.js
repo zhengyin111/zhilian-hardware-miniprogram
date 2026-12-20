@@ -1320,6 +1320,30 @@ t('G31 雪堆回到旧版不规则雪丘 + 平底齐彩带 + 3 条雪泪（v1.5.
   ok(!addrRoomOk(confirmCss.replace('margin-top: 32rpx;', 'margin-top: 0rpx;')), '判据失效：确认订单首卡无顶部留白竟然通过');
 });
 
+t('G32 客户管理卡片不再整卡缩放（v1.5.149）：点「代客开单」/卡片内任意按钮时只有按钮自身缩小，卡片保持原尺寸', () => {
+  const custW = read('pages/admin/customers.wxml');
+  const custCss = read('pages/admin/customers.wxss');
+  const appCss2 = read('app.wxss');
+  // ① 两张客户卡（公司聚合卡 / 手动新增档案卡）根节点不得挂 card-tap / card-tap-pressed；
+  //    卡片内操作按钮用原生 button 的 button-hover 缩放（app.wxss 全局 0.97），不会带动父卡片
+  const cardRootOk = (w) => /<view wx:for="\{\{companyGroups\}\}"[^>]*class="c card">/.test(w)
+    && /<view wx:for="\{\{archiveFiltered\}\}"[^>]*class="c card">/.test(w)
+    && !/class="c card[^"]*card-tap/.test(w)
+    && !/class="c card"[^>]*hover-class="card-tap-pressed"/.test(w)
+    && /hover-class="card-tap-pressed"/.test(w) === false;
+  ok(cardRootOk(custW), '客户管理卡片仍整卡缩放：公司卡/档案卡根节点须去掉 card-tap 与 hover-class="card-tap-pressed"');
+  ok(!cardRootOk(custW.replace('<view wx:for="{{companyGroups}}" wx:for-index="gi" wx:key="key" class="c card">',
+    '<view wx:for="{{companyGroups}}" wx:for-index="gi" wx:key="key" class="c card card-tap" hover-class="card-tap-pressed">')), '判据失效：公司卡挂回整卡缩放竟然通过');
+  ok(!cardRootOk(custW.replace('<view wx:for="{{archiveFiltered}}" wx:for-index="idx" wx:key="_id" class="c card">',
+    '<view wx:for="{{archiveFiltered}}" wx:for-index="idx" wx:key="_id" class="c card card-tap" hover-class="card-tap-pressed">')), '判据失效：档案卡挂回整卡缩放竟然通过');
+  // ② 卡片内所有操作按钮仍是 button.mini（自带按下态），全局 button.button-hover 只缩按钮本身到 0.97
+  const miniBtns = custW.match(/<button class="mini[^"]*"/g) || [];
+  ok(miniBtns.length >= 12, '客户卡片内操作按钮缺失：代客开单等应仍为 button.mini');
+  ok(/button\.button-hover\s*\{\s*transform:\s*scale\(var\(--press-scale\)\)/.test(appCss2), '按钮按下缩放规则缺失：button.button-hover 应缩 0.97');
+  ok(!/\.card-tap-pressed\s*\{[^}]*scale\(0\.95\)/.test(custCss), '客户页样式仍残留卡级缩放');
+  ok(/\.c\s*\{\s*padding: 16rpx 20rpx;\s*margin-bottom: 16rpx;\s*\}/.test(custCss), '客户卡基础样式被意外改动');
+});
+
 (async function run() {
   for (const [name, fn] of queue) {
     try { await fn(); pass++; console.log('  ✓ ' + name); }
