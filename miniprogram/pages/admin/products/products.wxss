@@ -113,8 +113,8 @@ page { height: 100%; overflow: hidden; }
 /* 右栏：商品列表 */
 .content { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; height: 100%; overflow: hidden; }
 .list { flex: 1; min-height: 0; width: 100%; min-width: 0; box-sizing: border-box; padding: 16rpx; }
-/* v1.5.147：scroll-view 在内容区顶边裁切；首卡雪堆向上伸出 20rpx，给首卡留出顶部空位才能露出上沿雪丘 */
-.list .card.snow-top { margin-top: 24rpx; }
+/* v1.5.148：scroll-view 在内容区顶边裁切；首卡雪堆向上伸出 30rpx，留 36rpx 顶部空位才能露出完整上沿雪丘 */
+.list .card.snow-top { margin-top: 36rpx; }
 
 /* 卡片 */
 .loading { text-align: center; color: var(--t3, #9CA3AF); padding: 60rpx 0; }

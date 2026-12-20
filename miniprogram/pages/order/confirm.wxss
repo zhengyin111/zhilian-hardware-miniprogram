@@ -56,7 +56,7 @@
 .fc-name { font-size: 28rpx; color: #6b4a10; font-weight: 600; }
 
 /* ── 收货地址条 ── */
-.addr { padding: 24rpx; }
+.addr { padding: 24rpx; margin-top: 32rpx; }
 .addr-l1 { display: flex; align-items: center; gap: 16rpx; }
 .addr-name { font-size: 30rpx; font-weight: 600; color: var(--t1); }
 .addr-phone { font-size: 26rpx; color: var(--t1); }

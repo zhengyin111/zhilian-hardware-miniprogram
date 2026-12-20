@@ -6,7 +6,7 @@
 //   · pageStyle()：返回一段内联 CSS（注入 <page-meta page-style>）——
 //     ① 手动模式时显式写出整套变量（内联优先级最高，能压过 app.wxss 的
 //        @media(prefers-color-scheme) 系统跟随规则，实现「系统暗但我强制日间」）；
-//     ② 圣诞主题时注入彩带变量 --card-ring 与卡顶积雪颜色 --snow-fill
+//     ② 圣诞主题时注入彩带变量 --card-ring 与卡顶积雪图 --snow-cap
 //        （app.wxss 的 .card::before / .card.snow-top::after 分别消费）。
 //   · themed(PageConfig)：页面包装器 —— 注入 themeStyle 数据 + 订阅变化，页面 wxml
 //     第一行加 <page-meta page-style="{{themeStyle}}" /> 即可全页生效。
@@ -68,11 +68,12 @@ const XMAS_RING = [
   '--xmas-edge: 6rpx',
   '--card-ring: repeating-linear-gradient(45deg, rgba(224, 49, 49, 0.92) 0 8rpx, rgba(255, 255, 255, 0.94) 8rpx 16rpx, rgba(47, 158, 68, 0.92) 16rpx 24rpx, rgba(255, 255, 255, 0.94) 24rpx 32rpx)'
 ].join('; ');
-// 卡顶积雪（v1.5.147）：雪堆改用纯 CSS 径向渐变拼合（5 个雪丘 + 4 条下落雪泪），
-// 不再走内联 SVG —— 微信 SVG 光栅化会把非 M0 0 起手 / 双曲边的路径退化成矩形，
-// 无法同时画出「顶部向上雪丘 + 下沿雪泪」。渐变层由 app.wxss 的 ::after 消费；
-// 非圣诞主题不注入 --snow-fill → 渐变全部透明，不显示积雪。
-const XMAS_SNOW_FILL = '--snow-fill: #F7FBFF';
+// 卡顶积雪（v1.5.148）：回到上一版内联 SVG 的不规则雪堆轮廓 —— 上沿起伏雪丘波浪、
+// 底边平直与卡片顶部彩带下沿齐平，并向下垂 3 条长短不一的雪泪；不用 transform 翻转。
+// 容器 top:-30rpx / height:90rpx（viewBox 120 → 0.75rpx/单位）→ 卡顶线 y=40、彩带下沿 y=48（雪堆平底），
+// 上沿雪丘 y=5~30 → 高出卡顶 8~26rpx；雪泪垂到 y=97 → 卡内约 43rpx。
+const SNOW_SVG_B64 = 'PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA0MDAgMTIwIiBwcmVzZXJ2ZUFzcGVjdFJhdGlvPSJub25lIj4KPGRlZnM+CjxsaW5lYXJHcmFkaWVudCBpZD0iZyIgeDE9IjAiIHkxPSIwIiB4Mj0iMCIgeTI9IjEiPgo8c3RvcCBvZmZzZXQ9IjAiIHN0b3AtY29sb3I9IiNmZmZmZmYiLz4KPHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjZWFmMmZmIi8+CjwvbGluZWFyR3JhZGllbnQ+CjwvZGVmcz4KPHBhdGggZmlsbD0idXJsKCNnKSIgZD0iTTAgMCBMMCA0OCBMODAgNDggQzc4IDYyIDc4IDc2IDgyIDgyIEM4NSA4NyA5MSA4NyA5NCA4MiBDOTggNzYgOTggNjIgOTcgNDggTDIzMCA0OCBDMjI4IDY0IDIyOSA4NCAyMzMgOTIgQzIzNiA5NyAyNDUgOTcgMjQ4IDkyIEMyNTIgODQgMjUyIDY0IDI1MCA0OCBMMzIyIDQ4IEMzMjEgNTYgMzIxIDY2IDMyMyA3MiBDMzI1IDc3IDMzMCA3NyAzMzIgNzIgQzMzNSA2NiAzMzUgNTYgMzM0IDQ4IEw0MDAgNDggTDQwMCAzMCBDMzkyIDE2IDM4MCAxMCAzNjIgMTAgQzM0NCAxMCAzMzIgMjYgMzE4IDI2IEMyOTggMjYgMjg2IDYgMjY4IDYgQzI0OCA2IDIzNiAyNCAyMTQgMjQgQzE5NCAyNCAxODQgMTMgMTY4IDEzIEMxNTAgMTMgMTQwIDMwIDExOCAzMCBDMTAwIDMwIDkwIDUgNzIgNSBDNDggNSAzMCAyNCAwIDI0IEwwIDAgWiIvPgo8L3N2Zz4=';
+const XMAS_SNOW_CAP = '--snow-cap: url("data:image/svg+xml;base64,' + SNOW_SVG_B64 + '")';
 
 let systemDark = false;
 try {
@@ -162,7 +163,7 @@ function isDark() {
 function pageStyle() {
   const parts = [];
   parts.push(isDark() ? DARK_VARS : LIGHT_VARS); // 手动模式显式覆写；system 模式也写出当前解析值（跟随变化即时刷新）
-  if (getTheme() === 'christmas') parts.push(XMAS_RING, XMAS_SNOW_FILL);
+  if (getTheme() === 'christmas') parts.push(XMAS_RING, XMAS_SNOW_CAP);
   return parts.join('; ') + ';';
 }
 
