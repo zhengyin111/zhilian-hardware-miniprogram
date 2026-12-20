@@ -41,14 +41,15 @@
       </view>
     </block>
 
-    <!-- 状态二：未加入公司，但有发给本人的邀请 → 接受/拒绝 -->
-    <block wx:if="{{!loading && !company && receivedInvites.length > 0}}">
-      <view class="card">
+    <!-- 待接受的邀请 → 接受/拒绝（v1.5.155：自行注册公司的主账号即使已有公司也能看到，
+         接受后原自建公司自动解散、本人以员工身份加入对方公司） -->
+    <block wx:if="{{!loading && receivedInvites.length > 0}}">
+      <view class="card {{!company ? 'snow-top' : ''}}">
         <view class="title">待接受的邀请</view>
         <view class="invite" wx:for="{{receivedInvites}}" wx:key="id">
           <view class="invite-main">
             <text class="invite-name">{{item.companyName}}</text>
-            <text class="invite-sub">邀请你加入该公司</text>
+            <text class="invite-sub">{{company ? '邀请你加入该公司 · 接受后「' + company.company + '」自动解散，你以员工身份加入' : '邀请你加入该公司'}}</text>
           </view>
           <view class="row">
             <button class="btn-sm btn-ok" data-id="{{item.id}}" bindtap="doAccept">接受</button>

@@ -21,7 +21,7 @@ function ok(cond, name) { if (cond) { pass++; console.log('  ✅ ' + name); } el
 
 // ---------- 云端部分 ----------
 function cloudBlock() {
-  const a = cloudSrc.indexOf('// 公司内部身份（v1.5.114）');
+  const a = cloudSrc.indexOf('// 公司内部身份（v1.5.114');
   const b = cloudSrc.indexOf('// 关联的注册账号**现在还在不在 users 里**', a);
   return a >= 0 && b > a ? cloudSrc.slice(a, b) : '';
 }
@@ -32,6 +32,9 @@ function cloudRowBlock() {
 const cb = cloudBlock();
 ok(!!cb, '定位云端公司身份计算代码块');
 ok(/const ownCompanyBy = \{\};/.test(cb), '云端新增 ownCompanyBy 映射（openid → 我的公司档案名）');
+// v1.5.155：创始人不再只认「我的公司」档案 —— 全部公司档案的主账号都算创始人
+ok(/const owner = primaryOpenidOf\(c\);/.test(cb) && /if \(owner\) companyRoles\[owner\] = 'founder';/.test(cb), '所有公司档案主账号（含手动建档公司 linkedOpenid）都计为创始人');
+ok(/if \(!isOwnCompanyArchive\(c\)\) return;/.test(cb.slice(cb.indexOf('ownCompanyBy'))), 'ownCompanyBy 仍只记我的公司档案');
 ok(/\[owner\]\.concat\(admins, members\)\.forEach/.test(cb), '我的公司档案 owner / admins / members 都记入 ownCompanyBy');
 ok(/ownCompanyBy\[o\] = compName/.test(cb), 'ownCompanyBy 写入档案公司名');
 ok(/ownCompany: \(u\._openid && ownCompanyBy\[u\._openid\]\) \|\| ''/.test(cloudRowBlock()), '云端注册客户行带出 ownCompany 字段');

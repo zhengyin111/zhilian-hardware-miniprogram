@@ -229,6 +229,68 @@ async function alreadyInOtherCompany(openid, col, exceptCompanyId) {
   if (exceptCompanyId && hit._id === exceptCompanyId) return false;
   return true;
 }
+// 公司档案「主账号」openid（v1.5.155）：主账号 = 创始人。
+//   · 员工自己「我的公司」档案（createdBy:'user'）→ ownerOpenid（创建者）
+//   · 管理员手动建档的公司档案 → linkedOpenid（无则 ownerOpenid）
+function primaryOpenidOf(c) {
+  if (!c) return '';
+  if (isOwnCompanyArchive(c)) return c.ownerOpenid || c.linkedOpenid || '';
+  return c.linkedOpenid || c.ownerOpenid || '';
+}
+// 本人当前关联的公司档案（排除本次要加入的公司），拆两类（v1.5.155）：
+//   owned   ：本人「自行注册」的公司（我的公司档案 createdBy:'user' 且本人是主账号）
+//             → 加入别家公司时自动解散，本人以员工身份加入
+//   blocking：其余关联（手动建档公司的账号 / 别人创建公司的成员）→ 仍按一人一家拦截
+async function joinConflictOf(openid, col, exceptCompanyId) {
+  const out = { owned: [], blocking: [] };
+  if (!openid) return out;
+  const q = _.or([{ ownerOpenid: openid }, { linkedOpenid: openid }, { members: openid }]);
+  const r = await col.where(q).limit(50).get();
+  (r.data || []).forEach(function (c) {
+    if (!c || (exceptCompanyId && c._id === exceptCompanyId)) return;
+    if (c.createdBy === 'user' && c.ownerOpenid === openid) out.owned.push(c);
+    else out.blocking.push(c);
+  });
+  return out;
+}
+// 自动解散本人自行注册的公司（v1.5.155）：仅删 createdBy:'user' && ownerOpenid===openid 的
+// 「我的公司」档案，清理口径与 dissolveCompany 一致（其他成员清 ERP 映射 / 收回内部价 / 清备注，
+// 关闭待处理邀请，删除档案）。⚠️ 管理员手动建档的客户档案（ERP 绑定 / 历史订单）绝不在此列。
+async function autoDissolveOwnCompanies(openid, col) {
+  const r = await col.where({ createdBy: 'user', ownerOpenid: openid }).limit(20).get();
+  const docs = r.data || [];
+  let removed = 0;
+  for (let i = 0; i < docs.length; i++) {
+    const c = docs[i];
+    if (!c || c.createdBy !== 'user' || c.ownerOpenid !== openid) continue;
+    const others = (Array.isArray(c.members) ? c.members : []).filter(function (o) { return o && o !== openid; });
+    for (let j = 0; j < others.length; j++) {
+      try {
+        await clearMemberErpMap(others[j], c);
+        await resetMemberPerm(others[j]);
+        await db.collection('users').where({ _openid: others[j] }).update({
+          data: { remarks: '', archiveLinkedAt: null }
+        }).catch(function () {});
+      } catch (e) { /* 单人失败继续 */ }
+    }
+    try { await clearMemberErpMap(openid, c); } catch (e) { /* 映射清理失败不阻断 */ }
+    try {
+      await db.collection('companyInvites').where({ companyId: c._id, status: 'pending' }).remove();
+    } catch (e) { /* 清邀请失败不挡解散 */ }
+    try {
+      const st = await col.doc(c._id).remove();
+      if (st && st.stats && st.stats.removed) removed++;
+    } catch (e) { /* 删除失败不计 */ }
+  }
+  return removed;
+}
+// 邀请/申请接收方查重：blocking 非空 → 拦截；只有 owned → 允许（加入时自动解散）。
+function joinConflictErr(conflict, self) {
+  if (conflict && conflict.blocking && conflict.blocking.length) {
+    return self ? '你已属于一家公司，请先退出' : '对方已属于其他公司';
+  }
+  return '';
+}
 // 成员加入公司后：同步 ERP 映射 + 授权 + 建档备注（公司已绑 ERP 才写映射）。
 async function afterJoinMember(comp, openid) {
   if (erpBoundOf(comp)) await syncMapFromProfile(comp, true);
@@ -638,8 +700,21 @@ async function handleUserCompany(ev, OPENID, col) {
             };
           });
         }
+        // v1.5.155：自行注册公司的主账号（我的公司档案 owner）也会收到别家公司的邀请 —
+        // 即使当前已有公司也把待接受邀请带回，前端在「我的公司」顶部展示，接受即自动解散原公司。
+        let receivedInvites = [];
+        if (isOwnCompanyArchive(c) && c.ownerOpenid === OPENID) {
+          try {
+            const inv2 = await db.collection('companyInvites')
+              .where({ toOpenid: OPENID, status: 'pending' }).limit(50).get();
+            receivedInvites = (inv2.data || []).map(function (x) {
+              return { id: x._id, companyName: x.companyName || '', fromOpenid: x.fromOpenid || '', type: x.type, createdAt: x.createdAt };
+            });
+          } catch (e) { receivedInvites = []; }
+        }
         return {
           success: true,
+          receivedInvites: receivedInvites,
           company: {
             id: c._id, company: c.company, name: c.name || '', phone: c.phone || '',
             address: c.address || '', erpBound: erpBoundOf(c), ownerOpenid: c.ownerOpenid,
@@ -659,7 +734,10 @@ async function handleUserCompany(ev, OPENID, col) {
         const target = u._openid;
         if (target === OPENID) return { success: false, errMsg: '不能邀请自己' };
         if ((c.members || []).indexOf(target) >= 0) return { success: false, errMsg: '对方已是本公司成员' };
-        if (await alreadyInOtherCompany(target, col, c._id)) {
+        // v1.5.155：对方若只是「自行注册公司」的主账号 → 允许邀请（接受时自动解散原公司）；
+        // 其余已属其他公司（手动建档公司主账号 / 别人员工）仍拦截
+        const targetConflict = await joinConflictOf(target, col, c._id);
+        if (targetConflict.blocking.length) {
           return { success: false, errMsg: '对方已属于其他公司' };
         }
         await ensureCollection('companyInvites');
@@ -683,19 +761,22 @@ async function handleUserCompany(ev, OPENID, col) {
         if (!iv) return { success: false, errMsg: '邀请不存在' };
         if (iv.toOpenid !== OPENID) return { success: false, errMsg: '这不是发给你的邀请' };
         if (iv.status !== 'pending') return { success: false, errMsg: '邀请已处理' };
-        if (await alreadyInOtherCompany(OPENID, col, iv.companyId)) {
-          return { success: false, errMsg: '你已属于一家公司，请先退出' };
-        }
         const cdoc = (await col.doc(iv.companyId).get().catch(function () { return null; }));
         const comp = cdoc && cdoc.data;
         if (!comp) return { success: false, errMsg: '公司不存在' };
+        // v1.5.155：本人是「自行注册公司」的主账号 → 自动解散原公司，以员工身份加入新公司
+        // （只解散 createdBy:'user' 的我的公司档案；手动建档公司/别人员工仍按一人一家拦截）
+        const conflict = await joinConflictOf(OPENID, col, iv.companyId);
+        const conflictErr = joinConflictErr(conflict, true);
+        if (conflictErr) return { success: false, errMsg: conflictErr };
+        const dissolved = await autoDissolveOwnCompanies(OPENID, col);
         const members = (comp.members || []).filter(Boolean);
         if (members.indexOf(OPENID) < 0) members.push(OPENID);
         await col.doc(comp._id).update({ data: { members: members, updatedAt: db.serverDate() } });
         await db.collection('companyInvites').doc(id).update({ data: { status: 'accepted', acceptedAt: db.serverDate() } });
         const comp2 = (await col.doc(comp._id).get()).data;
         await afterJoinMember(comp2, OPENID);
-        return { success: true };
+        return { success: true, dissolved: dissolved > 0, dissolvedCount: dissolved };
       }
       case 'declineInvite': {
         const id = clean(ev.id, 64);
@@ -734,13 +815,19 @@ async function handleUserCompany(ev, OPENID, col) {
         const inv = (await db.collection('companyInvites').where({ code: code, type: 'code', status: 'pending' }).limit(1).get()).data[0];
         if (!inv) return { success: false, errMsg: '邀请码无效或已失效' };
         if (inv.expireAt && inv.expireAt < Date.now()) return { success: false, errMsg: '邀请码已过期' };
-        if (await alreadyInOtherCompany(OPENID, col, inv.companyId)) {
-          return { success: false, errMsg: '你已属于一家公司，请先退出' };
-        }
+        // v1.5.155：自行注册公司的主账号可以申请加入（批准时才自动解散原公司，此时不解散；
+        // 审批被拒/不批不会丢公司）；其余已属公司仍拦截
+        const conflict = await joinConflictOf(OPENID, col, inv.companyId);
+        const conflictErr = joinConflictErr(conflict, true);
+        if (conflictErr) return { success: false, errMsg: conflictErr };
         await db.collection('companyInvites').doc(inv._id).update({
           data: { toOpenid: OPENID, requestedAt: db.serverDate() }
         });
-        return { success: true, pending: true, companyName: inv.companyName || '' };
+        return {
+          success: true, pending: true, companyName: inv.companyName || '',
+          willDissolve: conflict.owned.length > 0,
+          dissolveName: conflict.owned.length ? (conflict.owned[0].company || '') : ''
+        };
       }
       case 'approveJoin': {
         const c = await findMyCompany(OPENID, col);
@@ -758,16 +845,18 @@ async function handleUserCompany(ev, OPENID, col) {
           await db.collection('companyInvites').doc(id).update({ data: { status: 'accepted' } });
           return { success: false, errMsg: '对方已是成员' };
         }
-        if (await alreadyInOtherCompany(target, col, c._id)) {
-          return { success: false, errMsg: '对方已属于其他公司' };
-        }
+        // v1.5.155：对方是「自行注册公司」的主账号 → 批准时自动解散其原公司，以员工加入本公司
+        const targetConflict = await joinConflictOf(target, col, c._id);
+        const targetConflictErr = joinConflictErr(targetConflict, false);
+        if (targetConflictErr) return { success: false, errMsg: targetConflictErr };
+        const dissolved = await autoDissolveOwnCompanies(target, col);
         const members = (c.members || []).filter(Boolean);
         members.push(target);
         await col.doc(c._id).update({ data: { members: members, updatedAt: db.serverDate() } });
         await db.collection('companyInvites').doc(id).update({ data: { status: 'accepted', acceptedAt: db.serverDate() } });
         const comp2 = (await col.doc(c._id).get()).data;
         await afterJoinMember(comp2, target);
-        return { success: true };
+        return { success: true, dissolved: dissolved > 0, dissolvedCount: dissolved };
       }
       case 'rejectJoin': {
         const c = await findMyCompany(OPENID, col);
@@ -1060,7 +1149,10 @@ exports.main = async (event) => {
           // 告诉前端：这是员工自己的公司档案，不是「手动新增客户」，不进手动列表、不参与合并/取消合并
           c.isOwnCompany = isOwnCompanyArchive(c);
         });
-        // 公司内部身份（v1.5.114）：创始人 = ownerOpenid，管理员 = admins 名单，其余 = 员工。
+        // 公司内部身份（v1.5.114；v1.5.155 扩展到全部公司档案）：
+        // 创始人 = 公司档案主账号（自行注册公司的主账号 primaryOpenidOf），
+        // 管理员 = admins 名单，其余 = 员工。之前只认「我的公司」档案，手动建档公司的主账号
+        // 全被标成「员工」→ 好多公司卡看不到创始人。
         // 管理员在客户管理展开公司卡时要能一眼分清谁是谁，并按身份排序，而不是一视同仁全是「员工」。
         const companyRoles = {};
         // v1.5.154：「我的公司」档案里的公司名（openid → 公司名）。
@@ -1069,9 +1161,7 @@ exports.main = async (event) => {
         // 真正的公司卡就看不到创始人了。带出 ownCompany 让前端按公司档案名归并。
         const ownCompanyBy = {};
         list.forEach(function (c) {
-          // 公司内部身份只认员工自己的公司档案（我的公司），不把手动合并档案算成他的公司
-          if (!isOwnCompanyArchive(c)) return;
-          const owner = c.ownerOpenid || c.linkedOpenid || '';
+          const owner = primaryOpenidOf(c);
           const admins = Array.isArray(c.admins) ? c.admins : [];
           const members = Array.isArray(c.members) ? c.members : [];
           if (owner) companyRoles[owner] = 'founder';
@@ -1081,6 +1171,8 @@ exports.main = async (event) => {
           members.forEach(function (o) {
             if (o && !companyRoles[o]) companyRoles[o] = 'member';
           });
+          // ownCompany 只记「我的公司」档案：手动建档公司不参与前端按档案名归并
+          if (!isOwnCompanyArchive(c)) return;
           const compName = String(c.company || '').trim();
           if (compName) {
             [owner].concat(admins, members).forEach(function (o) {

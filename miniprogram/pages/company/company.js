@@ -160,8 +160,11 @@ Page(themed({
     if (!r.ok) return;
     try {
       const res = await callFunction('customers', { action: 'approveJoin', id: id });
-      if (res && res.success) { wx.showToast({ title: '已批准', icon: 'success' }); await this.load(); }
-      else wx.showModal({ title: '操作失败', content: (res && res.errMsg) || '请稍后重试', showCancel: false });
+      if (res && res.success) {
+        // v1.5.155：申请人若自行注册过公司，批准时云端已自动解散其原公司并以员工加入
+        wx.showToast({ title: res.dissolved ? '已批准，对方原公司已自动解散' : '已批准', icon: 'none' });
+        await this.load();
+      } else wx.showModal({ title: '操作失败', content: (res && res.errMsg) || '请稍后重试', showCancel: false });
     } catch (err) { wx.showToast({ title: err.message || '网络异常', icon: 'none' }); }
   },
   async doReject(e) {
@@ -351,10 +354,22 @@ Page(themed({
   // ===== 接受 / 拒绝发给本人的邀请 =====
   async doAccept(e) {
     const id = e.currentTarget.dataset.id;
+    const cur = this.data.company;
+    // v1.5.155：自行注册公司的主账号接受别家邀请 → 后端自动解散原自建公司，以员工身份加入
+    if (cur && cur.isOwner) {
+      const r = await confirm({
+        title: '加入新公司',
+        content: '接受后，你自行注册的「' + (cur.company || '当前公司') + '」将自动解散，你以员工身份加入对方公司。',
+        confirmText: '接受并加入'
+      });
+      if (!r.ok) return;
+    }
     try {
       const res = await callFunction('customers', { action: 'acceptInvite', id: id });
-      if (res && res.success) { wx.showToast({ title: '已加入', icon: 'success' }); await this.load(); }
-      else wx.showModal({ title: '加入失败', content: (res && res.errMsg) || '请稍后重试', showCancel: false });
+      if (res && res.success) {
+        wx.showToast({ title: res.dissolved ? '原公司已解散，已加入新公司' : '已加入', icon: 'none' });
+        await this.load();
+      } else wx.showModal({ title: '加入失败', content: (res && res.errMsg) || '请稍后重试', showCancel: false });
     } catch (err) { wx.showToast({ title: err.message || '网络异常', icon: 'none' }); }
   },
   async doDecline(e) {
@@ -372,7 +387,11 @@ Page(themed({
     try {
       const res = await callFunction('customers', { action: 'joinByCode', code: code });
       if (res && res.success) {
-        this.setData({ pendingCode: '已向「' + (res.companyName || '该公司') + '」发送加入申请，等待管理员批准' });
+        // v1.5.155：自行注册公司的主账号申请加入 → 批准时自动解散原公司，以员工身份加入
+        const tip = res.willDissolve
+          ? '已向「' + (res.companyName || '该公司') + '」发送加入申请，批准后「' + (res.dissolveName || '当前公司') + '」将自动解散，你以员工身份加入'
+          : '已向「' + (res.companyName || '该公司') + '」发送加入申请，等待管理员批准';
+        this.setData({ pendingCode: tip });
         await this.load();
       } else {
         this.setData({ pendingCode: '' });
