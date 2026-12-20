@@ -1063,6 +1063,11 @@ exports.main = async (event) => {
         // 公司内部身份（v1.5.114）：创始人 = ownerOpenid，管理员 = admins 名单，其余 = 员工。
         // 管理员在客户管理展开公司卡时要能一眼分清谁是谁，并按身份排序，而不是一视同仁全是「员工」。
         const companyRoles = {};
+        // v1.5.154：「我的公司」档案里的公司名（openid → 公司名）。
+        // 创始人/成员在 users 里填的公司名常留空或写别名（例：齐享的创始人资料里 company 为空），
+        // 前端仅按 users.company 分组会把创始人单独拆成一张卡（卡名还是他的姓名），
+        // 真正的公司卡就看不到创始人了。带出 ownCompany 让前端按公司档案名归并。
+        const ownCompanyBy = {};
         list.forEach(function (c) {
           // 公司内部身份只认员工自己的公司档案（我的公司），不把手动合并档案算成他的公司
           if (!isOwnCompanyArchive(c)) return;
@@ -1076,6 +1081,12 @@ exports.main = async (event) => {
           members.forEach(function (o) {
             if (o && !companyRoles[o]) companyRoles[o] = 'member';
           });
+          const compName = String(c.company || '').trim();
+          if (compName) {
+            [owner].concat(admins, members).forEach(function (o) {
+              if (o && !ownCompanyBy[o]) ownCompanyBy[o] = compName;
+            });
+          }
         });
         // 关联的注册账号**现在还在不在 users 里**。
         // ⚠️ 为什么必须算：删除注册用户时我们**保留**档案的 linkedOpenid（openid 终身不变，
@@ -1124,6 +1135,8 @@ exports.main = async (event) => {
               phone: u.phone || '',
               role: u.role || 'visitor',
               companyRole: companyRoles[u._openid] || 'member',
+              // v1.5.154：本人所属「我的公司」档案名（没有为空），前端公司卡按它归并创始人
+              ownCompany: (u._openid && ownCompanyBy[u._openid]) || '',
               wholesale: !!pa.wholesale,
               dealerBrands: pa.dealerBrands || [],
               showStock: !!pa.showStock,   // 需求③：能否查看库存（注册客户授权弹层回显用）

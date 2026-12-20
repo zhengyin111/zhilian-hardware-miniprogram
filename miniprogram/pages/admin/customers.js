@@ -208,6 +208,8 @@ function regRowOf(u, extra) {
     noOpenid: !!u.noOpenid,
     cloudOnly: false,
     company: u.company || '', name: u.name || '', nick: u.nick || '', phone: u.phone || '',
+    // 「我的公司」档案名（v1.5.154）：创始人资料 company 常留空/写别名，分组时按它归到公司卡
+    ownCompany: u.ownCompany || '',
     role: ri.role, wholesale: ri.wholesale, dealerBrands: ri.dealerBrands,
     // 公司内部身份（创始人 / 管理员 / 员工）：云端按 customers.ownerOpenid / admins 算出
     companyRole: u.companyRole || 'member',
@@ -298,35 +300,68 @@ function erpIdentityOf(r) {
   return '';
 }
 function buildCompanyGroups(list) {
+  // v1.5.154 修复「好多公司看不到创始人」：
+  // 旧实现给每位成员只算一个键（有 ERP 用 ERP 身份，否则公司名，否则 openid），
+  // 创始人自己的「我的公司」档案往往没绑 ERP / 资料里的 company 留空或写别名，
+  // 于是创始人被拆到另一张卡（单独一张「xxx 创始人」），真正带员工的 ERP 公司卡里全是「员工」。
+  // 现在用并查集把「同 ERP 身份」「同公司名（含我的公司档案名）」的成员并回同一家公司卡。
   const order = [];
-  const map = {};
   const seen = {};
-  (list || []).forEach((r, idx) => {
+  const rows = [];
+  (list || []).forEach(function (r, idx) {
     if (r.isAdminRow) return; // 管理员账号不属于任何公司，不进分组
     // 同一个人可能在 users / 档案 / 搜索补查里重复出现，按 openid 或文档 id 去重
     const uid = r.openid || r.docId || ('row_' + idx);
     if (seen[uid]) return;
     seen[uid] = 1;
+    rows.push(r);
+  });
+  const compOf = function (r) { return String(r.ownCompany || r.company || '').trim(); };
+  const parent = rows.map(function (_, i) { return i; });
+  function find(i) { while (parent[i] !== i) { parent[i] = parent[parent[i]]; i = parent[i]; } return i; }
+  function union(a, b) { a = find(a); b = find(b); if (a !== b) parent[b] = a; }
+  // ① 同 ERP 身份（btypeid / erpName / erpCode）必并
+  const eidFirst = {};
+  rows.forEach(function (r, i) {
     const eid = erpIdentityOf(r);
-    // 分组键优先认 ERP 客户：挂到同一个 ERP 的账号归到同一张公司卡；
-    // 没绑 ERP 的按公司名，连公司名都没有的各自成组（不再按昵称乱并）。
-    const key = eid ? ('e:' + eid) : (r.company ? ('c:' + r.company) : ('u:' + uid));
-    let g = map[key];
+    if (!eid) return;
+    if (eidFirst[eid] === undefined) eidFirst[eid] = i;
+    else union(i, eidFirst[eid]);
+  });
+  // ② 同公司名：只要有一方没绑 ERP（创始人常见）或同 ERP，就并到同一张公司卡；
+  //    两个都绑了不同 ERP 的同名客户不强行合并（避免张冠李戴）
+  const nameFirst = {};
+  rows.forEach(function (r, i) {
+    const name = compOf(r);
+    if (!name) return;
+    if (nameFirst[name] === undefined) { nameFirst[name] = i; return; }
+    const j = nameFirst[name];
+    if (!erpIdentityOf(r) || !erpIdentityOf(rows[j]) || erpIdentityOf(r) === erpIdentityOf(rows[j])) union(i, j);
+  });
+  const map = {};
+  rows.forEach(function (r, i) {
+    const root = find(i);
+    let g = map[root];
     if (!g) {
-      g = map[key] = {
-        key, company: r.company || r.erpName || r.displayName || '（未填公司）',
-        erpBound: false, erpShowName: '', archiveId: '', members: [], _open: false
-      };
+      g = map[root] = { key: '', company: '', erpBound: false, erpShowName: '', archiveId: '', members: [] };
       order.push(g);
     }
-    // v1.5.117：撤销「同 ERP 只留一位代表」——那会把同一家公司下多个真实员工误合并成一个人
-    //（南阳卧龙区、驻马店一歌等公司只剩创始人）。现在每位注册账号都是独立成员，全部显示；
-    // 外层已按 openid/docId 去重，这里不再按 ERP 身份折叠。展开顺序由下方 sort 保证创始人/管理员在前。
     g.members.push(r);
-    if (!g.erpBound && r.erpBound) { g.erpBound = true; g.erpShowName = r.erpShowName || ''; }
-    if (!g.archiveId && r.archiveId) g.archiveId = r.archiveId;
   });
-  order.forEach((g) => {
+  order.forEach(function (g) {
+    // 公司卡名：优先「我的公司」档案名（官方全称），其次成员资料公司名 / ERP 名 / 显示名
+    const ownName = (g.members.map(function (m) { return m.ownCompany; }).filter(Boolean))[0] || '';
+    const memberName = (g.members.map(function (m) { return m.company; }).filter(Boolean))[0] || '';
+    const erpName = (g.members.map(function (m) { return m.erpName; }).filter(Boolean))[0] || '';
+    g.company = ownName || memberName || erpName || g.members[0].displayName || '（未填公司）';
+    const names = g.members.map(function (m) { return String(m.ownCompany || m.company || '').trim(); }).filter(Boolean);
+    g.key = (g.members.map(erpIdentityOf).filter(Boolean)[0] ? 'e:' + g.members.map(erpIdentityOf).filter(Boolean)[0] : (names[0] ? 'c:' + names[0] : 'u:' + (g.members[0].openid || g.members[0].docId)));
+    g.erpBound = g.members.some(function (m) { return m.erpBound; });
+    const em = g.members.filter(function (m) { return m.erpBound && (m.erpShowName || m.erpName); })[0] || g.members.filter(function (m) { return m.erpShowName || m.erpName; })[0];
+    g.erpShowName = em ? (em.erpShowName || em.erpName || '') : '';
+    const am = g.members.filter(function (m) { return m.archiveId; })[0];
+    g.archiveId = am ? am.archiveId : '';
+    g._open = false;
     // 创始人 / 管理员排到上面，同一档按名字排，展开后一眼看清公司骨架
     g.members.sort(function (a, b) {
       const d = (COMPANY_ROLE_RANK[b.companyRole] || 1) - (COMPANY_ROLE_RANK[a.companyRole] || 1);
@@ -335,16 +370,17 @@ function buildCompanyGroups(list) {
     });
     g.memberCount = g.members.length;
     g.perm = bestPermOf(g.members);                                   // 身份跟随公司（取最强档展示）
-    g.anyPending = g.members.some((m) => m.certPending);              // 认证状态跟随公司
+    g.anyPending = g.members.some(function (m) { return m.certPending; });              // 认证状态跟随公司
     // 加入一家已认证公司后，个人历史上的「驳回」不再代表当前状态：
     // 公司里有认证通过的人，或公司已绑 ERP 且本人有经销商/工程商身份，就摘掉驳回标签。
-    g.anyApproved = g.members.some((m) => m.certStatus === 'approved'
-      || (g.erpBound && (m.role === 'dealer' || m.role === 'wholesaler')));
-    g.anyRejected = !g.anyPending && !g.anyApproved && g.members.some((m) => m.certStatus === 'rejected');
-    g.anyMerged = g.members.some((m) => m.merged);
+    g.anyApproved = g.members.some(function (m) { return m.certStatus === 'approved'
+      || (g.erpBound && (m.role === 'dealer' || m.role === 'wholesaler')); });
+    g.anyRejected = !g.anyPending && !g.anyApproved && g.members.some(function (m) { return m.certStatus === 'rejected'; });
+    g.anyMerged = g.members.some(function (m) { return m.merged; });
   });
   return order;
 }
+
 Page(themed({
   onShareAppMessage() {
     return shareCard({ title: '数通&布线订单报价 · 产品', path: '/pages/index/index' });
