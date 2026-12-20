@@ -93,6 +93,14 @@ const CHROME = {
   light: { navBg: '#ffffff', navText: '#000000', winBg: '#E9EEF8', textStyle: 'dark' },
   dark: { navBg: '#101828', navText: '#ffffff', winBg: '#0C1526', textStyle: 'light' }
 };
+// v1.5.135：page-meta 声明式配色 —— 目标页在 WebView 创建 / 首帧渲染之前的空白区域
+// 由页面自身配置决定（root-background-color 就是「页面内容背景色」，专门用于空白部分与
+// 切页/resize 动画期间的临时空闲区域）。wx.setBackgroundColor 只作用于当前页，切 tab 前
+// 对新页无效，所以必须把这组属性直接绑到每个页面的 <page-meta> 上。
+function pageChrome() {
+  const c = isDark() ? CHROME.dark : CHROME.light;
+  return { rootBg: c.winBg, winBg: c.winBg, bgText: c.textStyle };
+}
 function applyNativeChrome() {
   const c = isDark() ? CHROME.dark : CHROME.light;
   try {
@@ -158,14 +166,25 @@ function pageStyle() {
 }
 
 // 页面包装器：注入 themeStyle + 订阅。页面 wxml 首行放 <page-meta page-style="{{themeStyle}}" />
+function themeData() {
+  const c = pageChrome();
+  return {
+    themeStyle: pageStyle(),
+    // page-style 里再显式写一笔根背景色：root 节点在 WXSS 规则解析前就先有底色，不会露默认白底
+    themePageStyle: pageStyle() + ' background-color: ' + c.rootBg + ';',
+    themeRootBg: c.rootBg,
+    themeWinBg: c.winBg,
+    themeBgText: c.bgText
+  };
+}
 function themed(cfg) {
   // v1.5.127：初始 data 就写入当前主题变量（模块加载时求值）—— 页面首帧渲染即带暗色/日间变量，
   // 不再等 onLoad 里 setData 才生效（切 tab 首访某页时，晚这一拍就会先闪一帧浅色）。
-  cfg.data = Object.assign({ themeStyle: pageStyle() }, cfg.data || {});
+  cfg.data = Object.assign(themeData(), cfg.data || {});
   const prevOnLoad = cfg.onLoad;
   cfg.onLoad = function () {
-    this.setData({ themeStyle: pageStyle() });
-    this._offTheme = onChange((s) => this.setData({ themeStyle: s }));
+    this.setData(themeData());
+    this._offTheme = onChange(() => this.setData(themeData()));
     applyNativeChrome();
     if (prevOnLoad) prevOnLoad.apply(this, arguments);
   };
@@ -173,6 +192,7 @@ function themed(cfg) {
   const prevOnShow = cfg.onShow;
   cfg.onShow = function () {
     applyNativeChrome();
+    this.setData(themeData());
     if (prevOnShow) prevOnShow.apply(this, arguments);
   };
   const prevOnUnload = cfg.onUnload;
@@ -194,5 +214,5 @@ function onChange(fn) {
 
 module.exports = {
   getMode, setMode, getTheme, setTheme, isDark,
-  pageStyle, themed, onChange, applyNativeChrome
+  pageStyle, pageChrome, themed, onChange, applyNativeChrome
 };

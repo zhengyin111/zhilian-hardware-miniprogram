@@ -1,4 +1,9 @@
-<page-meta page-style="{{themeStyle}}" />
+<page-meta page-style="{{themePageStyle}}"
+            root-background-color="{{themeRootBg}}"
+            background-color="{{themeWinBg}}"
+            background-color-top="{{themeWinBg}}"
+            background-color-bottom="{{themeWinBg}}"
+            background-text-style="{{themeBgText}}" />
 <view class="edit">
   <view class="glass-bg"></view>
   <!-- 隐私授权前置：未同意隐私协议时，头像（chooseAvatar）/ 昵称（type="nickname"）两个官方授权

@@ -1,4 +1,9 @@
-<page-meta page-style="{{themeStyle}}" />
+<page-meta page-style="{{themePageStyle}}"
+            root-background-color="{{themeRootBg}}"
+            background-color="{{themeWinBg}}"
+            background-color-top="{{themeWinBg}}"
+            background-color-bottom="{{themeWinBg}}"
+            background-text-style="{{themeBgText}}" />
 <view class="page">
   <view class="glass-bg"></view>
   <!-- 管理员切到「经销商视角」时 isAdmin() 变 false，页面会整片空白且没有任何解释 -->

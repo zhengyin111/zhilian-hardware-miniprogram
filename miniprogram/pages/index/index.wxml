@@ -1,4 +1,9 @@
-<page-meta page-style="{{themeStyle}}" />
+<page-meta page-style="{{themePageStyle}}"
+            root-background-color="{{themeRootBg}}"
+            background-color="{{themeWinBg}}"
+            background-color-top="{{themeWinBg}}"
+            background-color-bottom="{{themeWinBg}}"
+            background-text-style="{{themeBgText}}" />
 <view class="container {{tabEnter}}" style="{{rootH ? 'height:' + rootH + 'px' : ''}}">
   <!-- 液态玻璃底层：固定晕染渐变（蓝 / 紫 / 青），玻璃卡更透时能透出这层才有层次 -->
   <view class="glass-bg"></view>

@@ -1,4 +1,9 @@
-<page-meta page-style="{{themeStyle}}" />
+<page-meta page-style="{{themePageStyle}}"
+            root-background-color="{{themeRootBg}}"
+            background-color="{{themeWinBg}}"
+            background-color-top="{{themeWinBg}}"
+            background-color-bottom="{{themeWinBg}}"
+            background-text-style="{{themeBgText}}" />
 <view class="confirm">
   <view class="glass-bg"></view>
   <!-- 管理员代客开单横幅：让管理员全程知道这张单开给谁 -->

@@ -1,4 +1,9 @@
-<page-meta page-style="{{themeStyle}}" />
+<page-meta page-style="{{themePageStyle}}"
+            root-background-color="{{themeRootBg}}"
+            background-color="{{themeWinBg}}"
+            background-color-top="{{themeWinBg}}"
+            background-color-bottom="{{themeWinBg}}"
+            background-text-style="{{themeBgText}}" />
 <view class="container {{tabEnter}}">
   <!-- 液态玻璃晕染底（app.wxss 全局 .glass-bg），玻璃卡片透出这层才有层次 -->
   <view class="glass-bg"></view>

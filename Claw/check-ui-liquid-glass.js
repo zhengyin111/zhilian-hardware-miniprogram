@@ -730,7 +730,7 @@ t('G20 交互修正（v1.5.127/128）：按压缩小改为对应区块/按钮自
     && /setNavigationBarColor/.test(thJs) && /setBackgroundColor/.test(thJs)
     && /notify\s*\(\s*\)\s*\{[\s\S]{0,120}applyNativeChrome\(\)/.test(thJs)
     && /themeStyle:\s*pageStyle\(\)/.test(thJs)
-    && /applyNativeChrome\(\);\s*\n\s*if \(prevOnShow\)/.test(thJs)
+    && /applyNativeChrome\(\);[\s\S]{0,120}if \(prevOnShow\)/.test(thJs)
     && /theme\.applyNativeChrome\(\)/.test(appJ)
     && /themeStyle:\s*INIT_THEME_STYLE/.test(tab)
     && tj.light && tj.dark && tj.light.bgColor === '#E9EEF8' && tj.dark.bgColor === '#0C1526'
@@ -828,6 +828,45 @@ t('G21 交互收口（v1.5.129~131）：购物车/头像卡不再整卡缩 / 积
   ok(flashOk(themeJs, appCss, appJs, read('app.json'), tabJs, idxCss, cartCss, mineCss), '切 tab 白闪兜底不足：缺纯色底 / 原生窗口同步提前');
   ok(!flashOk(themeJs.replace("'--page-bg-solid: #0C1526',", ''), appCss, appJs, read('app.json'), tabJs, idxCss, cartCss, mineCss), '判据失效：夜间纯色底缺失竟然通过');
   ok(!flashOk(themeJs, appCss, appJs, read('app.json'), tabJs.replace(/try \{ themeUtil\.applyNativeChrome\(\); \} catch \(e\) \{\}\n\s*/, ''), idxCss, cartCss, mineCss), '判据失效：切页前不同步原生配色竟然通过');
+});
+
+t('G22 切页防白闪·根治：page-meta 声明式根背景/窗口底色（空白与 resize 区域）随主题注入所有页面', () => {
+  const themeJs = read('utils/theme.js');
+  const pages = ['pages/index/index.wxml', 'pages/cart/cart.wxml', 'pages/mine/mine.wxml'];
+  const metaOk = (w) => /<page-meta[^>]*page-style="\{\{themePageStyle\}\}"/.test(w)
+    && /<page-meta[^>]*root-background-color="\{\{themeRootBg\}\}"/.test(w)
+    && /<page-meta[^>]*background-color="\{\{themeWinBg\}\}"/.test(w)
+    && /<page-meta[^>]*background-color-top="\{\{themeWinBg\}\}"/.test(w)
+    && /<page-meta[^>]*background-color-bottom="\{\{themeWinBg\}\}"/.test(w)
+    && /<page-meta[^>]*background-text-style="\{\{themeBgText\}\}"/.test(w)
+    && !/page-style="\{\{themeStyle\}\}"/.test(w);
+  ok(pages.every((p) => metaOk(read(p))), '切页防白闪：三个 Tab 页 page-meta 缺 root-background-color / 窗口底色声明（空白区仍会露白）');
+  ok(!metaOk(read('pages/cart/cart.wxml').replace(/\s+root-background-color="\{\{themeRootBg\}\}"/, '')), '判据失效：缺 root-background-color 竟然通过');
+  ok(/function pageChrome\s*\(/.test(themeJs) && /themePageStyle:\s*pageStyle\(\)\s*\+\s*' background-color: '\s*\+\s*c\.rootBg/.test(themeJs)
+    && /themeRootBg:\s*c\.rootBg/.test(themeJs) && /themeWinBg:\s*c\.winBg/.test(themeJs)
+    && /themeBgText:\s*c\.bgText/.test(themeJs)
+    && /themeData\(\)/.test(themeJs)
+    && /onChange\(\(\)\s*=>\s*this\.setData\(themeData\(\)\)\)/.test(themeJs)
+    && /pageChrome, themed/.test(themeJs), '主题工具未把 page-meta 根背景/窗口底色随主题刷新（切页空白区颜色不跟随夜间）');
+});
+
+// v1.5.135：所有 themed 页面统一声明 meta（避免只修三页，其他页进入仍闪白）
+t('G22b 全量页面 page-meta 配色统一（30 页全部声明 root-background-color / 窗口底色）', () => {
+  const fs = require('fs'), path = require('path');
+  const root = path.join(MP, 'pages');
+  const out = [];
+  (function walk(d) {
+    for (const n of fs.readdirSync(d)) {
+      const p = path.join(d, n);
+      if (fs.statSync(p).isDirectory()) walk(p);
+      else if (n.endsWith('.wxml')) {
+        const s = fs.readFileSync(p, 'utf8');
+        if (s.includes('<page-meta')) out.push([p, s]);
+      }
+    }
+  })(root);
+  ok(out.length >= 30 && out.every(([, s]) => /root-background-color="\{\{themeRootBg\}\}"/.test(s) && /page-style="\{\{themePageStyle\}\}"/.test(s)), '仍有页面 page-meta 未声明根背景色 / 页面样式');
+  ok(!out.some(([, s]) => /page-style="\{\{themeStyle\}\}"/.test(s)), '仍有页面沿用旧 page-style={{themeStyle}}');
 });
 
 (async function run() {
