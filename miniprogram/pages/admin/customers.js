@@ -1048,15 +1048,28 @@ Page(themed({
     this.startMergeReg({ currentTarget: { dataset: { openid: m.openid } } });
   },
 
-  // 代客开单（公司级）：公司已映射 ERP 才可用；有档案走档案（信息最全），否则走第一个成员
+  // 代客开单（公司级）：公司已映射 ERP 才可用。
+  // 🚨 v1.5.146：公司卡成员全部来自注册客户行（regRows）；合并进来的手动档案已被移出 archiveRows，
+  //    旧写法拿 archiveId 去 startFor 里查 archiveRows → 查不到直接 return → 点「代客开单」毫无反应
+  //    （管理员真机反馈的「点击带客开单无反应」就是这个）。现在直接按成员注册行走 startForReg：
+  //    ERP 绑定、授权档（价目口径）都在注册行上，且合并过档案的成员优先（代表这家客户）。
   companyFor(e) {
     const gi = Number(e.currentTarget.dataset.gi);
     const g = this.data.companyGroups[gi];
     if (!g) return;
     if (!g.erpBound) { wx.showToast({ title: '该公司未映射 ERP，不可开单', icon: 'none' }); return; }
-    const withArch = (g.members || []).find((x) => x.archiveId);
-    if (withArch) this.startFor({ currentTarget: { dataset: { id: withArch.archiveId } } });
-    else this.startForReg({ currentTarget: { dataset: { openid: g.members[0].openid } } });
+    const ms = g.members || [];
+    // 优先选「已绑 ERP 且合并过档案」的成员（开单门槛与公司卡 ERP 状态一致，合并档案信息最全）
+    const pick = ms.find((x) => x.erpBound && x.archiveId && x.openid && !x.noOpenid) ||
+      ms.find((x) => x.erpBound && x.openid && !x.noOpenid) ||
+      ms.find((x) => x.archiveId && x.openid && !x.noOpenid) ||
+      ms.find((x) => x.openid && !x.noOpenid) ||
+      ms.find((x) => x.openid) || null;
+    if (!pick || !pick.openid) {
+      wx.showToast({ title: '该公司缺少可开单的注册账号', icon: 'none' });
+      return;
+    }
+    this.startForReg({ currentTarget: { dataset: { openid: pick.openid } } });
   },
 
   // 删除（公司级）：一次确认后删除公司全部员工账号（档案与 ERP 绑定保留，接回逻辑同单个删除）
@@ -1697,8 +1710,16 @@ Page(themed({
   // 红线不变：只有「ERP 映射成功」的客户才能在 ERP 开单（未映射开单会走模糊搜索、开错人）。
   // 手动客户与注册客户两条入口，判据各自读自己那条数据，不再互相绕。
   startFor(e) {
-    const c = this.data.archiveRows.find(x => x._id === e.currentTarget.dataset.id);
-    if (!c) return;
+    const id = e.currentTarget.dataset.id;
+    const c = this.data.archiveRows.find(x => x._id === id);
+    if (!c) {
+      // v1.5.146：已合并进注册账号的档案不在 archiveRows（手动列表只剩未合并的），
+      // 旧写法直接 return → 按钮点了没任何反应。这里转按注册客户行开单，仍找不到才明确提示。
+      const reg = this.data.regRows.find(x => x.archiveId && x.archiveId === id && x.openid && !x.isAdminRow);
+      if (reg) { this.startForReg({ currentTarget: { dataset: { openid: reg.openid } } }); return; }
+      wx.showToast({ title: '未找到该客户资料，请刷新后重试', icon: 'none' });
+      return;
+    }
     if (!c.erpBound) {
       wx.showModal({
         title: '不能开单到 ERP',
@@ -1728,8 +1749,12 @@ Page(themed({
     });
   },
   startForReg(e) {
-    const op = this.data.regRows.find(x => x.openid === e.currentTarget.dataset.openid);
-    if (!op) return;
+    const oid = e.currentTarget.dataset.openid;
+    const op = oid ? this.data.regRows.find(x => x.openid === oid) : null;
+    if (!op) {
+      wx.showToast({ title: '未找到该注册客户，请刷新后重试', icon: 'none' });
+      return;
+    }
     if (!op.erpBound) {
       wx.showModal({
         title: '不能开单到 ERP',
