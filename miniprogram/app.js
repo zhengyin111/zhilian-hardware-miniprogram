@@ -1,6 +1,7 @@
 // app.js
 // ✅ 已配置：env = cloudbase-d9gsgg7pqde507163；project.config.json 的 appid = wxb0dff8a16d7099f4。
 const { callFunction } = require('./utils/cloud');
+const theme = require('./utils/theme');
 // 运行日志环形缓冲（v1.5.88）：我的 → 提交日志，把最近日志推到企微群排查 BUG
 const applog = require('./utils/applog');
 
@@ -61,6 +62,8 @@ App({
   },
 
   onShow() {
+    // 回前台先让原生导航栏 / 窗口底色对齐当前主题（v1.5.127：避免强制夜间时切页闪白底）
+    try { theme.applyNativeChrome(); } catch (e) {}
     // 从后台回到前台：购物车可能在别处被改过，重新对齐角标
     try { require('./utils/cart').syncCartBadge(); } catch (e) {}
   },
@@ -141,6 +144,11 @@ App({
       const realRole = result.role || 'visitor';
       this.globalData.role = realRole;
       this.globalData.realRole = realRole;
+      // v1.5.109 登录就绪标记：todos 角标在此之前一律按「未加载」渲染。
+      // 否则 pendingCounts 回包早于登录时，管理员的全站待办（64）会被按访客视角
+      // 错挂到「我的订单」上（管理员自己开单，本人订单恰好就是全站单）。
+      this.globalData.loginDone = true;
+      try { require('./utils/todos').recompute(); } catch (e) {}
       // 身份切换只对真实管理员有效：一旦不再是管理员（被撤权 / 换账号），视角开关自动失效，
       // 否则会残留一个「切不回管理员」的经销商视角。
       if (realRole !== 'admin') {

@@ -65,13 +65,6 @@ async function isAdminOpenid(openid) {
   if (!openid) return false;
   // ① 白名单：doc().get() 返回**对象**，老代码写 res.data[0] 恒 undefined —— 白名单从来没生效过。
   //    这里的 openids 是「掉档自救」的兜底：role 被任何路径写乱，白名单仍把他认成管理员。
-  try {
-    const res = await db.collection('config').doc('adminWhitelist').get();
-    const d = res && res.data;
-    const doc = Array.isArray(d) ? d[0] : d;
-    const list = (doc && doc.openids) || [];
-    if (Array.isArray(list) && list.indexOf(openid) >= 0) return true;
-  } catch (e) { /* 配置缺失：继续按 users.role 判 */ }
   // ② users：_openid ∪ openid **双主键并集**。老档案只有业务字段 openid，
   //    只查 _openid 会把老管理员判成访客（本项目反复踩过的坑）。
   try {
@@ -194,6 +187,12 @@ async function loadErpMaps() {
 }
 
 // ===== 公司（多成员）模型支撑 =====
+// 「员工自己的公司档案」（v1.5.120）：用户在「我的公司」自己创建/加入的公司，createCompany 写入
+// createdBy:'user' 与 admins；管理员在客户管理「手动新增客户」建的档案没有这两个标记。
+// 取消合并只解除「手动新客户档案的合并关系 + 对应 ERP 映射」，绝不能动员工自己的公司档案。
+function isOwnCompanyArchive(c) {
+  return !!(c && (c.createdBy === 'user' || (Array.isArray(c.admins) && c.admins.length > 0)));
+}
 // 一个 ERP 客户（customers 档案）可由多位微信用户共用：ownerOpenid=主账号，members=成员 openid 数组（含主账号）。
 // linkedOpenid 保留为「主账号」，兼容旧链路（getOrders / getOrder / pushOrder 仍按它认领主账号的单）。
 // 用户端「公司管理」动作不需要管理员，各自内部按「本人是否主账号/成员」鉴权。
@@ -204,12 +203,22 @@ function memberOpenidsOf(c) {
   if (c.linkedOpenid) return [c.linkedOpenid];
   return [];
 }
+// 公司管理员 = 创建者 ∪ admins 名单（v1.5.107）。邀请/审批/移除/权限这类成员管理
+// 操作统一按这个口径 —— 文案早就叫「仅公司管理员可…」，判定原来却只认创建者，
+// 被提名的公司管理员实际上一什么都做不了。
+function isCompanyManager(c, openid) {
+  if (!c || !openid) return false;
+  if (c.ownerOpenid === openid) return true;
+  return Array.isArray(c.admins) && c.admins.indexOf(openid) >= 0;
+}
 // 找到本人所属公司（主账号或成员均可）。
 async function findMyCompany(openid, col) {
-  const r = (await col.where(_.or([
-    { ownerOpenid: openid }, { linkedOpenid: openid }, { members: openid }
-  ])).limit(1).get());
-  return (r.data || [])[0] || null;
+  // 优先按「创建者 / 主账号」命中（v1.5.107）：若一人同时挂在多份公司档案里
+  // （历史脏数据），创建者档案才是他真正的公司；普通成员命中只作兜底。
+  const r1 = await col.where(_.or([{ ownerOpenid: openid }, { linkedOpenid: openid }])).limit(1).get();
+  if ((r1.data || [])[0]) return r1.data[0];
+  const r2 = await col.where({ members: openid }).limit(1).get();
+  return (r2.data || [])[0] || null;
 }
 // 某人是否已属其他公司（「一人仅一家」约束）。
 async function alreadyInOtherCompany(openid, col, exceptCompanyId) {
@@ -504,7 +513,9 @@ const USER_COMPANY_ACTIONS = {
   genInviteCode: 1, joinByCode: 1, approveJoin: 1, rejectJoin: 1, removeMember: 1, leaveCompany: 1,
   deleteInvite: 1,
   setMemberPerm: 1,  // v1.5.97 公司管理员（创建者）给成员设权限档
-  setCompanyAdmin: 1 // v1.5.99 创建者把成员提为「公司管理员」（可进管理后台 / 自配 ERP 账号）
+  setCompanyAdmin: 1, // v1.5.99 创建者把成员提为「公司管理员」（可进管理后台 / 自配 ERP 账号）
+  updateCompany: 1,   // v1.5.100 公司管理员编辑公司信息（名称 / 联系人 / 电话 / 地址）
+  dissolveCompany: 1  // v1.5.100 创建者注销公司（清成员关联与权限、关待处理邀请、删档案）
 };
 
 // 成员档位标签（v1.5.97）：公司页成员列表展示 + 权限面板当前档回显。
@@ -571,8 +582,23 @@ async function handleUserCompany(ev, OPENID, col) {
           });
           return { success: true, company: null, receivedInvites: received };
         }
-        const isOwner = c.ownerOpenid === OPENID;
+        let isOwner = c.ownerOpenid === OPENID;
         const memberOpenids = memberOpenidsOf(c);
+        // 自愈（v1.5.107）：创建者字段悬空 —— ownerOpenid 已不在成员名单里
+        //（历史测试移交/退出后数据漂移的典型症状：真创建者进来只剩「成员视图」，
+        // 编辑/邀请/移交全部消失，成员数还显示正常）。此时把当前成员扶正为创建者：
+        // 写库 + 内存同步，下次进来直接命中 isOwner。扶正动作只对本次请求者生效。
+        if (!isOwner && memberOpenids.indexOf(OPENID) >= 0 && memberOpenids.indexOf(c.ownerOpenid) < 0) {
+          const nextAdmins = (Array.isArray(c.admins) ? c.admins : []).filter(Boolean);
+          if (nextAdmins.indexOf(OPENID) < 0) nextAdmins.unshift(OPENID);
+          try {
+            await col.doc(c._id).update({
+              data: { ownerOpenid: OPENID, linkedOpenid: OPENID, members: memberOpenids, admins: nextAdmins, updatedAt: db.serverDate() }
+            });
+            c.ownerOpenid = OPENID; c.linkedOpenid = OPENID; c.members = memberOpenids; c.admins = nextAdmins;
+            isOwner = true;
+          } catch (e) { /* 自愈失败不挡页面，按原身份返回 */ }
+        }
         // 主账号打开公司页 = 一次「全员对账」时机：管理员刚在客户管理改过自己的档位，
         // 成员在这里补齐；也是历史不一致数据的**自愈入口**（幂等，只有差异才写）。
         // 60 秒内不重复扫：本页 onShow 与下拉刷新都会走到这里。
@@ -602,7 +628,7 @@ async function handleUserCompany(ev, OPENID, col) {
           return umap[o] || { openid: o, name: '未注册', phone: '', tierKey: 'visitor', tierText: '访客' };
         });
         let invites = [];
-        if (isOwner) {
+        if (isOwner || isCompanyManager(c, OPENID)) {
           const inv = await db.collection('companyInvites')
             .where({ companyId: c._id, status: 'pending' }).limit(100).get();
           invites = (inv.data || []).map(function (x) {
@@ -625,7 +651,7 @@ async function handleUserCompany(ev, OPENID, col) {
       case 'inviteByPhone': {
         const c = await findMyCompany(OPENID, col);
         if (!c) return { success: false, errMsg: '你不在任何公司' };
-        if (c.ownerOpenid !== OPENID) return { success: false, errMsg: '仅公司管理员可邀请' };
+        if (!isCompanyManager(c, OPENID)) return { success: false, errMsg: '仅公司管理员可邀请' };
         const phone = clean(ev.phone, 20);
         if (!/^1\d{10}$/.test(phone)) return { success: false, errMsg: '请输入有效的 11 位手机号' };
         const u = (await db.collection('users').where({ phone: phone }).limit(1).get()).data[0];
@@ -684,7 +710,7 @@ async function handleUserCompany(ev, OPENID, col) {
       case 'genInviteCode': {
         const c = await findMyCompany(OPENID, col);
         if (!c) return { success: false, errMsg: '你不在任何公司' };
-        if (c.ownerOpenid !== OPENID) return { success: false, errMsg: '仅公司管理员可生成邀请码' };
+        if (!isCompanyManager(c, OPENID)) return { success: false, errMsg: '仅公司管理员可生成邀请码' };
         await ensureCollection('companyInvites');
         let code = genInviteCode();
         // 极小概率撞码：重试几次
@@ -719,7 +745,7 @@ async function handleUserCompany(ev, OPENID, col) {
       case 'approveJoin': {
         const c = await findMyCompany(OPENID, col);
         if (!c) return { success: false, errMsg: '你不在任何公司' };
-        if (c.ownerOpenid !== OPENID) return { success: false, errMsg: '仅公司管理员可审批' };
+        if (!isCompanyManager(c, OPENID)) return { success: false, errMsg: '仅公司管理员可审批' };
         const id = clean(ev.id, 64);
         const inv = (await db.collection('companyInvites').doc(id).get().catch(function () { return null; }));
         const iv = inv && inv.data;
@@ -746,7 +772,7 @@ async function handleUserCompany(ev, OPENID, col) {
       case 'rejectJoin': {
         const c = await findMyCompany(OPENID, col);
         if (!c) return { success: false, errMsg: '你不在任何公司' };
-        if (c.ownerOpenid !== OPENID) return { success: false, errMsg: '仅公司管理员可审批' };
+        if (!isCompanyManager(c, OPENID)) return { success: false, errMsg: '仅公司管理员可审批' };
         const id = clean(ev.id, 64);
         const inv = (await db.collection('companyInvites').doc(id).get().catch(function () { return null; }));
         const iv = inv && inv.data;
@@ -757,7 +783,7 @@ async function handleUserCompany(ev, OPENID, col) {
       case 'removeMember': {
         const c = await findMyCompany(OPENID, col);
         if (!c) return { success: false, errMsg: '你不在任何公司' };
-        if (c.ownerOpenid !== OPENID) return { success: false, errMsg: '仅公司管理员可移除成员' };
+        if (!isCompanyManager(c, OPENID)) return { success: false, errMsg: '仅公司管理员可移除成员' };
         const openid = clean(ev.openid, 64);
         if (!openid) return { success: false, errMsg: '缺少成员 openid' };
         if (openid === c.ownerOpenid) return { success: false, errMsg: '不能移除公司管理员（请先转让或解散）' };
@@ -778,9 +804,20 @@ async function handleUserCompany(ev, OPENID, col) {
         if (c.ownerOpenid === OPENID) {
           const others = (c.members || []).filter(function (o) { return o && o !== OPENID; });
           const newOwner = others[0] || '';
+          // v1.5.101 超级管理员随移交一并过户：老主账号退出即从 admins 除名，
+          // 新主账号必然入列 —— 公司内自始至终只有一位「创建者级」管理员。
+          // 不清老主账号的话，isCompanyAdminOpenid 还会认他，等于移交了身份没移交权限。
+          const admins = (c.admins || []).filter(function (o) { return o && o !== OPENID; });
+          if (newOwner && admins.indexOf(newOwner) < 0) admins.push(newOwner);
           await col.doc(c._id).update({
-            data: { ownerOpenid: newOwner, linkedOpenid: newOwner, members: others, updatedAt: db.serverDate() }
+            data: { ownerOpenid: newOwner, linkedOpenid: newOwner, members: others, admins: admins, updatedAt: db.serverDate() }
           });
+          // 移交 = 连权限一起交出去：老主账号的公司关联与 ERP 映射一并清掉
+          // （个人认证主体的档案不动，那跟公司无关）。
+          await clearMemberErpMap(OPENID, c);
+          await db.collection('users').where({ _openid: OPENID }).update({
+            data: { remarks: '', archiveLinkedAt: null }
+          }).catch(function () { /* 不阻断 */ });
           return { success: true, transferred: !!newOwner };
         }
         const members = (c.members || []).filter(function (o) { return o && o !== OPENID; });
@@ -797,7 +834,7 @@ async function handleUserCompany(ev, OPENID, col) {
       case 'deleteInvite': {
         const c = await findMyCompany(OPENID, col);
         if (!c) return { success: false, errMsg: '你不在任何公司' };
-        if (c.ownerOpenid !== OPENID) return { success: false, errMsg: '仅公司管理员可删除邀请' };
+        if (!isCompanyManager(c, OPENID)) return { success: false, errMsg: '仅公司管理员可删除邀请' };
         const id = clean(ev.id, 64);
         if (!id) return { success: false, errMsg: '缺少邀请 id' };
         const inv = (await db.collection('companyInvites').doc(id).get().catch(function () { return null; }));
@@ -813,7 +850,7 @@ async function handleUserCompany(ev, OPENID, col) {
       case 'setMemberPerm': {
         const c = await findMyCompany(OPENID, col);
         if (!c) return { success: false, errMsg: '你不在任何公司' };
-        if (c.ownerOpenid !== OPENID) return { success: false, errMsg: '仅公司管理员可设置成员权限' };
+        if (!isCompanyManager(c, OPENID)) return { success: false, errMsg: '仅公司管理员可设置成员权限' };
         const target = clean(ev.openid, 64);
         if (!target || (c.members || []).indexOf(target) < 0) return { success: false, errMsg: '对方不是本公司成员' };
         if (target === OPENID) return { success: false, errMsg: '不能修改自己的权限' };
@@ -862,6 +899,47 @@ async function handleUserCompany(ev, OPENID, col) {
         await col.doc(c._id).update({ data: { admins: next, updatedAt: db.serverDate() } });
         return { success: true, on: want };
       }
+      // v1.5.100 公司信息编辑：公司管理员（创建者 / 被提名人）可改公司名、联系人、电话、地址
+      case 'updateCompany': {
+        const c = await findMyCompany(OPENID, col);
+        if (!c) return { success: false, errMsg: '你不在任何公司' };
+        if (c.ownerOpenid !== OPENID && (c.admins || []).indexOf(OPENID) < 0) {
+          return { success: false, errMsg: '仅公司管理员可编辑公司信息' };
+        }
+        const company = clean(ev.company, 80);
+        if (!company) return { success: false, errMsg: '公司名称必填' };
+        await col.doc(c._id).update({
+          data: {
+            company: company, name: clean(ev.name, 30),
+            phone: clean(ev.phone, 20), address: clean(ev.address, 200),
+            updatedAt: db.serverDate()
+          }
+        });
+        return { success: true };
+      }
+      // v1.5.100 注销公司：仅创建者。逐个清成员 ERP 映射与内部价、清成员公司关联备注，
+      // 关闭待处理邀请，最后删除公司档案。邀请码 / 申请一并失效。
+      case 'dissolveCompany': {
+        const c = await findMyCompany(OPENID, col);
+        if (!c) return { success: false, errMsg: '你不在任何公司' };
+        if (c.ownerOpenid !== OPENID) return { success: false, errMsg: '仅公司创建者可注销公司' };
+        const others = (c.members || []).filter(function (o) { return o && o !== OPENID; });
+        for (let i = 0; i < others.length; i++) {
+          try {
+            await clearMemberErpMap(others[i], c);
+            await resetMemberPerm(others[i]);
+            await db.collection('users').where({ _openid: others[i] }).update({
+              data: { remarks: '', archiveLinkedAt: null }
+            }).catch(function () { /* 不阻断 */ });
+          } catch (e) { /* 单人失败继续 */ }
+        }
+        try {
+          await db.collection('companyInvites')
+            .where({ companyId: c._id, status: 'pending' }).remove();
+        } catch (e) { /* 清邀请失败不挡注销 */ }
+        await col.doc(c._id).remove();
+        return { success: true, removed: others.length };
+      }
       default:
         return { success: false, errMsg: '未知 action：' + (ev.action || '(空)') };
     }
@@ -898,7 +976,7 @@ exports.main = async (event) => {
         const LU = 100;
         const USER_FIELDS = {
           _openid: true, company: true, realName: true, name: true, phone: true,
-          role: true, pricesAuthorized: true, userInfo: true, remarks: true, certApply: true
+          role: true, pricesAuthorized: true, userInfo: true, remarks: true, staffRemark: true, certApply: true
         };
         // 关键词：服务端模糊搜 users。
         // ⚠️ 为什么需要它：前端列表是「拉全量 → 本地过滤」，一旦全量这一环漏了人
@@ -948,10 +1026,20 @@ exports.main = async (event) => {
           })(),
           loadErpMaps()
         ]);
-        // 已合并的档案：linkedOpenid → 档案。注册客户列表靠它判断「已合并」并带出 ERP 客户。
+        // 已合并的「手动新增客户」档案：openid → 档案。注册客户列表靠它判断「已合并」并带出 ERP 客户。
+        // 🚨 v1.5.120：只认管理员手动建档（无 createdBy:'user'、无 admins）。
+        //    员工自己的公司档案（我的公司）自带 linkedOpenid=主账号，绝不能当成「已合并」——
+        //    否则每个公司创始人都会被标成已合并，点「取消合并」还会把他自己的公司档案解绑。
+        //    另外合并进手动档案的成员可能不止 linkedOpenid 一人（linkUser 会把新成员加入 members），
+        //    members 里的每个人同样识别为已合并。
         const custByLinked = {};
-        list.forEach((c) => { if (c.linkedOpenid) custByLinked[c.linkedOpenid] = c; });
-        const linkedIds = Object.keys(custByLinked);
+        list.forEach((c) => {
+          if (isOwnCompanyArchive(c)) return;
+          if (c.linkedOpenid) custByLinked[c.linkedOpenid] = c;
+          (Array.isArray(c.members) ? c.members : []).forEach((o) => {
+            if (o && !custByLinked[o]) custByLinked[o] = c;
+          });
+        });
         const userMap = {};
         allUsers.forEach((u) => {
           if (!u._openid) return;
@@ -967,7 +1055,28 @@ exports.main = async (event) => {
             dealerBrands: pa.dealerBrands || []
           };
         });
-        list.forEach((c) => { c.linkedUser = c.linkedOpenid ? (userMap[c.linkedOpenid] || null) : null; });
+        list.forEach((c) => {
+          c.linkedUser = c.linkedOpenid ? (userMap[c.linkedOpenid] || null) : null;
+          // 告诉前端：这是员工自己的公司档案，不是「手动新增客户」，不进手动列表、不参与合并/取消合并
+          c.isOwnCompany = isOwnCompanyArchive(c);
+        });
+        // 公司内部身份（v1.5.114）：创始人 = ownerOpenid，管理员 = admins 名单，其余 = 员工。
+        // 管理员在客户管理展开公司卡时要能一眼分清谁是谁，并按身份排序，而不是一视同仁全是「员工」。
+        const companyRoles = {};
+        list.forEach(function (c) {
+          // 公司内部身份只认员工自己的公司档案（我的公司），不把手动合并档案算成他的公司
+          if (!isOwnCompanyArchive(c)) return;
+          const owner = c.ownerOpenid || c.linkedOpenid || '';
+          const admins = Array.isArray(c.admins) ? c.admins : [];
+          const members = Array.isArray(c.members) ? c.members : [];
+          if (owner) companyRoles[owner] = 'founder';
+          admins.forEach(function (o) {
+            if (o && companyRoles[o] !== 'founder') companyRoles[o] = 'admin';
+          });
+          members.forEach(function (o) {
+            if (o && !companyRoles[o]) companyRoles[o] = 'member';
+          });
+        });
         // 关联的注册账号**现在还在不在 users 里**。
         // ⚠️ 为什么必须算：删除注册用户时我们**保留**档案的 linkedOpenid（openid 终身不变，
         //    他重新注册后档案、ERP 客户绑定能自动接回去）。但如果前端仍按「有 linkedOpenid 就算已合并」
@@ -1014,6 +1123,7 @@ exports.main = async (event) => {
               nick: (u.userInfo && u.userInfo.nickName) || '',
               phone: u.phone || '',
               role: u.role || 'visitor',
+              companyRole: companyRoles[u._openid] || 'member',
               wholesale: !!pa.wholesale,
               dealerBrands: pa.dealerBrands || [],
               showStock: !!pa.showStock,   // 需求③：能否查看库存（注册客户授权弹层回显用）
@@ -1031,6 +1141,8 @@ exports.main = async (event) => {
               erpBound: erpBound,
               // 手动档案转成过来的备注（需求：手动新增的信息转成注册客户备注）
               remarks: u.remarks || '',
+              // 员工个人备注（与公司/档案无关，只挂在这位员工自己的 users 文档上）
+              staffRemark: u.staffRemark || '',
               // 工程商认证申请（管理员在「待认证」区审核）。pending 才需要审核，
               // approved/rejected 历史也一并带回，前端可展示状态徽标。
               certApply: u.certApply || null
@@ -1077,6 +1189,34 @@ exports.main = async (event) => {
         };
       }
 
+      // 员工个人备注（v1.5.119）：挂在 users.staffRemark 上，只属于这位员工，
+      // 与公司档案的 note / archive remarks 完全分开 —— 合并/取消合并都不会动它。
+      case 'saveStaffRemark': {
+        const openid = clean(ev.openid, 64);
+        if (!openid) return { success: false, errMsg: 'openid 必填' };
+        const remark = clean(ev.remark, 200);
+        // 双主键并集：老数据只有业务字段 openid，只查 _openid 会 0 行（项目反复踩的坑）
+        const [u1, u2] = await Promise.all([
+          db.collection('users').where({ _openid: openid }).get(),
+          db.collection('users').where({ openid: openid }).get()
+        ]);
+        const seen = {};
+        const docs = [];
+        (u1.data || []).concat(u2.data || []).forEach(function (u) {
+          if (u && u._id && !seen[u._id]) { seen[u._id] = 1; docs.push(u); }
+        });
+        if (!docs.length) return { success: false, errMsg: '该员工账号不存在（可能已删除）' };
+        let updated = 0;
+        for (let i = 0; i < docs.length; i++) {
+          try {
+            await db.collection('users').doc(docs[i]._id).update({
+              data: { staffRemark: remark, staffRemarkAt: db.serverDate() }
+            });
+            updated++;
+          } catch (e) { /* 单条失败继续 */ }
+        }
+        return { success: updated > 0, updated: updated };
+      }
       case 'deleteUser': {
         // 删除注册客户（users 文档）：他下次打开小程序会重新注册成新访客。
         // 🚨 硬规则：不能删自己、不能删管理员。
@@ -1461,26 +1601,92 @@ exports.main = async (event) => {
         const synced = await syncMapFromProfile(c, false);
         return { success: true, erpSynced: synced };
       }
+      // 取消合并（v1.5.120 修正口径）：只解除「管理员手动新建的客户档案关系 + 对应 ERP 映射」，
+      // 与员工自己在「我的公司」建的公司档案无关：
+      //   · 目标若是员工自己的公司档案（createdBy:'user' / 有 admins）→ 拒绝，绝不改动；
+      //   · 手动档案：从 linkedOpenid / members / ownerOpenid 里摘掉该员工（传 openid 只摘指定员工，
+      //     不传则摘掉档案上全部已合并员工）；还有剩余成员时把主账号交给剩余第一位；
+      //   · 取消 ERP 映射：只处理 erpCustomers 里与该手动档案 ERP 对应的那条映射；
+      //     若员工另有自己的公司档案且也绑了 ERP，改为按他自己的公司档案恢复映射；
+      //   · 注册用户 remarks：若员工仍有自己的公司档案 → 按自己的公司档案重算备注；
+      //     否则仅当备注是这份手动档案写的（「建档客户：<档案公司>」开头）才清空。
       case 'unbindUser': {
         if (!ev.id) return { success: false, errMsg: '缺少客户 id' };
         const cur = (await col.doc(ev.id).get().catch(() => null));
         const c = cur && cur.data;
         if (!c) return { success: false, errMsg: '客户不存在' };
-        const openid = c.linkedOpenid || '';
-        const st = await col.doc(ev.id).update({ data: { linkedOpenid: '', linkedAt: null, updatedAt: db.serverDate() } });
-        if (!(st.stats && st.stats.updated)) return { success: false, errMsg: '客户不存在' };
-        // 🚨 取消合并必须把「建档信息转成注册用户备注」的反向操作做了：
-        //   合并时 applyArchiveRemarks 把「建档客户：… / ERP：… / 备注：…」写进了 users.remarks
-        //   与 archiveLinkedAt；只清档案侧 linkedOpenid 会让注册用户备注里残留那段建档信息，
-        //   表现为「取消合并后注册用户的备注没有清除」。这里一并清掉。
-        let remarksCleared = 0;
-        if (openid) {
-          const r = await db.collection('users').where({ _openid: openid }).update({
-            data: { remarks: '', archiveLinkedAt: null }
-          });
-          remarksCleared = (r.stats && r.stats.updated) || 0;
+        if (isOwnCompanyArchive(c)) {
+          return { success: false, errMsg: '这是员工自己的公司档案，取消合并不会改动它' };
         }
-        return { success: true, remarksCleared: remarksCleared };
+        const only = clean(ev.openid, 64);
+        const linked = [];
+        const push = (o) => { if (o && linked.indexOf(o) < 0) linked.push(o); };
+        push(c.linkedOpenid);
+        (Array.isArray(c.members) ? c.members : []).forEach(push);
+        const targets = only ? linked.filter((o) => o === only) : linked;
+        if (!targets.length) {
+          // 幂等：已经没有合并关系（档案本来就在手动列表）
+          return { success: true, unlinked: 0, remarksCleared: 0, erpCleared: 0 };
+        }
+        const remaining = linked.filter((o) => targets.indexOf(o) < 0);
+        const primaryCleared = targets.indexOf(c.linkedOpenid) >= 0;
+        const patch = { members: remaining, updatedAt: db.serverDate() };
+        if (primaryCleared) {
+          patch.linkedOpenid = remaining[0] || '';
+          patch.linkedAt = remaining[0] ? (c.linkedAt || db.serverDate()) : null;
+        }
+        // ownerOpenid 在手动档案上只是合并主账号的镜像：解绑后必须一起摘掉，
+        // 否则 findMyCompany 仍会按 ownerOpenid 把这份手动档案认成该员工的「我的公司」。
+        if (targets.indexOf(c.ownerOpenid) >= 0) patch.ownerOpenid = remaining[0] || '';
+        const st = await col.doc(ev.id).update({ data: patch });
+        if (!(st.stats && st.stats.updated)) return { success: false, errMsg: '客户不存在' };
+
+        let remarksCleared = 0, erpCleared = 0;
+        const archPrefix = '建档客户：' + (c.company || '');
+        for (let i = 0; i < targets.length; i++) {
+          const openid = targets[i];
+          // 他自己的公司档案（我的公司）—— 取消合并时只保留/恢复它，绝不改动它
+          let ownDoc = null;
+          try {
+            const own = await col.where(_.or([
+              { createdBy: 'user', members: openid },
+              { createdBy: 'user', linkedOpenid: openid },
+              { createdBy: 'user', ownerOpenid: openid }
+            ])).limit(1).get();
+            ownDoc = (own.data || [])[0] || null;
+          } catch (e) { ownDoc = null; }
+
+          // 取消 ERP 映射：只删「这份手动档案」的映射；员工自己的公司档案若也绑了 ERP，按它恢复
+          try {
+            if (ownDoc && erpBoundOf(ownDoc)) {
+              await syncMapFromProfile(ownDoc, true);
+              erpCleared++;
+            } else if (erpBoundOf(c)) {
+              await clearMemberErpMap(openid, c);
+              erpCleared++;
+            }
+          } catch (e) { /* 映射清理失败不阻断解绑 */ }
+
+          // 注册用户备注
+          try {
+            if (ownDoc) {
+              await applyArchiveRemarks(Object.assign({}, ownDoc, { linkedOpenid: openid }));
+              remarksCleared++;
+            } else {
+              const docs = await findUserDocs(openid);
+              for (let j = 0; j < docs.length; j++) {
+                const curRem = String(docs[j].remarks || '');
+                if (curRem && curRem.indexOf(archPrefix) === 0) {
+                  await db.collection('users').doc(docs[j]._id).update({
+                    data: { remarks: '', archiveLinkedAt: null }
+                  });
+                  remarksCleared++;
+                }
+              }
+            }
+          } catch (e) { /* 单条失败不阻断 */ }
+        }
+        return { success: true, unlinked: targets.length, remarksCleared: remarksCleared, erpCleared: erpCleared };
       }
       // 单独设置经手人（业绩归属）。2026-10-14 需求：客户管理里可实时查看与更改经手人。
       // 入参：id（客户档案）或 openid（注册客户），二选一；erpEtypeid（职员编号，开单报文用）

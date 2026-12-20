@@ -1,3 +1,4 @@
+<page-meta page-style="{{themeStyle}}" />
 <view class="pick">
   <!-- 液态玻璃晕染底 -->
   <view class="glass-bg"></view>

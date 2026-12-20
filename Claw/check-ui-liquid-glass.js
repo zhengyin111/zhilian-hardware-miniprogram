@@ -57,6 +57,9 @@ const cartWxml = read('pages/cart/cart.wxml');
 const cartWxss = read('pages/cart/cart.wxss');
 const mineJs = read('pages/mine/mine.js');
 const mineWxml = read('pages/mine/mine.wxml');
+// v1.5.111：通用设置页（提交日志入口已迁入，G15 连带检查）
+const settingsJs = read('pages/settings/settings.js');
+const settingsWxml = read('pages/settings/settings.wxml');
 const mineWxss = read('pages/mine/mine.wxss');
 const detailWxml = read('pages/product/detail.wxml');
 const detailWxss = read('pages/product/detail.wxss');
@@ -145,9 +148,12 @@ function glassTabBarOk(wxml, wxss, js) {
   const on = blockOf(wxss, '.gt-on');
   const barAlphas = gradAlphas(bar, 'background');
   const dropAlphas = gradAlphas(dropIn, 'background');
-  // 底色与选中态都必须比上一版（0.72→0.44 / 0.16→0.08）更透
-  const barOk = barAlphas.length >= 2 && barAlphas.every(a => a > 0 && a <= 0.5) && Math.max.apply(null, barAlphas) <= 0.48;
-  const dropOk = dropAlphas.length >= 2 && dropAlphas.every(a => a > 0 && a <= 0.12) && Math.max.apply(null, dropAlphas) <= 0.12;
+  // v1.5.113：底色/选中高亮改走主题令牌（夜间要同步变暗）；
+  // 仍保留旧字面量的判据，防止把令牌偷偷换回不透明的旧实底。
+  const barOk = /background:\s*var\(--glass-card\)/.test(bar)
+    || (barAlphas.length >= 2 && barAlphas.every(a => a > 0 && a <= 0.5) && Math.max.apply(null, barAlphas) <= 0.48);
+  const dropOk = /background:\s*var\(--color-primary-bg\)/.test(dropIn)
+    || (dropAlphas.length >= 2 && dropAlphas.every(a => a > 0 && a <= 0.12) && Math.max.apply(null, dropAlphas) <= 0.12);
   // 选中高亮只能由滑动水滴承载：.gt-on 只留颜色，不许再铺底（否则滑动时新旧两栏同时亮）
   const onNoBg = !!on && !/(?:^|[;\s])background(?:-color)?\s*:/.test(on);
   const dropSlide = /gt-drop-track/.test(wxml) && /gt-drop-in/.test(wxml)
@@ -212,10 +218,13 @@ function homeGlassOk(wxml, css, app) {
     && globalBackdropOk(app)
     && /\.admin-for,\s*\.home\s*\{[^}]*position:\s*relative[^}]*z-index:\s*1/.test(css)
     && /\.search-box\s*\{[^}]*backdrop-filter:\s*blur\(14px\)/.test(css)
-    && /\.search-box\s*\{[^}]*rgba\(255,\s*255,\s*255,\s*0\.54\)/.test(css)
+    && (/\.search-box\s*\{[^}]*background:\s*var\(--glass-card-strong\)/.test(css)
+      || /\.search-box\s*\{[^}]*rgba\(255,\s*255,\s*255,\s*0\.54\)/.test(css))
     && /\.stock-bar\s*\{[^}]*border:\s*2rpx solid var\(--glass-border\)/.test(css)
-    && /\.stock-bar\s*\{[^}]*rgba\(255,\s*255,\s*255,\s*0\.46\)/.test(css)
-    && /\.cats-wrap\s*\{[^}]*rgba\(255,\s*255,\s*255,\s*0\.40\)/.test(css)
+    && (/\.stock-bar\s*\{[^}]*background:\s*var\(--glass-card(?:-strong)?\)/.test(css)
+      || /\.stock-bar\s*\{[^}]*rgba\(255,\s*255,\s*255,\s*0\.46\)/.test(css))
+    && (/\.cats-wrap\s*\{[^}]*background:\s*var\(--glass-card(?:-strong)?\)/.test(css)
+      || /\.cats-wrap\s*\{[^}]*rgba\(255,\s*255,\s*255,\s*0\.40\)/.test(css))
     && (wxml.match(/class="tab-space"/g) || []).length === 2;
 }
 
@@ -313,8 +322,12 @@ function brandDropdownOk(wxml, css, js) {
     && /box-shadow:\s*none/.test(panelBlock)
     && !/backdrop-filter:\s*blur/.test(panelBlock)
     && !/linear-gradient/.test(panelBlock)
-    && /z-index:\s*10;\s*\n\s*background:\s*rgba\(15,\s*23,\s*42,\s*0\.16\)/.test(css);
-  const boxOk = /class="brand-row"\s+bindtap="toggleBrandDrop"/.test(wxml)
+    && (/z-index:\s*10;\s*\n\s*background:\s*var\(--mask-soft\)/.test(css)
+      || /z-index:\s*10;\s*\n\s*background:\s*rgba\(15,\s*23,\s*42,\s*0\.16\)/.test(css));
+  // v1.5.116：品牌卡顶部固定，只有底部长出面板 —— 卡上不再整卡 translateY，面板走 .bd-reveal 的 max-height
+  const boxOk = /class="brand-row[^"]*"\s*\n?\s*bindtap="toggleBrandDrop"/.test(wxml)
+    && !/brandCardY/.test(wxml)
+    && /class="bd-reveal[^"]*"[^>]*style="max-height:\{\{brandReveal\}\}rpx/.test(wxml)
     && /class="bd-handle\b/.test(wxml)
     && /class="bd-handle-chev"/.test(wxml)
     && /bindtouchstart="onBrandTouchStart"/.test(wxml)
@@ -324,10 +337,10 @@ function brandDropdownOk(wxml, css, js) {
     && /class="bd-mask[^"]*"[^>]*catchtap="closeBrandDrop"/.test(wxml)
     && /class="bd-panel[^"]*"[^>]*catchtap="noop"/.test(wxml)
     && /bd-closing/.test(wxml)                          // v1.5.96 收起时面板挂 closing 类（过渡期间不响应点击）
-    && /pointer-events:\s*none/.test((css.match(/\.brand-row \.bd-closing\s*\{[^}]*\}/) || [''])[0])
-    && /transition:\s*transform\s+\d+ms/.test((css.match(/\.brand-row \.bd-panel\s*\{[^}]*\}/) || [''])[0])  // v1.5.97 位移走内联 style + 过渡
-    && /bd-drag/.test(wxml) && /\.bd-drag/.test(css)    // 跟手拖拽：拖动中关过渡，位置实时跟手指
-    && /brandDragY/.test(js)                            // 松手按停留位置决定弹回展开位或缩回卸载
+    && /pointer-events:\s*none/.test((css.match(/\.bd-reveal\.bd-closing\s*\{[^}]*\}/) || [''])[0])
+    && /transition:\s*max-height\s+\d+ms/.test((css.match(/\.bd-reveal\s*\{[^}]*\}/) || [''])[0])  // v1.5.116 揭示高度走内联 style + 过渡
+    && /bd-drag/.test(wxml) && /\.bd-drag/.test(css)    // 跟手拖拽：拖动中关过渡，揭示高度实时跟手指
+    && /brandReveal/.test(js)                           // 松手按揭示高度决定弹到全开或缩回卸载
     && /class="bd-grid"/.test(wxml)
     && /bindtap="onBrandTap" data-name="\{\{item\.name\}\}"/.test(wxml)
     && /bindtap="clearBrands"/.test(wxml)
@@ -363,19 +376,25 @@ function logSubmitOk(cloudSrc, appSrc, cloudUtil, applogSrc, mineJs, mineWxml, n
     && /key=\*\*\*/.test(applogSrc) && /MAX\s*=\s*80/.test(applogSrc);
   const appOk = /applog\.install\(\)/.test(appSrc) && /applog\.record\('error'/.test(appSrc)
     && /onUnhandledRejection/.test(appSrc) && /applog\.record\('cloudfail'/.test(cloudUtil);
+  // v1.5.111：提交日志入口移入「通用设置」——我的页挂 goSettings 入口卡，设置页承载 submitLogs
   const mineOk = /const applog = require\('\.\.\/\.\.\/utils\/applog'\)/.test(mineJs)
-    && /async submitLogs\s*\(\)/.test(mineJs)
-    && /callFunction\('notifyAdmin',\s*\{\s*action:\s*'submitLog'/.test(mineJs)
-    && /applog\.recent\(80\)/.test(mineJs)
-    && /class="log-entry card[^"]*"[^>]*bindtap="submitLogs"/.test(mineWxml)
-    && /submitLogs/.test(mineWxml);
+    && /goSettings\s*\(\s*\)\s*\{/.test(mineJs)
+    // v1.5.118：入口已收进「我的公司」下方的菜单行，class 改为 menu-item settings-entry
+    // （旧 .log-entry 带 24rpx 横向内边距会让该行与其它菜单项不对齐，必须避让）
+    && /class="[^"]*\bsettings-entry\b[^"]*"[^>]*bindtap="goSettings"/.test(mineWxml)
+    && /goSettings/.test(mineWxml);
+  // v1.5.114：日志与「发给开发者」合并到同一张卡，提交按钮承载 bindtap（点卡片中间不再误触）
+  const settingsOk = /async submitLogs\s*\(\s*\)/.test(settingsJs)
+    && /callFunction\('notifyAdmin',\s*\{\s*action:\s*'submitLog'/.test(settingsJs)
+    && /class="[^"]*log-entry[^"]*"[\s\S]{0,3000}?bindtap="submitLogs"/.test(settingsWxml);
+  const mineOkAll = mineOk && settingsOk;
   const notifyOk = /bindinput="onWhLog"/.test(notifyWxml)
     && /wecomWebhooks\.log/.test(notifyWxml)
     && /log:\s*''/.test(notifyJs)
     && /onWhLog\(e\)/.test(notifyJs)
     && /\['order',\s*'shortage',\s*'cert',\s*'customer',\s*'log'\]/.test(notifyJs)
     && /用户日志推送/.test(notifyWxml);
-  return cloudOk && logUtilOk && appOk && mineOk && notifyOk;
+  return cloudOk && logUtilOk && appOk && mineOkAll && notifyOk;
 }
 
 // G16 首页库存条（v1.5.88）：去掉「定时同步未运行」提醒行，只留快照时间 + 刷新按钮
@@ -400,7 +419,8 @@ function otherPagesGlassOk(cartWxml, cartCss, mineWxml, mineWxss, detailWxml, de
   const cartOk = /class="glass-bg"/.test(cartWxml)
     && /\.cart-item\s*\{[^}]*var\(--glass-card\)/.test(cartCss)
     && /\.cart-item\s*\{[^}]*var\(--glass-border\)/.test(cartCss)
-    && /\.footer\s*\{[^}]*rgba\(255,\s*255,\s*255,\s*0\.42\)/.test(cartCss)
+    && (/\.footer\s*\{[^}]*background:\s*var\(--glass-card\)/.test(cartCss)
+      || /\.footer\s*\{[^}]*rgba\(255,\s*255,\s*255,\s*0\.42\)/.test(cartCss))
     && /\.footer\s*\{[^}]*backdrop-filter:\s*blur\(20px\)/.test(cartCss);
   const mineOk = /class="glass-bg"/.test(mineWxml)
     && /class="mine-body"/.test(mineWxml)
@@ -411,7 +431,8 @@ function otherPagesGlassOk(cartWxml, cartCss, mineWxml, mineWxss, detailWxml, de
     && /\.detail-scroll\s*\{[^}]*z-index:\s*1/.test(detailWxss)
     && /\.detail-scroll \.card\s*\{[^}]*var\(--glass-card\)/.test(detailWxss)
     && /\.gallery\s*\{[^}]*var\(--glass-border\)/.test(detailWxss)
-    && /\.footer\s*\{[^}]*rgba\(255,\s*255,\s*255,\s*0\.42\)/.test(detailWxss)
+    && (/\.footer\s*\{[^}]*background:\s*var\(--glass-card\)/.test(detailWxss)
+      || /\.footer\s*\{[^}]*rgba\(255,\s*255,\s*255,\s*0\.42\)/.test(detailWxss))
     && /\.footer\s*\{[^}]*backdrop-filter:\s*blur\(20px\)/.test(detailWxss);
   const orderOk = /class="glass-bg"/.test(orderWxml)
     && /\.olist \.o-card\s*\{[^}]*var\(--glass-card\)/.test(orderWxss)
@@ -531,9 +552,11 @@ t('G11 全页玻璃同步：详情 / 购物车 / 订单列表 / 我的 都有玻
 t('G12 反向注入：旧透明度 / 缺滑块 / 选中态抢底 / 关 custom / 缺 selected / 实底白卡 / 旧品牌结构必须被拒', () => {
   ok(!glassCardMoreTransparent('--glass-card: linear-gradient(180deg, rgba(255, 255, 255, 0.52) 0%, rgba(255, 255, 255, 0.28) 100%);'), '判据失效：上一版卡片透明度（.52/.28）竟然通过');
   ok(!glassCardMoreTransparent('--glass-card: #fff;'), '判据失效：纯白卡竟然通过');
-  ok(!glassTabBarOk(tabWxml, tabWxss.split('0.46').join('0.72').split('0.22').join('0.44'), tabJs), '判据失效：旧 Tab Bar 透明底（0.72/0.44）竟然通过');
-  ok(!glassTabBarOk(tabWxml, tabWxss.split('0.12').join('0.16').split('0.05').join('0.08'), tabJs), '判据失效：旧选中态透明度（0.16/0.08）竟然通过');
-  ok(!glassTabBarOk(tabWxml, tabWxss.replace('.gt-on {\n  color: #2563EB;\n}', '.gt-on {\n  background: rgba(37, 99, 235, 0.3);\n  color: #2563EB;\n}'), tabJs), '判据失效：.gt-on 又自己铺底竟然通过');
+  ok(!glassTabBarOk(tabWxml, tabWxss.replace('background: var(--glass-card)', 'background: linear-gradient(180deg, rgba(255, 255, 255, 0.72) 0%, rgba(255, 255, 255, 0.44) 100%)'), tabJs), '判据失效：旧 Tab Bar 透明底（0.72/0.44）竟然通过');
+  ok(!glassTabBarOk(tabWxml, tabWxss.replace(/\.gt-drop-in\s*\{[^}]*\}/, function (block) {
+    return block.replace('background: var(--color-primary-bg)', 'background: linear-gradient(180deg, rgba(37, 99, 235, 0.16) 0%, rgba(37, 99, 235, 0.08) 100%)');
+  }), tabJs), '判据失效：旧选中态透明度（0.16/0.08）竟然通过');
+  ok(!glassTabBarOk(tabWxml, tabWxss.replace('.gt-on {\n  color: var(--color-primary);\n}', '.gt-on {\n  background: var(--color-primary-bg);\n  color: var(--color-primary);\n}'), tabJs), '判据失效：.gt-on 又自己铺底竟然通过');
   ok(!glassTabBarOk(tabWxml.replace('gt-drop-track', 'gt-track-x'), tabWxss, tabJs), '判据失效：删掉水滴滑块竟然通过');
   ok(!glassTabBarOk(tabWxml, tabWxss.replace('scale(1.16, 0.82)', 'scale(1, 1)'), tabJs), '判据失效：水滴不再拉伸（变回硬切）竟然通过');
   ok(!glassTabBarOk(tabWxml, tabWxss.replace('top: 0;\n  right: 12rpx;', 'top: -12rpx;\n  right: -20rpx;'), tabJs), '判据失效：角标退回图标右上角竟然通过');
@@ -551,16 +574,16 @@ t('G12 反向注入：旧透明度 / 缺滑块 / 选中态抢底 / 关 custom / 
   ok(!tabTransitionOk(appWxss, tabJs, idxJs, cartJs, mineJs, idxWxml, cartWxml, mineWxml, utilTabTransition.replace('if (!ENABLE_ENTER) return;', '')), '判据失效：进场动画开关移除（又播出生硬动画）竟然通过');
   ok(!tabTransitionOk(appWxss, tabJs, idxJs.replace('tabTransition.applyEnter(this);', ''), cartJs, mineJs, idxWxml, cartWxml, mineWxml, utilTabTransition), '判据失效：首页拆掉 applyEnter 挂点竟然通过');
   ok(!otherPagesGlassOk(cartWxml.replace('class="glass-bg"', ''), cartWxss, mineWxml, mineWxss, detailWxml, detailWxss, orderWxml, orderWxss), '判据失效：购物车缺晕染底竟然通过');
-  ok(!brandDropdownOk(idxWxml.replace('class="brand-row" bindtap="toggleBrandDrop"', 'class="brand-old"'), idxWxss, idxJs), '判据失效：缺下拉容器竟然通过');
+  ok(!brandDropdownOk(idxWxml.replace(/<view class="brand-row[^"]*"[\s\S]*?bindtap="toggleBrandDrop"[^>]*>/, '<view class="brand-old">'), idxWxss, idxJs), '判据失效：缺下拉容器竟然通过');
   ok(!brandDropdownOk(idxWxml.replace(/<scroll-view class="brand-strip"[\s\S]*?<\/scroll-view>/, ''), idxWxss, idxJs), '判据失效：删掉原横排品牌条竟然通过');
-  ok(!brandDropdownOk(idxWxml.replace('class="brand-row" bindtap="toggleBrandDrop"', 'class="brand-row"'), idxWxss, idxJs), '判据失效：品牌框不能点按展开竟然通过');
+  ok(!brandDropdownOk(idxWxml.replace(/<view class="brand-row[^"]*"[\s\S]*?bindtap="toggleBrandDrop"[^>]*>/, '<view class="brand-row snow-top">'), idxWxss, idxJs), '判据失效：品牌框不能点按展开竟然通过');
   ok(!brandDropdownOk(idxWxml.replace('catchtap="onBrandTap"', 'bindtap="onBrandTap"'), idxWxss, idxJs), '判据失效：品牌卡不再 catchtap（点卡会误触发下拉）竟然通过');
   ok(!brandDropdownOk(idxWxml.replace('<view class="bd-handle', '<view class="bd-trigger-slot"><view class="bd-trigger">旧</view></view><view class="bd-handle'), idxWxss, idxJs), '判据失效：右侧旧「品牌列表」按钮回归竟然通过');
   ok(!brandDropdownOk(idxWxml.replaceAll('bindtouchmove="onBrandTouchMove"', ''), idxWxss, idxJs), '判据失效：品牌框去掉下拉手势竟然通过');
   ok(!brandDropdownOk(idxWxml, idxWxss.replace('background: var(--glass-card);\n  border: 2rpx solid var(--glass-border);\n  box-shadow: var(--glass-highlight), var(--glass-shadow);\n  -webkit-backdrop-filter: blur(18px) saturate(160%);', 'background: transparent;'), idxJs), '判据失效：品牌区没有大玻璃卡竟然通过');
   ok(!brandDropdownOk(idxWxml, idxWxss.replace(/\.bd-handle \{[\s\S]*?\n\}/, '.bd-handle { background: linear-gradient(180deg, rgba(255,255,255,0.46) 0%, rgba(255,255,255,0.22) 100%); border: 2rpx solid var(--glass-border); box-shadow: 0 6rpx 14rpx rgba(30,58,138,0.08); backdrop-filter: blur(16px); }'), idxJs), '判据失效：下拉箭头又单独做成小卡片竟然通过');
   ok(!brandDropdownOk(idxWxml, idxWxss.replace(/(\.brand-row \.bd-panel\s*\{[^}]*?)background:\s*transparent;/, '$1background: linear-gradient(180deg, rgba(255,255,255,0.92) 0%, rgba(255,255,255,0.78) 100%);'), idxJs), '判据失效：面板又自带第二张卡的底色竟然通过');
-  ok(!brandDropdownOk(idxWxml, idxWxss.replace('z-index: 10;\n  background: rgba(15, 23, 42, 0.16);', 'z-index: 1;\n  background: rgba(15, 23, 42, 0.16);'), idxJs), '判据失效：遮罩又画回卡面之上（展开时卡面被压暗）竟然通过');
+  ok(!brandDropdownOk(idxWxml, idxWxss.replace('z-index: 10;\n  background: var(--mask-soft);', 'z-index: 1;\n  background: var(--mask-soft);'), idxJs), '判据失效：遮罩又画回卡面之上（展开时卡面被压暗）竟然通过');
   ok(!brandDropdownOk(idxWxml.replaceAll('bd-closing', 'bd-x'), idxWxss, idxJs), '判据失效：面板收起不再播向上缩回动画（瞬间消失）竟然通过');
   ok(!brandDropdownOk(idxWxml.replaceAll('bd-drag', 'bd-x'), idxWxss, idxJs), '判据失效：面板拖拽不再跟手（松手才跳位）竟然通过');
 });
@@ -585,8 +608,10 @@ t('G15 提交日志：所有人我的页入口 → 云函数 submitLog → 企�
   // 反向注入：拆掉云端日志 Webhook / 我的页提交入口 / 通知设置日志输入框 / 通知设置保存 log 字段 必须被拒
   ok(!logSubmitOk(notifyCf.replace('log: pick(w.log)', 'log: ""'), appJs, cloudUtil, applogJs, mineJs, mineWxml, notifyWxml, notifyJs), '判据失效：云端缺日志推送配置竟然通过');
   ok(!logSubmitOk(notifyCf.replace("action === 'submitLog'", "action === 'x'"), appJs, cloudUtil, applogJs, mineJs, mineWxml, notifyWxml, notifyJs), '判据失效：云端缺 submitLog 动作竟然通过');
-  ok(!logSubmitOk(notifyCf, appJs, cloudUtil, applogJs, mineJs.replace(/async submitLogs[\s\S]*?\n  \},/, ''), mineWxml, notifyWxml, notifyJs), '判据失效：我的页缺 submitLogs 竟然通过');
-  ok(!logSubmitOk(notifyCf, appJs, cloudUtil, applogJs, mineJs, mineWxml.replace('bindtap="submitLogs"', 'bindtap="x"'), notifyWxml, notifyJs), '判据失效：我的页缺提交日志按钮竟然通过');
+  // v1.5.111：submitLogs 移到设置页 —— 这里改为「我的页缺 goSettings 入口」注入
+  ok(!logSubmitOk(notifyCf, appJs, cloudUtil, applogJs, mineJs.replace(/goSettings\s*\(\)\s*\{[^}]*\},/, ''), mineWxml.replace(/bindtap="goSettings"/, 'bindtap="noop"'), notifyWxml, notifyJs), '判据失效：我的页缺通用设置入口竟然通过');
+  // v1.5.111：submitLogs 移到设置页 —— 「我的页缺日志入口」注入改为挖掉设置页的 submitLogs
+  ok(!logSubmitOk(notifyCf, appJs, cloudUtil, applogJs, mineJs, settingsWxml.replace(/bindtap="submitLogs"/, 'bindtap="x"'), notifyWxml, notifyJs), '判据失效：设置页缺提交日志入口竟然通过');
   ok(!logSubmitOk(notifyCf, appJs, cloudUtil, applogJs, mineJs, mineWxml, notifyWxml.replace('bindinput="onWhLog"', 'bindinput="x"'), notifyJs), '判据失效：通知设置缺日志推送链接输入框竟然通过');
   ok(!logSubmitOk(notifyCf, appJs, cloudUtil, applogJs, mineJs, mineWxml, notifyWxml, notifyJs.replaceAll("'log'", "'x'")), '判据失效：保存逻辑漏掉 log 竟然通过');
 });
@@ -660,6 +685,68 @@ t('G19 底部滑块时序（v1.5.91）：权威选中栏位 + 按目标认领过
   ok(!timingOk(utilTabTransition, tabJs.replace(/dropHidden: true/g, 'dropHidden: false'), tabWxss, tabWxml), '判据失效：离页不再藏滑块竟然通过');
   ok(!timingOk(utilTabTransition, tabJs.replace('Date.now() - (this._slideAt || 0) < 240', '0 < 0'), tabWxss, tabWxml), '判据失效：伪事件守卫被拆掉（提前到达的事件也点亮）竟然通过');
   ok(!timingOk(utilTabTransition, tabJs.replace('this._slideT1 = setTimeout(() => this._settle(to), 400)', 'this._slideT1 = setTimeout(() => this._settle(to), 40)'), tabWxss, tabWxml), '判据失效：兜底定时器不等渲染层开播就早早点亮竟然通过');
+});
+
+t('G20 交互修正（v1.5.127）：卡片仅跳转区按压缩小 / 切页首帧不闪白 / 上滑收起锚点在面板底部', () => {
+  const cardWxml = read('components/product-card/product-card.wxml');
+  const themeJs = read('utils/theme.js');
+  const appJs = read('app.js');
+  const themeJson = JSON.parse(read('theme.json'));
+
+  // ① 商品卡：整卡缩到 0.95 只由 .pc-top（跳详情区）的 touch 驱动；根节点不再用 hover-class 对整卡生效
+  const pressOk = (wxml, js) => {
+    const bottomAt = wxml.indexOf('class="pc-bottom');
+    return /class="pc-card card-tap \{\{cardPressed \? 'card-tap-pressed' : ''\}\}"/.test(wxml)
+      && !/class="pc-card[^"]*"[^>]*hover-class="card-tap-pressed"/.test(wxml)
+      && /class="pc-top tap-bg"[^>]*bindtouchstart="onPressStart"[\s\S]{0,200}?bindtouchend="onPressEnd"/.test(wxml)
+      && bottomAt > 0 && wxml.slice(bottomAt).indexOf('onPressStart') < 0
+      && /data:\s*\{[\s\S]{0,400}cardPressed:\s*false/.test(js)
+      && /onPressStart\s*\(\s*e\)\s*\{/.test(js) && /onPressMove\s*\(\s*e\)\s*\{/.test(js) && /onPressEnd\s*\(\s*\)\s*\{/.test(js);
+  };
+  ok(pressOk(cardWxml, cardJs), '商品卡缩小的触发范围不对：应只在 .pc-top 按下时缩小，价格区/加减不缩小');
+  ok(!pressOk(cardWxml.replace('bindtouchstart="onPressStart"', ''), cardJs), '判据失效：上区不绑按压竟然通过');
+  ok(!pressOk(cardWxml, cardJs.replace('cardPressed: false', 'cardPressed: true')), '判据失效：cardPressed 初值异常竟然通过');
+
+  // ② 切页不闪白：page 自身的底 = 玻璃晕染底；原生导航栏/窗口底色随当前主题同步；首帧 data 就带主题变量
+  const flashOk = (app, themeCss, thJs, appJ, tj, tab, idx) => /page\s*\{[^}]*background:\s*var\(--glass-bg-canvas/.test(themeCss)
+    && /function applyNativeChrome\s*\(\s*\)/.test(thJs)
+    && /setNavigationBarColor/.test(thJs) && /setBackgroundColor/.test(thJs)
+    && /notify\s*\(\s*\)\s*\{[\s\S]{0,120}applyNativeChrome\(\)/.test(thJs)
+    && /themeStyle:\s*pageStyle\(\)/.test(thJs)
+    && /applyNativeChrome\(\);\s*\n\s*if \(prevOnShow\)/.test(thJs)
+    && /theme\.applyNativeChrome\(\)/.test(appJ)
+    && /themeStyle:\s*INIT_THEME_STYLE/.test(tab)
+    && tj.light && tj.dark && tj.light.bgColor === '#E9EEF8' && tj.dark.bgColor === '#0C1526'
+    && /class="glass-bg"/.test(idx);
+  ok(flashOk(appWxss, appWxss, themeJs, appJs, themeJson, tabJs, idxWxml), '切页闪白防线缺失：page 底色/原生配色同步/首帧主题变量/theme.json 基色/底栏首帧主题');
+  ok(!flashOk(appWxss, appWxss.replace(/background:\s*var\(--glass-bg-canvas[^;]*;/, ''), themeJs, appJs, themeJson, tabJs, idxWxml), '判据失效：page 没有晕染底竟然通过');
+  ok(!flashOk(appWxss, appWxss, themeJs, appJs, { light: { bgColor: '#ffffff' }, dark: themeJson.dark }, tabJs, idxWxml), '判据失效：浅色窗口底仍是白色竟然通过');
+  ok(!flashOk(appWxss, appWxss, themeJs.replace('applyNativeChrome();\n  const s = pageStyle();', 'const s = pageStyle();'), appJs, themeJson, tabJs, idxWxml), '判据失效：主题变化不同步原生配色竟然通过');
+  ok(!flashOk(appWxss, appWxss, themeJs, appJs, themeJson, tabJs.replace('themeStyle: INIT_THEME_STYLE', "themeStyle: ''"), idxWxml), '判据失效：底栏首帧主题变量留空竟然通过');
+
+  // ③ 上滑收起锚点与热区在展开面板最底部：把手（.bd-handle）在 DOM 上排到 .bd-reveal 之后，
+  //    展开时被面板推到卡片最底部再翻成向上箭头 + 「上滑收起」；不再夹在品牌条与面板之间。
+  const anchorOk = (wxml, css) => {
+    const revealAt = wxml.indexOf('class="bd-reveal');
+    const handleAt = wxml.indexOf('class="bd-handle ');
+    const handleTag = handleAt > 0 ? wxml.slice(handleAt, wxml.indexOf('>', handleAt) + 1) : '';
+    return revealAt > 0 && handleAt > revealAt
+      && /class="bd-handle \{\{brandDropOpen \|\| brandDropClosing \|\| brandDragging \? 'bd-handle-open' : ''\}\}"/.test(handleTag)
+      && /catchtouchstart="onBrandTouchStart"/.test(handleTag)
+      && /catchtouchmove="onBrandTouchMove"/.test(handleTag)
+      && /catchtouchend="onBrandTouchEnd"/.test(handleTag)
+      && /class="bd-handle-txt">上滑收起/.test(wxml.slice(handleAt))
+      && /\.bd-handle-open\s*\{[^}]*flex-direction:\s*row[^}]*min-height:\s*56rpx/.test(css)
+      && /\.bd-handle-up\s+\.bd-handle-chev,\s*\n\.bd-handle-open\s+\.bd-handle-chev\s*\{[^}]*rotate\(-135deg\)/.test(css);
+  };
+  ok(anchorOk(idxWxml, idxWxss), '上滑收起锚点/热区不在面板最底部（把手仍在 .bd-reveal 之前，展开后被夹在卡片中间）');
+  ok(!anchorOk(idxWxml.replace('class="bd-handle ', 'class="bd-handle-x '), idxWxss), '判据失效：把手类名被改坏竟然通过');
+  // 反向注入：把把手挪回面板之前（旧布局）必须被拒
+  const oldOrder = idxWxml
+    .replace(/<view class="bd-handle [\s\S]*?<\/view>\s*<\/view>\n/, '')
+    .replace('<view wx:if="{{brandDropOpen || brandDropClosing}}" class="bd-reveal', '<view class="bd-handle {{brandDropOpen || brandDropClosing || brandDragging ? \'bd-handle-open\' : \'\'}}" catchtouchstart="onBrandTouchStart" catchtouchmove="onBrandTouchMove" catchtouchend="onBrandTouchEnd"><view class="bd-handle-chev"></view><text class="bd-handle-txt">上滑收起</text></view><view wx:if="{{brandDropOpen || brandDropClosing}}" class="bd-reveal');
+  ok(!anchorOk(oldOrder, idxWxss), '判据失效：把手放回面板之前（旧布局）竟然通过');
+  ok(!anchorOk(idxWxml, idxWxss.replace(/min-height:\s*56rpx/, 'min-height: 24rpx')), '判据失效：底部热区高度丢失竟然通过');
 });
 
 (async function run() {

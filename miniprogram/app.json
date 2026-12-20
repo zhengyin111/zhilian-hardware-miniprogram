@@ -5,22 +5,70 @@
     "pages/mine/mine",
     "pages/mine/edit",
     "pages/mine/addresses",
-    "pages/company/company"
+    "pages/company/company",
+    "pages/settings/settings"
   ],
   "subpackages": [
-    { "root": "pages/product", "pages": ["detail"] },
-    { "root": "pages/order", "pages": ["confirm", "success", "list", "ship", "detail", "pick"] },
-    { "root": "pages/quote", "pages": ["generate", "preview", "share", "list"] },
-    { "root": "pages/auth", "pages": ["apply"] },
-    { "root": "pages/notify", "pages": ["wecom", "wechat"] },
-    { "root": "pages/admin", "pages": ["import", "notify", "erp", "customers", "prices/prices", "products/products", "products/edit", "popup/popup", "zip-images/index"] }
+    {
+      "root": "pages/product",
+      "pages": [
+        "detail"
+      ]
+    },
+    {
+      "root": "pages/order",
+      "pages": [
+        "confirm",
+        "success",
+        "list",
+        "ship",
+        "detail",
+        "pick"
+      ]
+    },
+    {
+      "root": "pages/quote",
+      "pages": [
+        "generate",
+        "preview",
+        "share",
+        "list"
+      ]
+    },
+    {
+      "root": "pages/auth",
+      "pages": [
+        "apply"
+      ]
+    },
+    {
+      "root": "pages/notify",
+      "pages": [
+        "wecom",
+        "wechat"
+      ]
+    },
+    {
+      "root": "pages/admin",
+      "pages": [
+        "import",
+        "notify",
+        "erp",
+        "customers",
+        "prices/prices",
+        "products/products",
+        "products/edit",
+        "popup/popup",
+        "zip-images/index"
+      ]
+    }
   ],
   "window": {
-    "navigationBarBackgroundColor": "#ffffff",
+    "navigationBarBackgroundColor": "@navBgColor",
     "navigationBarTitleText": "数通&布线订单报价",
-    "navigationBarTextStyle": "black",
-    "backgroundColor": "#f5f6f8",
-    "backgroundTextStyle": "dark"
+    "navigationBarTextStyle": "@navTxtStyle",
+    "backgroundColor": "@bgColor",
+    "backgroundTextStyle": "@bgTxtStyle"
   },
   "tabBar": {
     "custom": true,
@@ -52,5 +100,7 @@
   "sitemapLocation": "sitemap.json",
   "lazyCodeLoading": "requiredComponents",
   "style": "v2",
-  "__usePrivacyCheck__": true
+  "__usePrivacyCheck__": true,
+  "darkmode": true,
+  "themeLocation": "theme.json"
 }

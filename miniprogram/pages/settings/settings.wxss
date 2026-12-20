@@ -1,0 +1,120 @@
+/* 通用设置（v1.5.111）—— 沿用全局设计令牌：卡片 16rpx 圆角、8 的倍数间距 */
+.page { position: relative; min-height: 100%; box-sizing: border-box; padding: 24rpx 24rpx 0; }
+
+/* v1.5.122：设置卡片改用全站统一的液态玻璃底（与我的 / 订单等页卡片同配方），
+   不再吃全局 .card 的纯白实底：半透明玻璃渐变 + 白描边高光 + 顶部高光 + 外阴影 + 背景模糊。
+   页面底部已有 .glass-bg 蓝紫青晕染，玻璃底能透出颜色层次，不再是刺眼白卡。 */
+.set-card {
+  padding: 32rpx;
+  margin-bottom: 24rpx;
+  box-sizing: border-box;
+  background: var(--glass-card);
+  border: 2rpx solid var(--glass-border);
+  box-shadow: var(--glass-highlight), var(--glass-shadow);
+  -webkit-backdrop-filter: blur(24px) saturate(160%);
+  backdrop-filter: blur(24px) saturate(160%);
+}
+.set-h { font-size: 32rpx; font-weight: 700; color: var(--t1, #18191C); margin-bottom: 24rpx; }
+.set-note { display: block; font-size: 24rpx; color: var(--t3, #8A8A93); margin-top: 16rpx; line-height: 1.6; }
+
+/* 折叠卡（v1.5.118）：默认只露标题 + 当前值摘要 + 箭头，展开才渲染选项。
+   用同一套 16rpx 圆角卡片，不额外做「第二张卡」，保持与全站玻璃卡一致。 */
+.fold-card { padding: 28rpx 32rpx; }
+.set-fold-head { display: flex; align-items: center; justify-content: space-between; gap: 16rpx; }
+.fold-card .set-h { margin-bottom: 0; }
+.sf-left, .sf-right { display: flex; align-items: center; gap: 16rpx; min-width: 0; }
+.sf-ic {
+  width: 48rpx; height: 48rpx; flex-shrink: 0;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 26rpx;
+  border-radius: var(--radius-sm);
+  background: var(--color-primary-bg);
+}
+.sf-sum { font-size: 24rpx; color: var(--t3, #8A8A93); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sf-chev {
+  width: 14rpx; height: 14rpx; flex-shrink: 0;
+  border-right: 3rpx solid var(--t3, #8A8A93);
+  border-bottom: 3rpx solid var(--t3, #8A8A93);
+  transform: rotate(45deg);
+  transition: transform 200ms ease;
+}
+.sf-chev-open { transform: rotate(225deg); }
+.set-fold-body { margin-top: 24rpx; }
+.sf-sub {
+  display: block;
+  font-size: 24rpx; font-weight: 600; color: var(--t2, #4B5563);
+  margin: 8rpx 0 12rpx;
+}
+.set-fold-body .set-note { margin-top: 12rpx; }
+
+/* 外观三段选择 */
+.seg3 {
+  display: flex; gap: 8rpx;
+  background: var(--color-primary-bg);
+  border-radius: var(--radius-card);
+  padding: 8rpx;
+}
+.seg3-item {
+  flex: 1; text-align: center; padding: 16rpx 0;
+  font-size: 26rpx; color: var(--t2, #4B5563);
+  border-radius: calc(var(--radius-card) - 8rpx); /* 嵌套同心圆角：外16 - 内边距8 */
+}
+.seg3-item.on { background: #2563EB; color: #fff; font-weight: 600; }
+
+/* 主题选择 */
+.theme-row { display: flex; gap: 24rpx; }
+.theme-opt {
+  flex: 1; display: flex; align-items: center; gap: 16rpx;
+  padding: 24rpx; border-radius: var(--radius-card);
+  border: 2rpx solid var(--glass-border, var(--glass-border));
+  background: var(--color-primary-bg);
+}
+.theme-opt.on { border-color: #2563EB; background: var(--color-primary-bg); }
+.theme-dot {
+  width: 40rpx; height: 40rpx; border-radius: var(--radius-pill);
+  background: linear-gradient(135deg, #EAF2FF, #E7F8F3);
+  display: flex; align-items: center; justify-content: center; font-size: 24rpx;
+  flex: none;
+}
+.theme-dot-xmas { background: linear-gradient(135deg, rgba(224,49,49,0.2), rgba(47,158,68,0.2)); }
+.theme-t { font-size: 28rpx; color: var(--t1, #18191C); }
+
+/* 发给开发者 */
+.fb-ta {
+  width: 100%; min-height: 160rpx; box-sizing: border-box;
+  background: var(--color-primary-bg); border-radius: var(--radius-card);
+  padding: 24rpx; font-size: 24rpx; color: var(--t1, #18191C); line-height: 1.6;
+}
+.fb-imgs { display: flex; align-items: center; gap: 16rpx; margin-top: 24rpx; flex-wrap: wrap; }
+.fb-img-wrap { position: relative; width: 88rpx; height: 88rpx; }
+.fb-img { width: 88rpx; height: 88rpx; border-radius: var(--radius-sm); }
+.fb-img-del {
+  position: absolute; top: -10rpx; right: -10rpx;
+  width: 32rpx; height: 32rpx; line-height: 30rpx; text-align: center;
+  font-size: 22rpx; color: #fff; background: rgba(239, 68, 68, 0.9);
+  border-radius: var(--radius-pill);
+}
+.fb-img-add {
+  width: 88rpx; height: 88rpx;
+  border: 2rpx dashed #B9C1CE; border-radius: var(--radius-sm);
+  display: flex; align-items: center; justify-content: center;
+  font-size: 40rpx; color: var(--t3, #8A8A93);
+}
+.fb-img-tip { font-size: 22rpx; color: var(--t3, #8A8A93); }
+.fb-send {
+  margin-top: 24rpx; width: 100%;
+  background: #2563EB; color: #fff; font-size: 28rpx; font-weight: 600;
+  border-radius: var(--radius-card); padding: 20rpx 0; border: none;
+}
+
+/* 提交日志行 */
+.set-row { display: flex; align-items: center; justify-content: space-between; }
+.set-row-t { font-size: 28rpx; color: var(--t1, #18191C); font-weight: 600; }
+.set-row-go { font-size: 40rpx; color: #B9C1CE; line-height: 1; }
+.log-entry { margin-top: 0; }
+.set-card.log-entry .set-note { margin-top: 8rpx; }
+
+.tail { height: calc(40rpx + env(safe-area-inset-bottom, 0rpx)); }
+
+/* 液态玻璃铺开：内容压在晕染底上 */
+.page > view:not(.glass-bg) { position: relative; z-index: 1; }

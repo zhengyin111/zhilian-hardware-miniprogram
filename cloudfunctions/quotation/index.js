@@ -25,7 +25,7 @@ function posNum(v) {
 
 /* ---------------- 身份与价目授权（与 login / getProducts / createOrder 同一口径） ---------------- */
 // 🚨 三条铁律，改之前先看这里：
-//   ① 管理员判定 = config.adminWhitelist.openids ∪ users.role==='admin'，两处都要查；
+//   ① 管理员判定 = users.role==='admin'（v1.5.105 白名单机制已退役）；
 //      `doc().get()` 返回的是对象（不是数组），写 res.data[0] 恒 undefined = 白名单永远不生效。
 //   ② users 在本项目有**两套主键**：云函数写的档案带 _openid，早期脚本写的只有业务字段 openid。
 //      只查一个必然漏人 —— 漏了就是「明明授权了却看不到成本价」。
@@ -38,13 +38,6 @@ async function loadProfile(openid) {
   if (!openid) return prof;
 
   let inWhitelist = false;
-  try {
-    const r = await db.collection('config').doc('adminWhitelist').get();
-    const d = r && r.data;
-    const doc = Array.isArray(d) ? d[0] : d;
-    const list = (doc && doc.openids) || [];
-    inWhitelist = Array.isArray(list) && list.indexOf(openid) >= 0;
-  } catch (e) { /* 配置缺失：继续按 users.role 判 */ }
 
   let docs = [];
   try {

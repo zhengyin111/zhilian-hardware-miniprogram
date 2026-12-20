@@ -7,12 +7,12 @@
 }
 .svc-head { display: flex; align-items: center; gap: 12rpx; padding: 20rpx; background: #07C160; }
 .svc-logo {
-  width: 56rpx; height: 56rpx; border-radius: var(--radius-sm); background: rgba(255, 255, 255, 0.88);
+  width: 56rpx; height: 56rpx; border-radius: var(--radius-sm); background: var(--glass-card-strong);
   color: #07C160; font-size: 28rpx; display: flex; align-items: center; justify-content: center;
 }
 .svc-name { font-size: 26rpx; color: #fff; font-weight: 600; }
 .svc-body { padding: 24rpx; display: flex; flex-direction: column; gap: 12rpx; }
-.sb-title { font-size: 30rpx; font-weight: 600; color: #18191C; }
-.sb-line { font-size: 24rpx; color: #4B5563; }
-.svc-foot { padding: 16rpx 24rpx; background: rgba(255, 255, 255, 0.34); font-size: 22rpx; color: #8A8A93; text-align: center; }
-.tip { font-size: 22rpx; color: #8A8A93; line-height: 34rpx; }
+.sb-title { font-size: 30rpx; font-weight: 600; color: var(--t1, #18191C); }
+.sb-line { font-size: 24rpx; color: var(--t2, #4B5563); }
+.svc-foot { padding: 16rpx 24rpx; background: var(--glass-card); font-size: 24rpx; color: var(--t3, #8A8A93); text-align: center; }
+.tip { font-size: 22rpx; color: var(--t3, #8A8A93); line-height: 34rpx; }

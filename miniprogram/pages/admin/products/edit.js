@@ -1,3 +1,4 @@
+const { themed } = require('../../../utils/theme');
 // pages/admin/products/edit.js
 // 商品新增 / 编辑（仅管理员）。
 //  · 图片：wx.chooseMedia → 云存储，fileID 存 products.images（对外展示用，不入 ERP）。
@@ -54,7 +55,7 @@ function emptyProduct() {
 }
 
 const { shareCard, timelineCard } = require('../../../utils/share');
-Page({
+Page(themed({
   onShareAppMessage() {
     return shareCard({ title: '数通&布线订单报价 · 产品', path: '/pages/index/index' });
   },
@@ -497,4 +498,4 @@ Page({
       this.setData({ deleting: false });
     }
   }
-});
+}));

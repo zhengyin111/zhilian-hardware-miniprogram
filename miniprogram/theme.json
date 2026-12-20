@@ -1,0 +1,14 @@
+{
+  "light": {
+    "navBgColor": "#ffffff",
+    "navTxtStyle": "black",
+    "bgColor": "#E9EEF8",
+    "bgTxtStyle": "dark"
+  },
+  "dark": {
+    "navBgColor": "#101828",
+    "navTxtStyle": "white",
+    "bgColor": "#0C1526",
+    "bgTxtStyle": "light"
+  }
+}

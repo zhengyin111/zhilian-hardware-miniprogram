@@ -19,7 +19,7 @@ const cloud = require('wx-server-sdk');
 cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV });
 const db = cloud.database();
 
-// 管理员判定（与全项目同一口径）：config.adminWhitelist.openids ∪ users.role==='admin'，
+// 管理员判定（与全项目同一口径）：users.role==='admin'（v1.5.105 白名单机制已退役），
 // 且 users 必须 _openid / 业务字段 openid **双主键并集**查。
 // 🚨 原来只 `where({_openid}).get().data[0]`：漏白名单、漏只有业务 openid 的老档案，
 //    结果「明明给了管理员权限却保存不了品牌」，以及 data[0] 撞上非 admin 那条时被拒。
@@ -37,13 +37,6 @@ async function isCompanyAdminOpenid(openid) {
 async function isAdminOpenid(openid) {
   if (await isCompanyAdminOpenid(openid)) return true; // v1.5.99 公司管理员放通管理后台
   if (!openid || typeof openid !== 'string') return false;
-  try {
-    const r = await db.collection('config').doc('adminWhitelist').get();
-    const d = r && r.data;
-    const doc = Array.isArray(d) ? d[0] : d;   // doc().get() 返对象，不是数组
-    const list = (doc && doc.openids) || [];
-    if (Array.isArray(list) && list.indexOf(openid) >= 0) return true;
-  } catch (e) { /* 白名单缺失：继续按 users.role 判 */ }
   try {
     const [a, b] = await Promise.all([
       db.collection('users').where({ _openid: openid }).field({ role: true }).get(),

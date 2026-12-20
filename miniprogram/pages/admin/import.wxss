@@ -1,19 +1,19 @@
 .imp { position: relative; min-height: 100vh; padding: 24rpx; box-sizing: border-box; }
-.noauth { padding: 40rpx 24rpx; text-align: center; color: #8A8A93; font-size: 26rpx; }
+.noauth { padding: 40rpx 24rpx; text-align: center; color: var(--t3, #8A8A93); font-size: 24rpx; }
 
 /* 空状态 */
 .empty-state { display: flex; flex-direction: column; align-items: center; gap: 20rpx; padding: 48rpx 32rpx; }
-.es-title { font-size: 36rpx; font-weight: 700; color: #18191C; }
-.es-sub { font-size: 24rpx; color: #4B5563; text-align: center; line-height: 36rpx; }
-.es-tip { font-size: 22rpx; color: #8A8A93; text-align: center; line-height: 30rpx; margin-top: 8rpx; }
+.es-title { font-size: 36rpx; font-weight: 700; color: var(--t1, #18191C); }
+.es-sub { font-size: 24rpx; color: var(--t2, #4B5563); text-align: center; line-height: 36rpx; }
+.es-tip { font-size: 24rpx; color: var(--t3, #8A8A93); text-align: center; line-height: 32rpx; margin-top: 8rpx; }
 /* 主/次按钮之间留出与卡片一致的间距 */
 .empty-state .btn-ghost { margin-top: -8rpx; }
 
 /* 下载模版：浅蓝引导按钮 */
 .btn-template {
   width: 100%; box-sizing: border-box;
-  padding: 22rpx 0; border-radius: var(--radius-card);
-  background: rgba(255, 255, 255, 0.50); border: 2rpx solid var(--glass-border); color: #2563EB;
+  padding: 24rpx 0; border-radius: var(--radius-card);
+  background: var(--glass-card); border: 2rpx solid var(--glass-border); color: var(--color-primary);
   font-size: 28rpx; font-weight: 600;
 }
 .btn-template::after { border: none; }
@@ -21,92 +21,92 @@
 
 /* 解析库缺失：页面照常渲染，只是把原因说清楚 */
 .es-err {
-  font-size: 24rpx; color: #B42318; background: rgba(254, 243, 242, 0.74);
-  line-height: 34rpx; margin-bottom: 20rpx;
+  font-size: 24rpx; color: #B42318; background: var(--color-dealer-bg);
+  line-height: 32rpx; margin-bottom: 20rpx;
 }
 
 /* 粘贴入口（开发者工具里唯一能跑通的导入方式） */
-.es-paste-link { font-size: 24rpx; color: var(--color-primary); padding: 6rpx 0; }
+.es-paste-link { font-size: 24rpx; color: var(--color-primary); padding: 8rpx 0; }
 
 /* 操作步骤引导 */
-.es-steps { display: flex; flex-direction: column; gap: 10rpx; width: 100%; margin-top: 4rpx; }
-.es-step { font-size: 22rpx; color: #4B5563; line-height: 32rpx; text-align: left; }
+.es-steps { display: flex; flex-direction: column; gap: 8rpx; width: 100%; margin-top: 4rpx; }
+.es-step { font-size: 22rpx; color: var(--t2, #4B5563); line-height: 32rpx; text-align: left; }
 
 /* 开发者工具环境提示 */
 .es-warn {
-  font-size: 22rpx; color: #B45309; background: #FFF7E6;
+  font-size: 22rpx; color: var(--t1); background: var(--color-cost-bg);
   border-radius: var(--radius-sm); padding: 16rpx; line-height: 32rpx;
   width: 100%; box-sizing: border-box; text-align: left;
 }
 
 /* 粘贴面板 */
 .paste-panel { display: flex; flex-direction: column; gap: 16rpx; margin-top: 20rpx; }
-.pp-title { font-size: 30rpx; font-weight: 700; color: #18191C; }
+.pp-title { font-size: 30rpx; font-weight: 700; color: var(--t1, #18191C); }
 .pp-sub { font-size: 22rpx; color: var(--color-text-2); line-height: 32rpx; }
 .pp-input {
   width: 100%; min-height: 240rpx; box-sizing: border-box;
-  background: #F5F6F8; border-radius: var(--radius-sm);
-  padding: 20rpx; font-size: 22rpx; line-height: 34rpx; color: #18191C;
+  background: var(--color-bg-soft); border-radius: var(--radius-sm);
+  padding: 20rpx; font-size: 24rpx; line-height: 32rpx; color: var(--t1, #18191C);
 }
 .pp-actions { display: flex; gap: 16rpx; }
 .pp-actions .btn-ghost, .pp-actions .btn-primary { flex: 1; width: auto; }
 
 /* 文件条 */
 .file-bar { display: flex; align-items: center; justify-content: space-between; padding: 24rpx; }
-.fb-name { font-size: 26rpx; color: #18191C; font-weight: 600; word-break: break-all; flex: 1; }
-.fb-re { font-size: 24rpx; color: #2563EB; margin-left: 20rpx; }
+.fb-name { font-size: 26rpx; color: var(--t1, #18191C); font-weight: 600; word-break: break-all; flex: 1; }
+.fb-re { font-size: 24rpx; color: var(--color-primary); margin-left: 20rpx; }
 
 /* 统计 */
 .stat { display: flex; padding: 28rpx 12rpx; }
 .st-item { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 8rpx; }
-.st-num { font-size: 40rpx; font-weight: 700; color: #18191C; }
+.st-num { font-size: 40rpx; font-weight: 700; color: var(--t1, #18191C); }
 .st-num.warn { color: var(--color-cost); }
-.st-label { font-size: 22rpx; color: #8A8A93; }
+.st-label { font-size: 22rpx; color: var(--t3, #8A8A93); }
 
 /* 冲突列表 */
-.conflict { padding: 24rpx; display: flex; flex-direction: column; gap: 10rpx; }
-.cf-title { font-size: 24rpx; color: #4B5563; margin-bottom: 4rpx; }
+.conflict { padding: 24rpx; display: flex; flex-direction: column; gap: 8rpx; }
+.cf-title { font-size: 24rpx; color: var(--t2, #4B5563); margin-bottom: 4rpx; }
 .cf-row { font-size: 24rpx; color: var(--color-cost); background: var(--color-cost-bg); padding: 8rpx 16rpx; border-radius: var(--radius-sm); }
 
 /* 模版示例数据提醒 */
-.sample-warn { padding: 24rpx; display: flex; flex-direction: column; gap: 8rpx; background: #FEF3F2; }
+.sample-warn { padding: 24rpx; display: flex; flex-direction: column; gap: 8rpx; background: var(--color-dealer-bg); }
 .sw-title { font-size: 26rpx; font-weight: 700; color: #B42318; }
 .sw-sub { font-size: 22rpx; color: #B42318; line-height: 32rpx; }
 
 /* 表头识别说明 */
-.skip-note { padding: 16rpx 24rpx; font-size: 22rpx; color: var(--color-text-3); line-height: 30rpx; }
+.skip-note { padding: 16rpx 24rpx; font-size: 24rpx; color: var(--color-text-3); line-height: 32rpx; }
 
 /* 模式选择 */
 .mode { padding: 24rpx; display: flex; flex-direction: column; gap: 16rpx; }
-.mode-title { font-size: 26rpx; font-weight: 600; color: #18191C; }
+.mode-title { font-size: 26rpx; font-weight: 600; color: var(--t1, #18191C); }
 .mode-grid { display: flex; gap: 16rpx; }
 .mode-chip {
-  flex: 1; display: flex; flex-direction: column; gap: 6rpx;
-  padding: 24rpx; border-radius: var(--radius-card); background: #F5F6F8;
+  flex: 1; display: flex; flex-direction: column; gap: 8rpx;
+  padding: 24rpx; border-radius: var(--radius-card); background: var(--color-bg-soft);
   border: 2rpx solid transparent; box-sizing: border-box;
 }
-.mode-chip.on { background: #EBF2FF; border-color: #2563EB; }
-.mc-name { font-size: 28rpx; font-weight: 600; color: #18191C; }
-.mode-chip.on .mc-name { color: #2563EB; }
-.mc-desc { font-size: 22rpx; color: #8A8A93; line-height: 28rpx; }
+.mode-chip.on { background: var(--color-primary-bg); border-color: #2563EB; }
+.mc-name { font-size: 28rpx; font-weight: 600; color: var(--t1, #18191C); }
+.mode-chip.on .mc-name { color: var(--color-primary); }
+.mc-desc { font-size: 22rpx; color: var(--t3, #8A8A93); line-height: 28rpx; }
 .mode-warn { font-size: 22rpx; color: var(--color-cost); line-height: 30rpx; }
 
 /* 完成 */
 .done { padding: 28rpx 24rpx; display: flex; flex-direction: column; gap: 16rpx; }
-.dn-title { font-size: 30rpx; font-weight: 700; color: #18191C; }
-.dn-row { display: flex; align-items: center; justify-content: space-between; font-size: 26rpx; color: #4B5563; }
-.dn-num { font-size: 28rpx; font-weight: 700; color: #18191C; }
-.warn-box { padding: 24rpx; display: flex; flex-direction: column; gap: 10rpx; }
-.wb-title { font-size: 24rpx; color: #4B5563; }
-.wb-row { font-size: 22rpx; color: #8A8A93; line-height: 32rpx; }
+.dn-title { font-size: 30rpx; font-weight: 700; color: var(--t1, #18191C); }
+.dn-row { display: flex; align-items: center; justify-content: space-between; font-size: 26rpx; color: var(--t2, #4B5563); }
+.dn-num { font-size: 28rpx; font-weight: 700; color: var(--t1, #18191C); }
+.warn-box { padding: 24rpx; display: flex; flex-direction: column; gap: 8rpx; }
+.wb-title { font-size: 24rpx; color: var(--t2, #4B5563); }
+.wb-row { font-size: 22rpx; color: var(--t3, #8A8A93); line-height: 32rpx; }
 
 /* 缩略图回填 */
 .gen-box { padding: 24rpx; display: flex; flex-direction: column; gap: 12rpx; }
-.gen-title { font-size: 26rpx; font-weight: 700; color: #18191C; }
-.gen-desc { font-size: 22rpx; color: #8A8A93; line-height: 32rpx; }
+.gen-title { font-size: 26rpx; font-weight: 700; color: var(--t1, #18191C); }
+.gen-desc { font-size: 22rpx; color: var(--t3, #8A8A93); line-height: 32rpx; }
 .gen-prog { display: flex; flex-direction: column; gap: 8rpx; }
-.gen-prog-t { font-size: 22rpx; color: #4B5563; }
-.gen-bar { height: 14rpx; background: #F0F1F4; border-radius: var(--radius-sm); overflow: hidden; }
+.gen-prog-t { font-size: 22rpx; color: var(--t2, #4B5563); }
+.gen-bar { height: 14rpx; background: var(--color-bg-soft); border-radius: var(--radius-sm); overflow: hidden; }
 .gen-bar-f { height: 100%; background: #2563EB; border-radius: var(--radius-sm); transition: width .2s ease; }
 .gen-ok { font-size: 24rpx; color: #16A34A; font-weight: 600; }
 

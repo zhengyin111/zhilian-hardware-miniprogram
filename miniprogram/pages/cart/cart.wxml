@@ -1,3 +1,4 @@
+<page-meta page-style="{{themeStyle}}" />
 <view class="container {{tabEnter}}">
   <!-- 液态玻璃晕染底（app.wxss 全局 .glass-bg），玻璃卡片透出这层才有层次 -->
   <view class="glass-bg"></view>
@@ -36,14 +37,13 @@
     <text class="ct-clear tap-scale" hover-class="tap-scale-pressed" hover-stay-time="80" bindtap="clearCart">清空购物车</text>
   </view>
 
-  <scroll-view scroll-y class="cart-list" scroll-top="{{scrollTop}}" bindscroll="onScroll">
+  <scroll-view scroll-y class="cart-list {{dragging ? 'dragging-list' : ''}}" scroll-top="{{scrollTop}}" bindscroll="onScroll">
     <view wx:for="{{items}}" wx:for-index="index" wx:key="key"
-          class="cart-item {{item.key === dragKey ? 'dragging' : ''}} {{dragging && index === targetIndex ? 'ci-target' : ''}}"
-          style="{{dragging ? 'transform:translateY(' + transforms[index] + 'px);' : ''}}">
+          class="cart-item {{item.key === dragKey ? 'dragging' : ''}} {{dragging && item.key !== dragKey ? 'ci-shrink' : ''}} {{dragging && index === targetIndex && item.key !== dragKey ? 'ci-target' : ''}} card-tap"
+          style="{{dragging ? 'transform:translateY(' + transforms[index] + 'px) scale(' + scales[index] + ');' : ''}}" hover-class="card-tap-pressed" hover-start-time="0" hover-stay-time="80">
       <view class="ci-grip"
             data-key="{{item.key}}"
             bindtouchstart="onGripTouchStart"
-            bindlongpress="onGripLongPress"
             catchtouchmove="onGripTouchMove"
             bindtouchend="onGripTouchEnd"
             bindtouchcancel="onGripTouchEnd">

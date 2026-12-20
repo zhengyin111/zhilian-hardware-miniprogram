@@ -1,3 +1,4 @@
+const { themed } = require('../../utils/theme');
 // pages/admin/customers.js
 const { copySimple } = require('../../utils/clipboard');
 // 客户与授权管理（管理员）：授权已合并进客户档案（见卡片「权限」徽章 + 内联编辑）。
@@ -207,6 +208,9 @@ function regRowOf(u, extra) {
     cloudOnly: false,
     company: u.company || '', name: u.name || '', nick: u.nick || '', phone: u.phone || '',
     role: ri.role, wholesale: ri.wholesale, dealerBrands: ri.dealerBrands,
+    // 公司内部身份（创始人 / 管理员 / 员工）：云端按 customers.ownerOpenid / admins 算出
+    companyRole: u.companyRole || 'member',
+    companyRoleText: ({ founder: '创始人', admin: '管理员', member: '员工' })[u.companyRole || 'member'] || '员工',
     showStock: !!u.showStock,   // 需求③：查看库存开关（授权弹层回显）
     merged: !!u.merged,
     archiveId: u.archiveId || '',
@@ -219,6 +223,8 @@ function regRowOf(u, extra) {
     // 管理员只能到开单时才从经手人输入框里发现，等于没有核对手段。
     erpHandlerShow: handlerShowText(u.erpEtypeid, u.erpEtypeName),
     remarks: u.remarks || '',
+    // 员工个人备注（挂在 users.staffRemark，与公司档案备注无关）
+    staffRemark: u.staffRemark || '',
     // 工程商认证（管理员「待认证」区审核）：pending 才需操作，approved/rejected 仅展示徽标。
     certApply: u.certApply || null,
     certPending: !!(u.certApply && u.certApply.status === 'pending'),
@@ -268,7 +274,77 @@ function adminRowOf(x) {
 }
 
 const { shareCard, timelineCard } = require('../../utils/share');
-Page({
+
+// v1.5.111 公司卡片聚合：注册客户按公司名分组 —— 列表只显示「公司 + 映射的 ERP 客户名」，
+// 员工折叠进公司卡片；认证状态/身份/映射跟随公司展示（员工行不再各自挂徽标）。
+const ROLE_RANK = { dealer: 3, wholesaler: 2, visitor: 1 };
+function bestPermOf(members) {
+  let best = null, bestRank = -1;
+  (members || []).forEach((m) => {
+    const rank = ROLE_RANK[m.role] || 0;
+    if (rank > bestRank) { bestRank = rank; best = m; }
+  });
+  return (best && best.perm) || { text: '访客', cls: 'perm-visitor' };
+}
+const COMPANY_ROLE_RANK = { founder: 3, admin: 2, member: 1 };
+// ERP 身份键：仅用于**分组聚合**——把挂到同一个 ERP 客户的多个账号归到同一张公司卡，
+// 但卡内每位账号仍是独立成员（v1.5.117 撤销了按此键折叠成员的逻辑，避免多员工公司只剩一人）。
+function erpIdentityOf(r) {
+  if (!r) return '';
+  if (r.erpBtypeid) return 'b:' + r.erpBtypeid;
+  if (r.erpName) return 'n:' + r.erpName;
+  if (r.erpCode) return 'c:' + r.erpCode;
+  return '';
+}
+function buildCompanyGroups(list) {
+  const order = [];
+  const map = {};
+  const seen = {};
+  (list || []).forEach((r, idx) => {
+    if (r.isAdminRow) return; // 管理员账号不属于任何公司，不进分组
+    // 同一个人可能在 users / 档案 / 搜索补查里重复出现，按 openid 或文档 id 去重
+    const uid = r.openid || r.docId || ('row_' + idx);
+    if (seen[uid]) return;
+    seen[uid] = 1;
+    const eid = erpIdentityOf(r);
+    // 分组键优先认 ERP 客户：挂到同一个 ERP 的账号归到同一张公司卡；
+    // 没绑 ERP 的按公司名，连公司名都没有的各自成组（不再按昵称乱并）。
+    const key = eid ? ('e:' + eid) : (r.company ? ('c:' + r.company) : ('u:' + uid));
+    let g = map[key];
+    if (!g) {
+      g = map[key] = {
+        key, company: r.company || r.erpName || r.displayName || '（未填公司）',
+        erpBound: false, erpShowName: '', archiveId: '', members: [], _open: false
+      };
+      order.push(g);
+    }
+    // v1.5.117：撤销「同 ERP 只留一位代表」——那会把同一家公司下多个真实员工误合并成一个人
+    //（南阳卧龙区、驻马店一歌等公司只剩创始人）。现在每位注册账号都是独立成员，全部显示；
+    // 外层已按 openid/docId 去重，这里不再按 ERP 身份折叠。展开顺序由下方 sort 保证创始人/管理员在前。
+    g.members.push(r);
+    if (!g.erpBound && r.erpBound) { g.erpBound = true; g.erpShowName = r.erpShowName || ''; }
+    if (!g.archiveId && r.archiveId) g.archiveId = r.archiveId;
+  });
+  order.forEach((g) => {
+    // 创始人 / 管理员排到上面，同一档按名字排，展开后一眼看清公司骨架
+    g.members.sort(function (a, b) {
+      const d = (COMPANY_ROLE_RANK[b.companyRole] || 1) - (COMPANY_ROLE_RANK[a.companyRole] || 1);
+      if (d) return d;
+      return String(a.displayName || a.nick || a.name || '').localeCompare(String(b.displayName || b.nick || b.name || ''));
+    });
+    g.memberCount = g.members.length;
+    g.perm = bestPermOf(g.members);                                   // 身份跟随公司（取最强档展示）
+    g.anyPending = g.members.some((m) => m.certPending);              // 认证状态跟随公司
+    // 加入一家已认证公司后，个人历史上的「驳回」不再代表当前状态：
+    // 公司里有认证通过的人，或公司已绑 ERP 且本人有经销商/工程商身份，就摘掉驳回标签。
+    g.anyApproved = g.members.some((m) => m.certStatus === 'approved'
+      || (g.erpBound && (m.role === 'dealer' || m.role === 'wholesaler')));
+    g.anyRejected = !g.anyPending && !g.anyApproved && g.members.some((m) => m.certStatus === 'rejected');
+    g.anyMerged = g.members.some((m) => m.merged);
+  });
+  return order;
+}
+Page(themed({
   onShareAppMessage() {
     return shareCard({ title: '数通&布线订单报价 · 产品', path: '/pages/index/index' });
   },
@@ -294,6 +370,7 @@ Page({
     regRows: [],       // 注册登录客户（全部，含已关联 / 未建档）
     archiveFiltered: [],
     regFiltered: [],
+    companyGroups: [], // v1.5.111 公司卡片聚合（reg 视图）
     // 被搜索词挡掉的条数（本分栏内）：空列表时用来区分「真没有」和「被搜索挡住」
     archKwHidden: 0,
     regKwHidden: 0,
@@ -330,6 +407,13 @@ Page({
     archPickKeyword: '',
     archPickOpenid: '',
     loadingArchives: false,
+
+    /* ===== 员工个人备注弹层（v1.5.119）：只属于这位员工本人，与公司档案无关 ===== */
+    staffNoteOpen: false,
+    staffNoteOpenid: '',
+    staffNoteName: '',
+    staffNoteText: '',
+    staffNoteSaving: false,
 
     /* ===== 经手人（业绩归属）设置弹层（注册客户卡片入口） ===== */
     // 合并过的档案在手动列表里不可见，注册卡片是改他们经手人的唯一入口。
@@ -716,7 +800,11 @@ Page({
       // ⚠️ 口径：未关联的档案 +「它关联的那个注册账号已经不在了」的档案。
       //    删除注册用户时保留 linkedOpenid（openid 不变、重新注册能自动接回），
       //    若这里仍按「有 linkedOpenid 就隐藏」，那份档案会两边都看不见。
-      const archives = (res.list || []).filter(function (c) { return !c.linkedOpenid || !c.linkedAlive; }).map(function (c) {
+      const archives = (res.list || []).filter(function (c) {
+        // 员工自己的公司档案（我的公司）不是「手动新增客户」，不进手动列表、也不参与合并 / 取消合并
+        if (c.isOwnCompany) return false;
+        return !c.linkedOpenid || !c.linkedAlive;
+      }).map(function (c) {
         const pr = c.perm || null;
         const role = (pr && pr.role) || 'visitor';
         return {
@@ -892,6 +980,164 @@ Page({
       wx.showToast({ title: '云端补到 ' + add.length + ' 位', icon: 'none' });
     } catch (e) { /* 补查失败不打断搜索 */ }
   },
+  // ===== 公司卡片聚合操作（v1.5.111）=====
+
+  toggleCompany(e) {
+    const gi = Number(e.currentTarget.dataset.gi);
+    const cur = this.data.companyGroups[gi] || {};
+    this.setData({ ['companyGroups[' + gi + ']._open']: !cur._open });
+  },
+
+  // 授权（公司级）：以最强档成员为模板打开授权面板，保存时应用到全部员工
+  companyPerm(e) {
+    const gi = Number(e.currentTarget.dataset.gi);
+    const g = this.data.companyGroups[gi];
+    if (!g || !g.members.length) return;
+    // 模板取身份最高的成员（经销商 > 工程商 > 访客），降档要管理员自己手动改
+    let tpl = g.members[0];
+    (g.members || []).forEach((m) => {
+      if ((ROLE_RANK[m.role] || 0) > (ROLE_RANK[tpl.role] || 0)) tpl = m;
+    });
+    const roleIndex = this.data.roles.indexOf(tpl.role);
+    this.setData({
+      editing: { kind: 'companyGroup', gi, company: g.company, name: '' },
+      editRole: tpl.role || 'visitor',
+      roleIndex: roleIndex < 0 ? 0 : roleIndex,
+      editWholesale: !!tpl.wholesale,
+      editBrands: (tpl.dealerBrands || []).slice(),
+      editShowStock: !!tpl.showStock,
+      editHint: '将把这套身份应用到「' + g.company + '」全部 ' + g.members.length + ' 名员工。'
+    }, () => this.loadBrands());
+  },
+
+  // 合并 / 取消合并（公司级）：
+  //   · 公司下已有员工合并过档案 → 按钮显示「取消合并」，逐一把他们的档案退回手动列表；
+  //   · 否则进入合并流程（选已有手动客户 / 新建手动客户并合并）——
+  //     不再要求「必须已有档案」，未合并的注册客户同样可以合并。
+  async companyMerge(e) {
+    const gi = Number(e.currentTarget.dataset.gi);
+    const g = this.data.companyGroups[gi];
+    if (!g || !g.members.length) return;
+    const mergedMembers = (g.members || []).filter((x) => x.merged && x.archiveId);
+    if (mergedMembers.length) {
+      const { confirm } = require('../../utils/modal');
+      const cr = await confirm({
+        title: '取消合并',
+        content: '只解除「' + g.company + '」下 ' + mergedMembers.length + ' 名员工与管理员手动客户档案的合并关系及对应 ERP 映射；\n手动档案退回「手动新增客户」列表，员工自己的公司档案与个人备注不受影响。确定取消合并？',
+        confirmText: '取消合并'
+      });
+      if (!cr.ok) { if (cr.raw) wx.showToast({ title: '弹窗失败：' + cr.raw, icon: 'none' }); return; }
+      wx.showLoading({ title: '取消合并中', mask: true });
+      let okN = 0, failN = 0;
+      for (const m of mergedMembers) {
+        try {
+          // 带上 openid：只解除这一位员工与手动档案的合并关系（同档案可能合并了多位员工）
+          const res = await callFunction('customers', { action: 'unbindUser', id: m.archiveId, openid: m.openid });
+          if (res && res.success !== false) okN++; else failN++;
+        } catch (err) { failN++; }
+      }
+      wx.hideLoading();
+      if (failN) wx.showModal({ title: '部分取消失败', content: '成功 ' + okN + ' 人，失败 ' + failN + ' 人，可重试。', showCancel: false });
+      else wx.showToast({ title: '已取消合并 ' + okN + ' 人', icon: 'success' });
+      this.refresh();
+      return;
+    }
+    const m = (g.members || []).find((x) => x.openid && !x.noOpenid) || g.members[0];
+    if (!m || !m.openid) { wx.showToast({ title: '该公司没有可合并的注册账号', icon: 'none' }); return; }
+    this.startMergeReg({ currentTarget: { dataset: { openid: m.openid } } });
+  },
+
+  // 代客开单（公司级）：公司已映射 ERP 才可用；有档案走档案（信息最全），否则走第一个成员
+  companyFor(e) {
+    const gi = Number(e.currentTarget.dataset.gi);
+    const g = this.data.companyGroups[gi];
+    if (!g) return;
+    if (!g.erpBound) { wx.showToast({ title: '该公司未映射 ERP，不可开单', icon: 'none' }); return; }
+    const withArch = (g.members || []).find((x) => x.archiveId);
+    if (withArch) this.startFor({ currentTarget: { dataset: { id: withArch.archiveId } } });
+    else this.startForReg({ currentTarget: { dataset: { openid: g.members[0].openid } } });
+  },
+
+  // 删除（公司级）：一次确认后删除公司全部员工账号（档案与 ERP 绑定保留，接回逻辑同单个删除）
+  async companyRemove(e) {
+    const gi = Number(e.currentTarget.dataset.gi);
+    const g = this.data.companyGroups[gi];
+    if (!g || !g.members.length) return;
+    const targets = g.members.filter((m) => m.openid && !m.noOpenid);
+    if (!targets.length) { wx.showToast({ title: '该公司没有可删除的注册账号', icon: 'none' }); return; }
+    const { confirm } = require('../../utils/modal');
+    const cr = await confirm({
+      title: '删除公司全部员工',
+      content: '⚠️ 将删除「' + g.company + '」的 ' + targets.length + ' 名员工的登录账号、价目授权与客户备注，不可恢复：\n' +
+        '· 他们下次打开小程序会重新注册成新访客\n' +
+        '· 客户档案与 ERP 客户绑定会保留，重新注册后自动接回\n' +
+        '· 已下的订单、报价单不受影响\n\n确定删除？',
+      confirmText: '确认删除'
+    });
+    if (!cr.ok) { if (cr.raw) wx.showToast({ title: '弹窗失败：' + cr.raw, icon: 'none' }); return; }
+    wx.showLoading({ title: '删除中', mask: true });
+    let okN = 0, failN = 0;
+    for (const m of targets) {
+      try {
+        const res = await callFunction('customers', { action: 'deleteUser', openid: m.openid });
+        if (res && res.success !== false) okN++; else failN++;
+      } catch (err) { failN++; }
+    }
+    wx.hideLoading();
+    if (failN) wx.showModal({ title: '部分删除失败', content: '成功 ' + okN + ' 人，失败 ' + failN + ' 人，可重试失败的部分。', showCancel: false });
+    else wx.showToast({ title: '已删除 ' + okN + ' 名员工', icon: 'success' });
+    this.refresh();
+  },
+
+  // 员工行：删除（复用单个删除的确认与云端链路）
+  memberRemove(e) {
+    const gi = Number(e.currentTarget.dataset.gi);
+    const mi = Number(e.currentTarget.dataset.oi);
+    const m = ((this.data.companyGroups[gi] || {}).members || [])[mi];
+    if (!m) return;
+    this.removeReg({ currentTarget: { dataset: { openid: m.openid } } });
+  },
+
+  // 员工行：个人备注（v1.5.119）—— 备注是对这位员工本人的，存在 users.staffRemark 上，
+  // 与公司档案的 note / 合并备注无关；没合并档案也能写。
+  memberNote(e) {
+    const gi = Number(e.currentTarget.dataset.gi);
+    const mi = Number(e.currentTarget.dataset.oi);
+    const m = ((this.data.companyGroups[gi] || {}).members || [])[mi];
+    if (!m) return;
+    if (!m.openid) { wx.showToast({ title: '该员工缺少登录标识，暂不能写备注', icon: 'none' }); return; }
+    this.setData({
+      staffNoteOpen: true,
+      staffNoteOpenid: m.openid,
+      staffNoteName: m.nick || m.displayName || m.name || '该员工',
+      staffNoteText: m.staffRemark || '',
+      staffNoteSaving: false
+    });
+  },
+  closeStaffNote() { this.setData({ staffNoteOpen: false, staffNoteSaving: false }); },
+  onStaffNoteInput(e) { this.setData({ staffNoteText: e.detail.value || '' }); },
+  async saveStaffNote() {
+    if (this.data.staffNoteSaving) return;
+    const openid = this.data.staffNoteOpenid;
+    if (!openid) return;
+    const remark = String(this.data.staffNoteText || '').trim().slice(0, 200);
+    this.setData({ staffNoteSaving: true });
+    try {
+      const res = await callFunction('customers', { action: 'saveStaffRemark', openid: openid, remark: remark });
+      if (!res || res.success === false) throw new Error((res && res.errMsg) || '保存失败');
+      // 先就地更新当前分组，列表即时反映，再刷新兜底
+      const groups = (this.data.companyGroups || []).map((g) => Object.assign({}, g, {
+        members: (g.members || []).map((m) => (m.openid === openid ? Object.assign({}, m, { staffRemark: remark }) : m))
+      }));
+      this.setData({ companyGroups: groups, staffNoteOpen: false, staffNoteSaving: false });
+      wx.showToast({ title: remark ? '备注已保存' : '备注已清空', icon: 'success' });
+      this.refresh();
+    } catch (err) {
+      this.setData({ staffNoteSaving: false });
+      wx.showModal({ title: '保存失败', content: String((err && err.message) || err), showCancel: false });
+    }
+  },
+
   toggleNote(e) {
     const idx = Number(e.currentTarget.dataset.idx);
     const isReg = e.currentTarget.dataset.tab === 'reg';
@@ -985,6 +1231,7 @@ Page({
       const segRows = this.data.regRows.filter(match);
       const shown = segRows.filter(kwMatch);
       patch.regFiltered = shown;
+      patch.companyGroups = buildCompanyGroups(shown);
       patch.regKwHidden = kw ? (segRows.length - shown.length) : 0;
     }
     this.setData(patch);
@@ -1550,12 +1797,12 @@ Page({
     const { confirm } = require('../../utils/modal');
     const cr = await confirm({
       title: '取消合并',
-      content: '取消后「' + (op.displayName || op.company || op.name || '该客户') + '」回到「手动新增客户」列表，注册客户这边的备注会保留但不再同步。确定？',
+      content: '只解除「' + (op.displayName || op.company || op.name || '该客户') + '」与管理员手动客户档案的合并关系及对应 ERP 映射；\n手动档案退回「手动新增客户」列表，员工自己的公司档案和个人备注不受影响。确定？',
       confirmText: '取消合并'
     });
     if (!cr.ok) { if (cr.raw) wx.showToast({ title: '弹窗失败：' + cr.raw, icon: 'none' }); return; }
     try {
-      const res = await callFunction('customers', { action: 'unbindUser', id: op.archiveId });
+      const res = await callFunction('customers', { action: 'unbindUser', id: op.archiveId, openid: op.openid });
       if (!res || res.success === false) throw new Error((res && res.errMsg) || '操作失败');
       wx.showToast({ title: '已取消合并', icon: 'success' });
       this.refresh();
@@ -2100,7 +2347,27 @@ Page({
     wx.showLoading({ title: '保存中' });
     try {
       let res;
-      if (editing.kind === 'archive') {
+      if (editing.kind === 'companyGroup') {
+        // 公司级授权（v1.5.111）：同一套身份应用到该公司全部员工，逐个下发
+        const g = this.data.companyGroups[editing.gi] || { members: [] };
+        const targets = (g.members || []).filter((m) => m.openid && !m.isAdminRow);
+        let okN = 0, failN = 0;
+        for (const m of targets) {
+          try {
+            const r = await adminSetPerm({
+              openid: m.openid,
+              role: editRole,
+              wholesale: editWholesale,
+              dealerBrands: editBrands,
+              showStock: !!editShowStock
+            });
+            if (r && r.success !== false) okN++; else failN++;
+          } catch (e2) { failN++; }
+        }
+        if (!targets.length) throw new Error('该公司没有可授权的注册员工');
+        if (failN) throw new Error('应用完成：成功 ' + okN + ' 人、失败 ' + failN + ' 人，可重试');
+        res = { success: true, applied: okN };
+      } else if (editing.kind === 'archive') {
         // 手动客户：权限存在档案上（客户还没注册，users 里没有他）
         const arch = this.data.archiveRows.find(x => x._id === editing.id) || {};
         res = await callFunction('customers', {
@@ -2125,7 +2392,7 @@ Page({
         throw new Error((res && res.errMsg) || '保存失败');
       }
       wx.hideLoading();
-      wx.showToast({ title: '已保存', icon: 'success' });
+      wx.showToast({ title: res && res.applied ? '已应用到 ' + res.applied + ' 名员工' : '已保存', icon: 'success' });
       this.setData({ editing: null });
       this.refresh();
     } catch (e) {
@@ -2137,4 +2404,4 @@ Page({
       });
     }
   }
-});
+}));

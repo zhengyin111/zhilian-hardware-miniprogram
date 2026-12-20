@@ -17,7 +17,7 @@ cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV });
 const db = cloud.database();
 const _ = db.command;
 
-// 管理员判定与 getOrders / login 同口径：config.adminWhitelist.openids 白名单 ∪ users.role === 'admin'
+// 管理员判定：users.role === 'admin'（v1.5.105 adminWhitelist 白名单机制已退役）
 // 公司管理员（v1.5.99）：本人是某公司创建者，或被创建者列入该公司 admins 名单。
 // 只放通管理后台（订单/商品/客户/ERP 对接），不改定价档位；dbClean 等系统级功能不放通。
 async function isCompanyAdminOpenid(openid) {
@@ -32,13 +32,6 @@ async function isCompanyAdminOpenid(openid) {
 async function resolveIsAdmin(openid) {
   if (await isCompanyAdminOpenid(openid)) return true; // v1.5.99 公司管理员放通管理后台
   if (!openid) return false;
-  try {
-    const res = await db.collection('config').doc('adminWhitelist').get();
-    const d = res && res.data;
-    const doc = Array.isArray(d) ? d[0] : d;
-    const list = (doc && doc.openids) || [];
-    if (Array.isArray(list) && list.indexOf(openid) >= 0) return true;
-  } catch (e) { /* 配置缺失：继续按 users.role 判 */ }
   try {
     const [a, b] = await Promise.all([
       db.collection('users').where({ _openid: openid }).field({ role: true }).get(),
@@ -56,10 +49,21 @@ exports.main = async () => {
   const out = { success: true, isAdmin: isAdmin, myOrders: 0, quoteDraft: 0, adminOrders: 0, adminCert: 0 };
 
   // ① 本人未完成订单：待发货(pending) + 已发货(shipped) 还没收货的都算「待处理」
-  //   口径与 getOrders 一致：自己下的单 ∪ 管理员代自己开的单（forCustomer.linkedOpenid）
+  //   口径与 getOrders 非管理员分支完全一致（v1.5.125 补齐）：
+  //   自己下的单 ∪ 管理员代自己开的单（forCustomer.linkedOpenid）∪ 本人/本人为成员的公司档案下的单
+  //   （forCustomer.customerId ∈ 我的档案）—— 少最后一项时角标会比列表少/多，点进去对不上。
   try {
+    let myCids = [];
+    try {
+      const my = await db.collection('customers').where(_.or([
+        { linkedOpenid: OPENID }, { members: OPENID }
+      ])).field({ _id: true }).limit(100).get();
+      myCids = (my.data || []).map((c) => c && c._id).filter(Boolean);
+    } catch (e) { myCids = []; }
+    const own = [{ _openid: OPENID }, { 'forCustomer.linkedOpenid': OPENID }];
+    if (myCids.length) own.push({ 'forCustomer.customerId': _.in(myCids) });
     const r = await db.collection('orders').where(_.and([
-      _.or([{ _openid: OPENID }, { 'forCustomer.linkedOpenid': OPENID }]),
+      _.or(own),
       { status: _.in(['pending', 'shipped']) }
     ])).count();
     out.myOrders = (r && r.total) || 0;
@@ -74,6 +78,8 @@ exports.main = async () => {
   if (isAdmin) {
     // ③ 全站待办订单：待开单（erpStatus !== 'synced'，含字段缺失的历史单）∪ 待发货（status === 'pending'）
     //   用 OR 一次 count：同一张单既待开单又待发货只算 1 张，不会重复计数
+    //   v1.5.105：保留历史老单计数（不做时间窗）——角标总数必须能在「我的」页各入口角标中定位：
+    //   「我的」Tab 角标 = 订单管理 + 客户与授权 + 报价单草稿 各入口角标之和，进每个入口都有对应数字。
     try {
       const r = await db.collection('orders').where(_.or([
         { erpStatus: _.neq('synced') },

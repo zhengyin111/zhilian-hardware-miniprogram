@@ -1,6 +1,7 @@
+const { themed } = require('../../utils/theme');
 // pages/order/success.js
 const { shareCard, timelineCard } = require('../../utils/share');
-Page({
+Page(themed({
   onShareAppMessage() {
     return shareCard({ title: '数通&布线订单报价 · 下单', path: '/pages/index/index' });
   },
@@ -15,4 +16,4 @@ Page({
   },
   goOrders() { wx.redirectTo({ url: '/pages/order/list' }); },
   goHome() { wx.switchTab({ url: '/pages/index/index' }); }
-});
+}));

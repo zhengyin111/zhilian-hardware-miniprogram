@@ -51,11 +51,22 @@ function fontSizesOk(src) {
 }
 function radiusOk(src) {
   for (const m of src.matchAll(/border-radius\s*:\s*([^;}]+)/g)) {
-    const tokens = m[1].trim().split(/\s+/);
-    for (const tok of tokens) {
-      if (tok === '0') continue;
-      if (!/^var\(--radius-(?:sm|card|pill)\)$/.test(tok)) return false;
+    // v1.5.111：逐段消费解析 —— calc(var(--radius-card) ± Nrpx) 内含空格，
+    // 不能按空白 split（会把表达式拆成三段全部误判）
+    let rest = m[1].trim();
+    let okAll = true;
+    while (rest.length) {
+      rest = rest.replace(/^\s+/, '');
+      let t = rest.match(/^calc\(var\(--radius-(?:sm|card|pill)\)\s*[+-]\s*\d+rpx\)/); // 嵌套同心圆角：内=外令牌±内边距
+      if (t) { rest = rest.slice(t[0].length); continue; }
+      t = rest.match(/^var\(--radius-(?:sm|card|pill)\)/);
+      if (t) { rest = rest.slice(t[0].length); continue; }
+      t = rest.match(/^0(?![\d\w.-])/);
+      if (t) { rest = rest.slice(t[0].length); continue; }
+      okAll = false;
+      break;
     }
+    if (!okAll) return false;
   }
   return true;
 }
@@ -75,7 +86,7 @@ function feedbackStats(src) {
     if (!/(?:bind|catch)tap=/.test(attrs)) continue;
     if (SKIP_CLASS.test(attrs) || SKIP_HANDLER.test(attrs) || BUSY_CLASS.test(attrs)) continue;
     total++;
-    if (/hover-class="(?:tap-bg-pressed|tap-scale-pressed)"/.test(attrs)) covered++;
+    if (/hover-class="(?:tap-bg-pressed|tap-scale-pressed|card-tap-pressed)"/.test(attrs)) covered++;
     else missing.push(attrs.trim().slice(0, 90));
   }
   return { total, covered, missing };
@@ -118,12 +129,14 @@ t('P1-1 按压反馈必须成对：hover-class 与基础类同时在场', () => 
   for (const f of wxml) {
     for (const m of f.src.matchAll(/<(view|text|image|label)\b([^>]*)>/g)) {
       const a = m[2];
-      if (!/hover-class="tap-(bg|scale)-pressed"/.test(a)) continue;
+      if (!/hover-class="(?:tap-(?:bg|scale)-pressed|card-tap-pressed)"/.test(a)) continue;
       const bg = /hover-class="tap-bg-pressed"/.test(a);
       const sc = /hover-class="tap-scale-pressed"/.test(a);
+      const ct = /hover-class="card-tap-pressed"/.test(a);
       const hasBg = /class="[^"]*\btap-bg\b/.test(a);
       const hasSc = /class="[^"]*\btap-scale\b/.test(a);
-      if ((bg && !hasBg) || (sc && !hasSc)) bad.push(f.file + ': ' + a.trim().slice(0, 90));
+      const hasCt = /class="[^"]*\bcard-tap\b/.test(a);
+      if ((bg && !hasBg) || (sc && !hasSc) || (ct && !hasCt)) bad.push(f.file + ': ' + a.trim().slice(0, 90));
     }
   }
   ok(bad.length === 0, '按压缩放/底色缺基础类，按下态不会生效', bad.slice(0, 5).join(' | '));

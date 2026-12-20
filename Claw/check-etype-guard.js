@@ -71,15 +71,16 @@ console.log('【入口：选人弹层，杜绝手填】');
 ok((wxmlCust.match(/openEtypePicker/g) || []).length >= 1
   && !/openHandler|saveHandlerSheet/.test(wxmlCust) && !/openHandler|saveHandlerSheet/.test(jsCust),
   'ET16 客户管理编辑表单点击选人；经手人按钮与弹层已按 v1.5.88 需求移除');
-ok(/openEtypePicker/.test(wxmlErp) && /openEtypePicker/.test(jsErp),
-  'ET17 ERP 设置页默认经手人改选人');
+ok(!/openEtypePicker/.test(wxmlErp) && !/openEtypePicker/.test(jsErp),
+  'ET17 ERP 设置页默认经手人入口已删（v1.5.105：经手人只从 ERP 客户档案拉取，不手动指定）');
 ok(!/<input[^>]*value="\{\{form\.erpEtypeid\}\}"/.test(wxmlCust)
   && !/<input[^>]*value="\{\{handlerForm\.erpEtypeid\}\}"/.test(wxmlCust)
   && !/<input[^>]*value="\{\{apiEtypeid\}\}"/.test(wxmlErp),
   'ET18 经手人编号不再有手填 input（三处全下线）');
 ok(/erpApiEtypeList/.test(svc) && /erpApiEtypeRefresh/.test(svc)
-  && /erpApiEtypeList, erpApiEtypeRefresh/.test(jsCust) && /erpApiEtypeList, erpApiEtypeRefresh/.test(jsErp),
-  'ET19 服务层导出 + 两个页面引用');
+  && /erpApiEtypeList, erpApiEtypeRefresh/.test(jsCust)
+  && !/erpApiEtypeList/.test(jsErp),
+  'ET19 服务层导出 + 客户管理页引用（ERP 设置页 v1.5.105 已不再引用）');
 ok(/etypeWarn/.test(jsCust) && /etypeWarn/.test(wxmlCust),
   'ET20 编辑表单对已存无效编号显示「⚠️ 请重新选择」');
 ok(/etypeOverview/.test(jsCust) && /etypeOverview/.test(wxmlCust) && /openEtypeOverview/.test(wxmlCust),

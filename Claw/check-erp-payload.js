@@ -559,8 +559,8 @@ ok(/etypeid/.test(svcOrder), 'G16 order service 把经手人透传给 erpApi（p
 // G15 全局默认经手人只能当兜底，不能被写成「必填」
 ok(!!wxmlErp && wxmlErp.indexOf('经手人编号（必填）') < 0,
   'G15 ERP 设置页不把经手人标成「必填」（与「留空合法」的事实相反）');
-ok(!!wxmlErp && /留空/.test(wxmlErp) && /不算在|不归属|不指定/.test(wxmlErp),
-  'G15b ERP 设置页说明「留空 = 业绩不归属任何人」');
+ok(!!wxmlErp && !/业绩不归属|不指定/.test(wxmlErp),
+  'G15b ERP 设置页业绩说明文字已删（v1.5.105：经手人/前缀入口全下线，说明随之删除）');
 ok(!!wxmlErp && wxmlErp.indexOf('不用填') < 0, 'G15c ERP 设置页不含「不用填」这类误导措辞');
 
 /* ---- G17 🚨 读不到客户经手人时「一律走默认编号」（2026-10-13 老板拍的口径） ----
@@ -574,8 +574,8 @@ ok(/collection\('config'\)\.doc\('erpApi'\)/.test(getOrderSrc) && /defaultEtypei
   'G17a getOrder 把默认经手人**放进返回对象**（只读不返回 = 前端永远显示不出来）');
 ok(/defaultEtypeid/.test(pageDetailJs) && /留空将使用默认经手人/.test(pageDetailWxml),
   'G17b 订单详情明写「留空将使用默认经手人 X」（空输入框旁边必须说清业绩会归谁）');
-ok(/所有单统一用这个编号/.test(wxmlErp) && /包括帮同事开的代客单/.test(wxmlErp),
-  'G17c ERP 设置页写明「所有单统一用这个编号、包括代客单」（别让人以为只影响自己的单）');
+ok(!!wxmlErp && !/所有单统一用这个编号/.test(wxmlErp),
+  'G17c ERP 设置页说明已删（v1.5.105），该口径由订单详情 G17b 承载');
 
 /* ---- G18 🚨 按单号反查 vchcode：多形态 + 只读诊断（2026-10-14 线上卡死实例） ----
  * 背景：BJ202610130001 误清标记后重开 → 撞同号 → 自动恢复「已开单」（这段按预期工作）

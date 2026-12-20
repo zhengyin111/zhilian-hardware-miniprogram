@@ -1,3 +1,4 @@
+<page-meta page-style="{{themeStyle}}" />
 <view class="preview">
   <view class="glass-bg"></view>
   <view class="doc-head">

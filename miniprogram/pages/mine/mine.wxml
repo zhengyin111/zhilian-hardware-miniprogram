@@ -1,3 +1,4 @@
+<page-meta page-style="{{themeStyle}}" />
 <view class="mine {{tabEnter}}">
   <!-- 液态玻璃晕染底（app.wxss 全局 .glass-bg）；.mine-body 是内容层，压在晕染底之上 -->
   <view class="glass-bg"></view>
@@ -5,7 +6,7 @@
   <!-- 个人资料主卡：三栏横排（头像｜昵称/角色/手机号｜切换按钮+隐藏成本价开关）。
        已认证徽章紧贴昵称、身份块简化成右上角胶囊按钮、公司/姓名移到编辑页不让卡片变高。
        「隐藏成本价格」开关：工程商/经销商/管理员可见，按身份藏掉其可见最低价档；访客不显示。 -->
-  <view class="profile card">
+  <view class="profile card snow-top card-tap" hover-class="card-tap-pressed" hover-start-time="0" hover-stay-time="80">
     <view class="profile-top">
       <!-- 左：头像（圆角方形）+ 右下角编辑角标 -->
       <view class="avatar-wrap {{registered ? 'tappable' : ''}} tap-bg" bindtap="{{registered ? 'goEdit' : ''}}" hover-stay-time="80" hover-class="tap-bg-pressed">
@@ -138,9 +139,10 @@
     <button class="btn-primary phone-btn" open-type="getPhoneNumber" bindgetphonenumber="onBindPhone" loading="{{binding}}">绑定手机号</button>
   </view>
 
-  <!-- 已登录但头像/昵称还不完整：常驻「去完善」入口 → 进资料编辑页（头像 / 昵称 / 公司 / 联系人）。
-       跳过 / 老用户也能反复补齐，解决「拿不到头像昵称」痛点。 -->
-  <view wx:if="{{registered && !profileComplete}}" class="fill-entry card tap-bg" bindtap="onOpenProfileFill" hover-stay-time="80" hover-class="tap-bg-pressed">
+  <!-- 已登录但头像/昵称还不完整：常驻「去完善」入口 → 进资料编辑页。
+       v1.5.118 前面补一个图标，与下面功能菜单的视觉语言统一。 -->
+  <view wx:if="{{registered && !profileComplete}}" class="fill-entry card tap-bg card-tap" bindtap="onOpenProfileFill" hover-class="card-tap-pressed" hover-start-time="0" hover-stay-time="80">
+    <view class="fe-ic">✍️</view>
     <view class="fe-text">
       <text class="fe-title">完善头像和昵称</text>
       <text class="fe-sub">点这里去设置，方便订单沟通和后台识别</text>
@@ -149,74 +151,70 @@
   </view>
 
   <!-- 菜单卡（v1.5.87）：待处理项各自带红色数量角标（我的订单 / 我的报价单 / 订单管理 / 客户与授权），
-       与底部「我的」Tab 角标同源（utils/todos.js → pendingCounts 云函数），0 时不渲染 -->
+       与底部「我的」Tab 角标同源（utils/todos.js → pendingCounts 云函数），0 时不渲染。
+       v1.5.118：每项前面加统一图标；通用设置入口从卡片下方移到「我的公司」正下方。 -->
   <view class="menu card">
-    <view class="menu-item tap-bg" bindtap="goOrders" hover-stay-time="80" hover-class="tap-bg-pressed">
-      <text>我的订单</text>
+    <view class="menu-item tap-bg card-tap" bindtap="goOrders" hover-class="card-tap-pressed" hover-start-time="0" hover-stay-time="80">
+      <view class="mi-ic">📋</view><text class="mi-label">我的订单</text>
       <view class="mi-r">
         <text wx:if="{{badgeOrders > 0}}" class="menu-badge">{{badgeOrders > 99 ? '99+' : badgeOrders}}</text>
         <text class="arrow">›</text>
       </view>
     </view>
-    <view class="menu-item tap-bg" bindtap="goQuotes" hover-stay-time="80" hover-class="tap-bg-pressed">
-      <text>我的报价单</text>
+    <view class="menu-item tap-bg card-tap" bindtap="goQuotes" hover-class="card-tap-pressed" hover-start-time="0" hover-stay-time="80">
+      <view class="mi-ic">🧾</view><text class="mi-label">我的报价单</text>
       <view class="mi-r">
         <text wx:if="{{badgeQuotes > 0}}" class="menu-badge">{{badgeQuotes > 99 ? '99+' : badgeQuotes}}</text>
         <text class="arrow">›</text>
       </view>
     </view>
-    <view class="menu-item tap-bg" bindtap="goAddresses" hover-stay-time="80" hover-class="tap-bg-pressed">
-      <text>地址管理（收货地址）</text><text class="arrow">›</text>
+    <view class="menu-item tap-bg card-tap" bindtap="goAddresses" hover-class="card-tap-pressed" hover-start-time="0" hover-stay-time="80">
+      <view class="mi-ic">📍</view><text class="mi-label">地址管理（收货地址）</text>
+      <view class="mi-r"><text class="arrow">›</text></view>
     </view>
-    <view class="menu-item tap-bg" bindtap="goCompany" hover-stay-time="80" hover-class="tap-bg-pressed">
-      <text>我的公司</text><text class="arrow">›</text>
+    <view class="menu-item tap-bg card-tap" bindtap="goCompany" hover-class="card-tap-pressed" hover-start-time="0" hover-stay-time="80">
+      <view class="mi-ic">🏢</view><text class="mi-label">我的公司</text>
+      <view class="mi-r"><text class="arrow">›</text></view>
     </view>
-    <view wx:if="{{!certified}}" class="menu-item tap-bg" bindtap="goApply" hover-stay-time="80" hover-class="tap-bg-pressed">
-      <text>工程商认证</text><text class="arrow">›</text>
+    <!-- 通用设置：紧跟「我的公司」，与功能菜单同一行高、同一图标槽 -->
+    <view class="menu-item settings-entry tap-bg card-tap" bindtap="goSettings" aria-label="通用设置" hover-class="card-tap-pressed" hover-start-time="0" hover-stay-time="80">
+      <view class="mi-ic">⚙️</view><text class="mi-label">通用设置</text>
+      <view class="mi-r"><text class="arrow">›</text></view>
     </view>
-    <view wx:if="{{isAdmin}}" class="menu-item admin tap-bg" bindtap="goAdminOrders" hover-stay-time="80" hover-class="tap-bg-pressed">
-      <text>订单管理（改价 / 开单 / 发货）</text>
+    <view wx:if="{{!certified}}" class="menu-item tap-bg card-tap" bindtap="goApply" hover-class="card-tap-pressed" hover-start-time="0" hover-stay-time="80">
+      <view class="mi-ic">🛡️</view><text class="mi-label">工程商认证</text>
+      <view class="mi-r"><text class="arrow">›</text></view>
+    </view>
+    <view wx:if="{{isAdmin}}" class="menu-item admin tap-bg card-tap" bindtap="goAdminOrders" hover-class="card-tap-pressed" hover-start-time="0" hover-stay-time="80">
+      <view class="mi-ic">📦</view><text class="mi-label">订单管理（改价 / 开单 / 发货）</text>
       <view class="mi-r">
         <text wx:if="{{badgeAdminOrders > 0}}" class="menu-badge">{{badgeAdminOrders > 99 ? '99+' : badgeAdminOrders}}</text>
         <text class="arrow">›</text>
       </view>
     </view>
-    <view wx:if="{{isAdmin}}" class="menu-item admin tap-bg" bindtap="goAdminProducts" hover-stay-time="80" hover-class="tap-bg-pressed">
-      <text>商品管理</text><text class="arrow">›</text>
+    <view wx:if="{{isAdmin}}" class="menu-item admin tap-bg card-tap" bindtap="goAdminProducts" hover-class="card-tap-pressed" hover-start-time="0" hover-stay-time="80">
+      <view class="mi-ic">🏷️</view><text class="mi-label">商品管理</text>
+      <view class="mi-r"><text class="arrow">›</text></view>
     </view>
-    <view wx:if="{{isAdmin}}" class="menu-item admin tap-bg" bindtap="goAdminCustomers" hover-stay-time="80" hover-class="tap-bg-pressed">
-      <text>客户与授权</text>
+    <view wx:if="{{isAdmin}}" class="menu-item admin tap-bg card-tap" bindtap="goAdminCustomers" hover-class="card-tap-pressed" hover-start-time="0" hover-stay-time="80">
+      <view class="mi-ic">👥</view><text class="mi-label">客户与授权</text>
       <view class="mi-r">
         <text wx:if="{{badgeAdminCert > 0}}" class="menu-badge">{{badgeAdminCert > 99 ? '99+' : badgeAdminCert}}</text>
         <text class="arrow">›</text>
       </view>
     </view>
-    <view wx:if="{{isAdmin}}" class="menu-item admin tap-bg" bindtap="goAdminNotify" hover-stay-time="80" hover-class="tap-bg-pressed">
-      <text>通知设置</text><text class="arrow">›</text>
+    <view wx:if="{{isAdmin}}" class="menu-item admin tap-bg card-tap" bindtap="goAdminNotify" hover-class="card-tap-pressed" hover-start-time="0" hover-stay-time="80">
+      <view class="mi-ic">🔔</view><text class="mi-label">通知设置</text>
+      <view class="mi-r"><text class="arrow">›</text></view>
     </view>
-    <view wx:if="{{isAdmin}}" class="menu-item admin tap-bg" bindtap="goAdminErp" hover-stay-time="80" hover-class="tap-bg-pressed">
-      <text>ERP对接设置</text><text class="arrow">›</text>
+    <view wx:if="{{isAdmin}}" class="menu-item admin tap-bg card-tap" bindtap="goAdminErp" hover-class="card-tap-pressed" hover-start-time="0" hover-stay-time="80">
+      <view class="mi-ic">🔌</view><text class="mi-label">ERP对接设置</text>
+      <view class="mi-r"><text class="arrow">›</text></view>
     </view>
   </view>
 
-  <!-- 提交日志（v1.5.88，所有人可见）：一键把最近运行日志推到企业微信群，帮助发现 BUG -->
-  <view class="log-entry card tap-scale" hover-class="tap-scale-pressed" hover-stay-time="80" bindtap="submitLogs" aria-label="提交日志">
-    <view class="log-entry-ic">🐞</view>
-    <view class="log-entry-tx">
-      <text class="log-entry-t">提交日志</text>
-      <text class="log-entry-s">遇到异常或卡顿时点这里，把最近运行日志发给管理员排查</text>
-    </view>
-    <text class="log-entry-go">提交</text>
-  </view>
-
-  <!-- 管理员自助开通入口已取消（v1.5.97）：管理员身份只在云控制台白名单（adminWhitelist.openids）
-       与 users.role 里配置 ——「目前这个标识」是唯一管理员，App 内不再提供任何自助开通通道。
-       公司内权限由公司创建者（默认公司管理员）统一管理（见「我的公司」页）。
-       仅管理员可见自己的 openid（填云控制台白名单用）。 -->
-  <view wx:if="{{isAdmin}}" class="openid card">
-    <text class="oid-label">我的 openid（云控制台 adminWhitelist 白名单用，可长按复制）</text>
-    <text class="oid-value" selectable="true" user-select="true">{{openid}}</text>
-  </view>
+  <!-- v1.5.102：管理员自助开通入口与「我的 openid」展示均已取消（用不上了）。
+       管理员身份只在云控制台白名单（adminWhitelist.openids）与 users.role 里配置。 -->
 
 
   </view>

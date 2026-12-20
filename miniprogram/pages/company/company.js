@@ -1,3 +1,4 @@
+const { themed } = require('../../utils/theme');
 // pages/company/company.js
 // 「我的公司」：用户端公司管理。任何人可建公司，主账号管理成员（手机号邀请 / 邀请码），一人仅一家。
 const { callFunction } = require('../../utils/cloud');
@@ -12,7 +13,7 @@ function maskPhone(p) {
   return s.slice(0, 3) + '****' + s.slice(-4);
 }
 
-Page({
+Page(themed({
   data: {
     loading: true,
     company: null,           // 我已加入的公司（含成员 / 邀请列表）
@@ -21,7 +22,13 @@ Page({
     form: { company: '', name: '', phone: '', address: '' },
     invitePhone: '',
     inviteCode: '',           // 本公司的邀请码（生成后展示）
-    busy: false
+    busy: false,
+    // v1.5.100：公司信息编辑 + 员工管理折叠 + 移交/注销
+    canEditCompany: false,    // 本人是否公司管理员（创建者 / 被提名人）
+    editingCompany: false,
+    editForm: { company: '', name: '', phone: '', address: '' },
+    showMembers: false,
+    showInvite: false      // 邀请员工展开态（v1.5.105：独立菜单行）
   },
 
   onLoad(options) {
@@ -48,7 +55,18 @@ Page({
         if (c && c.members) {
           c.members = c.members.map((m) => Object.assign({}, m, { phoneMask: maskPhone(m.phone) }));
         }
-        this.setData({ company: c, receivedInvites: res.receivedInvites || [], loading: false });
+        // 加入申请的 openid 是 28 位连续英文数字，整串塞进卡片会挤爆布局；
+        // 展示只留头尾各 4-6 位，审批动作走的是邀请 id，不依赖完整 openid。
+        if (c && c.invites) {
+          c.invites = c.invites.map((iv) => Object.assign({}, iv, {
+            toOpenidShort: iv.toOpenid ? (iv.toOpenid.slice(0, 6) + '…' + iv.toOpenid.slice(-4)) : ''
+          }));
+        }
+        this.setData({
+          company: c, receivedInvites: res.receivedInvites || [], loading: false,
+          // v1.5.100：公司管理员（创建者 / 被提名人）才能编辑公司信息
+          canEditCompany: !!(c && (c.isOwner || c.companyAdmin))
+        });
       } else {
         this.setData({ loading: false });
         wx.showToast({ title: (res && res.errMsg) || '加载失败', icon: 'none' });
@@ -152,6 +170,98 @@ Page({
       const res = await callFunction('customers', { action: 'rejectJoin', id: id });
       if (res && res.success) { wx.showToast({ title: '已拒绝', icon: 'none' }); await this.load(); }
       else wx.showModal({ title: '操作失败', content: (res && res.errMsg) || '请稍后重试', showCancel: false });
+    } catch (err) { wx.showToast({ title: err.message || '网络异常', icon: 'none' }); }
+  },
+
+  // ===== 公司信息编辑（v1.5.100，云函数 updateCompany）=====
+  toggleEditCompany() {
+    if (!this.data.canEditCompany) return;
+    if (this.data.editingCompany) { this.setData({ editingCompany: false }); return; }
+    const c = this.data.company || {};
+    this.setData({
+      editingCompany: true,
+      editForm: { company: c.company || '', name: c.name || '', phone: c.phone || '', address: c.address || '' }
+    });
+  },
+  onEditInput(e) {
+    const field = e.currentTarget.dataset.field;
+    this.setData({ ['editForm.' + field]: e.detail.value });
+  },
+  cancelEditCompany() { this.setData({ editingCompany: false }); },
+  async doSaveCompany() {
+    const f = this.data.editForm;
+    if (!f.company.trim()) { wx.showToast({ title: '请填写公司名称', icon: 'none' }); return; }
+    if (this.data.busy) return;
+    this.setData({ busy: true });
+    try {
+      const res = await callFunction('customers', {
+        action: 'updateCompany',
+        company: f.company.trim(), name: f.name.trim(),
+        phone: f.phone.trim(), address: f.address.trim()
+      });
+      if (res && res.success) {
+        wx.showToast({ title: '公司信息已更新', icon: 'success' });
+        this.setData({ editingCompany: false });
+        await this.load();
+      } else {
+        wx.showModal({ title: '保存失败', content: (res && res.errMsg) || '请稍后重试', showCancel: false });
+      }
+    } catch (e) {
+      wx.showToast({ title: e.message || '网络异常', icon: 'none' });
+    } finally {
+      this.setData({ busy: false });
+    }
+  },
+
+  // ===== 员工管理折叠（v1.5.100，按截图设计收进菜单行）=====
+  toggleMembers() { this.setData({ showMembers: !this.data.showMembers }); },
+  toggleInvite() {
+    // v1.5.111：只有创建公司（已加入公司）后才能邀请员工；云端 inviteByPhone/genCode 同样有门禁
+    if (!this.data.company) { wx.showToast({ title: '请先创建或加入公司', icon: 'none' }); return; }
+    this.setData({ showInvite: !this.data.showInvite });
+  },
+
+  // ===== 移交公司（v1.5.100，与退出共用 leaveCompany 的转让链路）=====
+  async doTransfer() {
+    const c = this.data.company;
+    const others = ((c && c.members) || []).filter((m) => m.openid !== (c && c.ownerOpenid));
+    if (!others.length) {
+      wx.showToast({ title: '公司内没有其他成员，无法移交，可注销公司', icon: 'none' });
+      return;
+    }
+    const r = await confirm({
+      title: '移交公司',
+      content: '移交后「' + (others[0].name || '最早加入的成员') + '」将接任公司管理员（唯一超级管理员，权限一并移交），你则退出该公司。',
+      confirmText: '移交退出'
+    });
+    if (!r.ok) return;
+    try {
+      const res = await callFunction('customers', { action: 'leaveCompany' });
+      if (res && res.success) {
+        wx.showToast({ title: res.transferred ? '已移交并退出' : '已退出', icon: 'success' });
+        await this.load();
+      } else {
+        wx.showModal({ title: '操作失败', content: (res && res.errMsg) || '请稍后重试', showCancel: false });
+      }
+    } catch (err) { wx.showToast({ title: err.message || '网络异常', icon: 'none' }); }
+  },
+
+  // ===== 注销公司（v1.5.100，云函数 dissolveCompany：仅创建者）=====
+  async doDissolve() {
+    const r = await confirm({
+      title: '注销公司',
+      content: '注销后公司档案、成员关联与待处理邀请将被清除，成员权限收回，不可恢复。确定注销？',
+      confirmText: '注销'
+    });
+    if (!r.ok) return;
+    try {
+      const res = await callFunction('customers', { action: 'dissolveCompany' });
+      if (res && res.success) {
+        wx.showToast({ title: '公司已注销', icon: 'success' });
+        await this.load();
+      } else {
+        wx.showModal({ title: '操作失败', content: (res && res.errMsg) || '请稍后重试', showCancel: false });
+      }
     } catch (err) { wx.showToast({ title: err.message || '网络异常', icon: 'none' }); }
   },
 
@@ -300,4 +410,4 @@ Page({
     }
     return { title: '数通&布线订单报价 · 公司协作', path: '/pages/index/index', imageUrl: INVITE_COVER };
   }
-});
+}));

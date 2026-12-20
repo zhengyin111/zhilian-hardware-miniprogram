@@ -1,3 +1,4 @@
+const { themed } = require('../../utils/theme');
 // pages/quote/list.js
 // 报价单列表：查看已保存的报价单。点卡片 = 把这张单放回购物车继续编辑
 // （购物车即编辑器：顶部挂项目名称，改完「保存报价单」回写或直接「提交订单」）。
@@ -6,7 +7,7 @@ const { copySimple } = require('../../utils/clipboard');
 const { getCart, replaceCartWithQuoteItems, setQuoteEdit } = require('../../utils/cart');
 
 const { shareCard, timelineCard } = require('../../utils/share');
-Page({
+Page(themed({
   onShareAppMessage() {
     return shareCard({ title: '数通&布线订单报价 · 报价单', path: '/pages/quote/list' });
   },
@@ -176,4 +177,4 @@ Page({
   },
 
   goCart() { wx.switchTab({ url: '/pages/cart/cart' }); }
-});
+}));

@@ -322,10 +322,16 @@ exports.main = async (event) => {
     }
     forCustomer = {
       customerId: event.forCustomer.customerId,
-      company: cust.company || '', name: cust.name || '',
-      phone: cust.phone || '', address: cust.address || '',
+      // 客户身份必须冻结在订单上。注册客户可能只有微信昵称、档案里没有姓名，
+      // 早期版本只取 cust.name → 快照为空 → getOrder 回落到下单人（管理员）资料，
+      // 于是代客单显示成管理员自己。这里把发起页带来的 name/nick/title 一并冻进去。
+      company: cust.company || event.forCustomer.company || '',
+      name: cust.name || event.forCustomer.name || event.forCustomer.nick || '',
+      nick: event.forCustomer.nick || cust.name || '',
+      title: event.forCustomer.title || erpName || event.forCustomer.company || event.forCustomer.nick || '',
+      phone: cust.phone || event.forCustomer.phone || '', address: cust.address || '',
       erpBtypeid: erpBtypeid || '',
-      erpName: erpName || '',
+      erpName: erpName || event.forCustomer.erpName || '',
       // 这张单的业绩算谁的（客户档案上的经手人）。开单时可被管理员临时改写。
       erpEtypeid: erpEtypeid || '',
       erpEtypeName: erpEtypeName || '',

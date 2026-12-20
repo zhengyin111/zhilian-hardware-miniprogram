@@ -1,5 +1,24 @@
 <!-- 液态玻璃底部 Tab Bar（v1.5.87）：悬浮胶囊 + 背景模糊；两侧留空可穿透点击页面 -->
-<view class="gt-wrap">
+<!-- 圣诞主题（v1.5.111）：雪花层 fixed 盖全屏（不挡点击，z 高于页面内容低于 dock 胶囊），
+     dock 两侧加圣诞树 / 圣诞老人摆件 -->
+<view wx:if="{{xmas}}" class="xmas-snow" aria-hidden="true">
+  <view class="xs-layer xs-l1"></view>
+  <view class="xs-layer xs-l2"></view>
+  <view class="xs-layer xs-l3"></view>
+</view>
+<view class="gt-wrap {{xmas ? 'xmas-on' : ''}}" style="{{themeStyle}}">
+  <!-- 圣诞树（v1.5.119）：换成内联 SVG 矢量卡通树，按最终尺寸直接渲染，不再用表情放大导致发虚 -->
+  <view wx:if="{{xmas}}" class="xmas-deco xmas-tree" aria-hidden="true"></view>
+  <!-- 圣诞老人：纯 CSS 画的卡通小老头（红帽 / 白胡子 / 红衣），不用表情符号 -->
+  <view wx:if="{{xmas}}" class="xmas-deco xmas-santa" aria-hidden="true">
+    <view class="santa-hat"></view>
+    <view class="santa-head">
+      <view class="santa-eye santa-eye-l"></view>
+      <view class="santa-eye santa-eye-r"></view>
+      <view class="santa-beard"></view>
+    </view>
+    <view class="santa-body"></view>
+  </view>
   <view class="gt-bar">
     <!-- 水滴滑块：选中高亮由它承载，切换时像水滴一样左右滑到新栏位（translateX 按 selected 算） -->
     <!-- 起点/终点栏位通过 CSS 变量交给 keyframes（首帧即滑，无需等 JS 预摆位）；

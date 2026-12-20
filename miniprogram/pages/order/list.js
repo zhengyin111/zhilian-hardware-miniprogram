@@ -1,3 +1,4 @@
+const { themed } = require('../../utils/theme');
 // pages/order/list.js
 // 订单列表：支持搜索（订单号 / 型号）、状态筛选、按日期分组折叠。
 // 管理员查看全部订单；普通用户仅本人订单。搜索 / 筛选 / 折叠均在已载入订单上本地完成，不再反复请求云函数。
@@ -116,7 +117,7 @@ function decorateOrders(orders, admin) {
   });
 }
 
-Page({
+Page(themed({
   onShareAppMessage() {
     return shareCard({ title: '数通&布线订单报价 · 订单', path: '/pages/order/list' });
   },
@@ -171,6 +172,7 @@ Page({
 
   async load() {
     this.setData({ loading: true });
+    const seq = (this._loadSeq = (this._loadSeq || 0) + 1);
     let orders = [];
     let hasMore = false;
     let counts = null;
@@ -183,7 +185,11 @@ Page({
       // 分页取第一页（50 条）。管理员返回全部订单（含已发货/已收货），普通用户仅本人。
       // 🚨 2026-11-03：云端原来写死 limit(100) 没有分页 —— 第 101 单起**永远看不到**，
       //    而且看起来就像「老订单被删了」。现在按页取，滚到底再拉下一页。
-      const res = await getOrders('', 0);
+      // 🚨 v1.5.125：发货状态筛选（待发货/已发货/已收货）必须带 status 走服务端 ——
+      //    列表每页只有 50 条，而待办角标是云端按全量算的（如 65）。只做本地筛选时，
+      //    未载入的下一页单子根本不在内存里，就会出现「角标 65、订单里只筛出 20」找不到单。
+      const res = await getOrders(this._remoteStatus(), 0);
+      if (seq !== this._loadSeq) return;   // 快速切筛选：丢弃旧请求回包，别覆盖新结果
       orders = res.list || [];
       hasMore = !!res.hasMore;
       counts = res.counts || null;
@@ -200,7 +206,9 @@ Page({
     this._page = 0;
     this._hasMore = hasMore;
     this._loadingMore = false;
-    if (!orders.length) orders = wx.getStorageSync('localOrders') || [];
+    // 本地演示单只在「全部」且云端确实没返回任何单时兜底；筛选状态下的空结果就是空，
+    // 绝不能把演示单塞进「待发货」结果里制造假订单。
+    if (!orders.length && this.data.statusFilter === 'all') orders = wx.getStorageSync('localOrders') || [];
     // 角色分流（v1.3.22 老板定）：ERP 客户名是管理侧核对字段，**仅管理员**可见——
     // 顾客端（我的订单）的客户名只显示「本人注册身份」（公司·姓名 → 微信昵称），
     // 绝不把管理侧匹配到的 ERP 名摆到顾客眼前。云端已按角色解析，这里再挡一道
@@ -233,7 +241,7 @@ Page({
     this.setData({ loadingMore: true });
     try {
       const next = (this._page || 0) + 1;
-      const res = await getOrders('', next);
+      const res = await getOrders(this._remoteStatus(), next);
       const more = decorateOrders(res.list || [], this.data.admin);
       if (!more.length) { this._hasMore = false; this.setData({ hasMore: false }); return; }
       this._page = next;
@@ -288,11 +296,11 @@ Page({
     const kw = (this.data.keyword || '').trim().toLowerCase();
     const sf = this.data.statusFilter;
     let list = this.data.allOrders;
-    // 开单维度筛选：unpaid = 待开单，paid = 已开单
+    // 开单维度筛选（云端不支持按开单过滤，仍本地筛）：unpaid = 待开单，paid = 已开单
     if (sf === 'unpaid') list = list.filter(function (o) { return !o.erpSynced; });
     else if (sf === 'paid') list = list.filter(function (o) { return !!o.erpSynced; });
-    // 发货维度筛选
-    else if (sf !== 'all') list = list.filter(function (o) { return o.status === sf; });
+    // 发货维度（pending / shipped / received）已在服务端按 status 过滤（见 _remoteStatus），
+    // 本地不再重复过滤 —— 这样筛选结果覆盖全量订单，与待办角标数字一致。
     if (kw) {
       list = list.filter(function (o) {
         const no = (o.orderNo || '').toLowerCase();
@@ -356,9 +364,18 @@ Page({
     this.setData({ keyword: '' });
     this.applyFilter();
   },
+  // 当前筛选是否走服务端按发货状态拉取
+  _remoteStatus() {
+    const f = this.data.statusFilter;
+    return (f === 'pending' || f === 'shipped' || f === 'received') ? f : '';
+  },
   setFilter(e) {
-    this.setData({ statusFilter: e.currentTarget.dataset.f });
-    this.applyFilter();
+    const f = e.currentTarget.dataset.f;
+    if (f === this.data.statusFilter) return;
+    // 切筛选一律回服务端重拉第一页：发货状态筛选要全量准确（不能只筛已载入的 50 条）；
+    // 同时清掉旧的展开白名单，让新结果自动展开最近一天（否则全折叠看起来像没数据）。
+    this.setData({ statusFilter: f, expandedDates: [], everExpanded: false });
+    this.load();
   },
   toggleDay(e) {
     const date = e.currentTarget.dataset.date;
@@ -450,4 +467,4 @@ Page({
       url: '/pages/order/detail?orderId=' + id + '&orderNo=' + (no || '') + (this._adminEntry ? '&admin=1' : '')
     });
   }
-});
+}));

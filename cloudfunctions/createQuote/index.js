@@ -33,13 +33,6 @@ async function loadProfile(openid) {
   if (!openid) return prof;
 
   let inWhitelist = false;
-  try {
-    const r = await db.collection('config').doc('adminWhitelist').get();
-    const d = r && r.data;
-    const doc = Array.isArray(d) ? d[0] : d;   // doc().get() 返对象，不是数组
-    const list = (doc && doc.openids) || [];
-    inWhitelist = Array.isArray(list) && list.indexOf(openid) >= 0;
-  } catch (e) { /* 配置缺失：继续按 users.role 判 */ }
 
   let docs = [];
   try {

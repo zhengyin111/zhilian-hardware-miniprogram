@@ -26,7 +26,7 @@ const scenarios = [
     name: 'R1 getOrders 非管理员解析退化（mine 恒 false → 顾客看自己的单又没客户名）',
     expectRed: 'T8',
     run() {
-      inject(GO, 'const mine = !isAdmin && !fc && o._openid === OPENID;', 'const mine = false;');
+      inject(GO, 'const mine = !adminView && !fc && o._openid === OPENID;', 'const mine = false;');
     }
   },
   {

@@ -1,3 +1,4 @@
+<page-meta page-style="{{themeStyle}}" />
 <view class="page">
   <view class="glass-bg"></view>
   <view wx:if="{{!isAdmin}}" class="diag">
@@ -22,7 +23,7 @@
     <view wx:if="{{err}}" class="err">{{err}}</view>
 
     <!-- 总开关 -->
-    <view class="card">
+    <view class="card snow-top">
       <view class="row">
         <view class="row-main">
           <text class="row-t">首页弹窗总开关</text>

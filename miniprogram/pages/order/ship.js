@@ -1,3 +1,4 @@
+const { themed } = require('../../utils/theme');
 // pages/order/ship.js
 // 管理员发货 / 重新发货（同页编辑模式）：
 // - 待发货：填写发货单照片 + 物流单号 → 确认发货
@@ -6,7 +7,7 @@ const { getOrder, uploadShipImage, shipOrder } = require('./services/order');
 const { copyOnPage, retryOnPage } = require('../../utils/clipboard');
 
 const { shareCard, timelineCard } = require('../../utils/share');
-Page({
+Page(themed({
   onShareAppMessage() {
     return shareCard({ title: '数通&布线订单报价 · 发货', path: '/pages/index/index' });
   },
@@ -155,4 +156,4 @@ Page({
       this.setData({ submitting: false });
     }
   }
-});
+}));

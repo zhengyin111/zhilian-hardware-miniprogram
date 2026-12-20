@@ -37,7 +37,10 @@ function identityOf(u) {
 // ⚠️ 仅管理员需要，且读不到档案时必须静默退回快照，绝不能影响详情本身。
 async function resolveCustomer(order, isAdmin, viewerOpenid) {
   const fc = order.forCustomer || null;
-  const fcText = fc ? ((fc.company || '') + (fc.name ? ' · ' + fc.name : '')) : '';
+  // 代客快照身份：ERP 名 / 横幅显示名优先，其次「公司 · 姓名/昵称」，最后手机号。
+  // 绝不能拿下单人（管理员）的资料顶上——那是代客单显示成管理员自己的老事故。
+  const fcText = fc ? (fc.title || fc.erpName ||
+    ((fc.company || '') + (fc.name || fc.nick ? ' · ' + (fc.name || fc.nick) : '')) || fc.phone || '') : '';
   const archiveTextOf = function (doc) {
     return doc ? (doc.alias || ((doc.company || '') + (doc.name ? ' · ' + doc.name : ''))) : '';
   };
@@ -155,7 +158,8 @@ async function resolveCustomer(order, isAdmin, viewerOpenid) {
     ownerText = '';  // users 读不到就留空，绝不因为拿不到客户名就让详情打不开
   }
   return {
-    customerText: fcText || ownerText,
+    // 代客单即使快照没填公司/姓名，也只显示「客户（资料未填）」，绝不回落管理员资料。
+    customerText: fc ? (fcText || fc.phone || '客户（资料未填）') : ownerText,
     // 代客单优先用快照 ERP 名；erpCust 是管理员自己的映射，代客单绝不借用（防显示成管理员）。
     customerErp: (fc && fc.erpName) || (!fc && erpCust && erpCust.erpName) || '',
     customerLinked: !!fc,
@@ -183,13 +187,6 @@ async function resolveIsAdmin(openid) {
   if (!openid) return false;
   // ① 白名单：doc().get() 返回**对象**，老代码写 res.data[0] 恒 undefined —— 白名单从来没生效过。
   //    这里的 openids 是「掉档自救」的兜底：role 被任何路径写乱，白名单仍把他认成管理员。
-  try {
-    const res = await db.collection('config').doc('adminWhitelist').get();
-    const d = res && res.data;
-    const doc = Array.isArray(d) ? d[0] : d;
-    const list = (doc && doc.openids) || [];
-    if (Array.isArray(list) && list.indexOf(openid) >= 0) return true;
-  } catch (e) { /* 配置缺失：继续按 users.role 判 */ }
   // ② users：_openid ∪ openid **双主键并集**。老档案只有业务字段 openid，
   //    只查 _openid 会把老管理员判成访客（本项目反复踩过的坑）。
   try {
@@ -215,7 +212,8 @@ exports.main = async (event) => {
   const orderNo = String((event && event.orderNo) || '').trim();
   if (!OPENID || (!orderId && !orderNo)) return { success: false, order: null, errMsg: '缺参数' };
 
-  const isAdmin = await resolveIsAdmin(OPENID);
+  // v1.5.125：管理员切「经销商视角」时按顾客口径返回（与 getOrders 列表同口径，只降权）
+  const isAdmin = (await resolveIsAdmin(OPENID)) && String((event && event.viewAs) || '') !== 'dealer';
 
   let order;
   if (orderId) {

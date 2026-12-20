@@ -1,6 +1,6 @@
 /* pages/admin/erp.wxss */
 page {
-  background: #f5f6f8;
+  background: var(--color-bg-soft);
   height: 100%;
 }
 
@@ -19,7 +19,7 @@ page {
 /* Tab */
 .tabs {
   display: flex;
-  background: rgba(255, 255, 255, 0.46); border: 2rpx solid var(--glass-border); box-shadow: var(--glass-highlight);
+  background: var(--glass-card); border: 2rpx solid var(--glass-border); box-shadow: var(--glass-highlight);
   border-radius: var(--radius-card);
   padding: 8rpx;
   margin-bottom: 20rpx;
@@ -27,14 +27,14 @@ page {
 .tab {
   flex: 1;
   text-align: center;
-  padding: 18rpx 0;
+  padding: 16rpx 0;
   font-size: 28rpx;
-  color: #8A8A93;
+  color: var(--t3, #8A8A93);
   border-radius: var(--radius-sm);
 }
 .tab.on {
-  background: #EBF2FF;
-  color: #2563EB;
+  background: var(--color-primary-bg);
+  color: var(--color-primary);
   font-weight: 600;
 }
 
@@ -52,28 +52,28 @@ page {
 .stat-n {
   font-size: 40rpx;
   font-weight: 700;
-  color: #2563EB;
+  color: var(--color-primary);
 }
 .stat-n.warn {
   color: #F59E0B;
 }
 .stat-l {
   font-size: 22rpx;
-  color: #8A8A93;
-  margin-top: 6rpx;
+  color: var(--t3, #8A8A93);
+  margin-top: 8rpx;
 }
 
 /* 引导 */
 .guide-t {
   font-size: 28rpx;
   font-weight: 600;
-  color: #18191C;
+  color: var(--t1, #18191C);
   display: block;
-  margin-bottom: 10rpx;
+  margin-bottom: 8rpx;
 }
 .guide-l {
   font-size: 24rpx;
-  color: #666;
+  color: var(--t2);
   line-height: 1.7;
   display: block;
 }
@@ -84,7 +84,7 @@ page {
   justify-content: space-between;
   align-items: center;
   font-size: 28rpx;
-  color: #18191C;
+  color: var(--t1, #18191C);
 }
 .cfg-arrow {
   width: 20rpx;
@@ -110,13 +110,13 @@ page {
 .f-k {
   width: 200rpx;
   font-size: 26rpx;
-  color: #666;
+  color: var(--t2);
   flex-shrink: 0;
 }
 .f-v {
   flex: 1;
   font-size: 26rpx;
-  color: #18191C;
+  color: var(--t1, #18191C);
 }
 /* 🚨 微信原生 <input> 的内容高度是**固定**的：靠上下 padding 撑高会把文字裁掉
    （customers.wxss 顶部同一条教训，用户 2026-10-19 又踩了一回）。
@@ -131,8 +131,8 @@ input.f-v {
 .f-v.f-ro {
   height: 56rpx;
   line-height: 56rpx;
-  color: #6B7280;
-  background: rgba(255, 255, 255, 0.42);
+  color: var(--t2, #6B7280);
+  background: var(--glass-card);
   border-radius: var(--radius-card);
   padding: 0 16rpx;
   box-sizing: border-box;
@@ -141,15 +141,15 @@ input.f-v {
 .hintline {
   margin-top: 20rpx;
   font-size: 24rpx;
-  color: #2563EB;
+  color: var(--color-primary);
 }
 
 /* 待同步 / 已同步 分段控件 */
 .seg {
   display: flex;
-  background: #E9EBF0;
+  background: var(--color-bg-soft);
   border-radius: var(--radius-card);
-  padding: 6rpx;
+  padding: 8rpx;
   margin-bottom: 20rpx;
 }
 .seg-i {
@@ -161,8 +161,8 @@ input.f-v {
   border-radius: var(--radius-sm);
 }
 .seg-i.on {
-  background: #fff;
-  color: #2563EB;
+  background: var(--color-card);
+  color: var(--color-primary);
   font-weight: 600;
   box-shadow: 0 2rpx 6rpx rgba(0, 0, 0, 0.06);
 }
@@ -174,14 +174,14 @@ input.f-v {
   align-items: center;
   padding: 8rpx 8rpx 16rpx;
   font-size: 26rpx;
-  color: #666;
+  color: var(--t2);
 }
 .lh-left {
   display: flex;
   align-items: center;
 }
 .lh-right {
-  color: #2563EB;
+  color: var(--color-primary);
 }
 
 /* 勾选框 */
@@ -220,44 +220,44 @@ input.f-v {
 .ord-top {
   display: flex;
   align-items: center;
-  margin-bottom: 14rpx;
+  margin-bottom: 16rpx;
 }
 .ord-no {
   font-size: 30rpx;
   font-weight: 600;
-  color: #18191C;
+  color: var(--t1, #18191C);
   flex: 1;
 }
 .ord-st {
   font-size: 22rpx;
-  padding: 4rpx 14rpx;
+  padding: 4rpx 16rpx;
   border-radius: var(--radius-card);
 }
 .ord-st.st-pending {
   color: #F59E0B;
-  background: #FEF3C7;
+  background: var(--color-cost-bg);
 }
 .ord-st.st-shipped {
   color: #16A34A;
-  background: #DCFCE7;
+  background: var(--color-retail-bg);
 }
 .ord-st.st-done {
-  color: #2563EB;
-  background: #EBF2FF;
+  color: var(--color-primary);
+  background: var(--color-primary-bg);
 }
 .ord-line {
   display: flex;
   align-items: center;
   font-size: 26rpx;
-  color: #666;
+  color: var(--t2);
   margin-bottom: 8rpx;
 }
 .ord-k {
-  color: #8A8A93;
+  color: var(--t3, #8A8A93);
   margin-right: 12rpx;
 }
 .ord-v {
-  color: #333;
+  color: var(--t1);
   margin-right: 28rpx;
 }
 .ord-v.price {
@@ -268,17 +268,17 @@ input.f-v {
 .badge {
   display: inline-block;
   font-size: 22rpx;
-  padding: 6rpx 16rpx;
+  padding: 8rpx 16rpx;
   border-radius: var(--radius-sm);
-  margin-top: 10rpx;
+  margin-top: 8rpx;
 }
 .badge.ok {
   color: #16A34A;
-  background: #DCFCE7;
+  background: var(--color-retail-bg);
 }
 .badge.bad {
   color: #E11D48;
-  background: #FFE4E6;
+  background: var(--color-dealer-bg);
 }
 
 .synced-head {
@@ -293,7 +293,7 @@ input.f-v {
 .undo {
   margin-top: 12rpx;
   font-size: 24rpx;
-  color: #8A8A93;
+  color: var(--t3, #8A8A93);
   text-decoration: underline;
 }
 
@@ -307,35 +307,35 @@ input.f-v {
   font-size: 26rpx;
 }
 .s-btn {
-  color: #2563EB;
+  color: var(--color-primary);
   font-size: 26rpx;
   padding: 0 16rpx;
 }
 .s-clr {
-  color: #8A8A93;
+  color: var(--t3, #8A8A93);
   font-size: 26rpx;
 }
 
 .tip {
   font-size: 24rpx;
-  color: #666;
+  color: var(--t2);
   line-height: 1.7;
 }
 .tip text {
   display: block;
 }
 .tip .hl {
-  color: #B45309;
+  color: var(--t1);
   font-weight: 600;
 }
 .tip .tip-warn {
-  margin-top: 6rpx;
+  margin-top: 8rpx;
   color: #B91C1C;
   font-weight: 500;
 }
 .f-hint {
   display: block;
-  margin-top: -6rpx;
+  margin-top: -8rpx;
   margin-bottom: 12rpx;
   font-size: 22rpx;
   color: #999;
@@ -343,17 +343,17 @@ input.f-v {
 }
 /* 固定经手人这类会影响业务口径的设置，提示要显眼，别让人随手改掉 */
 .f-hint-strong {
-  background: #FFFBEB;
-  color: #92400E;
+  background: var(--color-cost-bg);
+  color: var(--t1);
   padding: 16rpx;
   border-radius: var(--radius-sm);
   margin-top: 0;
-  margin-bottom: 10rpx;
+  margin-bottom: 8rpx;
   font-size: 24rpx;
   line-height: 1.7;
 }
 .f-hint-strong b {
-  color: #B45309;
+  color: var(--t1);
 }
 .empty.sm {
   padding: 16rpx 0;
@@ -361,8 +361,8 @@ input.f-v {
 }
 .warncard {
   font-size: 24rpx;
-  color: #B45309;
-  background: #FFFBEB;
+  color: var(--t1);
+  background: var(--color-cost-bg);
   line-height: 1.7;
 }
 
@@ -374,11 +374,11 @@ input.f-v {
 }
 .fill-t {
   font-size: 24rpx;
-  color: #8A8A93;
+  color: var(--t3, #8A8A93);
 }
 .fill-b {
   font-size: 26rpx;
-  color: #2563EB;
+  color: var(--color-primary);
 }
 
 /* 映射卡 */
@@ -393,27 +393,27 @@ input.f-v {
 .map-title {
   font-size: 28rpx;
   font-weight: 600;
-  color: #18191C;
+  color: var(--t1, #18191C);
   flex: 1;
 }
 .map-sub {
   font-size: 24rpx;
-  color: #8A8A93;
+  color: var(--t3, #8A8A93);
   margin: 8rpx 0 4rpx;
 }
 .orphan {
-  color: #B45309;
+  color: var(--t1);
 }
 
 .empty {
   text-align: center;
-  color: #8A8A93;
+  color: var(--t3, #8A8A93);
   font-size: 26rpx;
   padding: 40rpx 0;
 }
 .noauth {
   text-align: center;
-  color: #8A8A93;
+  color: var(--t3, #8A8A93);
   font-size: 28rpx;
 }
 
@@ -437,7 +437,7 @@ input.f-v {
   right: 0;
   bottom: 0;
   padding: 16rpx 24rpx;
-  background: #fff;
+  background: var(--color-card);
   box-shadow: 0 -2rpx 12rpx rgba(0, 0, 0, 0.06);
 }
 .safe-bottom {
@@ -449,12 +449,12 @@ input.f-v {
   color: #fff;
   font-size: 30rpx;
   border-radius: var(--radius-sm);
-  padding: 22rpx 0;
+  padding: 24rpx 0;
   line-height: 1.2;
 }
 .btn-ghost {
-  background: #F0F2F5;
-  color: #333;
+  background: var(--color-bg-soft);
+  color: var(--t1);
   font-size: 28rpx;
   border-radius: var(--radius-sm);
 }
@@ -463,7 +463,7 @@ input.f-v {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 18rpx 0;
+  padding: 16rpx 0;
   border-bottom: 1px solid #F0F1F3;
 }
 .sw-l {
@@ -472,7 +472,7 @@ input.f-v {
 }
 .sw-sub {
   font-size: 22rpx;
-  color: #8A8A93;
+  color: var(--t3, #8A8A93);
   margin-top: 4rpx;
 }
 /* 字段下方的补充说明（如「单号前缀」）：比 sw-sub 更弱一级，不抢输入框注意力 */
@@ -481,7 +481,7 @@ input.f-v {
   font-size: 22rpx;
   color: #9A9AA3;
   line-height: 1.5;
-  margin-top: 6rpx;
+  margin-top: 8rpx;
 }
 .testlog {
   margin-top: 16rpx;
@@ -489,20 +489,30 @@ input.f-v {
   background: #F7F8FA;
   border-radius: var(--radius-sm);
   font-size: 24rpx;
-  color: #444;
+  color: var(--t1);
   line-height: 1.7;
   white-space: pre-wrap;
 }
+.log-copy {
+  display: inline-block;
+  margin-top: 12rpx;
+  padding: 8rpx 28rpx;
+  font-size: 24rpx;
+  color: var(--color-primary);
+  background: var(--color-primary-bg);
+  border-radius: var(--radius-sm);
+}
+.log-copy:active { opacity: 0.6; }
 .push-one {
-  margin-top: 14rpx;
+  margin-top: 16rpx;
   font-size: 26rpx;
-  color: #2563EB;
+  color: var(--color-primary);
 }
 /* 同步商品编号：进度常驻页面（不用 mask 弹窗，长任务不能锁死小程序） */
 .sync-stop {
   margin-top: 12rpx;
   color: #B42318;
-  background: #FEF3F2;
+  background: var(--color-dealer-bg);
 }
 .sync-log {
   max-height: 420rpx;
@@ -511,7 +521,7 @@ input.f-v {
 }
 .sync-cur {
   display: block;
-  color: #2563EB;
+  color: var(--color-primary);
   font-size: 24rpx;
   margin-bottom: 8rpx;
 }
@@ -519,41 +529,10 @@ input.f-v {
   margin-top: 16rpx;
   text-align: center;
   font-size: 24rpx;
-  color: #8A8A93;
+  color: var(--t3, #8A8A93);
   text-decoration: underline;
 }
 
-/* 探测删除接口结果块：常驻页面（弹窗会一闪而过，用户只记得"点了没反应"），
-   左侧色条随结果等级变化；white-space:pre-wrap 保证多行日志原样换行。 */
-.probe-result {
-  margin-top: 16rpx;
-  padding: 16rpx 20rpx;
-  background: #F7F8FA;
-  border-radius: var(--radius-sm);
-  border-left: 6rpx solid #8A8A93;
-}
-.probe-result.lv-info { border-left-color: #2563EB; }
-.probe-result.lv-ok { border-left-color: #16A34A; }
-.probe-result.lv-warn { border-left-color: #F59E0B; }
-.probe-result.lv-err { border-left-color: #E11D48; }
-.probe-text {
-  display: block;
-  font-size: 24rpx;
-  color: #333;
-  line-height: 1.7;
-  white-space: pre-wrap;
-  word-break: break-all;
-}
-.probe-log {
-  margin-top: 12rpx;
-  padding-top: 12rpx;
-  border-top: 1px solid #E5E7EB;
-  font-size: 22rpx;
-  color: #666;
-  line-height: 1.7;
-  white-space: pre-wrap;
-  word-break: break-all;
-}
 
 .btn-primary.sm,
 .btn-ghost.sm {
@@ -578,7 +557,7 @@ input.f-v {
 }
 .map-btns .btn-cancel {
   color: #B91C1C;
-  background: #FEF2F2;
+  background: var(--color-dealer-bg);
 }
 
 /* 一键导入结果：常驻在页面上（弹窗会一闪而过，用户只记得"点了没反应"），
@@ -591,14 +570,14 @@ input.f-v {
 .importlog .il-t {
   display: block;
   font-size: 24rpx;
-  color: #2563EB;
+  color: var(--color-primary);
   font-weight: 600;
-  margin-bottom: 10rpx;
+  margin-bottom: 8rpx;
 }
 .importlog .il-b {
   display: block;
   font-size: 24rpx;
-  color: #333;
+  color: var(--t1);
   line-height: 1.6;
   white-space: pre-wrap;
   word-break: break-all;
@@ -607,13 +586,13 @@ input.f-v {
   display: block;
   margin-top: 12rpx;
   font-size: 24rpx;
-  color: #2563EB;
+  color: var(--color-primary);
   text-decoration: underline;
 }
 
 /* 导入进行中：按钮变灰，避免连点把云函数打爆 */
 .fill-b-off {
-  color: #9CA3AF;
+  color: var(--t3, #9CA3AF);
   text-decoration: none;
 }
 
@@ -622,15 +601,15 @@ input.f-v {
   display: block;
   margin-top: 8rpx;
   font-size: 22rpx;
-  color: #8A8A93;
+  color: var(--t3, #8A8A93);
 }
 
 /* ===== 默认经手人选人弹层（数据源 = 管家婆职员表） ===== */
 .field-tap { cursor: pointer; }
 /* 选人后的取值框（<view>，不是 input）：按行高排版，长文案（姓名（编号））可换行不被切 */
-.f-v-tap { background: rgba(255, 255, 255, 0.46); border: 2rpx solid var(--glass-border); border-radius: var(--radius-sm); padding: 14rpx 20rpx; font-size: 28rpx; line-height: 40rpx; min-height: 68rpx; box-sizing: border-box; color: #1A1A1E; word-break: break-all; }
-.f-v-tap.f-v-ok { color: #2563EB; font-weight: 600; }
-.mask { position: fixed; inset: 0; background: rgba(0,0,0,0.45); z-index: 100; display: flex; align-items: flex-end; }
+.f-v-tap { background: var(--glass-card); border: 0rpx solid var(--glass-border); border-radius: var(--radius-sm); padding: 16rpx 20rpx; font-size: 28rpx; line-height: 40rpx; min-height: 68rpx; box-sizing: border-box; color: #1A1A1E; word-break: break-all; }
+.f-v-tap.f-v-ok { color: var(--color-primary); font-weight: 600; }
+.mask { position: fixed; inset: 0; background: var(--mask-bg); z-index: 100; display: flex; align-items: flex-end; }
 .sheet {
   width: 100%; background: var(--glass-card-strong); border: 2rpx solid var(--glass-border); border-bottom: none;
   box-shadow: var(--glass-highlight), var(--glass-shadow); -webkit-backdrop-filter: blur(24px) saturate(160%); backdrop-filter: blur(24px) saturate(160%);
@@ -638,16 +617,6 @@ input.f-v {
 }
 .sheet-t { font-size: 32rpx; font-weight: 600; text-align: center; margin-bottom: 20rpx; flex-shrink: 0; }
 .sheet-btns { display: flex; gap: 20rpx; margin-top: 20rpx; flex-shrink: 0; }
-.etype-bar { display: flex; gap: 16rpx; align-items: center; margin-bottom: 16rpx; flex-shrink: 0; }
-/* 搜索框：原生 input 只能定高，不能靠 padding 撑 —— 原来 padding: 14rpx 20rpx 没写高度，
-   文字被裁掉半截（用户反馈「输入框高度把文字遮挡了」）。 */
-.etype-search { flex: 1; min-width: 0; height: 68rpx; line-height: 68rpx; padding: 0 20rpx; box-sizing: border-box; background: rgba(255, 255, 255, 0.50); border: 2rpx solid var(--glass-border); border-radius: var(--radius-sm); font-size: 26rpx; }
-.etype-list { flex: 1; min-height: 400rpx; max-height: 60vh; }
-.etype-row { display: flex; align-items: center; gap: 16rpx; padding: 20rpx 8rpx; border-bottom: 1px solid #F0F1F4; }
-.etype-name { font-size: 28rpx; color: #1A1A1E; font-weight: 500; }
-.etype-id { font-size: 24rpx; color: #8A8A93; }
-.etype-row.etype-stop { opacity: 0.5; }
-.etype-stoptag { font-size: 22rpx; color: #C2410C; background: #FEF3EC; border-radius: var(--radius-sm); padding: 4rpx 12rpx; margin-left: auto; }
 
 /* 液态玻璃铺开（v1.5.88）：内容压在晕染底上 */
 .erp > view:not(.mask) { position: relative; z-index: 1; }

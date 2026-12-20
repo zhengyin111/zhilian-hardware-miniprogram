@@ -1,7 +1,8 @@
+<page-meta page-style="{{themeStyle}}" />
 <view class="detail">
   <view class="glass-bg"></view>
   <view class="detail-body">
-  <view class="order-no card">
+  <view class="order-no card snow-top">
     <text class="label">订单号</text>
     <text class="value">{{orderNo}}</text>
   </view>
@@ -210,6 +211,17 @@
   <!-- 管理员：编辑订单 → 开单到ERP → 去发货，三步各自独立可点。
        已开单的订单「开单到ERP」变成查看单据状态，不再重复开单。 -->
   <block wx:if="{{admin && !editMode}}">
+    <!-- 开单前备注：与「编辑订单」共用同一个 editRemark 状态与落库入口。
+         开单时自动先保存备注，确保写进 ERP 摘要 / 单据备注的就是这里看到的内容。 -->
+    <view wx:if="{{!erpSynced}}" class="erp-remark card">
+      <view class="er-head">
+        <text class="label">订单备注（开单前可改）</text>
+        <text class="er-save tap-scale" bindtap="saveRemarkOnly" hover-stay-time="80" hover-class="tap-scale-pressed">{{remarkSaving ? '保存中…' : '仅保存备注'}}</text>
+      </view>
+      <textarea class="er-input" value="{{editRemark}}" bindinput="onRemarkEdit" maxlength="200"
+                placeholder="选填，如要货急、指定物流、开票信息等" placeholder-class="er-ph" auto-height />
+      <text class="er-count">{{editRemark.length || 0}}/200 · 与「编辑订单」共用</text>
+    </view>
     <!-- 经手人（业绩算谁的）：帮同事代开单的关键开关。
          读得到客户档案上的经手人 → 自动带出；读不到 → 留空 = 走「ERP 设置 → 默认经手人编号」；
          连默认都没配 → 才是「不指定，业绩不归属任何人」。填了职员编号 → 算在那位名下。 -->

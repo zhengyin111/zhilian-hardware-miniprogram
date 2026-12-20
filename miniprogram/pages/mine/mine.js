@@ -1,3 +1,4 @@
+const { themed } = require('../../utils/theme');
 // pages/mine/mine.js
 const { getRole, isB2BAuthorized, isAdmin, isRealAdmin, isDealerPriceHidden, setHideDealerLocal, getViewAs, setViewAs, waitReady, isRegistered } = require('../../utils/auth');
 const { saveProfile, bindPhone } = require('../../services/user');
@@ -36,7 +37,7 @@ function readHideDealerPref() {
 }
 
 const { shareCard, timelineCard } = require('../../utils/share');
-Page({
+Page(themed({
   onShareAppMessage() {
     return shareCard({ title: '数通&布线订单报价 · 我的', path: '/pages/index/index' });
   },
@@ -57,7 +58,6 @@ Page({
     company: '',
     realName: '',
     registered: false,
-    openid: '',
     saving: false,
     // 身份切换（仅真实管理员可见）：viewAs='dealer' 表示当前以经销商身份使用
     realIsAdmin: false,
@@ -198,7 +198,6 @@ Page({
       avatarInitial: avatarInitial,
       company: g.company || '',
       realName: g.realName || '',
-      openid: g.openid || '',
       phone: g.phone || '',
       phoneMask: maskPhone(g.phone || ''),
       profileComplete
@@ -573,6 +572,7 @@ Page({
   goQuotes() { wx.navigateTo({ url: '/pages/quote/list' }); },
   goAddresses() { wx.navigateTo({ url: '/pages/mine/addresses' }); },
   goCompany() { wx.navigateTo({ url: '/pages/company/company' }); },
+  goSettings() { wx.navigateTo({ url: '/pages/settings/settings' }); },
   // 工程商认证入口。
   // 🚨 2026-11-03：未注册（没走微信手机号登录）不允许进认证页 —— 认证要按手机号核实身份、
   //    通过后放成本价，没有已验证的号等于谁都能替别人报名。
@@ -606,4 +606,4 @@ Page({
   goAdminCustomers() { wx.navigateTo({ url: '/pages/admin/customers' }); },
   goAdminNotify() { wx.navigateTo({ url: '/pages/admin/notify' }); },
   goAdminErp() { wx.navigateTo({ url: '/pages/admin/erp' }); }
-});
+}));

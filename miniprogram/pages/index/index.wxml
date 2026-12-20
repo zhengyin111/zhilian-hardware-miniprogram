@@ -1,3 +1,4 @@
+<page-meta page-style="{{themeStyle}}" />
 <view class="container {{tabEnter}}" style="{{rootH ? 'height:' + rootH + 'px' : ''}}">
   <!-- 液态玻璃底层：固定晕染渐变（蓝 / 紫 / 青），玻璃卡更透时能透出这层才有层次 -->
   <view class="glass-bg"></view>
@@ -27,17 +28,19 @@
   <!-- 品牌区（v1.5.87）：原来的横排品牌条**原样保留**（可横滑、点选/多选、点「全部品牌」清空），
        整个品牌显示框本身就是下拉口：点按框内空白 / 底部把手，或按住向下拉，即从框下沿拉出全部品牌玻璃面板
        （网格多选）。不再在右侧放单独的「品牌列表」按钮；品牌卡仍是点按即筛选（catchtap 不冒泡触发下拉）。 -->
-  <view class="brand-row" bindtap="toggleBrandDrop">
+  <!-- 品牌卡顶部（横滑条）固定不动；下拉只让卡片底部往下「长出」面板：面板 reveal 高度跟手，
+       用 max-height 从下沿裁切，顶部品牌条位置永远不变（v1.5.116）。 -->
+  <view class="brand-row snow-top" bindtap="toggleBrandDrop">
     <scroll-view class="brand-strip" scroll-x enhanced show-scrollbar="{{false}}"
                  bindtouchstart="onBrandTouchStart" bindtouchmove="onBrandTouchMove" bindtouchend="onBrandTouchEnd" bindtouchcancel="onBrandTouchEnd">
-      <view class="bs-item bs-all tap-bg {{brandSelCount === 0 ? 'bs-on' : ''}}" hover-class="tap-bg-pressed" hover-stay-time="80" catchtap="onBrandTap" data-name="">
+      <view class="bs-item bs-all tap-bg tap-scale {{brandSelCount === 0 ? 'bs-on' : ''}}" hover-class="tap-scale-pressed" hover-stay-time="80" catchtap="onBrandTap" data-name="">
         <view class="bs-top">
           <view class="bs-logo bs-logo-all">全</view>
           <text class="bs-name bs-name-2line">全部
 品牌</text>
         </view>
       </view>
-      <view wx:for="{{brands}}" wx:key="name" class="bs-item tap-bg {{item.on ? 'bs-on' : ''}}" hover-class="tap-bg-pressed" hover-stay-time="80" catchtap="onBrandTap" data-name="{{item.name}}">
+      <view wx:for="{{brands}}" wx:key="name" class="bs-item tap-bg tap-scale {{item.on ? 'bs-on' : ''}}" hover-class="tap-scale-pressed" hover-stay-time="80" catchtap="onBrandTap" data-name="{{item.name}}">
         <view class="bs-top">
           <!-- 品牌 LOGO + 品牌名（v1.5.20 起同时显示）：
                LOGO 定高 40rpx、宽度由 JS 按原图比例预算成 item.logoBoxW（40~132rpx），
@@ -51,19 +54,17 @@
       </view>
     </scroll-view>
 
-    <!-- 下拉把手：贴在品牌框下沿居中（不是右侧按钮），提示整个品牌框可以下拉；点它或按住往下拉展开。
-         展开面板后隐藏（v1.5.94）—— 收起箭头移到面板底部按钮条中间，与上滑收起手势同区 -->
-    <view wx:if="{{!brandDropOpen}}" class="bd-handle"
-          catchtouchstart="onBrandTouchStart" catchtouchmove="onBrandTouchMove" catchtouchend="onBrandTouchEnd" catchtouchcancel="onBrandTouchEnd"
-          aria-label="下拉查看全部品牌">
-      <view class="bd-handle-chev"></view>
-    </view>
     <!-- 下拉面板：品牌大卡的内嵌展开区（同一张卡、同一玻璃面），网格列出全部品牌。
-         位移/透明度内联驱动（v1.5.97）：拖动中实时跟手指，松手/点按后由过渡弹回或缩回卸载 -->
-    <view wx:if="{{brandDropOpen || brandDropClosing}}" class="bd-panel {{brandDragging ? 'bd-drag' : ''}} {{brandDropClosing ? 'bd-closing' : ''}}"
-          style="transform: translateY({{brandDragY}}px); opacity: {{brandDragO}};" catchtap="noop"
-          bindtouchstart="onBrandPanelTouchStart" bindtouchmove="onBrandPanelTouchMove" bindtouchend="onBrandPanelTouchEnd" bindtouchcancel="onBrandPanelTouchEnd">
-      <view class="bd-head">
+         v1.5.116：外层 .bd-reveal 用 max-height 跟手裁切（顶部不动、底部长出），透明度内联驱动，
+         松手/点按后由过渡补到全开或缩回卸载 -->
+    <view wx:if="{{brandDropOpen || brandDropClosing}}" class="bd-reveal {{brandDragging ? 'bd-drag' : ''}} {{brandDropClosing ? 'bd-closing' : ''}}"
+          style="max-height:{{brandReveal}}rpx; opacity:{{brandDragO}};">
+      <!-- 🚨 上滑收起手势只绑在底部按钮条 / 面板下方的把手（.bd-handle）上，**不要绑到 .bd-panel**：
+           中间是 scroll-y 品牌网格，手指上滑滚列表时事件会冒泡到面板，旧版因此把列表滚动
+           误判成「收起面板」。这里只留 catchtap 拦截点击冒泡。 -->
+      <view class="bd-panel" catchtap="noop">
+      <view class="bd-head"
+            bindtouchstart="onBrandPanelTouchStart" bindtouchmove="onBrandPanelTouchMove" bindtouchend="onBrandPanelTouchEnd" bindtouchcancel="onBrandPanelTouchEnd">
         <view class="bd-head-l">
           <text class="bd-title">全部品牌</text>
           <text class="bd-sub">可多选</text>
@@ -95,13 +96,19 @@
               hover-class="tap-scale-pressed" hover-stay-time="80" bindtap="clearBrands">清空</view>
         <view class="bd-btn bd-ok tap-scale" hover-class="tap-scale-pressed" hover-stay-time="80" bindtap="closeBrandDrop">完成{{brandSelCount ? '（' + brandSelCount + '）' : ''}}</view>
       </view>
-      <!-- 收起箭头（v1.5.95）：裸箭头（无框无底），放在按钮条下方居中，点按即收起；
-           手势同样落在这里（上滑/点按都在卡片最底部） -->
-      <view class="bd-up"
-            bindtouchstart="onBrandPanelTouchStart" bindtouchmove="onBrandPanelTouchMove" bindtouchend="onBrandPanelTouchEnd" bindtouchcancel="onBrandPanelTouchEnd"
-            catchtap="closeBrandDrop" aria-label="收起全部品牌">
-        <view class="bd-up-chev"></view>
       </view>
+    </view>
+    <!-- 下拉把手（v1.5.127 挪到面板之后）：收起态贴在品牌条下沿居中（提示可下拉、点它展开）；
+         展开态面板 .bd-reveal 在它之前「长出来」，把手自然被推到卡片最底部，翻成向上箭头 + 「上滑收起」
+         —— 之前把手写在面板前面，展开后就被夹在品牌条与面板之间（卡片中间）。
+         上滑收起手势热区就在把手自身（min-height 56rpx + 整行宽度），与底部位置重合；
+         单击不收起（onBrandHandleTap 在展开态直接 return），只响应上滑。 -->
+    <view class="bd-handle {{brandDropOpen || brandDropClosing || brandDragging ? 'bd-handle-open' : ''}}"
+          catchtouchstart="onBrandTouchStart" catchtouchmove="onBrandTouchMove" catchtouchend="onBrandTouchEnd" catchtouchcancel="onBrandTouchEnd"
+          catchtap="onBrandHandleTap"
+          aria-label="{{brandDropOpen ? '上滑收起全部品牌' : '下拉查看全部品牌'}}">
+      <view class="bd-handle-chev"></view>
+      <text wx:if="{{brandDropOpen || brandDropClosing || brandDragging}}" class="bd-handle-txt">上滑收起</text>
     </view>
   </view>
 

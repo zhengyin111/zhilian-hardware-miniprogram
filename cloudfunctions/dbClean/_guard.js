@@ -12,9 +12,7 @@
 //   if (!(await isAdminOpenid(OPENID))) return { success:false, errMsg:'无权限（仅管理员）' };
 //
 // 判定顺序（任一命中即管理员）：
-//   ① config.adminWhitelist.openids 里有这个 openid
-//      —— 掉档自救的兜底：role 被任何路径写乱，白名单仍能把他捞回管理员。
-//   ② users 集合里 role === 'admin'
+//   ① users 集合里 role === 'admin'（v1.5.105 起 adminWhitelist 白名单机制已退役，只有这一条腿）
 //      —— 🚨 必须 _openid ∪ openid **双主键并集**。本项目历史上两套写入路径并存：
 //         云函数写的档案带 _openid，早期手工/脚本写的只有业务字段 openid。
 //         只查 _openid → 老档案的管理员被判成访客；而且同一人可能两条档案
@@ -34,14 +32,6 @@ module.exports = function createGuard(db, opts) {
   return async function isAdminOpenid(openid) {
     if (!openid || typeof openid !== 'string') return false;
 
-    try {
-      const r = await db.collection('config').doc('adminWhitelist').get();
-      const d = r && r.data;
-      // 🚨 doc().get() 返回对象；老代码写 d[0] 恒 undefined → 白名单形同不存在
-      const doc = Array.isArray(d) ? d[0] : d;
-      const list = (doc && doc.openids) || [];
-      if (Array.isArray(list) && list.indexOf(openid) >= 0) return true;
-    } catch (e) { /* 白名单缺失/集合未建：继续按 users.role 判 */ }
 
     try {
       const [a, b] = await Promise.all([

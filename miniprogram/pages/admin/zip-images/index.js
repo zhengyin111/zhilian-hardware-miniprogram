@@ -1,3 +1,4 @@
+const { themed } = require('../../../utils/theme');
 // pages/admin/zip-images/index.js
 // 管理员批量传产品图：从微信聊天选 .zip → 按文件名（型号）自动匹配商品 → 批量写入 images。
 // 🚨 错误只出人话（humanError），技术细节不铺界面；耗时任务走 zipImages 后台接力（见 ./services/zipImages.js）。
@@ -8,7 +9,7 @@ const { copySimple } = require('../../../utils/clipboard');
 const { bizError, techLine } = require('../../../utils/errtext');
 const { shareCard, timelineCard } = require('../../../utils/share');
 
-Page({
+Page(themed({
   onShareAppMessage() {
     return shareCard({ title: '数通&布线订单报价 · 批量传图', path: '/pages/index/index' });
   },
@@ -232,4 +233,4 @@ Page({
     if (d.elapsed != null) lines.push('（诊断耗时 ' + d.elapsed + 'ms' + (d.budgetStop ? '，因超预算提前停止' : '') + '）');
     copySimple(lines.join('\n'), '已复制诊断结果');
   }
-});
+}));

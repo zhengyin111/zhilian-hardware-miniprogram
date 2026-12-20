@@ -2,6 +2,12 @@
 // 订单相关服务封装。仅被 pages/order 分包内页面使用，故随分包下沉，
 // 避免「主包内存在主包未使用的 JS 文件」导致代码质量校验不通过。
 const { callFunction } = require('../../../utils/cloud');
+const { getViewAs } = require('../../../utils/auth');
+// v1.5.125：把「管理员切经销商视角」带给订单云函数 —— 云端按同一视角降级为顾客口径，
+// 列表/详情与「我的」角标（todos 本地按 isAdmin() 换算）保持一致。只可能是 '' | 'dealer'。
+function viewAsFlag() {
+  try { return getViewAs() === 'dealer' ? 'dealer' : ''; } catch (e) { return ''; }
+}
 // 「常用」热度：开单即常用。归并到 rank 服务统一上报，与购物车加购口径一致，
 // 不阻塞主流程、失败仅记日志。顾客自助下单与管理员代客开单都走这里，一处改全覆盖。
 const rank = require('../../../services/rank');
@@ -30,7 +36,8 @@ async function getOrders(status, page, scope) {
       status: status || '',
       page: Number(page) || 0,
       pageSize: 50,
-      scope: scope === 'mine' ? 'mine' : ''
+      scope: scope === 'mine' ? 'mine' : '',
+      viewAs: viewAsFlag()
     });
     return {
       list: (res && res.list) || [],
@@ -52,7 +59,7 @@ async function getOrders(status, page, scope) {
 //    所以两个都传：服务端按 orderId → orderNo 依次查。
 async function getOrder(orderId, orderNo) {
   try {
-    const res = await callFunction('getOrder', { orderId: orderId || '', orderNo: orderNo || '' });
+    const res = await callFunction('getOrder', { orderId: orderId || '', orderNo: orderNo || '', viewAs: viewAsFlag() });
     if (res && res.success && res.order) return res.order;
   } catch (e) {
     // 云函数未部署：走本地回退

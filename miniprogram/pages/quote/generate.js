@@ -1,3 +1,4 @@
+const { themed } = require('../../utils/theme');
 // pages/quote/generate.js
 // 转发报价单：购物车 → 填项目名称（必填，购物车里已有的自动带入）→ 落库 quotations（转存到「我的 → 报价单」列表）
 // → 跳转预览页（预览按 id 从云端拉快照，不再依赖购物车——车里的货此时已清空）。
@@ -8,7 +9,7 @@ const { isCostAuthorized } = require('../../utils/auth');
 const { callFunction } = require('../../utils/cloud');
 
 const { shareCard, timelineCard } = require('../../utils/share');
-Page({
+Page(themed({
   onShareAppMessage() {
     return shareCard({ title: '数通&布线订单报价 · 报价单', path: '/pages/index/index' });
   },
@@ -114,4 +115,4 @@ Page({
       this.setData({ submitting: false });
     }
   }
-});
+}));

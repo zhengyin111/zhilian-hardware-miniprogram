@@ -1,67 +1,102 @@
 /* pages/company/company.wxss */
 .page { position: relative; padding: 24rpx 24rpx 60rpx; }
-/* 液态玻璃（v1.5.88） */
-.page > view { position: relative; z-index: 1; }
+/* 液态玻璃（v1.5.88）：晕染底固定在最底层，page-body 是内容层 */
+/* v1.5.100 修复：原来 .page > view 会连带把 .glass-bg 顶到内容层（specificity 更高），
+   玻璃底失效 —— 改为只提升内容层，.glass-bg 保持 app.wxss 的 fixed / z-index:0 */
+.page-body { position: relative; z-index: 1; }
 .center { text-align: center; }
-.tip { color: #9aa0a6; font-size: 28rpx; padding: 60rpx 0; }
+.tip { color: var(--t3, #9aa0a6); font-size: 28rpx; padding: 60rpx 0; }
 .card {
   background: var(--glass-card); border: 2rpx solid var(--glass-border);
   border-radius: var(--radius-card); padding: 28rpx 28rpx 24rpx;
   margin-bottom: 24rpx; box-shadow: var(--glass-highlight), var(--glass-shadow);
 }
-.title { font-size: 32rpx; font-weight: 600; color: #1f2328; margin-bottom: 12rpx; }
-.sub { font-size: 26rpx; color: #6b7280; line-height: 1.6; margin-bottom: 16rpx; }
-.field { display: flex; align-items: center; padding: 16rpx 0; border-bottom: 2rpx solid rgba(255, 255, 255, 0.56); }
-.label { width: 150rpx; font-size: 28rpx; color: #444; }
+.title { font-size: 32rpx; font-weight: 600; color: var(--t1, #1f2328); margin-bottom: 12rpx; }
+.sub { font-size: 24rpx; color: var(--t2, #6B7280); line-height: 1.6; margin-bottom: 16rpx; }
+.field { display: flex; align-items: center; padding: 16rpx 0; border-bottom: 0rpx solid rgba(255, 255, 255, 0.56); }
+.label { width: 150rpx; font-size: 28rpx; color: var(--t1); }
 .req { color: #e24b4a; margin-left: 4rpx; }
 .input { flex: 1; font-size: 28rpx; }
 .grow { flex: 1; }
 .btn-primary {
-  margin-top: 20rpx; background: #2563EB; color: #fff; font-size: 30rpx;
-  border-radius: var(--radius-sm); padding: 18rpx 0;
+  margin-top: 20rpx; background: #2563EB; color: #fff; font-size: 32rpx;
+  border-radius: var(--radius-sm); padding: 16rpx 0;
 }
 .btn-sm {
-  font-size: 26rpx; padding: 10rpx 26rpx; border-radius: var(--radius-sm); margin: 0; line-height: 1.6;
+  font-size: 24rpx; padding: 8rpx 24rpx; border-radius: var(--radius-sm); margin: 0; line-height: 1.6;
 }
 .btn-ok { background: #2563EB; color: #fff; }
-.btn-ghost { background: rgba(255, 255, 255, 0.54); border: 2rpx solid var(--glass-border); color: #2563EB; }
-.btn-del { background: rgba(253, 236, 236, 0.76); color: #e24b4a; }
+.btn-ghost { background: var(--glass-card); border: 2rpx solid var(--glass-border); color: var(--color-primary); }
+.btn-del { background: var(--color-dealer-bg); color: #e24b4a; }
 .btn-del.full { width: 100%; }
-.kv { display: flex; padding: 10rpx 0; font-size: 26rpx; }
-.k { width: 150rpx; color: #6b7280; }
-.v { flex: 1; color: #1f2328; }
+
+/* ── 公司信息卡（v1.5.100，按截图设计） ── */
+.co-head { display: flex; align-items: center; gap: 12rpx; }
+.co-main { flex: 1; min-width: 0; }
+.co-name { font-size: 36rpx; font-weight: 600; color: var(--t1, #1f2328); line-height: 1.4; }
+.co-sub { font-size: 24rpx; color: var(--t3, #9aa0a6); margin-top: 8rpx; }
+/* 开单状态：横幅改小徽标行，不再占一大块 */
+.co-status {
+  display: inline-flex; align-items: center; gap: 8rpx;
+  margin-top: 16rpx; padding: 8rpx 16rpx; border-radius: var(--radius-card);
+  font-size: 24rpx; font-weight: 600;
+}
+.co-status.ok { background: var(--color-retail-bg); color: #1a8a4a; }
+.co-status.bad { background: var(--color-dealer-bg); color: #e24b4a; }
+.co-dot { width: 14rpx; height: 14rpx; border-radius: var(--radius-card); flex: none; }
+.co-status.ok .co-dot { background: #1a8a4a; }
+.co-status.bad .co-dot { background: #e24b4a; }
+.co-arrow {
+  flex: none; font-size: 40rpx; color: #c0c6d0; line-height: 1;
+  transition: transform 0.2s ease; transform-origin: center;
+}
+.co-arrow.open { transform: rotate(90deg); }
+/* 公司信息编辑入口：显式「编辑」文字按钮（v1.5.104，替代原先隐蔽的 › 箭头） */
+.co-edit-chip {
+  flex: none; align-self: center;
+  font-size: 24rpx; color: var(--color-primary); font-weight: 500;
+  padding: 8rpx 24rpx; border-radius: var(--radius-card);
+  background: var(--color-primary-bg);
+}
+.co-edit { margin-top: 20rpx; border-top: 0rpx solid rgba(255, 255, 255, 0.56); padding-top: 8rpx; }
+.co-ops { justify-content: flex-end; margin-top: 16rpx; }
+
+/* ── 菜单行（员工管理 / 移交公司 / 注销公司，v1.5.100） ── */
+.menu-card { padding: 8rpx 28rpx; }
+.menu-row {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 24rpx 0;
+}
+.menu-row + .menu-row { border-top: 2rpx solid rgba(255, 255, 255, 0.56); }
+.menu-label { font-size: 30rpx; color: var(--t1, #1f2328); }
+.menu-label.danger { color: #e24b4a; }
+
+.kv { display: flex; padding: 8rpx 0; font-size: 24rpx; }
+.k { width: 150rpx; color: var(--t2, #6B7280); }
+.v { flex: 1; color: var(--t1, #1f2328); }
 .v.ok { color: #c0392b; }
 .v.warn { color: #ba7517; }
-/* 开单状态横幅：绿=可开单 / 红=不可开单 */
-.status-banner {
-  display: flex; align-items: center; gap: 14rpx;
-  padding: 20rpx 24rpx; border-radius: var(--radius-sm); margin: 4rpx 0 8rpx;
-  font-size: 28rpx; font-weight: 600;
-}
-.status-banner.ok { background: rgba(232, 247, 238, 0.76); color: #1a8a4a; }
-.status-banner.bad { background: rgba(253, 236, 236, 0.76); color: #e24b4a; }
-.status-dot { width: 16rpx; height: 16rpx; border-radius: var(--radius-card); flex: none; }
-.status-banner.ok .status-dot { background: #1a8a4a; }
-.status-banner.bad .status-dot { background: #e24b4a; }
-.status-text { line-height: 1.4; }
-.member { display: flex; align-items: center; padding: 16rpx 0; border-bottom: 2rpx solid rgba(255, 255, 255, 0.56); }
+.member { display: flex; align-items: center; padding: 16rpx 0; border-bottom: 0rpx solid rgba(255, 255, 255, 0.56); }
 .member-main { flex: 1; }
-.member-name-row { display: flex; align-items: center; gap: 10rpx; }
-.member-name { font-size: 28rpx; color: #1f2328; }
-.member-sub { display: block; font-size: 24rpx; color: #9aa0a6; margin-top: 4rpx; }
+.member-name-row { display: flex; align-items: center; gap: 8rpx; }
+.member-name { font-size: 28rpx; color: var(--t1, #1f2328); }
+.member-sub { display: block; font-size: 24rpx; color: var(--t3, #9aa0a6); margin-top: 4rpx; }
 .member-ops { display: flex; gap: 12rpx; flex-shrink: 0; }
 /* 成员档位徽标（v1.5.97）：访客灰 / 工程商蓝 / 经销商红棕 / 平台管理员深灰 / 公司管理员蓝底 */
-.tier-badge { font-size: 22rpx; padding: 2rpx 12rpx; border-radius: var(--radius-card); flex-shrink: 0; }
-.tb-visitor { color: #6B7280; background: rgba(107, 114, 128, 0.12); }
-.tb-wholesaler { color: #2563eb; background: rgba(37, 99, 235, 0.12); }
-.tb-dealer { color: #b45309; background: rgba(180, 83, 9, 0.12); }
-.tb-admin { color: #374151; background: rgba(55, 65, 81, 0.14); }
-.tb-owner { color: #1d4ed8; background: rgba(29, 78, 216, 0.14); font-weight: 600; }
-.invite { display: flex; align-items: center; padding: 16rpx 0; border-bottom: 2rpx solid rgba(255, 255, 255, 0.56); }
-.invite-main { flex: 1; }
-.invite-name { font-size: 28rpx; color: #1f2328; }
-.invite-sub { display: block; font-size: 24rpx; color: #9aa0a6; margin-top: 4rpx; }
+.tier-badge { font-size: 24rpx; padding: 0rpx 12rpx; border-radius: var(--radius-card); flex-shrink: 0; }
+.tb-visitor { color: var(--t2, #6B7280); background: var(--color-primary-bg); }
+.tb-wholesaler { color: var(--color-primary); background: var(--color-primary-bg); }
+.tb-dealer { color: var(--t1); background: rgba(180, 83, 9, 0.12); }
+.tb-admin { color: var(--t2, #374151); background: var(--color-primary-bg); }
+.tb-owner { color: var(--color-primary); background: var(--color-primary-bg); font-weight: 600; }
+/* 待处理邀请：上下两行（v1.5.109）——文字在上自由换行，按钮永远独占一行贴底右对齐，
+   不会再被长 openid 顶出卡片，也不会把文字挤成竖条 */
+.invite { padding: 16rpx 0; border-bottom: 0rpx solid rgba(255, 255, 255, 0.56); }
+.invite-main { min-width: 0; }
+.invite-name { font-size: 28rpx; color: var(--t1, #1f2328); word-break: break-all; line-height: 34rpx; }
+.invite-sub { display: block; font-size: 24rpx; color: var(--t3, #9aa0a6); margin-top: 4rpx; }
+.invite-ops { display: flex; justify-content: flex-end; gap: 12rpx; margin-top: 12rpx; }
 .row { display: flex; gap: 12rpx; }
 .invite-row { display: flex; align-items: center; gap: 16rpx; margin-top: 12rpx; }
-.code { font-size: 36rpx; letter-spacing: 6rpx; color: #2563EB; font-weight: 600; }
-.big { font-size: 28rpx; color: #2563EB; line-height: 1.6; }
+.code { font-size: 36rpx; letter-spacing: 6rpx; color: var(--color-primary); font-weight: 600; }
+.big { font-size: 28rpx; color: var(--color-primary); line-height: 1.6; }

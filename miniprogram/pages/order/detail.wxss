@@ -10,20 +10,20 @@
   display: flex; flex-direction: column; gap: 12rpx;
 }
 .order-no { flex-direction: row; align-items: center; justify-content: space-between; }
-.label { font-size: 28rpx; color: #18191C; }
-.value { font-size: 28rpx; color: #4B5563; }
+.label { font-size: 28rpx; color: var(--t1, #18191C); }
+.value { font-size: 28rpx; color: var(--t2, #4B5563); }
 
 /* 双状态：开单 / 发货并排，各自带一枚状态胶囊 */
 .status { flex-direction: row; align-items: center; gap: 40rpx; }
 .st-col { display: flex; flex-direction: column; gap: 8rpx; }
-.o-badge { font-size: 24rpx; padding: 4rpx 18rpx; border-radius: var(--radius-card); line-height: 1.6; align-self: flex-start; }
-.bd-wait { color: #B45309; background: rgba(254, 243, 199, 0.82); }
-.bd-done { color: #15803D; background: rgba(220, 252, 231, 0.82); }
-.bd-gray { color: #6B7280; background: rgba(243, 244, 246, 0.72); }
+.o-badge { font-size: 24rpx; padding: 4rpx 16rpx; border-radius: var(--radius-card); line-height: 1.6; align-self: flex-start; }
+.bd-wait { color: var(--t1); background: rgba(254, 243, 199, 0.82); }
+.bd-done { color: #15803D; background: var(--color-retail-bg); }
+.bd-gray { color: var(--t2, #6B7280); background: var(--color-dealer-bg); }
 
 .erp { flex-direction: row; align-items: center; justify-content: space-between; }
 .erp-no { font-size: 28rpx; color: #15803D; font-weight: 600; }
-.erperr { background: rgba(254, 242, 242, 0.72); }
+.erperr { background: var(--color-dealer-bg); }
 /* 诊断头：标题在左、固定一个「复制」在右。ERP 失败原因（含原始响应片段）默认不可选中，
    没有显式按钮就拿不走，「复制」是管理员把原文发给开发的唯一入口。 */
 .erperr-head { display: flex; align-items: flex-start; gap: 16rpx; }
@@ -39,84 +39,84 @@
 .erperr-m { font-size: 24rpx; color: #B91C1C; line-height: 1.6; word-break: break-all; }
 /* 分段耗时：灰色小字，只给管理员排查用，不抢错误信息的视线 */
 .erperr-trace { margin-top: 12rpx; padding-top: 12rpx; border-top: 1px solid rgba(185,28,28,0.15); }
-.erperr-trace-t { display: block; font-size: 22rpx; color: #9CA3AF; margin-bottom: 6rpx; }
-.erperr-trace-l { display: block; font-size: 22rpx; color: #6B7280; line-height: 1.6; word-break: break-all; }
-.erpperf { background: rgba(249, 250, 251, 0.62); }
-.erpperf-t { font-size: 22rpx; color: #9CA3AF; }
+.erperr-trace-t { display: block; font-size: 24rpx; color: var(--t3, #9CA3AF); margin-bottom: 8rpx; }
+.erperr-trace-l { display: block; font-size: 22rpx; color: var(--t2, #6B7280); line-height: 1.6; word-break: break-all; }
+.erpperf { background: var(--color-bg-soft); }
+.erpperf-t { font-size: 22rpx; color: var(--t3, #9CA3AF); }
 
 /* 订单备注（需求①）：详情展示 + 一键复制 + 编辑态 */
 .remark { flex-direction: column; gap: 12rpx; }
 .remark-body { display: flex; align-items: flex-start; justify-content: space-between; gap: 16rpx; }
-.remark-txt { flex: 1; font-size: 26rpx; color: #444; line-height: 1.6; word-break: break-all; }
-.remark-copy { flex-shrink: 0; font-size: 24rpx; color: #2563EB; padding: 4rpx 0; }
-.remark-edit { display: flex; flex-direction: column; gap: 10rpx; margin-top: 12rpx; padding-top: 16rpx; border-top: 2rpx solid rgba(255, 255, 255, 0.56); }
+.remark-txt { flex: 1; font-size: 26rpx; color: var(--t1); line-height: 1.6; word-break: break-all; }
+.remark-copy { flex-shrink: 0; font-size: 24rpx; color: var(--color-primary); padding: 4rpx 0; }
+.remark-edit { display: flex; flex-direction: column; gap: 8rpx; margin-top: 12rpx; padding-top: 16rpx; border-top: 0rpx solid rgba(255, 255, 255, 0.56); }
 .remark-edit-input {
   width: 100%; box-sizing: border-box; min-height: 88rpx;
-  background: rgba(255, 255, 255, 0.50); border: 2rpx solid var(--glass-border);
-  border-radius: var(--radius-sm); padding: 16rpx 20rpx; font-size: 26rpx; color: #18191C;
+  background: var(--glass-card); border: 2rpx solid var(--glass-border);
+  border-radius: var(--radius-sm); padding: 16rpx 20rpx; font-size: 24rpx; color: var(--t1, #18191C);
 }
-.remark-ph { color: #9AA0AB; }
-.remark-count { align-self: flex-end; font-size: 22rpx; color: #9AA0AB; }
+.remark-ph { color: var(--t3); }
+.remark-count { align-self: flex-end; font-size: 22rpx; color: var(--t3); }
 
 /* 产品明细表 */
 .prod-head { display: flex; align-items: center; justify-content: space-between; }
-.edit-link { font-size: 24rpx; color: #2563EB; }
+.edit-link { font-size: 24rpx; color: var(--color-primary); }
 .col-head {
   display: flex; align-items: center; gap: 12rpx;
-  font-size: 22rpx; color: #8A8A93; padding: 8rpx 0; border-bottom: 2rpx solid rgba(255, 255, 255, 0.56);
+  font-size: 24rpx; color: var(--t3, #8A8A93); padding: 8rpx 0; border-bottom: 0rpx solid rgba(255, 255, 255, 0.56);
 }
 .o-prod {
   display: flex; align-items: center; gap: 12rpx;
-  padding: 14rpx 0; border-bottom: 2rpx solid rgba(255, 255, 255, 0.46);
+  padding: 16rpx 0; border-bottom: 0rpx solid rgba(255, 255, 255, 0.46);
 }
 .c-name { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4rpx; }
-.o-pname { font-size: 26rpx; color: #18191C; }
-.o-unit { font-size: 22rpx; color: #8A8A93; }
-.o-edited { font-size: 22rpx; color: #B45309; margin-left: 8rpx; }
+.o-pname { font-size: 26rpx; color: var(--t1, #18191C); }
+.o-unit { font-size: 22rpx; color: var(--t3, #8A8A93); }
+.o-edited { font-size: 24rpx; color: var(--t1); margin-left: 8rpx; }
 
 /* 编辑态单价输入 */
 .p-price { display: flex; align-items: center; gap: 4rpx; }
-.p-sym { font-size: 22rpx; color: #4B5563; }
+.p-sym { font-size: 22rpx; color: var(--t2, #4B5563); }
 .p-input {
   width: 130rpx; height: 44rpx; line-height: 44rpx;
-  font-size: 24rpx; color: #18191C; background: rgba(255, 255, 255, 0.50); border: 2rpx solid var(--glass-border);
-  border-radius: var(--radius-sm); padding: 0 10rpx;
+  font-size: 24rpx; color: var(--t1, #18191C); background: var(--glass-card); border: 2rpx solid var(--glass-border);
+  border-radius: var(--radius-sm); padding: 0 8rpx;
 }
-.c-cat { width: 120rpx; flex-shrink: 0; font-size: 22rpx; color: #4B5563; }
-.c-qty { width: 70rpx; flex-shrink: 0; text-align: center; font-size: 26rpx; color: #18191C; }
+.c-cat { width: 120rpx; flex-shrink: 0; font-size: 22rpx; color: var(--t2, #4B5563); }
+.c-qty { width: 70rpx; flex-shrink: 0; text-align: center; font-size: 26rpx; color: var(--t1, #18191C); }
 /* 编辑态数量步进器 */
-.o-edit .c-qty { width: 150rpx; display: flex; align-items: center; justify-content: center; gap: 4rpx; }
+.o-edit .c-qty { width: 152rpx; display: flex; align-items: center; justify-content: center; gap: 4rpx; }
 .o-edit .c-cat { width: 96rpx; }
 .o-edit .c-amt { width: 112rpx; }
 /* 编辑态多了步进器，库存列再收窄一点，否则型号名被挤到换行 */
 .o-edit .c-stock { width: 72rpx; font-size: 22rpx; }
-.q-btn { width: 40rpx; height: 40rpx; line-height: 38rpx; text-align: center; border-radius: var(--radius-sm); background: rgba(238, 242, 255, 0.78); color: #2563EB; font-size: 32rpx; }
-.q-num { min-width: 38rpx; text-align: center; font-size: 26rpx; color: #18191C; }
-.q-num-input { width: 64rpx; height: 40rpx; line-height: 40rpx; text-align: center; font-size: 26rpx; color: #18191C; background: rgba(255, 255, 255, 0.50); border: 2rpx solid var(--glass-border); border-radius: var(--radius-sm); }
+.q-btn { width: 40rpx; height: 40rpx; line-height: 38rpx; text-align: center; border-radius: var(--radius-sm); background: var(--color-primary-bg); color: var(--color-primary); font-size: 32rpx; }
+.q-num { min-width: 38rpx; text-align: center; font-size: 26rpx; color: var(--t1, #18191C); }
+.q-num-input { width: 64rpx; height: 40rpx; line-height: 40rpx; text-align: center; font-size: 26rpx; color: var(--t1, #18191C); background: var(--glass-card); border: 2rpx solid var(--glass-border); border-radius: var(--radius-sm); }
 .c-amt { width: 130rpx; flex-shrink: 0; text-align: right; font-size: 26rpx; font-weight: 600; color: #EF4444; }
 .o-edit { position: relative; }
 .c-del {
   position: absolute; right: 0; top: -6rpx;
-  font-size: 22rpx; color: #EF4444; background: rgba(254, 242, 242, 0.82); padding: 4rpx 14rpx; border-radius: var(--radius-card);
+  font-size: 24rpx; color: #EF4444; background: var(--color-dealer-bg); padding: 4rpx 16rpx; border-radius: var(--radius-card);
 }
 .add-row {
-  margin-top: 12rpx; text-align: center; font-size: 26rpx; color: #2563EB;
-  border: 2rpx dashed rgba(188, 208, 255, 0.92); border-radius: var(--radius-sm); padding: 18rpx 0; background: rgba(255, 255, 255, 0.30);
+  margin-top: 12rpx; text-align: center; font-size: 24rpx; color: var(--color-primary);
+  border: 0rpx dashed rgba(188, 208, 255, 0.92); border-radius: var(--radius-sm); padding: 16rpx 0; background: var(--glass-card);
 }
 /* 整单折扣输入 */
 .disc-row {
   display: flex; align-items: center; justify-content: space-between; gap: 16rpx;
-  margin-top: 16rpx; padding: 18rpx 16rpx;
-  background: rgba(255, 251, 235, 0.74); border: 2rpx solid var(--glass-border); box-shadow: var(--glass-highlight); border-radius: var(--radius-sm);
+  margin-top: 16rpx; padding: 16rpx 16rpx;
+  background: var(--color-cost-bg); border: 2rpx solid var(--glass-border); box-shadow: var(--glass-highlight); border-radius: var(--radius-sm);
 }
 .disc-l { display: flex; flex-direction: column; gap: 4rpx; }
-.disc-hint { font-size: 22rpx; color: #92400E; }
+.disc-hint { font-size: 22rpx; color: var(--t1); }
 .disc-r { display: flex; align-items: center; gap: 12rpx; flex-shrink: 0; }
 .disc-input {
   width: 160rpx; height: 56rpx; line-height: 56rpx; text-align: center;
-  font-size: 28rpx; color: #18191C; background: rgba(255, 255, 255, 0.62); border: 2rpx solid var(--glass-border); border-radius: var(--radius-sm);
+  font-size: 28rpx; color: var(--t1, #18191C); background: var(--glass-card-strong); border: 2rpx solid var(--glass-border); border-radius: var(--radius-sm);
 }
-.disc-clear { font-size: 24rpx; color: #2563EB; }
+.disc-clear { font-size: 24rpx; color: var(--color-primary); }
 
 /* 金额三层：未折扣小计 / 整单折扣 / 折后应付 */
 .prod-total {
@@ -124,43 +124,56 @@
   margin-top: 12rpx;
 }
 .pt-row { display: flex; align-items: baseline; justify-content: space-between; width: 100%; }
-.pt-k { font-size: 24rpx; color: #8A8A93; }
-.pt-v { font-size: 24rpx; color: #4B5563; }
-.pt-main { margin-top: 4rpx; padding-top: 8rpx; border-top: 2rpx solid rgba(255, 255, 255, 0.52); }
-.pt-main .pt-k { font-size: 26rpx; color: #4B5563; }
+.pt-k { font-size: 24rpx; color: var(--t3, #8A8A93); }
+.pt-v { font-size: 24rpx; color: var(--t2, #4B5563); }
+.pt-main { margin-top: 4rpx; padding-top: 8rpx; border-top: 0rpx solid rgba(255, 255, 255, 0.52); }
+.pt-main .pt-k { font-size: 26rpx; color: var(--t2, #4B5563); }
 .pt-num { font-size: 32rpx; font-weight: 700; color: #EF4444; }
+
+/* 开单前备注：与编辑订单共用 editRemark，开单时自动落库后再推 ERP */
+.erp-remark { display: flex; flex-direction: column; gap: 8rpx; margin-bottom: 16rpx; }
+.er-head { display: flex; align-items: center; justify-content: space-between; gap: 16rpx; }
+.er-save { flex-shrink: 0; font-size: 24rpx; color: var(--color-primary); font-weight: 600; padding: 4rpx 0; }
+.er-input {
+  width: 100%; min-height: 72rpx; line-height: 36rpx; font-size: 26rpx;
+  color: var(--t1, #18191C); background: var(--color-bg);
+  border: 2rpx solid var(--color-border); border-radius: var(--radius-sm);
+  padding: 12rpx 16rpx; box-sizing: border-box;
+}
+.er-ph { color: var(--t3, #9CA3AF); font-size: 24rpx; }
+.er-count { align-self: flex-end; font-size: 22rpx; color: var(--t3, #9CA3AF); }
 
 /* 经手人（业绩归属）：帮同事代开单的开关。蓝色调以示区别于「金额类」的黄色折扣行 */
 .etype-row {
   display: flex; align-items: center; justify-content: space-between; gap: 16rpx;
-  margin-bottom: 16rpx; padding: 18rpx 16rpx;
-  background: rgba(239, 246, 255, 0.72); border: 2rpx solid var(--glass-border); border-radius: var(--radius-sm);
+  margin-bottom: 16rpx; padding: 16rpx 16rpx;
+  background: var(--color-primary-bg); border: 2rpx solid var(--glass-border); border-radius: var(--radius-sm);
 }
 .etype-l { display: flex; flex-direction: column; gap: 4rpx; min-width: 0; }
-.etype-hint { font-size: 22rpx; color: #1D4ED8; line-height: 1.5; }
+.etype-hint { font-size: 22rpx; color: var(--color-primary); line-height: 1.5; }
 /* 自动带出的那位经手人：用绿色标出来，让人一眼看出「不用自己填」 */
 .etype-auto { color: #059669; }
 .etype-input {
   width: 180rpx; height: 56rpx; line-height: 56rpx; text-align: center;
-  font-size: 28rpx; color: #18191C; background: rgba(255, 255, 255, 0.62); border: 2rpx solid var(--glass-border); border-radius: var(--radius-sm);
+  font-size: 28rpx; color: var(--t1, #18191C); background: var(--glass-card-strong); border: 2rpx solid var(--glass-border); border-radius: var(--radius-sm);
   flex: 0 0 auto;
 }
-.etype-ph { font-size: 24rpx; color: #9CA3AF; }
+.etype-ph { font-size: 24rpx; color: var(--t3, #9CA3AF); }
 /* 「改错了恢复」：一行小字，不抢主流程 */
-.etype-fix { font-size: 22rpx; color: #2563EB; margin: -6rpx 0 16rpx 4rpx; }
+.etype-fix { font-size: 24rpx; color: var(--color-primary); margin: -8rpx 0 16rpx 4rpx; }
 
 /* 底部操作区：三步各自独立可点 */
 .acts { display: flex; flex-direction: column; gap: 16rpx; margin-bottom: calc(20rpx + env(safe-area-inset-bottom, 0rpx)); }
 .act-main { font-size: 30rpx; }
 .lockhint {
-  font-size: 22rpx; color: #92400E; background: rgba(255, 251, 235, 0.74);
+  font-size: 22rpx; color: var(--t1); background: var(--color-cost-bg);
   border: 2rpx solid var(--glass-border);
-  padding: 14rpx 16rpx; border-radius: var(--radius-sm); line-height: 1.6;
+  padding: 16rpx 16rpx; border-radius: var(--radius-sm); line-height: 1.6;
   margin-bottom: calc(20rpx + env(safe-area-inset-bottom, 0rpx));
 }
 
-.ship-img { width: 100%; border-radius: var(--radius-sm); margin-top: 4rpx; background: rgba(255, 255, 255, 0.46); border: 2rpx solid var(--glass-border); }
-.ship-photo .label { color: #18191C; }
+.ship-img { width: 100%; border-radius: var(--radius-sm); margin-top: 4rpx; background: var(--glass-card); border: 0rpx solid var(--glass-border); }
+.ship-photo .label { color: var(--t1, #18191C); }
 
 .safe-bottom { margin-bottom: calc(20rpx + env(safe-area-inset-bottom, 0rpx)); }
 
@@ -172,7 +185,7 @@
 .erp-unlinked { color: #D97706; }
 
 .reorder-tip {
-  font-size: 22rpx; color: #9CA3AF; line-height: 1.6;
+  font-size: 22rpx; color: var(--t3, #9CA3AF); line-height: 1.6;
   text-align: center;
   margin: -8rpx 24rpx calc(20rpx + env(safe-area-inset-bottom, 0rpx));
 }
@@ -185,10 +198,10 @@
   padding: 20rpx 16rpx;
   border: 2rpx dashed rgba(254, 202, 202, 0.92);
   border-radius: var(--radius-sm);
-  background: rgba(254, 242, 242, 0.72);
+  background: var(--color-dealer-bg);
 }
 .undo-t { display: block; font-size: 24rpx; font-weight: 600; color: #B91C1C; margin-bottom: 8rpx; }
-.undo-d { display: block; font-size: 22rpx; color: #991B1B; line-height: 1.6; margin-bottom: 16rpx; }
+.undo-d { display: block; font-size: 24rpx; color: #991B1B; line-height: 1.6; margin-bottom: 16rpx; }
 /* ⚠️ 两个按钮必须**左右并列**。
    竖排时上下相邻，「删除 ERP 单据」（不可逆）和「仅清标记」的点击区几乎贴在一起，
    极易误触成后者 —— 结果 ERP 单据还在、小程序却显示待开单，两边状态直接对不上。
@@ -203,7 +216,7 @@
 /* 「仅清标记」用描边而不是实心：视觉权重明显低于红色的删除操作 */
 .btn-outline {
   display: flex; align-items: center; justify-content: center;
-  font-size: 26rpx; color: #B91C1C; background: rgba(255, 255, 255, 0.72);
+  font-size: 26rpx; color: #B91C1C; background: var(--glass-card-strong);
   border: 2rpx solid #F87171; border-radius: var(--radius-sm); line-height: 1.4;
 }
 .btn-outline[disabled] { opacity: 0.55; }
@@ -216,19 +229,19 @@
   width: 100%; height: 88rpx; line-height: 1.2;
   border-radius: var(--radius-card); font-size: 30rpx; font-weight: 500;
   padding: 0; box-sizing: border-box;
-  background: rgba(255, 255, 255, 0.60); color: #DC2626; border: 2rpx solid #FCA5A5;
+  background: var(--glass-card-strong); color: #DC2626; border: 2rpx solid #FCA5A5;
 }
-.btn-cancel[disabled] { opacity: 0.5; background: rgba(254, 242, 242, 0.72); }
+.btn-cancel[disabled] { opacity: 0.5; background: var(--color-dealer-bg); }
 .btn-cancel::after { border: none; }
-.undo-hint { display: block; font-size: 22rpx; color: #9CA3AF; line-height: 1.6; margin-top: 12rpx; }
+.undo-hint { display: block; font-size: 24rpx; color: var(--t3, #9CA3AF); line-height: 1.6; margin-top: 12rpx; }
 
 /* 撤销结果 / 诊断日志：常驻显示，不靠弹窗一闪而过 */
-.op { margin-top: 16rpx; padding: 16rpx; border-radius: var(--radius-sm); background: rgba(255, 255, 255, 0.46); border: 2rpx solid var(--glass-border); }
+.op { margin-top: 16rpx; padding: 16rpx; border-radius: var(--radius-sm); background: var(--glass-card); border: 0rpx solid var(--glass-border); }
 .op-info { border: 2rpx solid #DBEAFE; }
-.op-ok { border: 2rpx solid #86EFAC; background: rgba(240, 253, 244, 0.76); }
-.op-warn { border: 2rpx solid #FDE68A; background: rgba(255, 251, 235, 0.76); }
-.op-err { border: 2rpx solid #FCA5A5; background: rgba(254, 242, 242, 0.76); }
-.op-msg { flex: 1; min-width: 0; font-size: 24rpx; line-height: 1.6; color: #374151; }
+.op-ok { border: 2rpx solid #86EFAC; background: var(--color-retail-bg); }
+.op-warn { border: 2rpx solid #FDE68A; background: var(--color-cost-bg); }
+.op-err { border: 2rpx solid #FCA5A5; background: var(--color-dealer-bg); }
+.op-msg { flex: 1; min-width: 0; font-size: 24rpx; line-height: 1.6; color: var(--t2, #374151); }
 /* 诊断头：结论在左，固定一个「复制」在右。
    用户反馈过「点选不了日志、无法复制」—— 小程序 <text> 默认 user-select=false，
    长按不弹复制菜单。所以必须给一个显式的复制按钮，光靠 user-select 不够。 */
@@ -239,89 +252,89 @@
   border: 2rpx solid #9CA3AF;
   border-radius: var(--radius-card);
   font-size: 22rpx;
-  color: #4B5563;
-  background: rgba(255, 255, 255, 0.72);
+  color: var(--t2, #4B5563);
+  background: var(--glass-card-strong);
   line-height: 1.6;
 }
 .op-err .op-msg { color: #B91C1C; }
-.op-log { margin-top: 12rpx; display: flex; flex-direction: column; gap: 6rpx; }
-.op-log-line { font-size: 22rpx; color: #6B7280; line-height: 1.5; }
+.op-log { margin-top: 12rpx; display: flex; flex-direction: column; gap: 8rpx; }
+.op-log-line { font-size: 22rpx; color: var(--t2, #6B7280); line-height: 1.5; }
 .btn-probe {
   margin-top: 12rpx; display: flex; align-items: center; justify-content: center;
-  font-size: 22rpx; color: #6B7280; background: rgba(255, 255, 255, 0.56);
+  font-size: 22rpx; color: var(--t2, #6B7280); background: var(--glass-card-strong);
   border: 2rpx dashed rgba(209, 213, 219, 0.92); border-radius: var(--radius-sm); line-height: 1.4;
 }
 .btn-probe::after { border: none; }
 
 /* 库存告警区 */
-.stock { display: flex; flex-direction: column; gap: 10rpx; }
+.stock { display: flex; flex-direction: column; gap: 8rpx; }
 .stock-head { display: flex; align-items: center; justify-content: space-between; }
-.stock-state { font-size: 22rpx; color: #8A8A93; }
-.stock-line { font-size: 24rpx; color: #8A8A93; }
+.stock-state { font-size: 22rpx; color: var(--t3, #8A8A93); }
+.stock-line { font-size: 24rpx; color: var(--t3, #8A8A93); }
 .stock-ok { font-size: 24rpx; color: #15803D; }
-.stock-warn { font-size: 24rpx; color: #B45309; line-height: 1.6; }
+.stock-warn { font-size: 24rpx; color: var(--t1); line-height: 1.6; }
 .short-row {
   display: flex; align-items: center; justify-content: space-between; gap: 16rpx;
-  padding: 12rpx 14rpx; background: rgba(254, 242, 242, 0.76); border: 2rpx solid var(--glass-border); border-radius: var(--radius-sm);
+  padding: 12rpx 16rpx; background: var(--color-dealer-bg); border: 0rpx solid var(--glass-border); border-radius: var(--radius-sm);
 }
-.short-model { font-size: 24rpx; color: #18191C; flex: 1; min-width: 0; }
+.short-model { font-size: 24rpx; color: var(--t1, #18191C); flex: 1; min-width: 0; }
 .short-num { font-size: 22rpx; color: #B91C1C; flex-shrink: 0; }
 
 /* 库存列 + 缺货行高亮 */
-.c-stock { width: 88rpx; flex-shrink: 0; text-align: center; font-size: 22rpx; color: #4B5563; }
+.c-stock { width: 88rpx; flex-shrink: 0; text-align: center; font-size: 22rpx; color: var(--t2, #4B5563); }
 .c-stock.st-short { color: #DC2626; font-weight: 700; }
-.o-prod.is-short { background: rgba(254, 246, 246, 0.72); }
+.o-prod.is-short { background: var(--color-dealer-bg); }
 
 /* ── 收货信息 ── */
 /* 卡片本体是「标签 | 内容」两栏：内容列要能撑开并换行，地址通常很长 */
 .shipto-card { align-items: flex-start; }
-.shipto { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6rpx; }
-.st-l1 { font-size: 28rpx; color: #1c1e24; font-weight: 600; }
-.st-l2 { font-size: 26rpx; color: #444; line-height: 1.5; word-break: break-all; }
-.st-none { font-size: 26rpx; color: #B45309; line-height: 1.5; }
-.st-src { font-size: 22rpx; color: #8A8A93; }
+.shipto { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8rpx; }
+.st-l1 { font-size: 28rpx; color: var(--t1); font-weight: 600; }
+.st-l2 { font-size: 26rpx; color: var(--t1); line-height: 1.5; word-break: break-all; }
+.st-none { font-size: 26rpx; color: var(--t1); line-height: 1.5; }
+.st-src { font-size: 22rpx; color: var(--t3, #8A8A93); }
 /* 「复制地址」：贴在地址下方左对齐，比放右上角更好点（右上角容易被看成行标题的一部分） */
 .st-copy {
-  align-self: flex-start; margin-top: 6rpx;
-  font-size: 22rpx; color: #2563EB; background: rgba(235, 242, 255, 0.76);
-  padding: 6rpx 18rpx; border-radius: var(--radius-card); line-height: 1.5;
+  align-self: flex-start; margin-top: 8rpx;
+  font-size: 22rpx; color: var(--color-primary); background: var(--color-primary-bg);
+  padding: 8rpx 16rpx; border-radius: var(--radius-card); line-height: 1.5;
 }
 
 /* ── 复制兜底浮层（剪贴板真失败时才出现，手动复制只是最后手段） ── */
-.copy-mask { position: fixed; inset: 0; background: rgba(0,0,0,.45); z-index: 100; display: flex; align-items: flex-end; }
+.copy-mask { position: fixed; inset: 0; background: var(--mask-bg); z-index: 100; display: flex; align-items: flex-end; }
 .copy-sheet {
   width: 100%; background: var(--glass-card-strong); border: 2rpx solid var(--glass-border); border-bottom: none;
   box-shadow: var(--glass-highlight), var(--glass-shadow);
   -webkit-backdrop-filter: blur(24px) saturate(160%); backdrop-filter: blur(24px) saturate(160%);
   border-radius: var(--radius-card) var(--radius-card) 0 0;
-  padding: 32rpx 32rpx calc(32rpx + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 18rpx;
+  padding: 32rpx 32rpx calc(32rpx + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 16rpx;
 }
-.cs-title { font-size: 26rpx; color: #6B7078; }
+.cs-title { font-size: 26rpx; color: var(--t1); }
 /* 文本区用 textarea（只有它支持 selection 自动全选）；auto-height 让它随内容长高 */
 .cs-text {
-  font-size: 30rpx; color: #18191C; line-height: 1.6; background: rgba(255, 255, 255, 0.50); border: 2rpx solid var(--glass-border);
+  font-size: 30rpx; color: var(--t1, #18191C); line-height: 1.6; background: var(--glass-card); border: 2rpx solid var(--glass-border);
   border-radius: var(--radius-sm); padding: 20rpx; word-break: break-all;
   width: auto; max-height: 420rpx;
 }
 /* 「怎么办」：把修复路径直接摊开，省得再来回问一次 */
 .cs-fix {
-  font-size: 22rpx; color: #92400E; background: rgba(255, 251, 235, 0.76); border-radius: var(--radius-sm);
+  font-size: 22rpx; color: var(--t1); background: var(--color-cost-bg); border-radius: var(--radius-sm);
   padding: 12rpx 16rpx; line-height: 1.5; word-break: break-all;
 }
 .cs-err {
-  font-size: 22rpx; color: #B91C1C; background: rgba(254, 242, 242, 0.76); border-radius: var(--radius-sm);
+  font-size: 22rpx; color: #B91C1C; background: var(--color-dealer-bg); border-radius: var(--radius-sm);
   padding: 12rpx 16rpx; line-height: 1.5; word-break: break-all;
 }
 .cs-btns { display: flex; gap: 20rpx; }
 .cs-btn { flex: 1; text-align: center; height: 80rpx; line-height: 80rpx; border-radius: var(--radius-sm); font-size: 28rpx; }
-.cs-btn.ghost { background: rgba(255, 255, 255, 0.54); color: #4B5563; border: 2rpx solid var(--glass-border); }
+.cs-btn.ghost { background: var(--glass-card); color: var(--t2, #4B5563); border: 2rpx solid var(--glass-border); }
 .cs-btn.primary { background: #2563EB; color: #fff; font-weight: 600; }
 
 /* ── 赠品行标记（买赠活动，v1.5.51）── */
-.o-pname-row { display: flex; align-items: center; gap: 10rpx; min-width: 0; }
+.o-pname-row { display: flex; align-items: center; gap: 8rpx; min-width: 0; }
 .o-gift-tag {
   flex-shrink: 0;
   font-size: 22rpx; line-height: 1;
-  padding: 4rpx 10rpx; border-radius: var(--radius-sm);
+  padding: 4rpx 8rpx; border-radius: var(--radius-sm);
   background: rgba(253, 243, 220, 0.82); color: #C07F00; font-weight: 600;
 }

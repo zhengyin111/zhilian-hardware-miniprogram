@@ -1,3 +1,4 @@
+const { themed } = require('../../utils/theme');
 // pages/admin/notify.js
 // 管理员通知设置：企业微信群机器人（主力）+ 微信订阅消息（一次性兜底）。
 const { notifyGet, notifySave, notifySubscribe, notifyTest } = require('./services/notify');
@@ -22,7 +23,7 @@ function withTimeout(p, ms, msg) {
 }
 
 const { shareCard, timelineCard } = require('../../utils/share');
-Page({
+Page(themed({
   onShareAppMessage() {
     return shareCard({ title: '数通&布线订单报价 · 产品', path: '/pages/index/index' });
   },
@@ -225,4 +226,4 @@ Page({
   goHomePopup() {
     wx.navigateTo({ url: '/pages/admin/popup/popup' });
   }
-});
+}));

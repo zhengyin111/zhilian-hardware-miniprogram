@@ -1,3 +1,4 @@
+<page-meta page-style="{{themeStyle}}" />
 <view class="page">
   <view class="glass-bg"></view>
   <!-- 管理员切到「经销商视角」时 isAdmin() 变 false，页面会整片空白且没有任何解释 -->
@@ -151,11 +152,11 @@
     </view>
 
     <view class="content">
-      <scroll-view class="list" scroll-y="true" bindscrolltolower="onReachBottom">
+      <scroll-view class="list {{selectMode ? 'list-select-pad' : ''}}" scroll-y="true" bindscrolltolower="onReachBottom">
         <view wx:if="{{loading}}" class="loading">读取中…</view>
 
         <block wx:elif="{{list.length}}">
-          <view class="card {{selectMode ? 'card-sel' : ''}} {{selectedMap[item.id] ? 'card-on' : ''}} {{item.visHidden === 1 ? 'card-hidden' : ''}} tap-bg" wx:for="{{list}}" wx:key="id" data-id="{{item.id}}" bindtap="onCardTap" hover-stay-time="80" hover-class="tap-bg-pressed">
+          <view class="card {{selectMode ? 'card-sel' : ''}} {{selectedMap[item.id] ? 'card-on' : ''}} {{item.visHidden === 1 ? 'card-hidden' : ''}} tap-bg snow-top card-tap" wx:for="{{list}}" wx:key="id" data-id="{{item.id}}" bindtap="onCardTap" hover-class="card-tap-pressed" hover-start-time="0" hover-stay-time="80">
             <view class="cb-col"><view class="checkbox {{selectedMap[item.id] ? 'cb-on' : ''}}"><text wx:if="{{selectedMap[item.id]}}" class="cb-tick">✓</text></view></view>
             <view class="card-img">
               <image wx:if="{{item.images[0]}}" class="card-img-el" src="{{item.images[0]}}" mode="aspectFill" />

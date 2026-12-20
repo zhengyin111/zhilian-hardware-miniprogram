@@ -1,3 +1,4 @@
+const { themed } = require('../../utils/theme');
 const { createOrder } = require('./services/order');
 const { decorateCartItem, syncCartBadge } = require('../../utils/cart');
 const { callFunction } = require('../../utils/cloud');
@@ -14,7 +15,7 @@ function genOrderNo() {
 const { shareCard, timelineCard } = require('../../utils/share');
 // 统一交互反馈（v1.5.14）
 const fb = require('../../utils/feedback');
-Page({
+Page(themed({
   onShareAppMessage() {
     return shareCard({ title: '数通&布线订单报价 · 下单', path: '/pages/index/index' });
   },
@@ -478,4 +479,4 @@ Page({
       });
     }
   }
-});
+}));

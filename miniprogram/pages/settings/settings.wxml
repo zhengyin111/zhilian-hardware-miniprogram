@@ -1,0 +1,74 @@
+<page-meta page-style="{{themeStyle}}" />
+
+<view class="page">
+  <view class="glass-bg"></view>
+
+  <!-- 外观设置（v1.5.118）：外观模式 + 主题合并为一张卡，默认折叠；
+       折叠态仍显示当前值摘要，展开后才露出三段选择和主题选项。 -->
+  <view class="card set-card snow-top fold-card card-tap" hover-class="card-tap-pressed" hover-start-time="0" hover-stay-time="80">
+    <view class="set-fold-head" bindtap="toggleAppearance" aria-label="展开或收起外观设置">
+      <view class="sf-left">
+        <view class="sf-ic">🎨</view>
+        <text class="set-h">外观设置</text>
+      </view>
+      <view class="sf-right">
+        <text class="sf-sum">{{modeLabel}} · {{themeLabel}}</text>
+        <view class="sf-chev {{appearanceOpen ? 'sf-chev-open' : ''}}"></view>
+      </view>
+    </view>
+    <view wx:if="{{appearanceOpen}}" class="set-fold-body">
+      <text class="sf-sub">外观模式</text>
+      <view class="seg3">
+        <view wx:for="{{modes}}" wx:key="key"
+              class="seg3-item {{mode === item.key ? 'on' : ''}} tap-scale"
+              hover-class="tap-scale-pressed" hover-stay-time="80"
+              data-m="{{item.key}}" bindtap="onMode">{{item.label}}</view>
+      </view>
+      <text class="set-note">{{mode === 'system' ? '跟随系统：微信切到深色模式时自动变暗' : (mode === 'dark' ? '已强制夜间：所有页面用暗色玻璃' : '已强制日间')}}</text>
+      <text class="sf-sub">主题</text>
+      <view class="theme-row">
+        <view class="theme-opt {{theme === 'default' ? 'on' : ''}} tap-scale" hover-class="tap-scale-pressed" hover-stay-time="80" data-t="default" bindtap="onTheme">
+          <view class="theme-dot"></view>
+          <text class="theme-t">通用</text>
+        </view>
+        <view class="theme-opt {{theme === 'christmas' ? 'on' : ''}} tap-scale" hover-class="tap-scale-pressed" hover-stay-time="80" data-t="christmas" bindtap="onTheme">
+          <view class="theme-dot theme-dot-xmas">🎄</view>
+          <text class="theme-t">圣诞</text>
+        </view>
+      </view>
+      <text class="set-note">圣诞主题：卡片彩带边框 + 卡顶积雪 + 全屏雪花 + dock 圣诞树与圣诞老人。</text>
+    </view>
+  </view>
+
+  <!-- 提交运行日志（v1.5.114）：原来的「发给开发者」合并进来；v1.5.118 默认折叠。
+       最近日志 + 问题说明 + 最多 4 张截图，一次提交，后台同一条记录里能对照着查。 -->
+  <view class="card set-card log-entry fold-card card-tap" hover-class="card-tap-pressed" hover-start-time="0" hover-stay-time="80">
+    <view class="set-fold-head" bindtap="toggleLog" aria-label="展开或收起提交运行日志">
+      <view class="sf-left">
+        <view class="sf-ic">📄</view>
+        <text class="set-h">提交运行日志</text>
+      </view>
+      <view class="sf-right">
+        <text class="sf-sum">最近 {{logCount}} 条</text>
+        <view class="sf-chev {{logOpen ? 'sf-chev-open' : ''}}"></view>
+      </view>
+    </view>
+    <view wx:if="{{logOpen}}" class="set-fold-body">
+      <text class="set-note">自动附带最近{{logCount}}条运行日志；可补充问题说明和截图，一起发给开发者。</text>
+      <textarea class="fb-ta" value="{{fbText}}" bindinput="onFbText"
+                placeholder="哪一页、做了什么出的问题？（不写也能提交日志）"
+                maxlength="800" show-confirm-bar="{{false}}" />
+      <view class="fb-imgs">
+        <view wx:for="{{fbImages}}" wx:key="*this" class="fb-img-wrap">
+          <image aria-label="查看反馈截图" class="fb-img" src="{{item}}" mode="aspectFill" data-i="{{index}}" bindtap="previewFbImage" />
+          <text aria-label="删除这张截图" class="fb-img-del" data-i="{{index}}" catchtap="removeFbImage">✕</text>
+        </view>
+        <view wx:if="{{fbImages.length < 4}}" aria-label="添加截图" class="fb-img-add tap-scale" hover-class="tap-scale-pressed" hover-stay-time="80" bindtap="addFbImage">＋</view>
+        <text class="fb-img-tip">加载图，最多 4 张</text>
+      </view>
+      <button class="fb-send" loading="{{fbBusy}}" bindtap="submitLogs">提交日志并反馈</button>
+    </view>
+  </view>
+
+  <view class="tail"></view>
+</view>

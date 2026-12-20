@@ -1,3 +1,4 @@
+const { themed } = require('../../utils/theme');
 // pages/admin/import.js
 // 管理员上传产品：选 xlsx 模版 → SheetJS 解析 → 预览（含重复项） → 选模式（增加/覆盖） → 提交。
 // 覆盖模式遇到相同「类别+型号」会二次确认是否覆盖。
@@ -119,7 +120,7 @@ function workbookToTables(wb) {
 }
 
 const { shareCard, timelineCard } = require('../../utils/share');
-Page({
+Page(themed({
   onShareAppMessage() {
     return shareCard({ title: '数通&布线订单报价 · 产品', path: '/pages/index/index' });
   },
@@ -649,4 +650,4 @@ Page({
       this.setData({ genBusy: false });
     }
   }
-});
+}));

@@ -1,8 +1,9 @@
+<page-meta page-style="{{themeStyle}}" />
 <view class="edit">
   <view class="glass-bg"></view>
   <!-- 隐私授权前置：未同意隐私协议时，头像（chooseAvatar）/ 昵称（type="nickname"）两个官方授权
        会被微信直接拦截——点了不弹任何界面（静默失败）。所以进本页先检测，未同意就引导。 -->
-  <view wx:if="{{privacyNeedAuth}}" class="privacy-tip card">
+  <view wx:if="{{privacyNeedAuth}}" class="privacy-tip card snow-top">
     <text class="pt-text">使用头像、昵称授权前，请先阅读并同意《隐私保护指引》。</text>
     <view class="pt-btn tap-bg" bindtap="onAgreePrivacy" hover-stay-time="80" hover-class="tap-bg-pressed">同意并继续</view>
   </view>
@@ -33,18 +34,10 @@
       <text class="field-hint" wx:if="{{nickName && !nickInput}}">当前昵称：{{nickName}}（留空则不修改）</text>
       <text class="field-hint" wx:else>点一下可从弹出建议里选用昵称，也可以手动输入。</text>
     </view>
-    <view class="field">
-      <text class="label">公司名称</text>
-      <input class="input" placeholder="如：XX科技有限公司" value="{{company}}" bindinput="onCompanyInput" bindblur="onCompanyBlur" bindconfirm="onCompanyBlur" />
-    </view>
-    <view class="field">
-      <text class="label">联系人</text>
-      <input class="input" placeholder="您的姓名" value="{{realName}}" bindinput="onNameInput" bindblur="onNameBlur" bindconfirm="onNameBlur" />
-    </view>
   </view>
 
   <button class="btn-primary save" loading="{{saving}}" bindtap="onSave">保存</button>
-  <text class="hint">保存后，「我的」页与管理后台将同步更新（手机号不在此展示）。</text>
+  <text class="hint">保存后，头像与昵称会在「我的」页同步更新；公司名称和联系人请在「我的公司 / 客户与授权」中维护。</text>
 
   <view class="danger-zone" wx:if="{{!isAdmin}}">
     <button class="btn-danger unregister" loading="{{unregistering}}" bindtap="onUnregister">注销账号</button>

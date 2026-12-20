@@ -1,3 +1,4 @@
+const { themed, applyNativeChrome } = require('../../utils/theme');
 // pages/product/detail.js
 const { getProductDetail } = require('../../services/product');
 const { priceForRole, waitReady, isAdmin } = require('../../utils/auth');
@@ -20,7 +21,7 @@ function normalizeImages(p) {
     .filter(function (x) { return !!x; });
   return Object.assign({}, p, { images: list });
 }
-Page({
+Page(themed({
   onShareAppMessage() {
     return shareCard({ title: '数通&布线订单报价 · 产品', path: '/pages/product/detail?id=' + (this.data.shareId || '') });
   },
@@ -124,8 +125,10 @@ Page({
   // 关掉大图必须把导航栏刷回白底黑字。抽成方法是因为 onUnload 也要兜一次：
   // 用户在大图里直接退出小程序/返回上一页时，若只剩这里没还原，会留下一个黑导航栏。
   restoreNavColor() {
+    // v1.5.127：恢复成「当前主题」的导航栏配色（夜间是深底白字），不再写死白底黑字 ——
+    // 夜间看大图关掉后，白导航栏会跟着闪一下。
     try {
-      wx.setNavigationBarColor({ frontColor: '#000000', backgroundColor: '#ffffff' });
+      applyNativeChrome();
     } catch (err) { /* 同上，静默 */ }
   },
 
@@ -211,4 +214,4 @@ Page({
     this._needRefresh = true;
     wx.navigateTo({ url: '/pages/admin/products/edit?id=' + id });
   }
-});
+}));

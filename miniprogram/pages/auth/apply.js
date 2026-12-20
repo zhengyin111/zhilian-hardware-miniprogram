@@ -1,3 +1,4 @@
+const { themed } = require('../../utils/theme');
 // pages/auth/apply.js
 const { applyCert } = require('../../services/user');
 const { waitReady, isRegistered } = require('../../utils/auth');
@@ -6,7 +7,7 @@ const { shareCard, timelineCard } = require('../../utils/share');
 // 角色 → 人话。认证页只用来在「已完成认证」卡里说明当前是什么身份。
 const ROLE_TEXT = { wholesaler: '工程商', dealer: '经销商', admin: '管理员' };
 
-Page({
+Page(themed({
   onShareAppMessage() {
     return shareCard({ title: '数通&布线订单报价 · 我的', path: '/pages/index/index' });
   },
@@ -140,4 +141,4 @@ Page({
       this.setData({ submitting: false });
     }
   }
-});
+}));

@@ -1,6 +1,6 @@
 // cloudfunctions/getOrders/index.js
 // 订单列表：普通用户只返回自己的订单；管理员返回全部订单（可按状态过滤）。
-// 管理员判定与 login 保持一致：config.adminWhitelist.openids 白名单命中，或 users.role === 'admin'。
+// 管理员判定：users.role === 'admin'（v1.5.105 adminWhitelist 白名单机制已退役）。
 const cloud = require('wx-server-sdk');
 cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV });
 const db = cloud.database();
@@ -62,13 +62,6 @@ async function resolveIsAdmin(openid) {
   if (!openid) return false;
   // ① 白名单：doc().get() 返回**对象**，老代码写 res.data[0] 恒 undefined —— 白名单从来没生效过。
   //    这里的 openids 是「掉档自救」的兜底：role 被任何路径写乱，白名单仍把他认成管理员。
-  try {
-    const res = await db.collection('config').doc('adminWhitelist').get();
-    const d = res && res.data;
-    const doc = Array.isArray(d) ? d[0] : d;
-    const list = (doc && doc.openids) || [];
-    if (Array.isArray(list) && list.indexOf(openid) >= 0) return true;
-  } catch (e) { /* 配置缺失：继续按 users.role 判 */ }
   // ② users：_openid ∪ openid **双主键并集**。老档案只有业务字段 openid，
   //    只查 _openid 会把老管理员判成访客（本项目反复踩过的坑）。
   try {
@@ -95,7 +88,11 @@ exports.main = async (event) => {
   // ⚠️ 不传 page 时行为与旧版一致（返回最近一页 50 条），老前端不会坏。
   const pageSize = Math.min(Math.max(Number(ev.pageSize) || 50, 1), 100);
   const page = Math.max(Number(ev.page) || 0, 0);
-  const isAdmin = await resolveIsAdmin(OPENID);
+  // v1.5.125：真实管理员可主动切到「经销商视角」（前端 viewAsRole=dealer）。
+  // 视角只降权（admin→顾客口径），不能提权：先按真实身份判管理员，再按视角降级。
+  // 不降级的话「我的」角标按经销商口径算本人单（65），列表却仍返回全站管理单，两边对不上。
+  const realAdmin = await resolveIsAdmin(OPENID);
+  const isAdmin = realAdmin && String(ev.viewAs || '') !== 'dealer';
   // ── 数据口径 = 身份，不再随入口收窄（2026-11-06 修正 v1.5.56 的过度收窄）──
   // 🚨 v1.5.56 曾按 scope=mine 把管理员的「我的订单」整个降成顾客口径（只回本人单、
   //    客户名解析成看单人自己、ERP 名置空）——但老板的真实需求只是**详情页不显示库存**。
@@ -261,12 +258,15 @@ exports.main = async (event) => {
         const archiveText = doc
           ? (doc.alias || ((doc.company || '') + (doc.name ? ' · ' + doc.name : '')))
           : '';
-        const fcText = fc ? ((fc.company || '') + (fc.name ? ' · ' + fc.name : '')) : '';
+        // 代客快照身份：ERP 名 / 横幅名优先，其次「公司 · 姓名/昵称」，最后手机号。
+        // 早期只拼 company + name，注册客户没填姓名时快照为空 → 管理列表显示成开单管理员。
+        const fcText = fc ? (fc.title || fc.erpName ||
+          ((fc.company || '') + (fc.name || fc.nick ? ' · ' + (fc.name || fc.nick) : '')) || fc.phone || '') : '';
         const ownerText = adminView ? (ownerMap[o._openid] || '') : myIdentity;
         const mapErp = (!fc && adminView && erpCustByOpenid[o._openid]) ? erpCustByOpenid[o._openid] : null;
         // 顾客端客户名：本人注册身份优先；本人没填资料时才回落到订单自身数据（快照/档案名）
         const custText = adminView
-          ? (archiveText || fcText || ownerText)
+          ? (archiveText || fcText || (fc ? '客户（资料未填）' : ownerText))
           : (ownerText || fcText || archiveText);
         return {
           ...o,

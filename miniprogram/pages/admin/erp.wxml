@@ -1,16 +1,13 @@
+<page-meta page-style="{{themeStyle}}" />
 <view class="erp">
   <view class="glass-bg"></view>
-  <view wx:if="{{!isAdmin}}" class="noauth card">
+  <view wx:if="{{!isAdmin}}" class="noauth card snow-top">
     <text>仅管理员可用。</text>
   </view>
 
   <block wx:if="{{isAdmin}}">
-    <!-- 商品映射（逐型号对上管家婆商品编号）已合并到「商品管理 → 编辑商品 → ERP 映射」，
-         客户映射已合并到「客户与授权管理」页。本页只保留 ERP 直连设置与诊断。 -->
+    <!-- 商品映射在「商品管理 → 批量映射」；客户映射在「客户与授权管理」。本页只保留直连设置与诊断。 -->
     <view class="card tip">
-      <text>开单本身在「订单管理 → 订单详情」里操作：改价、设整单折扣、点「开单到ERP」。</text>
-      <text wx:if="{{isPlatform}}">照着管家婆登录框从上到下抄四项（账套），再点「测试连接」确认能通，最后打开「启用直连」。公司管理员在下方只填自己的账号密码。</text>
-      <text wx:else>账套由平台管理员统一配置（全公司同账套）。你只需在下方填写<b>自己的 ERP 操作员账号和密码</b>，各人登录各人账号互不影响。</text>
       <text class="tip-warn">⚠️ 密码连错多次会被管家婆锁 15 分钟，别反复点测试。</text>
     </view>
     <!-- 平台管理员：完整账套 + 账号 + 全局开单参数 -->
@@ -32,29 +29,9 @@
         <input class="f-v" placeholder="登录框第④项那个下拉框" value="{{dbName}}" bindinput="onDbName" />
       </view>
       <button class="btn-ghost sm" loading="{{testing}}" bindtap="loadAccounts">自动获取账套编号</button>
-      <text class="f-hint">账套下拉框里显示的是账套全名（常就是公司名），但真正要填的是它背后的编号。点这个按钮让程序去管家婆查真实编号，避免抄错。</text>
       <view class="field">
         <text class="f-k">仓库编号</text>
         <input class="f-v" placeholder="默认 00001" value="{{apiKtypeid}}" bindinput="onApiKtype" />
-      </view>
-      <!-- 默认经手人：只能从管家婆职员表里选（编号是开单报文唯一凭据，手填错=每张单业绩算错人） -->
-      <view class="field field-tap tap-bg" bindtap="openEtypePicker" hover-stay-time="80" hover-class="tap-bg-pressed">
-        <text class="f-k">默认经手人</text>
-        <view class="f-v f-v-tap {{apiEtypeid ? 'f-v-ok' : ''}}">
-          {{apiEtypeid ? (apiEtypeName || apiEtypeid) + '（' + apiEtypeid + '）' : '从管家婆职员表选择（选填）'}}
-        </view>
-      </view>
-      <text class="f-hint f-hint-strong">客户档案上的经手人读不到时，<b>所有单统一用这个编号</b>（包括帮同事开的代客单）—— 业绩也会记到这位头上。从职员表选择，编号姓名一起带出，不会配错。别选你自己，除非你接受这一点。</text>
-      <text class="f-hint">⚠️ 它会对每一张单生效，<b>包括帮同事开的代客单</b> —— 那些单的业绩也会记到这个编号头上。别填你自己，除非你接受这一点。个别单要指定别人的，在订单详情页单独填，不必动这里。</text>
-      <text class="f-hint">留空 = 单据不带经手人，业绩不归属任何人。</text>
-      <view class="field field-tap tap-bg" bindtap="openEtypePicker" hover-stay-time="80" hover-class="tap-bg-pressed">
-        <text class="f-k">经手人姓名</text>
-        <view class="f-v f-v-tap {{apiEtypeid ? 'f-v-ok' : ''}}">{{apiEtypeName || '选人后自动带出（也可点这里重选）'}}</view>
-      </view>
-      <view class="field">
-        <text class="f-k">单号前缀</text>
-        <input class="f-v" placeholder="建议留空" value="{{apiBillPrefix}}" bindinput="onApiPrefix" />
-        <text class="f-sub">留空 = ERP 单号与小程序订单号完全一致（对账最省事）。填了就会多一个前缀，两边单号对不上。</text>
       </view>
       <view class="switch-row">
         <view class="sw-l">
@@ -79,7 +56,6 @@
         <text class="f-k">账套（统一配置）</text>
         <view class="f-v f-ro">{{company || '未配置'}} / {{dbName || '未配置'}}</view>
       </view>
-      <text class="f-hint">全公司共用一个账套，客户/商品映射也全公司共用；各人只换登录的操作员账号。</text>
       <view class="field">
         <text class="f-k">我的 ERP 用户名</text>
         <input class="f-v" placeholder="管家婆登录框第②项" value="{{user}}" bindinput="onUser" />
@@ -91,77 +67,14 @@
       <button class="btn-primary sm" bindtap="saveApiCfg">保存我的账号</button>
     </view>
 
+    <!-- 测试连接（v1.5.103：出网诊断、全链路测试、删除接口探测合并为一个按钮，失败日志可一键复制） -->
     <view class="card">
-      <text class="guide-t">第一步：先测出网</text>
-      <text class="guide-l">不需要账号，只确认云函数能不能连到 ERP 的服务器。若这一步不通，说明是出网被限制，改账号密码没有意义。</text>
-      <button class="btn-ghost sm" loading="{{testing}}" bindtap="diagApi">测云函数出网</button>
-    </view>
-
-    <view class="card">
-      <text class="guide-t">第二步：测连接（需要账号）</text>
-      <text class="guide-l">依次验证：登录 → 建立会话 → 查商品 → 查客户。任一步失败都会写明原因。</text>
-      <button class="btn-ghost sm" loading="{{testing}}" bindtap="testApi">测试连接</button>
-      <view wx:if="{{testLog}}" class="testlog">{{testLog}}</view>
-    </view>
-
-    <view class="card">
-      <text class="guide-t">同步商品编号</text>
-      <text class="guide-l">把产品库里的型号逐个去 ERP 查内部商品 ID（ptypeid）写进映射表，开单会更快，也能提前发现对不上的型号。</text>
-      <button class="btn-ghost sm" loading="{{syncRunning}}" disabled="{{syncRunning}}" bindtap="syncGoods">{{syncRunning ? '正在同步…' : '开始同步'}}</button>
-      <button wx:if="{{syncRunning}}" class="btn-ghost sm sync-stop" bindtap="stopSyncGoods">停止</button>
-      <!-- 进度和结果都留在这里，全程不弹阻塞框：可以离开本页去干别的，回来看结果 -->
-      <view wx:if="{{syncRunning || syncLog}}" class="testlog sync-log">
-        <text wx:if="{{syncRunning && syncCur}}" class="sync-cur">{{syncCur}}</text>
-        <text selectable>{{syncLog}}</text>
-      </view>
-    </view>
-
-    <view class="card">
-      <text class="guide-t">修复 ERP 绑定双源（存量补写）</text>
-      <text class="guide-l">史前「先绑 ERP 再合并注册用户」的客户，绑定只写到了一边（客户档案或 erpCustomers 映射），导致开了单却拉不到 ERP 公司名。点这里先预览会补几条、再确认执行：只补「缺的一边」，绝不覆盖「两边都有但不一致」的冲突。</text>
-      <button class="btn-ghost sm" loading="{{syncing}}" bindtap="backfillBindings">扫描并补写</button>
-    </view>
-
-    <view class="card">
-      <text class="guide-t">探测删除接口（只读，不动任何单据）</text>
-      <text class="guide-l">撤销开单会自动试几个常见删除接口；若都返回 500，说明管家婆的真实删除接口名不在这几个里。点这里让程序去管家婆列出所有服务方法、找出带「删除 / 作废 / 撤销」的接口名，写进配置，下次撤销会自动优先试它们。全程只读，不会删任何单据。</text>
-      <button class="btn-ghost sm" loading="{{probing}}" disabled="{{probing}}" bindtap="probeDeleteApi">探测删除接口</button>
-      <view wx:if="{{probeMsg}}" class="probe-result lv-{{probeLevel}}">
-        <text class="probe-text">{{probeMsg}}</text>
-        <view wx:if="{{probeLog.length}}" class="probe-log">{{probeLog.join('\n')}}</view>
+      <button class="btn-primary sm" loading="{{testing}}" bindtap="testApi">测试连接</button>
+      <view wx:if="{{testLog}}" class="testlog">
+        <text selectable user-select="true">{{testLog}}</text>
+        <text class="log-copy" bindtap="copyTestLog">复制日志</text>
       </view>
     </view>
     <view class="tail"></view>
   </block>
-
-  <!-- 默认经手人选人弹层（管家婆职员表） -->
-  <view wx:if="{{showEtypePicker}}" class="mask" bindtap="closeEtypePicker">
-    <view class="sheet sheet-tall" catchtap="noop">
-      <view class="sheet-t">选择默认经手人（管家婆在职职员）</view>
-      <view class="etype-bar">
-        <input class="etype-search" value="{{etypeKeyword}}" bindinput="onEtypeKeyword" placeholder="搜姓名或编号" />
-        <button class="s-btn" size="mini" loading="{{etypeLoading}}" bindtap="onEtypeRefresh">刷新</button>
-      </view>
-      <!-- selectable：失败时这里会摊出 ERP 真实列名，用户要能长按复制发回来（不用截图抄） -->
-      <text wx:if="{{etypeErr}}" class="f-hint f-hint-strong" selectable>{{etypeErr}}</text>
-      <!-- 职员表读不到时的来源说明（候选来自客户档案上用过的经手人），必须让用户知道口径 -->
-      <text wx:if="{{etypeNote && !etypeErr}}" class="f-hint" selectable>{{etypeNote}}</text>
-      <scroll-view scroll-y class="etype-list">
-        <view wx:if="{{!etypeOptions.length && !etypeLoading && !etypeErr}}" class="f-hint">没有匹配的职员</view>
-        <view wx:for="{{etypeOptions}}" wx:key="etypeid"
-              class="etype-row {{item.stop ? 'etype-stop' : ''}} tap-bg"
-              data-id="{{item.etypeid}}" data-name="{{item.etypeName}}" data-stop="{{item.stop}}"
-              bindtap="pickEtype" hover-stay-time="80" hover-class="tap-bg-pressed">
-          <text class="etype-name">{{item.etypeName || '（无名）'}}</text>
-          <text class="etype-id">{{item.etypeid}}</text>
-          <text wx:if="{{item.stop}}" class="etype-stoptag">停用</text>
-        </view>
-      </scroll-view>
-      <view class="sheet-btns">
-        <button class="s-btn" bindtap="clearEtypePick">清空（不设默认经手人）</button>
-        <button class="s-btn s-main" bindtap="closeEtypePicker">关闭</button>
-      </view>
-    </view>
-  </view>
-
 </view>

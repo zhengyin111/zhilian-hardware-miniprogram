@@ -1,3 +1,4 @@
+<page-meta page-style="{{themeStyle}}" />
 <view class="notify">
   <view class="glass-bg"></view>
   <view class="svc">

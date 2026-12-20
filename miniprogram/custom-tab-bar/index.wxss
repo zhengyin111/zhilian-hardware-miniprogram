@@ -17,20 +17,29 @@
   /* ⚠️ custom-tab-bar 渲染在页面 WXML 树之外，拿不到 app.wxss 里定义在 page 上的 CSS 变量
      （实测圆角/描边全部失效变成直角）。这里按 app.wxss 同值补一份局部令牌，改全局令牌时同步改这里。 */
   --radius-card: 16rpx;
+  --radius-sm: 8rpx;
+  --radius-pill: 999rpx;
+  /* 默认值 = 日间玻璃；夜间由根节点 style="{{themeStyle}}" 的同名变量覆盖 */
+  --glass-card: linear-gradient(180deg, rgba(255, 255, 255, 0.46) 0%, rgba(255, 255, 255, 0.22) 100%);
   --glass-border: rgba(255, 255, 255, 0.88);
   --glass-highlight: inset 0 2rpx 2rpx rgba(255, 255, 255, 0.92);
+  --color-primary-bg: rgba(37, 99, 235, 0.10);
+  --t1: #18191C;
+  --t2: #4B5563;
+  --color-primary: #2563EB;
 }
 .gt-bar {
   position: relative;
+  z-index: 1;
   pointer-events: auto;
   display: flex;
   align-items: center;
   height: 104rpx;
-  padding: 0 10rpx;
+  padding: 0 8rpx;
   box-sizing: border-box;
   border-radius: var(--radius-card);
   /* v1.5.86：底色更透（0.46→0.22，此前 0.72→0.44）—— 透出下方页面的晕染与内容 */
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.46) 0%, rgba(255, 255, 255, 0.22) 100%);
+  background: var(--glass-card);
   border: 2rpx solid var(--glass-border);
   box-shadow: var(--glass-highlight), 0 16rpx 40rpx rgba(30, 58, 138, 0.16);
   -webkit-backdrop-filter: blur(22px) saturate(170%);
@@ -76,7 +85,7 @@
   top: 16%;
   bottom: 16%;
   border-radius: var(--radius-card);
-  background: rgba(59, 130, 246, 0.34);
+  background: var(--color-primary-bg);
   filter: blur(18rpx);
   opacity: 0;
   transform: scale(0.7, 1);
@@ -93,7 +102,7 @@
   bottom: 0;
   border-radius: var(--radius-card);
   /* v1.5.86 透明档：选中底色浅蓝渐变 0.12→0.05，像浮在玻璃上的一滴光 */
-  background: linear-gradient(180deg, rgba(37, 99, 235, 0.12) 0%, rgba(37, 99, 235, 0.05) 100%);
+  background: var(--color-primary-bg);
   border: 2rpx solid rgba(37, 99, 235, 0.16);
   box-shadow: inset 0 2rpx 2rpx rgba(255, 255, 255, 0.62);
   box-sizing: border-box;
@@ -145,12 +154,12 @@
   border: 2rpx solid transparent;
   border-radius: var(--radius-card);
   box-sizing: border-box;
-  color: #6B7280;
+  color: var(--t2);
   transition: color 220ms ease;
 }
 /* 选中态只负责图标 / 文字变蓝（高亮底由 .gt-drop 滑过来，不再在 .gt-on 上铺底） */
 .gt-on {
-  color: #2563EB;
+  color: var(--color-primary);
 }
 .gt-ic-wrap {
   position: relative;
@@ -179,7 +188,7 @@
   z-index: 2;
   min-width: 30rpx;
   height: 30rpx;
-  padding: 0 6rpx;
+  padding: 0 8rpx;
   box-sizing: border-box;
   border-radius: var(--radius-card);
   background: #EF4444;
@@ -189,4 +198,193 @@
   font-weight: 600;
   text-align: center;
   box-shadow: 0 0 0 2rpx #FFFFFF;
+}
+
+/* ══ 圣诞主题装饰（v1.5.111）══════════════════════════════════════
+   雪花层：盖全屏但不挡点击；三层不同速度/大小/透明度，白天黑夜都用暖白。 */
+.xmas-snow {
+  position: fixed; left: 0; right: 0; top: 0; bottom: 0;
+  z-index: 900; /* dock 胶囊 z-index:1000，雪花在其之下 */
+  pointer-events: none;
+  overflow: hidden;
+}
+.xs-layer {
+  position: absolute;
+  left: -10%; right: -10%; top: -12%;
+  height: 124%;
+}
+/* 无缝循环原理（v1.5.117）：雪花是 radial-gradient 圆点阵列、随背景无限平铺。
+   动画走 background-position，每个 tile 的 Y 恰好下移「它自己的 background-size 高度」——
+   100% 时图案与 0% 严格重合，接缝处不会错位，也不会像 transform 那样在容器顶部留空。
+   再叠首尾 opacity 渐隐→渐显（用户要的颜色渐进渐出），即使循环帧交替也看不到跳变。 */
+.xs-l1 {
+  background-image:
+    radial-gradient(circle, rgba(255,255,255,0.92) 0 3px, rgba(255,255,255,0) 4px),
+    radial-gradient(circle, rgba(255,255,255,0.85) 0 2px, rgba(255,255,255,0) 3px),
+    radial-gradient(circle, rgba(255,255,255,0.75) 0 2px, rgba(255,255,255,0) 3px);
+  background-size: 340px 340px, 260px 260px, 300px 300px;
+  animation: xs-fall-1 11s linear infinite;
+}
+.xs-l2 {
+  background-image:
+    radial-gradient(circle, rgba(255,255,255,0.9) 0 4px, rgba(255,255,255,0) 5px),
+    radial-gradient(circle, rgba(255,255,255,0.7) 0 3px, rgba(255,255,255,0) 4px);
+  background-size: 420px 420px, 360px 360px;
+  animation: xs-fall-2 17s linear infinite;
+}
+.xs-l3 {
+  background-image:
+    radial-gradient(circle, rgba(255,255,255,0.95) 0 2px, rgba(255,255,255,0) 3px);
+  background-size: 240px 240px;
+  animation: xs-fall-3 7s linear infinite;
+}
+/* 每个循环的 100% 位置 = 0% 位置 + 该 tile 自身高度（340/260/300…），图案严格复位，零接缝。
+   v1.5.118：透明度在 84% 就归零，并一直保持到下一轮 10% 才开始渐显 ——
+   即使最快的第三层（7s）也有 26% × 7s ≈ 1.8s 完全看不见，满足「至少消失 1 秒」；
+   背景位移在不可见期间继续走完最后一段，回到 0% 时图案重合，不会闪一下。 */
+@keyframes xs-fall-1 {
+  0%   { background-position: 30px 40px,  140px 90px,  220px 10px;  opacity: 0; }
+  10%  { opacity: 0; }
+  22%  { opacity: 0.9; }
+  72%  { opacity: 0.9; }
+  84%  { opacity: 0; }
+  100% { background-position: 30px 380px, 140px 350px, 220px 310px; opacity: 0; }
+}
+@keyframes xs-fall-2 {
+  0%   { background-position: 80px 120px, 260px 30px;  opacity: 0; }
+  10%  { opacity: 0; }
+  22%  { opacity: 0.75; }
+  72%  { opacity: 0.75; }
+  84%  { opacity: 0; }
+  100% { background-position: 80px 540px, 260px 390px; opacity: 0; }
+}
+@keyframes xs-fall-3 {
+  0%   { background-position: 40px 60px;  opacity: 0; }
+  10%  { opacity: 0; }
+  22%  { opacity: 0.6; }
+  72%  { opacity: 0.6; }
+  84%  { opacity: 0; }
+  100% { background-position: 40px 300px; opacity: 0; }
+}
+
+/* dock 一圈彩带（v1.5.114）：与卡片同一条 --card-ring，只绕外沿，不压胶囊内容 */
+.gt-wrap.xmas-on .gt-bar::before {
+  content: '';
+  position: absolute;
+  left: -8rpx; right: -8rpx; top: -8rpx; bottom: -8rpx;
+  border-radius: calc(var(--radius-card) + 8rpx);
+  background-image:
+    var(--card-ring, none), var(--card-ring, none),
+    var(--card-ring, none), var(--card-ring, none);
+  background-size: 100% 8rpx, 100% 8rpx, 8rpx 100%, 8rpx 100%;
+  background-position: 0 0, 0 100%, 0 0, 100% 0;
+  background-repeat: no-repeat;
+  z-index: -1;
+  pointer-events: none;
+}
+
+/* dock 摆件：圣诞树放大后塞到胶囊**背后**（z 低于 .gt-bar），只从顶上探出半截；
+   圣诞老人仍在右侧外面，两者都不吃点击。 */
+.xmas-deco {
+  position: absolute;
+  bottom: calc(14rpx + env(safe-area-inset-bottom, 0rpx));
+  font-size: 48rpx;
+  line-height: 1;
+  z-index: 1001;
+  pointer-events: none;
+  filter: drop-shadow(0 4rpx 8rpx rgba(0,0,0,0.18));
+  animation: xs-bob 2.6s ease-in-out infinite;
+}
+.xmas-tree {
+  left: 8rpx;
+  bottom: calc(28rpx + env(safe-area-inset-bottom, 0rpx));
+  /* v1.5.120：选定 B 款「云朵蓬松」并加了一点积雪 ——
+     三层云朵圆边树冠 + 每层上沿一层薄雪、云朵边几小撮积雪 + 金顶星 + 红金挂球 + 棕树干；
+     内联 SVG 矢量直接按 144×184rpx 成品尺寸渲染，任何倍屏都不糊；
+     仅保留轻微上下浮动与摇摆动画，不再缩放。 */
+  width: 144rpx;
+  height: 184rpx;
+  font-size: 0;
+  background-image: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMjggMTY0Ij4KICA8ZGVmcz4KICAgIDxsaW5lYXJHcmFkaWVudCBpZD0iYnMiIHgxPSIwIiB5MT0iMCIgeDI9IjAiIHkyPSIxIj4KICAgICAgPHN0b3Agb2Zmc2V0PSIwIiBzdG9wLWNvbG9yPSIjRkZFOThBIi8+PHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjRjJBMTFEIi8+CiAgICA8L2xpbmVhckdyYWRpZW50PgogICAgPGxpbmVhckdyYWRpZW50IGlkPSJic24iIHgxPSIwIiB5MT0iMCIgeDI9IjAiIHkyPSIxIj4KICAgICAgPHN0b3Agb2Zmc2V0PSIwIiBzdG9wLWNvbG9yPSIjRkZGRkZGIi8+PHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjRENFOUZBIi8+CiAgICA8L2xpbmVhckdyYWRpZW50PgogICAgPGxpbmVhckdyYWRpZW50IGlkPSJidHIiIHgxPSIwIiB5MT0iMCIgeDI9IjEiIHkyPSIwIj4KICAgICAgPHN0b3Agb2Zmc2V0PSIwIiBzdG9wLWNvbG9yPSIjQTU2QjNEIi8+PHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjN0E0RTJCIi8+CiAgICA8L2xpbmVhckdyYWRpZW50PgogIDwvZGVmcz4KCiAgPCEtLSDmoJHlubIgLS0+CiAgPHJlY3QgeD0iNTYiIHk9IjEzNiIgd2lkdGg9IjE2IiBoZWlnaHQ9IjIyIiByeD0iNCIgZmlsbD0idXJsKCNidHIpIi8+CgogIDwhLS0g56ys5LiJ5bGC77ya5LqR5py16JOs5p2+5qCR5YagIC0tPgogIDxwYXRoIGQ9Ik02NCA3NCBDNjkgNzQgNzMgNzkgNzcgODcgTDEwNCAxMjQgQzExMCAxMzQgMTA2IDEzOSA5NiAxMzkgTDMyIDEzOSBDMjIgMTM5IDE4IDEzNCAyNCAxMjQgTDUxIDg3IEM1NSA3OSA1OSA3NCA2NCA3NCBaIiBmaWxsPSIjMUU5ODU0Ii8+CiAgPGNpcmNsZSBjeD0iMzAiIGN5PSIxMzkiIHI9IjkiIGZpbGw9IiMxRTk4NTQiLz48Y2lyY2xlIGN4PSI0OCIgY3k9IjEzOSIgcj0iOSIgZmlsbD0iIzFFOTg1NCIvPjxjaXJjbGUgY3g9IjY2IiBjeT0iMTM5IiByPSI5IiBmaWxsPSIjMUU5ODU0Ii8+PGNpcmNsZSBjeD0iODQiIGN5PSIxMzkiIHI9IjkiIGZpbGw9IiMxRTk4NTQiLz48Y2lyY2xlIGN4PSIxMDAiIGN5PSIxMzkiIHI9IjkiIGZpbGw9IiMxRTk4NTQiLz4KICA8IS0tIOesrOS4ieWxguenr+mbqu+8iOS4iuayv+S4gOWxgiArIOS6keactei+ueWHoOWwj+aSru+8iSAtLT4KICA8cGF0aCBkPSJNNjQgNzQgQzY5IDc0IDczIDc5IDc3IDg3IEw5MiAxMDggQzg2IDEwMiA4MiAxMDQgNzggMTA4IEM3NCAxMDEgNjkgMTAyIDY0IDEwNyBDNTkgMTAyIDU0IDEwMSA1MCAxMDggQzQ2IDEwNCA0MiAxMDIgMzUgMTA4IEw1MSA4NyBDNTUgNzkgNTkgNzQgNjQgNzQgWiIgZmlsbD0idXJsKCNic24pIi8+CiAgPGVsbGlwc2UgY3g9IjMwIiBjeT0iMTMzIiByeD0iNS40IiByeT0iMi44IiBmaWxsPSJ1cmwoI2JzbikiLz4KICA8ZWxsaXBzZSBjeD0iODQiIGN5PSIxMzMiIHJ4PSI2IiByeT0iMyIgZmlsbD0idXJsKCNic24pIi8+CiAgPGVsbGlwc2UgY3g9IjEwMCIgY3k9IjEzNCIgcng9IjQiIHJ5PSIyLjQiIGZpbGw9InVybCgjYnNuKSIvPgoKICA8IS0tIOesrOS6jOWxgiAtLT4KICA8cGF0aCBkPSJNNjQgNDQgQzY4IDQ0IDcxIDQ4IDc0IDU1IEw5MiA4NiBDOTcgOTUgOTQgOTkgODUgOTkgTDQzIDk5IEMzNCA5OSAzMSA5NSAzNiA4NiBMNTQgNTUgQzU3IDQ4IDYwIDQ0IDY0IDQ0IFoiIGZpbGw9IiMzM0I0NjgiLz4KICA8Y2lyY2xlIGN4PSI0MCIgY3k9Ijk5IiByPSI4IiBmaWxsPSIjMzNCNDY4Ii8+PGNpcmNsZSBjeD0iNTYiIGN5PSI5OSIgcj0iOCIgZmlsbD0iIzMzQjQ2OCIvPjxjaXJjbGUgY3g9IjcyIiBjeT0iOTkiIHI9IjgiIGZpbGw9IiMzM0I0NjgiLz48Y2lyY2xlIGN4PSI4OCIgY3k9Ijk5IiByPSI4IiBmaWxsPSIjMzNCNDY4Ii8+CiAgPCEtLSDnrKzkuozlsYLnp6/pm6ogLS0+CiAgPHBhdGggZD0iTTY0IDQ0IEM2OCA0NCA3MSA0OCA3NCA1NSBMODIgNjggQzc3IDYzIDczIDY1IDY5IDY5IEM2NSA2MyA2MCA2NCA1NiA2OSBDNTIgNjQgNDggNjQgNDYgNjggTDU0IDU1IEM1NyA0OCA2MCA0NCA2NCA0NCBaIiBmaWxsPSJ1cmwoI2JzbikiLz4KICA8ZWxsaXBzZSBjeD0iNTYiIGN5PSI5My40IiByeD0iNC44IiByeT0iMi41IiBmaWxsPSJ1cmwoI2JzbikiLz4KICA8ZWxsaXBzZSBjeD0iODgiIGN5PSI5My40IiByeD0iNC4yIiByeT0iMi4yIiBmaWxsPSJ1cmwoI2JzbikiLz4KCiAgPCEtLSDnrKzkuIDlsYIgLS0+CiAgPHBhdGggZD0iTTY0IDI0IEM2NyAyNCA2OSAyNyA3MSAzMiBMODAgNDggQzg0IDU2IDgyIDYwIDc0IDYwIEw1NCA2MCBDNDYgNjAgNDQgNTYgNDggNDggTDU3IDMyIEM1OSAyNyA2MSAyNCA2NCAyNCBaIiBmaWxsPSIjNENDOTdEIi8+CiAgPGNpcmNsZSBjeD0iNTIiIGN5PSI2MCIgcj0iNyIgZmlsbD0iIzRDQzk3RCIvPjxjaXJjbGUgY3g9IjY0IiBjeT0iNjAiIHI9IjciIGZpbGw9IiM0Q0M5N0QiLz48Y2lyY2xlIGN4PSI3NiIgY3k9IjYwIiByPSI3IiBmaWxsPSIjNENDOTdEIi8+CiAgPCEtLSDnrKzkuIDlsYLnp6/pm6ogLS0+CiAgPHBhdGggZD0iTTY0IDI0IEM2NyAyNCA2OSAyNyA3MSAzMiBMNzYgNDEgQzcyIDM3IDY4IDM5IDY0IDQyIEM2MCAzNyA1NiAzOCA1MiA0MSBMNTcgMzIgQzU5IDI3IDYxIDI0IDY0IDI0IFoiIGZpbGw9InVybCgjYnNuKSIvPgogIDxlbGxpcHNlIGN4PSI2NCIgY3k9IjU0LjgiIHJ4PSI0LjIiIHJ5PSIyLjIiIGZpbGw9InVybCgjYnNuKSIvPgoKICA8IS0tIOaMgueQgyAtLT4KICA8Y2lyY2xlIGN4PSI1OCIgY3k9IjQ2IiByPSIzLjQiIGZpbGw9IiNGRkQxNjYiLz48Y2lyY2xlIGN4PSI3MCIgY3k9IjQ4IiByPSIzLjQiIGZpbGw9IiNFRjRCNTgiLz4KICA8Y2lyY2xlIGN4PSI0NyIgY3k9IjgyIiByPSI0LjIiIGZpbGw9IiNFRjRCNTgiLz48Y2lyY2xlIGN4PSI2NCIgY3k9Ijg2IiByPSI0LjQiIGZpbGw9IiNGRkQxNjYiLz48Y2lyY2xlIGN4PSI4MSIgY3k9IjgyIiByPSI0LjIiIGZpbGw9IiNFRjRCNTgiLz4KICA8Y2lyY2xlIGN4PSIzOCIgY3k9IjEyMSIgcj0iNC42IiBmaWxsPSIjRkZEMTY2Ii8+PGNpcmNsZSBjeD0iNTgiIGN5PSIxMjYiIHI9IjQuOCIgZmlsbD0iI0VGNEI1OCIvPjxjaXJjbGUgY3g9Ijc5IiBjeT0iMTIzIiByPSI0LjYiIGZpbGw9IiNGRkQxNjYiLz48Y2lyY2xlIGN4PSI5NSIgY3k9IjEzMCIgcj0iNC4yIiBmaWxsPSIjRUY0QjU4Ii8+CiAgPGNpcmNsZSBjeD0iNTcuNCIgY3k9IjEyNC40IiByPSIxLjQiIGZpbGw9IiNmZmYiIG9wYWNpdHk9Ii42NSIvPjxjaXJjbGUgY3g9IjM3LjIiIGN5PSIxMTkuNCIgcj0iMS40IiBmaWxsPSIjZmZmIiBvcGFjaXR5PSIuNjUiLz48Y2lyY2xlIGN4PSI5NC40IiBjeT0iMTI4LjQiIHI9IjEuMyIgZmlsbD0iI2ZmZiIgb3BhY2l0eT0iLjY1Ii8+CgogIDwhLS0g5pif5pifIC0tPgogIDxwYXRoIGQ9Ik02NCA1IEw2OC43IDE0LjkgTDgwLjQgMTYuMiBMNzEuNiAyNC4xIEw3NC4yIDM1LjYgTDY0IDI5LjggTDUzLjggMzUuNiBMNTYuNCAyNC4xIEw0Ny42IDE2LjIgTDU5LjMgMTQuOSBaIiBmaWxsPSJ1cmwoI2JzKSIgc3Ryb2tlPSIjRDk4RTE2IiBzdHJva2Utd2lkdGg9IjEuNSIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIvPgo8L3N2Zz4K");
+  background-repeat: no-repeat;
+  background-size: 100% 100%;
+  /* v1.5.117：圣诞树放到 dock 胶囊**前面**（z 高于 gt-bar 的 1000），盖在左端上；
+     pointer-events:none 继承父级，仍不挡「产品」tab 点击 */
+  z-index: 1002;
+  transform-origin: bottom center;
+  animation: xs-tree-bob 2.6s ease-in-out infinite;
+}
+@keyframes xs-tree-bob {
+  0%, 100% { transform: translateY(0) rotate(-3deg); }
+  50%      { transform: translateY(-3rpx) rotate(3deg); }
+}
+/* 卡通圣诞老人（v1.5.115）：用几块圆角色块拼出帽子 / 脸 / 白胡子 / 红衣，
+   彻底替掉 🎅 表情；尺寸仍走设计刻度，外观在小尺寸下也能认出来。 */
+.xmas-santa {
+  right: 6rpx;
+  bottom: calc(22rpx + env(safe-area-inset-bottom, 0rpx));
+  width: 72rpx;
+  height: 92rpx;
+  animation-delay: 1.2s;
+}
+.santa-hat {
+  position: absolute;
+  top: 2rpx; left: 16rpx;
+  width: 42rpx; height: 28rpx;
+  background: #D93025;
+  border-radius: var(--radius-card) var(--radius-card) var(--radius-sm) var(--radius-sm);
+  transform: rotate(-10deg);
+  z-index: 0;
+}
+.santa-hat::after {
+  content: '';
+  position: absolute;
+  left: -4rpx; right: -4rpx; bottom: -6rpx;
+  height: 12rpx;
+  background: #FFFFFF;
+  border-radius: var(--radius-sm);
+}
+.santa-head {
+  position: absolute;
+  top: 22rpx; left: 18rpx;
+  width: 36rpx; height: 34rpx;
+  background: #F4C7A1;
+  border-radius: var(--radius-pill);
+  z-index: 1;
+}
+.santa-eye {
+  position: absolute;
+  top: 11rpx;
+  width: 6rpx; height: 6rpx;
+  background: #3A2A22;
+  border-radius: var(--radius-pill);
+}
+.santa-eye-l { left: 8rpx; }
+.santa-eye-r { right: 8rpx; }
+.santa-beard {
+  position: absolute;
+  top: 18rpx; left: 1rpx;
+  width: 34rpx; height: 28rpx;
+  background: #FFFFFF;
+  border-radius: var(--radius-sm) var(--radius-sm) var(--radius-card) var(--radius-card);
+  z-index: 2;
+}
+.santa-body {
+  position: absolute;
+  left: 10rpx; bottom: 0;
+  width: 52rpx; height: 40rpx;
+  background: #D93025;
+  border-radius: var(--radius-card) var(--radius-card) var(--radius-sm) var(--radius-sm);
+  z-index: 0;
+}
+.santa-body::after {
+  content: '';
+  position: absolute;
+  left: 0; right: 0; top: 20rpx;
+  height: 8rpx;
+  background: #FFFFFF;
+}
+@keyframes xs-bob {
+  0%, 100% { transform: translateY(0) rotate(-3deg); }
+  50%      { transform: translateY(-6rpx) rotate(4deg); }
 }

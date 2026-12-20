@@ -1,3 +1,4 @@
+const { themed } = require('../../utils/theme');
 // pages/index/index.js
 const { getAllProducts, loadProductsInc, getLastLoadMode, peekProducts, peekProductsLoose, filterVisible, commitProducts, subscribeProducts, invalidateProducts, fetchByCategory, getDataSource, getLastErrorText, getProductsHealth } = require('../../services/product');
 const { copySimple } = require('../../utils/clipboard');
@@ -23,6 +24,17 @@ const popupUtil = require('../../utils/popup');
 const tabTransition = require('../../utils/tab-transition');
 
 const SEARCH_DEBOUNCE = 180;
+
+// 品牌面板「完全展开」的揭示高度（rpx）。面板本体含 head + 网格(≤480rpx) + 按钮条 + 收起箭头，
+// 真实高度约 690rpx；这里给足上限即可（max-height 超过内容高度后由内容决定实际高度），
+// 让 0→此值的过渡几乎全程都在做有效位移，收起反向同理。
+const BRAND_REVEAL_MAX = 860;
+// 手指位移 px → rpx（跟手揭示高度用 rpx，保证不同屏宽展开速率一致）
+function brandPxToRpx(px) {
+  let w = 375;
+  try { w = (wx.getWindowInfo ? wx.getWindowInfo() : wx.getSystemInfoSync()).windowWidth || 375; } catch (e) { /* 兜底 375 */ }
+  return px * 750 / w;
+}
 
 // ── 库存时间自动对齐（v1.5.7 增强）─────────────────────────────
 // 云端 erpApi 有定时触发器：每天 8~19 点**每个整点**自动同步库存（config.json → stockAutoSync），
@@ -214,7 +226,7 @@ function applyPin(list, pinMap) {
   return src.slice().sort(function (a, b) { return rankOf(a) - rankOf(b) || ((idx[a.id] || 0) - (idx[b.id] || 0)); });
 }
 
-Page({
+Page(themed({
   data: {
     // 🚨 首帧必须为空：预填 CATEGORIES 会让「已删除的类别」在云端数据回来前先闪一帧
     //    （用户感知 = 删不掉/没清干净）。类别在 loadCategories 合并（含 deleted 过滤）后才上屏。
@@ -230,9 +242,9 @@ Page({
     brandAllIntro: '',   // 兼容旧字段（v1.5.86 起横列改下拉，已不再渲染）
     brandDropOpen: false,   // 品牌下拉面板是否展开（整个品牌框下拉，无右侧单独按钮）
     brandDropClosing: false, // 收起过渡播放中：面板向上缩回播完才卸载节点（v1.5.96）
-    brandDragging: false,   // 跟手拖拽中：面板位移实时跟手指，CSS 过渡临时关闭（v1.5.97）
-    brandDragY: 0,          // 面板当前位移（px）：拖动时=手指位移，松手后过渡弹回/缩回
-    brandDragO: 0,          // 面板当前不透明度：拖动时随位移渐显/渐隐
+    brandDragging: false,   // 跟手拖拽中：揭示高度实时跟手指，CSS 过渡临时关闭（v1.5.97）
+    brandReveal: 0,         // v1.5.116 面板揭示高度（rpx）：顶部固定，卡片底部随下拉长出；0=收起，BRAND_REVEAL_MAX=全开
+    brandDragO: 0,          // 面板当前不透明度：拖动时随揭示高度渐显/渐隐
     tabEnter: '',        // 三栏切换进场动画类：tab-enter-left / tab-enter-right（当前暂关，链路保留）
     products: [],
     pageSize: 60,         // 首屏只渲前 60 款，滚动到底再追加（长列表性能，避免一次性渲上千卡片）
@@ -1704,53 +1716,90 @@ async loadStock(opts) {
   //   拖动中 brandDragging=true 关掉过渡（位置实时跟手）；松手后关掉 dragging，
   //   过渡接管把面板弹回展开位（0/1）或缩回上沿（-16/0）再卸载。三个收起入口
   //   （点箭头 / 上滑 / 点遮罩）与点按展开都复用同一套 settle 动画。
+  // 把手（.bd-handle，DOM 上排在面板之后）：收起态点击 = 展开；展开后被面板推到卡片最底部，
+  // 只响应上滑收起（点击直接 return），不再夹在品牌条和面板之间（v1.5.127）
+  onBrandHandleTap() {
+    if (this.data.brandDropOpen || this.data.brandDropClosing) return;
+    if (this._brandSwipeT && Date.now() - this._brandSwipeT < 350) return;
+    this._openPanelAnimated();
+  },
   toggleBrandDrop() {
+    // 刚在品牌栏上滑收起的 350ms 内，忽略手势尾部的 tap，避免收起后立刻又被点开
+    if (this._brandSwipeT && Date.now() - this._brandSwipeT < 350) return;
     if (this.data.brandDropOpen) { this.closeBrandDrop(); return; }
     this._openPanelAnimated();
   },
   _openPanelAnimated() {
     if (this._bdCloseT) { clearTimeout(this._bdCloseT); this._bdCloseT = null; }
-    // 首帧先摆在上沿（透明），下一拍过渡到展开位 —— 平滑向下滑出
-    this.setData({ brandDropOpen: true, brandDropClosing: false, brandDragging: false, brandDragY: -16, brandDragO: 0 });
+    // v1.5.119：先按实际面板内容高度测量，不再用固定 860rpx（远高于内容，会出现「拉了没反应」的死区）
+    this._bdFullH = 0;
+    // 首帧揭示高度 0（透明），下一拍过渡到实测全高 —— 卡片底部平滑向下长出，顶部不动
+    this.setData({ brandDropOpen: true, brandDropClosing: false, brandDragging: false, brandReveal: 0, brandDragO: 0 });
     wx.nextTick(() => {
-      if (this.data.brandDropOpen && !this.data.brandDragging) this.setData({ brandDragY: 0, brandDragO: 1 });
+      if (!this.data.brandDropOpen || this.data.brandDragging) return;
+      this._measureBdFull((full) => {
+        if (this.data.brandDropOpen && !this.data.brandDragging) this.setData({ brandReveal: full, brandDragO: 1 });
+      });
     });
+  },
+  // 实测展开面板真实高度（rpx）：品牌数量不同、网格行数不同，固定上限会导致跟手/结算失准。
+  _measureBdFull(cb) {
+    this.createSelectorQuery().select('.bd-panel').boundingClientRect((rect) => {
+      if (rect && rect.height > 0) this._bdFullH = Math.max(160, brandPxToRpx(rect.height));
+      if (cb) cb(this._bdFullH || 700);
+    }).exec();
+  },
+  _bdFull() {
+    return this._bdFullH || Number(this.data.brandReveal) || 600;
   },
   closeBrandDrop() {
     if (!this.data.brandDropOpen && !this.data.brandDropClosing) return;
     if (this._bdCloseT) clearTimeout(this._bdCloseT);
-    // 从当前位置继续向上缩回（拖到一半松手也从此处出发，不跳变）+ 淡出，播完卸载
-    const y = Math.min(Number(this.data.brandDragY) || 0, -16);
-    this.setData({ brandDropOpen: false, brandDropClosing: true, brandDragging: false, brandDragY: y, brandDragO: 0 });
+    // 从当前揭示高度继续向上缩回（拖到一半松手也从此处出发，不跳变）+ 淡出，播完卸载
+    const h = Math.max(0, Number(this.data.brandReveal) || 0);
+    this.setData({ brandDropOpen: false, brandDropClosing: true, brandDragging: false, brandReveal: 0, brandDragO: 0 });
     this._bdCloseT = setTimeout(() => {
       this._bdCloseT = null;
-      if (this.data.brandDropClosing) this.setData({ brandDropClosing: false, brandDragY: 0, brandDragO: 0 });
-    }, 280);
+      if (this.data.brandDropClosing) this.setData({ brandDropClosing: false, brandReveal: 0, brandDragO: 0 });
+    }, 300);
+    return h;
   },
-  // 松手结算（下拉展开 / 上滑收起共用）：过半 → 弹回展开位；不足 → 从当前位置缩回卸载
-  _settlePanelDrag() {
-    const y = Number(this.data.brandDragY) || 0;
+  // 松手结算（上滑收起）：不是非得拖过半屏 —— 快速上滑甩一下直接收起；
+  // 慢速拖动则按「剩余高度」决定：仍超过一半才弹回全开，否则缩回卸载。
+  _settlePanelDrag(vy) {
+    const h = Number(this.data.brandReveal) || 0;
     const o = Number(this.data.brandDragO) || 0;
-    if (y > 40 && o > 0.45) {
-      this.setData({ brandDragging: false, brandDragY: 0, brandDragO: 1 });
+    const v = Number(vy) || 0;
+    const full = Math.max(this._bdFullH || 0, h, 160);
+    // 惯性外推 140ms（px/ms → rpx）
+    const projected = h + brandPxToRpx(v * 140);
+    // 上滑收起判定放宽（v1.5.121）：不需要快甩 —— 速度阈值从 -0.28 降到 -0.10 px/ms，
+    // 慢慢往上拖一小段（只要确实往上移动了）松手也会收起；慢速拖动时，剩余高度跌破 65% 即收起。
+    const flingClose = v <= -0.10 && h < full * 0.97;
+    if (!flingClose && projected > full * 0.65 && o > 0.4) {
+      this.setData({ brandDragging: false, brandReveal: full, brandDragO: 1 });
       return;
     }
     if (this._bdCloseT) clearTimeout(this._bdCloseT);
-    this.setData({ brandDropOpen: false, brandDropClosing: true, brandDragging: false, brandDragY: Math.min(y, -16), brandDragO: 0 });
+    this.setData({ brandDropOpen: false, brandDropClosing: true, brandDragging: false, brandReveal: 0, brandDragO: 0 });
     this._bdCloseT = setTimeout(() => {
       this._bdCloseT = null;
-      if (this.data.brandDropClosing) this.setData({ brandDropClosing: false, brandDragY: 0, brandDragO: 0 });
-    }, 280);
+      if (this.data.brandDropClosing) this.setData({ brandDropClosing: false, brandReveal: 0, brandDragO: 0 });
+    }, 300);
   },
   clearBrands() {
     if (!this.data.brandSelCount) return;
     this.onBrandTap({ currentTarget: { dataset: { name: '' } } });
   },
-  // 往下拉品牌框：面板实时跟手指下移 + 渐显（横滑品牌条不触发）
+  // 品牌栏/下拉把手手势（v1.5.116 重做，v1.5.118 补上滑收起）：**品牌卡顶部固定不动**，只有卡片底部
+  // 随手指往下「长出」面板；面板展开后在同一品牌栏上向上滑，则卡片底部往回缩 + 渐隐。
+  // 松手按「位置 + 惯性」结算 —— 过半弹全开，不过半缩回。横滑浏览品牌条仍走原方向判据，不会误触发。
   onBrandTouchStart(e) {
     const t = (e.touches && e.touches[0]) || null;
     if (!t) return;
-    this._brandPull = { x: t.clientX, y: t.clientY, opened: false };
+    // 面板已展开 → 品牌栏上的竖向上滑用来收起；未展开 → 下滑展开
+    const closing = !!(this.data.brandDropOpen && !this.data.brandDropClosing);
+    this._brandPull = { x: t.clientX, y: t.clientY, opened: false, closing, active: false, lastY: t.clientY, lastT: Date.now(), vy: 0 };
   },
   onBrandTouchMove(e) {
     const s = this._brandPull;
@@ -1759,31 +1808,84 @@ async loadStock(opts) {
     if (!t) return;
     const dy = t.clientY - s.y;
     const dx = t.clientX - s.x;
+    // 方向分流：横滑始终留给品牌条横向滚动 —— 只有明显竖向位移才接管为展开/收起
+    if (s.closing) {
+      if (!s.active) {
+        if (!this.data.brandDropOpen || this.data.brandDropClosing) return;
+        if (dy >= 0) return; // 只处理上滑
+        if (Math.abs(dy) > 8 && Math.abs(dy) > Math.abs(dx) * 1.2) {
+          s.active = true;
+          this.setData({ brandDragging: true });
+        } else return;
+      }
+      const nowT = Date.now();
+      const dt = nowT - s.lastT;
+      if (dt > 0 && dt < 200) s.vy = 0.7 * s.vy + 0.3 * ((t.clientY - s.lastY) / dt);
+      s.lastY = t.clientY; s.lastT = nowT;
+      // 跟手上收：顶部固定，卡片底部往回缩 + 渐隐（起点=实测全高，手指一滑立刻跟手）
+      const upRpx = Math.min(0, brandPxToRpx(dy + 8));
+      const h = Math.max(0, this._bdFull() + upRpx);
+      this.setData({ brandReveal: h, brandDragO: Math.max(0, Math.min(1, h / 120)) });
+      return;
+    }
     if (!s.opened) {
       if (this.data.brandDropOpen || this.data.brandDropClosing) return;
       if (Math.abs(dx) > Math.abs(dy)) return; // 横滑浏览品牌条，不展开
       if (dy > 8 && dy > Math.abs(dx) * 1.4) {
         s.opened = true;
-        if (this._bdCloseT) { clearTimeout(this._bdCloseT); this._bdCloseT = null; }
-        // 挂载面板进入跟手模式：从 0 开始，位移随手指增长
-        this.setData({ brandDropOpen: true, brandDropClosing: false, brandDragging: true, brandDragY: 0, brandDragO: 0 });
+        // 立即挂上面板（揭示高度 0），后续跟手把卡片底部往下长；同时实测全高，用于拖动上限与松手结算
+        this.setData({ brandDropOpen: true, brandDropClosing: false, brandDragging: true, brandReveal: 0, brandDragO: 0 });
+        this._measureBdFull();
       }
       return;
     }
-    // 跟手：8px 起算位移，面板位置 = 手指位移，透明度同步渐显（~80px 渐满）
-    const d = Math.max(0, dy - 8);
-    this.setData({ brandDragY: d, brandDragO: Math.min(1, d / 80) });
+    // 速度采样（px/ms）：松手结算用「位置 + 惯性外推」
+    const nowT = Date.now();
+    const dt = nowT - s.lastT;
+    if (dt > 0 && dt < 120) s.vy = 0.7 * s.vy + 0.3 * ((t.clientY - s.lastY) / dt); // 轻平滑
+    s.lastY = t.clientY; s.lastT = nowT;
+    // 底部跟手：8rpx 起算，最多揭示到实测全高（拉满即止，不拖出空白卡底）
+    const raw = Math.max(0, brandPxToRpx(dy - 8));
+    const h = this._bdFullH ? Math.min(this._bdFullH, raw) : raw;
+    this.setData({ brandReveal: h, brandDragO: Math.min(1, h / 120) });
   },
   onBrandTouchEnd() {
     const s = this._brandPull;
     this._brandPull = null;
-    if (s && s.opened) this._settlePanelDrag(); // 松手按停留位置决定展开或缩回
+    if (!s) return;
+    if (s.closing) {
+      if (!s.active) return;
+      // 刚上滑收起过，短时间内忽略品牌栏的 bindtap，避免同一次手势把面板又点开
+      this._brandSwipeT = Date.now();
+      this._settlePanelDrag(s.vy);
+      return;
+    }
+    if (!s.opened) return;
+    const h = Number(this.data.brandReveal) || 0;
+    const full = Math.max(this._bdFullH || 0, h, 160);
+    // 惯性外推 140ms：快甩一下即使位移不大也能送卡（速度 px/ms → rpx）
+    const projected = h + brandPxToRpx((s.vy || 0) * 140);
+    const pass = projected >= full * 0.45 && h >= full * 0.2;
+    this.setData({ brandDragging: false, brandReveal: pass ? full : 0, brandDragO: pass ? 1 : 0 });
+    this._brandSwipeT = Date.now();
+    if (pass) return; // 过半：过渡补到全开
+    // 不过半：缩回后卸载
+    if (this._bdCloseT) clearTimeout(this._bdCloseT);
+    this._bdCloseT = setTimeout(() => {
+      this._bdCloseT = null;
+      if (this.data.brandDropOpen) this.setData({ brandDropOpen: false, brandDropClosing: false });
+    }, 300);
   },
-  // 面板展开后：底部（按钮条/箭头/面板头部）上滑 → 面板实时跟手指上移 + 渐隐
+  // 面板展开后：底部（按钮条 .bd-foot）上滑 → 面板实时跟手指上移 + 渐隐。
+  // 单击这些区域不触发任何收起（只有 touchmove 位移超过阈值才进入 active）。
+  // v1.5.127：「上滑收起」箭头与热区随 .bd-handle 移到面板 DOM 之后 → 展开时就在卡片最底部，
+  // 其上的上滑走 onBrandTouch*（closing 分支），与这里同一套结算 _settlePanelDrag。
+  // 🚨 只由 foot / up 两处绑定：中间 .bd-scroll 是纵向滚动区，若把手势绑在 .bd-panel 上，
+  //    滚动品牌网格的上滑会冒泡到这里，被误判成收起面板（用户实测的上滑 Bug）。
   onBrandPanelTouchStart(e) {
     const t = (e.touches && e.touches[0]) || null;
     if (!t) return;
-    this._brandPanelPull = { x: t.clientX, y: t.clientY, active: false };
+    this._brandPanelPull = { x: t.clientX, y: t.clientY, active: false, lastY: t.clientY, lastT: Date.now(), vy: 0 };
   },
   onBrandPanelTouchMove(e) {
     const s = this._brandPanelPull;
@@ -1801,14 +1903,20 @@ async loadStock(opts) {
       }
       return;
     }
-    // 跟手：面板上移 + 渐隐（~120px 渐没）
-    const up = Math.min(0, dy + 8);
-    this.setData({ brandDragY: up, brandDragO: Math.max(0, 1 + up / 120) });
+    // 速度采样（与品牌栏上滑同一套口径）
+    const nowT = Date.now();
+    const dt = nowT - s.lastT;
+    if (dt > 0 && dt < 200) s.vy = 0.7 * s.vy + 0.3 * ((t.clientY - s.lastY) / dt);
+    s.lastY = t.clientY; s.lastT = nowT;
+    // 跟手：卡片底部往回收（揭示高度递减）+ 渐隐（~120rpx 渐没），顶部始终不动
+    const upRpx = Math.min(0, brandPxToRpx(dy + 8));
+    const h = Math.max(0, this._bdFull() + upRpx);
+    this.setData({ brandReveal: h, brandDragO: Math.max(0, Math.min(1, h / 120)) });
   },
   onBrandPanelTouchEnd() {
     const s = this._brandPanelPull;
     this._brandPanelPull = null;
-    if (s && s.active) this._settlePanelDrag(); // 松手按停留位置决定弹回或缩回
+    if (s && s.active) this._settlePanelDrag(s.vy); // 松手按速度 + 停留位置决定弹回或缩回
   },
 
   // 点品牌项：**多选**。已选中的再点一次 = 取消；data-name 为空 = 清空选择还原全量。
@@ -2098,4 +2206,4 @@ async loadStock(opts) {
   onShareTimeline() {
     return timelineCard({ title: '数通&布线订单报价 · 产品' });
   }
-});
+}));

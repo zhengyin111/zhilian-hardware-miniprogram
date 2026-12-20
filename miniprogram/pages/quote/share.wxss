@@ -12,8 +12,8 @@
   color: #fff; font-size: 36rpx; display: flex; align-items: center; justify-content: center;
 }
 .cp-title { display: flex; flex-direction: column; gap: 4rpx; }
-.cp-name { font-size: 30rpx; font-weight: 600; color: #18191C; }
-.cp-sub { font-size: 22rpx; color: #8A8A93; }
-.cp-no { font-size: 22rpx; color: #8A8A93; }
-.share-note { font-size: 24rpx; color: #8A8A93; line-height: 36rpx; }
+.cp-name { font-size: 30rpx; font-weight: 600; color: var(--t1, #18191C); }
+.cp-sub { font-size: 22rpx; color: var(--t3, #8A8A93); }
+.cp-no { font-size: 22rpx; color: var(--t3, #8A8A93); }
+.share-note { font-size: 24rpx; color: var(--t3, #8A8A93); line-height: 36rpx; }
 .share-btn { margin-top: 20rpx; }

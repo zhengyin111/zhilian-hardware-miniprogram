@@ -89,6 +89,15 @@ exports.main = async (event) => {
     };
   }
 
+  // 仅改备注（v1.5.113）：订单详情「开单到ERP」上方与「编辑订单」共用同一个备注入口。
+  // 空 items + 字符串 remark = 只落备注，绝不重算金额，也不允许非管理员调用。
+  if (Array.isArray(items) && items.length === 0 && typeof remark === 'string') {
+    if (!isAdmin) return { success: false, errMsg: '仅管理员可修改订单备注' };
+    const note = remark.slice(0, 200);
+    await db.collection('orders').doc(orderId).update({ data: { remark: note } });
+    return { success: true, remarkOnly: true, remark: note };
+  }
+
   // 客户价目授权：优先用订单创建时快照；老订单按归属用户实时取。
   // 关键：按「客户权限」而非「操作人员(管理员)权限」算价，新增型号才会落到客户该看到的档位。
   let ownerAuth = order.ownerAuth;

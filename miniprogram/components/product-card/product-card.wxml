@@ -3,9 +3,15 @@
      二者边界清晰、互不重叠，+号整块落在操作条内，手指瞄+不会再越过边界触发详情。
      ⚠️ 不要把 bindtap="onTap" 挂回 .pc-card 根节点：那会让整卡任意空白都跳详情，
         与底部操作条 catchtap 形成重叠热区，正是「有时跳有时不跳」的根因。 -->
-<view class="pc-card">
-  <!-- 上排：图片（左） + 型号 / 简介 / 参数（右）—— 点这里进商品详情 -->
-  <view class="pc-top tap-bg" bindtap="onTap" hover-stay-time="80" hover-class="tap-bg-pressed">
+<!-- 按压缩小（v1.5.127 用户反馈）：只有「按住上区 .pc-top（即将跳详情）」时整卡才缩到 0.95，
+     点价格区 / 加号 / 减号 / 数量输入框等不跳详情的区域不再缩小 —— 缩小 = 「这一下会跳转」的反馈。
+     实现：去掉根节点 hover-class（那会对整卡任意触点生效），改由 .pc-top 的 touch 事件驱动
+     cardPressed → 根节点挂 .card-tap-pressed；手指滑走（touchmove 超过阈值）立刻取消。 -->
+<view class="pc-card card-tap {{cardPressed ? 'card-tap-pressed' : ''}}">
+  <!-- 上排：图片（左） + 型号 / 简介 / 参数（右）—— 点这里进商品详情（也是唯一触发整卡缩小的区域） -->
+  <view class="pc-top tap-bg" bindtap="onTap"
+        bindtouchstart="onPressStart" bindtouchmove="onPressMove" bindtouchend="onPressEnd" bindtouchcancel="onPressEnd"
+        hover-stay-time="80" hover-class="tap-bg-pressed">
     <view class="pc-thumb">
       <image wx:if="{{product.thumb || product.images.length}}" class="pc-img" src="{{product.thumb || product.images[0]}}" mode="aspectFill" lazy-load />
       <view wx:else class="pc-placeholder" aria-label="暂无商品图片"><view class="pc-ph-icon"></view></view>

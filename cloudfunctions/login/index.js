@@ -1,6 +1,5 @@
 // cloudfunctions/login/index.js
 // 静默登录：写入 users 集合，返回角色与价格授权状态（服务端为唯一可信源）。
-// 管理员白名单（云开发环境配置 config.adminWhitelist.openids）内的用户，每次登录都校准为管理员。
 const cloud = require('wx-server-sdk');
 cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV });
 const db = cloud.database();
@@ -13,24 +12,6 @@ const db = cloud.database();
 const ROLE_WEIGHT = { admin: 5, dealer: 4, wholesaler: 3, visitor: 1 };
 function weightOf(role) { return ROLE_WEIGHT[role] || 0; }
 
-// 读管理员白名单。
-// 🚨 doc('xxx').get() 返回的是 { data: {…} }（**对象**，不是数组）。
-//    历史代码写 `res.data && res.data[0]` → 恒为 undefined → 白名单永远读成空数组，
-//    等于白名单机制完全失效：管理员一旦掉档就再也升不回来。
-//    这里两种形态都兼容（对象 / 数组），避免以后 SDK 行为变化再踩一次。
-async function isAdminOpenid(openid) {
-  try {
-    const res = await db.collection('config').doc('adminWhitelist').get();
-    const d = res && res.data;
-    const doc = Array.isArray(d) ? d[0] : d;
-    const list = (doc && doc.openids) || [];
-    return Array.isArray(list) && list.indexOf(openid) >= 0;
-  } catch (e) {
-    return false;
-  }
-}
-
-// 读取全部商品品牌（供管理员放通「经销商价」时全品牌可见）。
 async function getAllBrands() {
   try {
     const res = await db.collection('products').field({ brand: true }).limit(1000).get();
@@ -98,8 +79,6 @@ exports.main = async () => {
     throw e;
   }
 
-  const inWhitelist = await isAdminOpenid(OPENID);
-
   // 🚨 品牌列表在一次 login 里只扫一遍。
   //    历史代码在「白名单落库」和「role 兜底」两处各调了一次 getAllBrands()，
   //    每次都是 limit(1000) 扫商品表 —— 管理员登录因此很容易撞上客户端 3 秒上限，
@@ -116,7 +95,7 @@ exports.main = async () => {
 
   let role = (best && best.role) || 'visitor';
   docs.forEach(function (d) { if (weightOf(d && d.role) > weightOf(role)) role = d.role; });
-  if (inWhitelist) role = 'admin';
+  // v1.5.105：adminWhitelist 白名单机制退役 —— 角色只由 users 档案决定，掉档恢复去控制台改 users.role。
 
   if (!docs.length) {
     await usersCol.add({
@@ -137,11 +116,6 @@ exports.main = async () => {
     // 只在本次返回值里改成 admin 而不落库，会出现「我的页是管理员、别的接口说无权限」。
     const patch = {};
     if ((best.role || 'visitor') !== role) patch.role = role;
-    if (inWhitelist) {
-      // 白名单管理员：角色 + 全价目权限一并落库，保证即时生效。
-      // 每次登录都重算 dealerBrands，新导入的品牌也能立即放通。
-      patch.pricesAuthorized = { wholesale: true, dealer: true, dealerBrands: await brandsOnce() };
-    }
     if (Object.keys(patch).length) {
       try {
         await usersCol.doc(best._id).update({ data: patch });

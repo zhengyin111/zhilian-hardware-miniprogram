@@ -1,3 +1,4 @@
+const { themed } = require('../../utils/theme');
 // pages/mine/addresses.js
 // 收货地址管理：列表 + 新增/编辑（弹层表单）+ 设默认 + 删除。
 // 下单确认页会默认带 isDefault 的地址，可在这里更换。
@@ -6,7 +7,7 @@ const { callFunction } = require('../../utils/cloud');
 const EMPTY_FORM = { id: '', name: '', phone: '', address: '' };
 
 const { shareCard, timelineCard } = require('../../utils/share');
-Page({
+Page(themed({
   onShareAppMessage() {
     return shareCard({ title: '数通&布线订单报价 · 我的', path: '/pages/index/index' });
   },
@@ -132,4 +133,4 @@ Page({
       wx.showToast({ title: String((e2 && e2.message) || e2), icon: 'none' });
     }
   }
-});
+}));

@@ -17,9 +17,20 @@ let at = 0;          // 最近一次成功时间戳
 let loading = false; // 是否在途
 const listeners = [];
 
+// 缓存有效期 60s（v1.5.107）：热启动（微信里重新进入，进程未被杀）时模块缓存还在，
+// 旧计数会先渲染出来 —— 用户看到的是上一次会话的残留角标（如 64），几秒后拉到新数才纠正。
+// 过期后一律按「未加载」处理：角标先隐藏，onShow 触发的 sync 拉回新数后再亮。
+const STALE_MS = 60000;
+
 function derive() {
-  const adminView = isAdmin();
-  if (!raw) {
+  // 登录未就绪（冷启动首帧 / login 回包未到）：一律按空角标渲染。
+  // 否则 sync 回包早于登录时，管理员的全站待办会按访客视角错挂到「我的订单」
+  //（管理员自己开单，本人订单 ≈ 全站单，数字看着完全像真的）。
+  let app = null;
+  try { app = getApp(); } catch (e) { /* App 未注册时 getApp 抛错，按未就绪处理 */ }
+  const loginDone = !!(app && app.globalData && app.globalData.loginDone);
+  const adminView = loginDone && isAdmin();
+  if (!raw || !loginDone || (at && Date.now() - at > STALE_MS)) {
     return { isAdmin: adminView, myOrders: 0, quotes: 0, adminOrders: 0, adminCert: 0, tabTotal: 0 };
   }
   const myOrders = Number(raw.myOrders) || 0;
@@ -45,6 +56,9 @@ function notify() {
 }
 
 function currentBadges() {
+  // 缓存过期（在页面上停留超过 60s、或热启动残留）：先按空角标返回，
+  // 同时静默补一次拉取 —— 拉到新数 notify() 后角标立刻回来，不会一直空着。
+  if (raw && at && Date.now() - at > STALE_MS && !loading) sync();
   return derive();
 }
 

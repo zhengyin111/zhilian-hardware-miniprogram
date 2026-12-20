@@ -66,6 +66,12 @@ async function getAllBrands() {
 }
 
 exports.main = async (event) => {
+  // v1.5.105：管理员自助开通已随 adminWhitelist 白名单机制一并退役（前端入口 v1.5.97 已移除）。
+  // 管理员只认 users.role==='admin'；掉档恢复直接在云开发控制台改 users.role。
+  return { ok: false, msg: '管理员自助开通已下线，请联系平台管理员' };
+};
+
+async function mainRetired(event) {
   const { OPENID } = cloud.getWXContext();
   if (!OPENID) return { ok: false, msg: '未登录，请退出小程序重新进入' };
 

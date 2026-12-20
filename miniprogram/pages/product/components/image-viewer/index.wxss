@@ -13,7 +13,7 @@
 .iv-close {
   position: absolute; right: 28rpx; top: 28rpx; z-index: 2;
   width: 64rpx; height: 64rpx; border-radius: var(--radius-card);
-  background: rgba(255, 255, 255, .18); border: 2rpx solid rgba(255, 255, 255, .3);
+  background: var(--glass-card); border: 2rpx solid rgba(255, 255, 255, .3);
   color: #fff; font-size: 30rpx; line-height: 60rpx; text-align: center;
 }
 
@@ -27,14 +27,14 @@
    底色用半透明黑而不是半透明白：图片亮、黑底也黑，两种背景下都看得清边框与文字 */
 .iv-save {
   position: absolute; right: 28rpx; bottom: calc(28rpx + env(safe-area-inset-bottom));
-  display: flex; align-items: center; gap: 14rpx;
-  padding: 14rpx 30rpx 14rpx 16rpx; border-radius: var(--radius-card);
-  background: rgba(0, 0, 0, .6); border: 2rpx solid rgba(255, 255, 255, .45);
+  display: flex; align-items: center; gap: 16rpx;
+  padding: 16rpx 32rpx 16rpx 16rpx; border-radius: var(--radius-card);
+  background: var(--mask-bg); border: 2rpx solid rgba(255, 255, 255, .45);
   box-shadow: 0 4rpx 16rpx rgba(0, 0, 0, .35);
 }
 .iv-save-ico {
   width: 40rpx; height: 40rpx; border-radius: var(--radius-card);
-  background: #fff; color: #111; font-size: 28rpx; font-weight: 700;
+  background: var(--color-card); color: #111; font-size: 28rpx; font-weight: 700;
   line-height: 40rpx; text-align: center;
 }
 .iv-save-txt { color: #fff; font-size: 26rpx; }

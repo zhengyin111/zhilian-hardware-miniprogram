@@ -34,14 +34,14 @@ const SCENARIOS = [
   {
     name: 'R1 getOrders 顾客端客户名打回「档案名优先」',
     file: GO,
-    from: "const custText = isAdmin\n          ? (archiveText || fcText || ownerText)\n          : (ownerText || fcText || archiveText);",
-    to: "const custText = isAdmin\n          ? (archiveText || fcText || ownerText)\n          : (archiveText || fcText || ownerText);",
+    from: "const custText = adminView\n          ? (archiveText || fcText || (fc ? '客户（资料未填）' : ownerText))\n          : (ownerText || fcText || archiveText);",
+    to: "const custText = adminView\n          ? (archiveText || fcText || (fc ? '客户（资料未填）' : ownerText))\n          : (archiveText || fcText || ownerText);",
     expect: ['T8 顾客看自己的普通单显示本人注册名', 'T14a 顾客端代客单列表显示本人注册名']
   },
   {
     name: 'R2 getOrders customerErp 去掉 isAdmin 把守（ERP 名透给顾客）',
     file: GO,
-    from: "customerErp: isAdmin\n            ? ((doc && (doc.erpName || (doc.erpBtypeid ? archiveText : '')))\n              || (fc && fc.erpName) || (mapErp && mapErp.erpName) || '')\n            : '',",
+    from: "customerErp: adminView\n            ? ((doc && (doc.erpName || (doc.erpBtypeid ? archiveText : '')))\n              || (fc && fc.erpName) || (mapErp && mapErp.erpName) || '')\n            : '',",
     to: "customerErp: ((doc && (doc.erpName || (doc.erpBtypeid ? archiveText : '')))\n            || (fc && fc.erpName) || (mapErp && mapErp.erpName) || ''),",
     expect: ['T8 顾客端列表绝不出现 ERP 客户名', 'T14a 顾客端代客单列表 ERP 名置空', 'T14c 本人没填资料：ERP 名同样置空']
   },
@@ -83,9 +83,9 @@ const SCENARIOS = [
   {
     name: 'R8 detail.js customerErp 去掉 admin 分流',
     file: DJ,
-    from: "customerErp: this.data.admin\n        ? (order.customerErp || (order.forCustomer && order.forCustomer.erpName) || '')\n        : '',",
+    from: "customerErp: isAdmin\n        ? (order.customerErp || (order.forCustomer && order.forCustomer.erpName) || '')\n        : '',",
     to: "customerErp: order.customerErp || (order.forCustomer && order.forCustomer.erpName) || '',",
-    expect: ['T14h detail.js customerErp 仅管理员']
+    expect: ['T14h detail.js customerErp 随身份（isAdmin 三元把守）']
   }
 ];
 

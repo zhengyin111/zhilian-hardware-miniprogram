@@ -1,3 +1,4 @@
+const { themed } = require('../../../utils/theme');
 // pages/admin/products/products.js
 const { copySimple } = require('../../../utils/clipboard');
 // 商品管理（仅管理员）：浏览 / 搜索 / 按品牌·类别·ERP映射筛选 / 进详情编辑。
@@ -141,7 +142,7 @@ function mergeCats(cloudCats, products, deleted) {
 }
 
 const { shareCard, timelineCard } = require('../../../utils/share');
-Page({
+Page(themed({
   onShareAppMessage() {
     return shareCard({ title: '数通&布线订单报价 · 产品', path: '/pages/index/index' });
   },
@@ -1901,4 +1902,4 @@ Page({
 
   // 阻止弹层内容区点击穿透到遮罩（关闭）
   stopTap() {}
-});
+}));

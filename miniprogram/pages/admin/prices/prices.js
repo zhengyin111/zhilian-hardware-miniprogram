@@ -1,3 +1,4 @@
+const { themed } = require('../../../utils/theme');
 // pages/admin/prices/prices.js
 // 管理员「价格维护」：按型号批量改零售价 / 成本价 / 经销商价。
 //
@@ -122,7 +123,7 @@ function workbookToMatrix(wb) {
   return out[0] || [];
 }
 
-Page({
+Page(themed({
   data: {
     isAdmin: false,
     libError: false,
@@ -607,4 +608,4 @@ Page({
   onPullDownRefresh() {
     this.loadIndex(true).then(function () { wx.stopPullDownRefresh(); });
   }
-});
+}));

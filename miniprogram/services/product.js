@@ -59,7 +59,12 @@ function identityKey() {
   let role = 'visitor';
   let a = { wholesale: false, dealer: false, dealerBrands: [] };
   try {
-    role = auth.getRole() || 'visitor';
+    // 🚨 v1.5.125：指纹必须用「真实身份」而不是生效视角（getRole）。
+    //    「管理员切经销商视角」只改管理入口显隐，价目权限与云端 getProducts 的下发口径都不变；
+    //    用 getRole 会让每次切视角整包商品缓存（3000+ 款）失效重拉 —— 回源期间首页/购物车
+    //    依赖商品列表补齐的项拿不到数据，表现为「原购物车/货架的商品看不到了」。
+    role = auth.getRealRole() || 'visitor';
+    if (typeof auth.isCompanyAdmin === 'function' && auth.isCompanyAdmin()) role = 'admin';
     a = auth.getPricesAuthorized();
   } catch (e) { /* 启动早期 getApp 未就绪，按访客算 */ }
   return [role, a.wholesale ? 1 : 0, a.dealer ? 1 : 0, (a.dealerBrands || []).join(','), a.showStock ? 1 : 0].join('|');
@@ -406,8 +411,11 @@ function dropHidden(list) {
   //    访客最多多看几毫秒，管理员则绝不会丢货。登录完成后 index.js 会用
   //    filterVisible() 按真实身份再裁一次，口径最终一致。
   if (!_identityReady()) return arr;
+  // 🚨 v1.5.125：同 identityKey —— 用真实身份判管理员。管理员切经销商视角时后端仍按真实身份
+  //    下发隐藏商品，若这里按生效视角（isAdmin()=false）剔除，会把隐藏商品从内存/磁盘缓存里删掉
+  //    （还会以视角指纹落盘污染基线），导致管理员藏过的商品在货架上彻底「消失」。
   let admin = false;
-  try { admin = !!auth.isAdmin(); } catch (e) { admin = false; }
+  try { admin = !!auth.isRealAdmin() || !!(typeof auth.isCompanyAdmin === 'function' && auth.isCompanyAdmin()); } catch (e) { admin = false; }
   if (admin) return arr;
   return arr.filter(function (p) { return Number(p && p.visHidden) !== 1; });
 }

@@ -1,3 +1,4 @@
+<page-meta page-style="{{themeStyle}}" />
 <view class="olist">
   <!-- 液态玻璃晕染底（app.wxss 全局 .glass-bg） -->
   <view class="glass-bg"></view>
@@ -48,11 +49,10 @@
            被塞进购物车等于打断动线；要改数量请在详情页点「退回购物车编辑」。 -->
       <view
         wx:for="{{item.orders}}" wx:for-item="o" wx:key="orderId"
-        class="o-card card o-clickable tap-bg"
+        class="o-card card o-clickable tap-bg snow-top card-tap"
         data-id="{{o.orderId}}"
         data-no="{{o.orderNo}}"
-        bindtap="goDetail"
-       hover-stay-time="80" hover-class="tap-bg-pressed">
+        bindtap="goDetail" hover-class="card-tap-pressed" hover-start-time="0" hover-stay-time="80">
         <view class="o-head">
           <text class="o-no">订单号 {{o.orderNo}}</text>
           <!-- 双状态：左开单（ERP）、右发货。两个维度都对所有角色显示 ——

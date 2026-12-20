@@ -20,7 +20,10 @@ const t = (name, fn) => queue.push([name, fn]);
 function ok(cond, name, detail) { if (!cond) throw new Error(name + (detail ? ' → ' + detail : '')); }
 
 function profileBlock(src) {
-  const start = src.indexOf('<view class="profile card">');
+  // v1.5.114：首卡会加 snow-top 类名，按前缀匹配，别写死完整 class 串
+  // v1.5.125：资料卡后续加了 hover-class 等属性（card-tap），class 后不再紧跟 '>' —— 按整段开标签匹配
+  const hit = src.match(/<view class="profile card[^"]*"[^>]*>/);
+  const start = hit ? hit.index : -1;
   if (start < 0) return '';
   const end = src.indexOf('<!-- 🚨 2026-11-03', start);
   return src.slice(start, end > 0 ? end : src.length);

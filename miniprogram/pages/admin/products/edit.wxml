@@ -1,3 +1,4 @@
+<page-meta page-style="{{themeStyle}}" />
 <view class="page">
   <view class="glass-bg"></view>
   <view wx:if="{{loading}}" class="loading">读取中…</view>

@@ -1,3 +1,4 @@
+<page-meta page-style="{{themeStyle}}" />
 <view class="page">
   <view class="glass-bg"></view>
   <!-- 顶部：搜索 + 建档客户新增入口 -->
@@ -41,7 +42,7 @@
     <view class="erp-bar-b erp-bar-b2 {{custImporting ? 'off' : ''}} tap-bg" bindtap="probeCustQuery" hover-stay-time="80" hover-class="tap-bg-pressed">{{custImporting ? '处理中…' : '诊断客户档案列名（只读）'}}</view>
     <view class="erp-bar-n">给客户开单时自动带上该客户在 ERP 里指定的经手人，业绩不会被算到代开单的人头上。</view>
   </view>
-  <view wx:if="{{custImportLog}}" class="card importlog">
+  <view wx:if="{{custImportLog}}" class="card importlog snow-top">
     <text class="il-t">匹配结果</text>
     <text class="il-b" user-select="true">{{custImportLog}}</text>
     <text class="il-copy tap-scale" bindtap="copyCustLog" hover-stay-time="80" hover-class="tap-scale-pressed">复制</text>
@@ -68,62 +69,57 @@
       <block wx:else>该分栏下还没有注册客户</block>
     </view>
 
-    <view wx:for="{{regFiltered}}" wx:for-index="idx" wx:key="docId" class="c card">
-      <view class="c-top">
+    <!-- v1.5.111 公司卡片聚合：列表只显示「公司 + 映射的 ERP 客户名」，员工折叠进公司卡片。
+         认证状态 / 身份 / ERP 映射跟随公司展示；员工行只保留 删除 / 备注（+ 待认证的通过/驳回）。 -->
+    <view wx:for="{{companyGroups}}" wx:for-index="gi" wx:key="key" class="c card card-tap" hover-class="card-tap-pressed" hover-start-time="0" hover-stay-time="80">
+      <view class="c-top tap-bg" data-gi="{{gi}}" bindtap="toggleCompany" hover-stay-time="80" hover-class="tap-bg-pressed">
         <view class="c-id">
           <text wx:if="{{tab === 'all'}}" class="c-tag tag-src-reg">注册</text>
-          <text class="c-company">{{item.displayName || '（未填资料）'}}</text>
-          <text wx:if="{{item.name && item.name !== item.displayName}}" class="c-name">{{item.name}}</text>
-          <text wx:if="{{item.merged}}" class="c-tag tag-user">已合并</text>
-          <text wx:if="{{item.erpBound}}" class="c-tag tag-ok">ERP✓</text>
-          <text wx:if="{{item.noOpenid}}" class="c-tag tag-warn">记录不全</text>
-          <text wx:if="{{item.cloudOnly}}" class="c-tag tag-warn">云端补查</text>
+          <text class="c-company">{{item.company}}</text>
+          <text wx:if="{{item.erpBound}}" class="c-tag tag-ok">ERP✓ {{item.erpShowName}}</text>
+          <text wx:else class="c-tag tag-warn">ERP 未映射</text>
+          <text wx:if="{{item.anyPending}}" class="c-tag tag-warn">待认证</text>
+          <text wx:elif="{{item.anyRejected}}" class="c-tag tag-warn">认证被驳回</text>
         </view>
         <text class="c-perm {{item.perm.cls}}">{{item.perm.text}}</text>
       </view>
-      <!-- 手机 / ERP 压成一行，不再各占一行把卡片撑高 -->
       <view class="c-meta">
-        <text class="c-meta-t">手机 {{item.phone || '未填'}}</text>
+        <text class="c-meta-t">员工 {{item.memberCount}} 人{{item._open ? ' · 点公司名收起' : ' · 点公司名展开'}}</text>
         <text class="c-meta-t {{item.erpBound ? 'ok' : 'bad'}}">ERP {{item.erpBound ? (item.erpShowName || '已映射') : '未映射 · 不可开单'}}</text>
       </view>
-      <!-- 业绩归属：给这家客户开单时，业绩会算在谁头上。
-           不显示的话，管理员只能到开单那一步才从经手人框里发现，等于没有核对手段。 -->
-      <text wx:if="{{item.erpHandlerShow}}" class="c-handler">经手人 {{item.erpHandlerShow}}（开单自动带上，业绩归他）</text>
-      <!-- 工程商认证待审核：显示资料 + 通过/驳回按钮；已审毕则显示状态徽标 -->
-      <view wx:if="{{item.certPending}}" class="c-cert">
-        <view class="c-cert-h">🔔 工程商认证待审核</view>
-        <view class="c-cert-row">公司：{{item.certCompany || '未填'}}</view>
-        <view class="c-cert-row">姓名：{{item.certName || '未填'}}</view>
-        <view class="c-cert-row">电话：{{item.certPhone || '未填'}}</view>
-        <view wx:if="{{item.certRemark}}" class="c-cert-row">备注：{{item.certRemark}}</view>
-        <view class="c-cert-row c-cert-time">提交时间：{{item.certAppliedText}}</view>
-        <view class="c-ops">
-          <!-- 通过 = 打开设置面板：身份（含经销品牌）+ 库存 + 是否合并到已有档案，一次定完 -->
-          <button class="mini mini-ok" bindtap="openCertSheet" data-openid="{{item.openid}}">通过 / 定身份</button>
-          <button class="mini mini-danger" bindtap="rejectCert" data-openid="{{item.openid}}">驳回</button>
+      <!-- 公司级操作（折叠态常驻） -->
+      <view class="c-ops">
+        <button class="mini" bindtap="companyPerm" data-gi="{{gi}}">授权</button>
+        <button class="mini" bindtap="companyMerge" data-gi="{{gi}}">{{item.anyMerged ? '取消合并' : '合并'}}</button>
+        <button class="mini {{item.erpBound ? 'mini-main' : 'mini-disabled'}}" bindtap="companyFor" data-gi="{{gi}}">代客开单</button>
+        <button class="mini mini-danger" bindtap="companyRemove" data-gi="{{gi}}">删除</button>
+      </view>
+
+      <!-- 员工折叠区：昵称 / 姓名 / 手机；认证待审的成员保留通过/驳回入口 -->
+      <block wx:if="{{item._open}}">
+        <view class="emp-row" wx:for="{{item.members}}" wx:for-item="m" wx:for-index="mi" wx:key="docId">
+          <view class="emp-main">
+            <view class="emp-name-row">
+              <text class="emp-role role-{{m.companyRole || 'member'}}">{{m.companyRoleText || '员工'}}</text>
+              <text class="emp-nick">{{m.nick || m.displayName || '（未填昵称）'}}</text>
+              <text wx:if="{{m.name && m.name !== m.nick}}" class="emp-name">{{m.name}}</text>
+            </view>
+            <text class="emp-sub">{{m.phone || '未绑定手机'}}</text>
+            <text wx:if="{{m.staffRemark}}" class="emp-remark">备注：{{m.staffRemark}}</text>
+            <view wx:if="{{m.certPending}}" class="emp-cert">
+              <text class="emp-cert-t">🔔 认证申请：{{m.certCompany || '未填'}} · {{m.certName || '未填'}} · {{m.certPhone || '未填'}}</text>
+              <view class="emp-cert-ops">
+                <button class="mini mini-ok" bindtap="openCertSheet" data-openid="{{m.openid}}">通过 / 定身份</button>
+                <button class="mini mini-danger" bindtap="rejectCert" data-openid="{{m.openid}}">驳回</button>
+              </view>
+            </view>
+          </view>
+          <view class="emp-ops">
+            <button class="mini" bindtap="memberNote" data-gi="{{gi}}" data-oi="{{mi}}">备注</button>
+            <button class="mini mini-danger" bindtap="memberRemove" data-gi="{{gi}}" data-oi="{{mi}}">删除</button>
+          </view>
         </view>
-      </view>
-      <text wx:elif="{{item.certStatus === 'approved'}}" class="c-tag tag-ok">认证已通过</text>
-      <text wx:elif="{{item.certStatus === 'rejected'}}" class="c-tag tag-warn">认证被驳回</text>
-      <!-- 备注默认收起（合并转过来的建档信息），点「备注 ▾」才展开 -->
-      <view wx:if="{{item.remarks}}" class="c-fold tap-bg" data-idx="{{idx}}" data-tab="reg" bindtap="toggleNote" hover-stay-time="80" hover-class="tap-bg-pressed">备注 {{item._open ? '收起 ▴' : '展开 ▾'}}</view>
-      <view wx:if="{{item.remarks && item._open}}" class="c-note">
-        <text class="c-note-h">客户备注（手动档案转入）</text>
-        <text class="c-note-l" user-select="true">{{item.remarks}}</text>
-      </view>
-      <!-- 缺 openid 的老记录：操作按钮一律不给（openid 是这些操作的唯一键，空着必然失败） -->
-      <view wx:if="{{item.noOpenid}}" class="c-fold c-fold-warn">该记录缺 openid，请让客户重新打开一次小程序补全，之后即可正常操作。</view>
-      <!-- 管理员账号：只给「改角色」。改回访客/工程商后他就回到客户列表；
-           注意若他在管理员白名单里，下次登录还会被自动改回管理员，需要同步清白名单。 -->
-      <view wx:elif="{{item.isAdminRow}}" class="c-ops">
-        <button class="mini" bindtap="startRegPerm" data-openid="{{item.openid}}">改角色</button>
-      </view>
-      <view wx:else class="c-ops">
-        <button class="mini" bindtap="startRegPerm" data-openid="{{item.openid}}">授权</button>
-        <button class="mini" bindtap="startMergeReg" data-openid="{{item.openid}}">{{item.merged ? '取消合并' : '合并'}}</button>
-        <button class="mini {{item.erpBound ? 'mini-main' : 'mini-disabled'}}" bindtap="startForReg" data-openid="{{item.openid}}">代客开单</button>
-        <button class="mini mini-danger" bindtap="removeReg" data-openid="{{item.openid}}">删除</button>
-      </view>
+      </block>
     </view>
   </block>
 
@@ -148,7 +144,7 @@
       <block wx:else>该分栏下还没有手动新增客户</block>
     </view>
 
-    <view wx:for="{{archiveFiltered}}" wx:for-index="idx" wx:key="_id" class="c card">
+    <view wx:for="{{archiveFiltered}}" wx:for-index="idx" wx:key="_id" class="c card card-tap" hover-class="card-tap-pressed" hover-start-time="0" hover-stay-time="80">
       <view class="c-top">
         <view class="c-id">
           <text wx:if="{{tab === 'all'}}" class="c-tag tag-src-arch">手动</text>
@@ -507,6 +503,21 @@
       </block>
       <view class="sheet-btns">
         <button class="s-btn s-main" bindtap="closeEtypeOverview">关闭</button>
+      </view>
+    </view>
+  </view>
+
+  <!-- 员工个人备注弹层（v1.5.119）：备注只属于这位员工本人，与公司档案 / 合并关系无关 -->
+  <view wx:if="{{staffNoteOpen}}" class="mask" bindtap="closeStaffNote">
+    <view class="sheet" catchtap="noop">
+      <view class="sheet-t">员工备注 · {{staffNoteName}}</view>
+      <view class="f-tip">只记录这位员工本人的信息（如岗位、对接事项），与公司档案无关，取消合并也不会丢。</view>
+      <textarea class="staff-note-ta" value="{{staffNoteText}}" bindinput="onStaffNoteInput"
+                placeholder="写点关于这位员工的备注（选填，最多 200 字）"
+                maxlength="200" auto-height show-confirm-bar="{{false}}" />
+      <view class="sheet-btns">
+        <button class="s-btn" bindtap="closeStaffNote">取消</button>
+        <button class="s-btn s-main" loading="{{staffNoteSaving}}" bindtap="saveStaffNote">保存</button>
       </view>
     </view>
   </view>

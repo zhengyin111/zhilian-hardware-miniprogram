@@ -1,6 +1,7 @@
+<page-meta page-style="{{themeStyle}}" />
 <view class="share">
   <view class="glass-bg"></view>
-  <view class="card-preview card">
+  <view class="card-preview card snow-top">
     <view class="cp-head">
       <view class="cp-logo">数</view>
       <view class="cp-title">

@@ -27,14 +27,6 @@ async function isCompanyAdminOpenid(openid) {
 async function resolveIsAdmin(openid) {
   if (await isCompanyAdminOpenid(openid)) return true; // v1.5.99 公司管理员放通管理后台
   try {
-    const res = await db.collection('config').doc('adminWhitelist').get();
-    const doc = res.data && res.data[0];
-    const list = (doc && doc.openids) || [];
-    if (Array.isArray(list) && list.indexOf(openid) >= 0) return true;
-  } catch (e) {
-    // config 集合或 adminWhitelist 文档尚未创建：忽略，继续按 users.role 判定
-  }
-  try {
     const u = await db.collection('users').where({ _openid: openid }).get();
     return !!(u.data[0] && u.data[0].role === 'admin');
   } catch (e) {

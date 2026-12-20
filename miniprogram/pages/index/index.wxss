@@ -7,6 +7,9 @@
 page {
   height: 100%;
   overflow: hidden;
+  /* 左栏「产品类别」分隔行与右侧搜索框卡片共用同一组高度令牌，避免视觉差半行 */
+  --cat-head-h: 78rpx;
+  --search-box-h: 60rpx;
 }
 /* 根容器锚定「页面可视内容区」（天然排除导航栏与 tabBar），
    overflow:hidden 钉死不让 page 整体滚动——这是左右两个列表能独立滚动的前提。 */
@@ -23,17 +26,17 @@ page {
 .admin-for, .home { position: relative; z-index: 1; }
 /* ── 代客开单横幅（与购物车页同视觉）──
    必须 flex-shrink:0：.container 是纵向 flex，不钉住会被下面的 .home{flex:1} 挤成 0 高。 */
-.admin-for { display: flex; align-items: center; gap: 12rpx; background: #fff7e8; border: 1px solid #f5d8a3; border-radius: var(--radius-sm); padding: 14rpx 20rpx; margin: 16rpx 16rpx 0; flex-shrink: 0; }
-.af-tag { font-size: 22rpx; color: #b25e00; border: 1px solid #eab064; border-radius: var(--radius-sm); padding: 2rpx 10rpx; flex-shrink: 0; }
+.admin-for { display: flex; align-items: center; gap: 12rpx; background: var(--color-cost-bg); border: 1px solid #f5d8a3; border-radius: var(--radius-sm); padding: 16rpx 20rpx; margin: 16rpx 16rpx 0; flex-shrink: 0; }
+.af-tag { font-size: 24rpx; color: #b25e00; border: 1px solid #eab064; border-radius: var(--radius-sm); padding: 0rpx 8rpx; flex-shrink: 0; }
 .af-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .af-line1 { display: flex; align-items: center; gap: 8rpx; min-width: 0; }
 .af-name { flex: 1; min-width: 0; font-size: 26rpx; color: #6b4a10; font-weight: 600; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 /* 「ERP」小标：横幅上显示的名字来自 ERP 客户档案，可直接据此核对开单对象 */
-.af-erp { flex-shrink: 0; font-size: 22rpx; color: #fff; background: #C2410C; border-radius: var(--radius-sm); padding: 2rpx 8rpx; }
-.af-tip { font-size: 22rpx; color: #a1702a; margin-top: 2rpx; }
+.af-erp { flex-shrink: 0; font-size: 24rpx; color: #fff; background: #C2410C; border-radius: var(--radius-sm); padding: 0rpx 8rpx; }
+.af-tip { font-size: 24rpx; color: var(--t1); margin-top: 0rpx; }
 /* v1.3.55 价格口径提示：代客时按客户授权档算，必须明说，否则管理员无法判断该报多少 */
-.af-price { display: block; font-size: 22rpx; color: #2563eb; margin-top: 4rpx; }
-.af-cancel { font-size: 24rpx; color: #2563eb; flex-shrink: 0; }
+.af-price { display: block; font-size: 24rpx; color: var(--color-primary); margin-top: 4rpx; }
+.af-cancel { font-size: 24rpx; color: var(--color-primary); flex-shrink: 0; }
 
 .home {
   flex: 1;
@@ -52,7 +55,7 @@ page {
   flex-shrink: 0;
   height: 100%;
   box-sizing: border-box;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.40) 0%, rgba(255, 255, 255, 0.22) 100%);
+  background: var(--glass-card);
   border-right: 2rpx solid var(--glass-border);
   display: flex;
   flex-direction: column;
@@ -64,18 +67,18 @@ page {
    「产品类别」四个字会悬在一大块白底中间，看着像多出一个小方块。 */
 .cats-head {
   flex-shrink: 0;
-  height: 78rpx;
+  height: var(--cat-head-h);
   box-sizing: border-box;
-  border-bottom: 2rpx solid rgba(255, 255, 255, 0.72);
+  border-bottom: 2rpx solid var(--glass-border);
   background: transparent;
   display: flex;
   align-items: center;
   justify-content: center;
   font-size: 22rpx;
   font-weight: 600;
-  color: #6B7280;
+  color: var(--t2, #6B7280);
   letter-spacing: 0;
-  padding: 0 6rpx;
+  padding: 0 8rpx;
 }
 .cats {
   /* 高度由 CSS 链路给出：.cats-wrap(100%) → .home 定高 → page 定高，
@@ -88,19 +91,19 @@ page {
   min-height: 0;
   width: 100%;
   box-sizing: border-box;
-  padding: 0 0 10rpx;
+  padding: 0 0 8rpx;
 }
 .auth-card {
   margin: 0 16rpx 16rpx;
   padding: 16rpx;
-  background: #FFF7E6;
+  background: var(--color-cost-bg);
   border-radius: var(--radius-sm);
   display: flex;
   flex-direction: column;
-  gap: 6rpx;
+  gap: 8rpx;
 }
-.auth-title { font-size: 22rpx; color: #B45309; }
-.auth-link { font-size: 22rpx; color: #2563EB; }
+.auth-title { font-size: 22rpx; color: var(--t1); }
+.auth-link { font-size: 22rpx; color: var(--color-primary); }
 /* 类别项（v1.5.18）：允许折到第二行，最多两行 + 省略号。
    以前是 nowrap + ellipsis，宽 176rpx 能放 7 个字；再长的类别（如「网络设备及配件」）
    折行显示比截断可辨——截断后「A 类」和「B 类」常常长得一模一样。
@@ -109,7 +112,7 @@ page {
 .cat-item {
   padding: 16rpx 8rpx;
   font-size: 22rpx;
-  color: #4B5563;
+  color: var(--t2, #4B5563);
   text-align: center;
   border-left: 6rpx solid transparent;
   line-height: 1.32;
@@ -122,8 +125,8 @@ page {
   box-sizing: border-box;
 }
 .cat-active {
-  background: linear-gradient(180deg, rgba(37, 99, 235, 0.16) 0%, rgba(37, 99, 235, 0.08) 100%);
-  color: #2563EB;
+  background: var(--color-primary-bg);
+  color: var(--color-primary);
   font-weight: 600;
   border-left-color: #2563EB;
   border-radius: var(--radius-sm);
@@ -134,11 +137,11 @@ page {
   /* flex-shrink:0 必须写：.cats-wrap 是 column flex，表头之下的这块提示若不钉住，
      空间紧张时会被压缩变形；而真正该让位的是 .cats（flex:1）本身。 */
   flex-shrink: 0;
-  padding: 10rpx 12rpx 12rpx;
+  padding: 8rpx 12rpx 12rpx;
   font-size: 22rpx;
   line-height: 1.35;
-  color: #9CA3AF;
-  background: #fff;
+  color: var(--t3, #9CA3AF);
+  background: var(--color-card);
 }
 
 /* 「全部商品」虚拟项：与具体分类平级，只加粗。
@@ -152,8 +155,8 @@ page {
   padding: 16rpx 12rpx 20rpx;
   font-size: 22rpx;
   line-height: 1.4;
-  color: #9CA3AF;
-  border-top: 2rpx solid #F0F2F5;
+  color: var(--t3, #9CA3AF);
+  border-top: 2rpx solid var(--color-border);
   margin-top: 8rpx;
 }
 .content {
@@ -169,19 +172,21 @@ page {
    ⚠️ 改这里必须同步改 .cats-head 的高度，否则左右两列表头下沿会错开半行。 */
 .search-bar {
   flex-shrink: 0;
+  height: var(--cat-head-h);
+  box-sizing: border-box;
   padding: 8rpx 16rpx;
   background: transparent;
-  border-bottom: 2rpx solid rgba(255, 255, 255, 0.62);
+  border-bottom: 2rpx solid var(--glass-border);
 }
 /* 玻璃搜索框（v1.5.90 圆角统一）：半透明白渐变 + 白描边高光 + 外阴影 + 轻模糊（小元素，性能可承受） */
 .search-box {
   display: flex;
   align-items: center;
-  gap: 10rpx;
-  height: 60rpx;
+  gap: 8rpx;
+  height: var(--search-box-h);
   padding: 0 20rpx;
   box-sizing: border-box;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.54) 0%, rgba(255, 255, 255, 0.32) 100%);
+  background: var(--glass-card-strong);
   border: 2rpx solid var(--glass-border);
   border-radius: var(--radius-card);
   box-shadow: var(--glass-highlight), 0 8rpx 20rpx rgba(30, 58, 138, 0.08);
@@ -199,15 +204,15 @@ page {
 /* 清空搜索：做成有边框的按钮（v1.5.88），不再是一个灰圆点 */
 .search-clear {
   width: 44rpx; height: 44rpx; border-radius: var(--radius-sm);
-  background: rgba(255, 255, 255, 0.72);
+  background: var(--glass-card-strong);
   border: 2rpx solid rgba(107, 114, 128, 0.32);
   box-shadow: var(--glass-highlight);
   box-sizing: border-box;
-  color: #6B7280; font-size: 24rpx; line-height: 1;
+  color: var(--t2, #6B7280); font-size: 24rpx; line-height: 1;
   display: flex; align-items: center; justify-content: center;
   flex-shrink: 0;
 }
-.search-clear:active { background: rgba(255, 255, 255, 0.92); }
+.search-clear:active { background: var(--glass-card-strong); }
 /* 库存状态条（仅管理员）：贴在搜索栏下方。
    flex-shrink:0 必须写 —— .content 是 column flex，不写会被下方 .list(flex:1) 挤扁到不可见。
    配色与商品卡库存标记一致：绿=已同步、灰=加载中、红=取不到。 */
@@ -215,32 +220,32 @@ page {
   flex-shrink: 0;
   display: flex;
   align-items: center;
-  gap: 10rpx;
+  gap: 8rpx;
   /* v1.5.18 压扁：上下 10 → 6rpx，正文 20 → 19rpx，副行 18 → 17rpx（整条 81 → 65rpx）。
      这条只是在「库存新不新」，两行字足够，不该占掉小半屏商品位。 */
-  margin: 6rpx 16rpx 0;
-  padding: 8rpx 14rpx;
+  margin: 8rpx 16rpx 0;
+  padding: 8rpx 16rpx;
   box-sizing: border-box;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.46) 0%, rgba(255, 255, 255, 0.26) 100%);
+  background: var(--glass-card);
   border: 2rpx solid var(--glass-border);
   border-radius: var(--radius-card);
   box-shadow: var(--glass-highlight), 0 8rpx 20rpx rgba(30, 58, 138, 0.08);
 }
 .stock-bar-l { flex: 1; min-width: 0; }
 /* 主行：绝对时间 + 相对时间同一行（相对时间用弱一档的颜色，但仍比副行显眼） */
-.stock-bar-main { display: flex; align-items: baseline; gap: 10rpx; min-width: 0; }
+.stock-bar-main { display: flex; align-items: baseline; gap: 8rpx; min-width: 0; }
 .stock-bar-main .stock-bar-txt { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* 距今时长：判断「数据新不新」用的，不能和绝对时间混成一句（要能单独变黄） */
 .stock-bar-age {
   flex-shrink: 0;
   font-size: 22rpx;
-  color: #6B7280;
-  padding: 0 6rpx;
+  color: var(--t2, #6B7280);
+  padding: 0 8rpx;
   border-radius: var(--radius-sm);
-  background: #F3F4F6;
+  background: var(--color-bg-soft);
 }
 /* 白天超过 90 分钟没更新：云端每小时该刷却没刷到，标黄提醒 —— 只变色，不加字，避免看着像报错 */
-.stock-bar-age.is-stale { color: #B45309; background: #FEF3C7; }
+.stock-bar-age.is-stale { color: var(--t1); background: var(--color-cost-bg); }
 .stock-bar-txt { font-size: 22rpx; line-height: 1.4; }
 .stock-bar-ok { color: #047857; }
 .stock-bar-load { color: var(--color-text-3); }
@@ -248,7 +253,7 @@ page {
 /* 错误态：一行原因 + 右侧「详情」入口（完整日志按需展开，不自动糊一脸） */
 .stock-bar-err-wrap { display: flex; align-items: center; gap: 12rpx; min-width: 0; }
 .stock-bar-err-wrap .stock-bar-txt { flex: 1; min-width: 0; }
-.stock-bar-detail { flex-shrink: 0; font-size: 22rpx; color: #2563EB; }
+.stock-bar-detail { flex-shrink: 0; font-size: 22rpx; color: var(--color-primary); }
 /* 🚨 兜底钳位：状态条最多占两行。
    曾经有一版把云函数原始报错（含 errCode / callid / trace）直接绑到这里，
    一大片红字把商品列表整个顶出屏幕（真机截图里就是这个样子）。
@@ -262,14 +267,14 @@ page {
   word-break: break-all;
 }
 /* 同步中那一行的副文案 + 「详情」入口 */
-.stock-bar-subrow { display: flex; align-items: center; gap: 12rpx; margin-top: 2rpx; }
+.stock-bar-subrow { display: flex; align-items: center; gap: 12rpx; margin-top: 0rpx; }
 .stock-bar-subrow .stock-bar-sub { flex: 1; min-width: 0; margin-top: 0; }
 /* 副行：解释性文案（快照≠实时、刷新是后台进行的），比主文案更弱一档 */
-.stock-bar-sub { display: block; color: #9CA3AF; font-size: 22rpx; line-height: 1.4; margin-top: 1rpx; }
+.stock-bar-sub { display: block; color: var(--t3, #9CA3AF); font-size: 24rpx; line-height: 1.4; margin-top: 0rpx; }
 /* 定时任务确认没在跑：副行标琥珀色。这是「需要人去修」的状态，不能用灰字糊过去。 */
-.stock-bar-sub.is-warn { color: #B45309; }
+.stock-bar-sub.is-warn { color: var(--t1); }
 /* 同步中：左侧加一条细进度条，让"后台还在跑"这件事是可见的（不用遮罩也能感知） */
-.stock-bar.is-busy { border-color: #93C5FD; background: #EFF6FF; }
+.stock-bar.is-busy { border-color: #93C5FD; background: var(--color-primary-bg); }
 .stock-bar.is-busy::before {
   content: '';
   position: absolute;
@@ -281,7 +286,7 @@ page {
 .stock-bar { position: relative; }
 .stock-bar-btn {
   flex-shrink: 0;
-  padding: 2rpx 16rpx;
+  padding: 0rpx 16rpx;
   border-radius: var(--radius-card);
   border: 2rpx solid var(--color-primary);
   color: var(--color-primary);
@@ -295,8 +300,8 @@ page {
 .scope-tip {
   flex-shrink: 0;
   font-size: 22rpx;
-  color: #1D4ED8;
-  background: #EFF6FF;
+  color: var(--color-primary);
+  background: var(--color-primary-bg);
   border-bottom: 2rpx solid #DBEAFE;
   padding: 8rpx 16rpx;
 }
@@ -308,7 +313,7 @@ page {
   align-items: center;
   justify-content: space-between;
   gap: 12rpx;
-  background: #FFFBEB;
+  background: var(--color-cost-bg);
   border-bottom: 2rpx solid #FDE68A;
   padding: 12rpx 16rpx;
 }
@@ -317,15 +322,15 @@ page {
   min-width: 0;
   font-size: 22rpx;
   line-height: 1.4;
-  color: #92400E;
+  color: var(--t1);
 }
 .inc-tip-btn {
   flex-shrink: 0;
   font-size: 22rpx;
   font-weight: 600;
-  color: #B45309;
+  color: var(--t1);
   border: 2rpx solid #FCD34D;
-  background: #FFFFFF;
+  background: var(--color-card);
   border-radius: var(--radius-card);
   padding: 4rpx 16rpx;
 }
@@ -358,22 +363,22 @@ page {
 .list-sep-line {
   flex: 1;
   height: 2rpx;
-  background: rgba(107, 114, 128, 0.18);
+  background: var(--color-primary-bg);
 }
 .list-sep-txt {
   flex-shrink: 0;
   font-size: 22rpx;
-  color: #9CA3AF;
+  color: var(--t3, #9CA3AF);
 }
 /* 类别优先提示：与品牌提示同形，用琥珀色区分「这是排序说明、不是搜索范围」 */
 .scope-tip-cat {
-  color: #B45309;
-  background: #FFFBEB;
+  color: var(--t1);
+  background: var(--color-cost-bg);
   border-bottom-color: #FDE68A;
 }
 .empty {
   text-align: center;
-  color: #8A8A93;
+  color: var(--t3, #8A8A93);
   font-size: 26rpx;
   padding: 60rpx 24rpx;
   display: flex;
@@ -386,8 +391,8 @@ page {
 .empty-diag {
   font-size: 22rpx;
   line-height: 1.7;
-  color: #B45309;
-  background: #FFF7E6;
+  color: var(--t1);
+  background: var(--color-cost-bg);
   border-radius: var(--radius-sm);
   padding: 20rpx;
   text-align: left;
@@ -396,9 +401,9 @@ page {
 }
 .empty-diag text { display: block; }
 .empty-btn {
-  padding: 14rpx 44rpx;
+  padding: 16rpx 44rpx;
   font-size: 26rpx;
-  color: #2563EB;
+  color: var(--color-primary);
   border: 2rpx solid #2563EB;
   border-radius: var(--radius-card);
 }
@@ -423,30 +428,30 @@ page {
   border: 2rpx solid var(--glass-border);
   border-radius: var(--radius-card);
   padding: 12rpx;
-  gap: 6rpx;
+  gap: 8rpx;
   height: 230rpx;
   margin-bottom: 16rpx;
   box-sizing: border-box;
   overflow: hidden;
 }
-.sk-top { display: flex; align-items: flex-start; gap: 14rpx; flex: 1; min-height: 0; }
+.sk-top { display: flex; align-items: flex-start; gap: 16rpx; flex: 1; min-height: 0; }
 .sk-thumb {
   width: 104rpx; height: 104rpx; border-radius: var(--radius-sm);
-  background: #EDF0F4; flex-shrink: 0;
+  background: var(--color-bg-soft); flex-shrink: 0;
   animation: skPulse 1.4s ease-in-out infinite;
 }
 .sk-info { flex: 1; min-width: 0; padding-top: 4rpx; }
-.sk-line { background: #EDF0F4; border-radius: var(--radius-sm); animation: skPulse 1.4s ease-in-out infinite; }
+.sk-line { background: var(--color-bg-soft); border-radius: var(--radius-sm); animation: skPulse 1.4s ease-in-out infinite; }
 .sk-l1 { width: 68%; height: 24rpx; }
-.sk-l2 { width: 94%; height: 18rpx; margin-top: 12rpx; animation-delay: .12s; }
-.sk-l3 { width: 76%; height: 18rpx; margin-top: 10rpx; animation-delay: .24s; }
+.sk-l2 { width: 94%; height: 16rpx; margin-top: 12rpx; animation-delay: .12s; }
+.sk-l3 { width: 76%; height: 16rpx; margin-top: 8rpx; animation-delay: .24s; }
 .sk-bottom {
   flex-shrink: 0; height: 84rpx;
-  display: flex; align-items: flex-end; gap: 14rpx;
+  display: flex; align-items: flex-end; gap: 16rpx;
 }
 .sk-chip {
   width: 132rpx; height: 26rpx; border-radius: var(--radius-sm);
-  background: #EDF0F4; margin-bottom: 8rpx;
+  background: var(--color-bg-soft); margin-bottom: 8rpx;
   animation: skPulse 1.4s ease-in-out infinite; animation-delay: .08s;
 }
 .sk-chip2 { width: 104rpx; animation-delay: .2s; }
@@ -464,7 +469,7 @@ page {
 }
 .spinner {
   width: 56rpx; height: 56rpx;
-  border: 6rpx solid #E5E7EB;
+  border: 6rpx solid var(--color-border);
   border-top-color: #2563EB;
   border-radius: var(--radius-pill);
   animation: spin 0.8s linear infinite;
@@ -472,7 +477,7 @@ page {
 .list-loading-text {
   margin-top: 20rpx;
   font-size: 24rpx;
-  color: #9CA3AF;
+  color: var(--t3, #9CA3AF);
 }
 @keyframes spin {
   to { transform: rotate(360deg); }
@@ -491,6 +496,7 @@ page {
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
+  /* v1.5.116：顶部品牌条固定不动，只有卡片底部随下拉「长出」面板；整卡不再位移，无需 transform 过渡 */
   align-items: stretch;
   border-radius: var(--radius-card);
   background: var(--glass-card);
@@ -507,7 +513,7 @@ page {
   z-index: 3;
   width: 100%;
   white-space: nowrap;
-  padding: 6rpx 8rpx 2rpx 16rpx;
+  padding: 8rpx 8rpx 0rpx 16rpx;
   background: transparent;
   box-sizing: border-box;
 }
@@ -516,23 +522,23 @@ page {
   flex-direction: column;
   align-items: flex-start;
   justify-content: center;
-  gap: 5rpx;
+  gap: 4rpx;
   /* 钉住最小高：「全部品牌」没有简介行，不钉就会比别家矮一截，横列高矮不齐（v1.5.88 收缩卡高） */
   min-height: 82rpx;
   background: transparent;
   border: 2rpx solid transparent;
   border-radius: var(--radius-card);
   box-shadow: none;
-  padding: 6rpx 14rpx;
+  padding: 8rpx 16rpx;
   margin-right: 8rpx;
   vertical-align: top;
   box-sizing: border-box;
 }
 .bs-item.bs-on {
   border-color: rgba(37, 99, 235, 0.38);
-  background: linear-gradient(180deg, rgba(37, 99, 235, 0.16) 0%, rgba(37, 99, 235, 0.08) 100%);
+  background: var(--color-primary-bg);
 }
-.bs-top { display: flex; align-items: center; gap: 10rpx; }
+.bs-top { display: flex; align-items: center; gap: 8rpx; }
 .bs-logo {
   width: 40rpx; height: 40rpx; border-radius: var(--radius-sm);
   color: #fff; font-size: 22rpx; font-weight: 700;
@@ -552,29 +558,32 @@ page {
   font-size: 22rpx; color: var(--color-text-3);
   max-width: 320rpx; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-.bs-manage { border-style: dashed; border-color: #D1D5DB; }
-.bs-logo-manage { background: #E5E7EB; color: #6B7280; font-size: 22rpx; }
+.bs-manage { border-style: dashed; border-color: var(--color-border); }
+.bs-logo-manage { background: var(--color-bg-soft); color: var(--t2, #6B7280); font-size: 22rpx; }
 
 /* 下拉箭头（v1.5.88）：直接画在大卡下沿，**不单独做成小卡片**（无底/无描边/无阴影/无模糊）。
-   v1.5.94：只在收起状态显示（提示下拉）；展开后的收起箭头移到面板底部按钮条（.bd-up）。 */
+   v1.5.127：DOM 上挪到 .bd-reveal 之后 —— 收起时贴在品牌条下沿（提示下拉），
+   展开时面板在它前面长出、把它推到卡片最底部，成为「上滑收起」的锚点与热区。 */
 .bd-handle {
   position: relative;
   z-index: 3;
-  align-self: center;
+  align-self: stretch;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 0;
-  width: 140rpx;
-  height: 26rpx;
-  margin-top: -2rpx;
-  padding: 0;
+  width: 100%;
+  height: auto;
+  margin-top: -0rpx;
+  padding: 12rpx 0 16rpx;
   background: transparent;
   border: none;
   box-shadow: none;
   box-sizing: border-box;
 }
+/* 展开完成后把手收成 0 高（旧版遗留兜底类，保留以免外部引用失效） */
+.bd-handle.bd-handle-off { height: 0; padding: 0; overflow: hidden; opacity: 0; }
 .bd-handle-chev {
   width: 12rpx;
   height: 12rpx;
@@ -583,9 +592,28 @@ page {
   transform: rotate(45deg) translate(-2rpx, -2rpx);
   transition: transform 200ms ease, border-color 200ms ease;
 }
-.bd-handle-up .bd-handle-chev {
+.bd-handle-up .bd-handle-chev,
+.bd-handle-open .bd-handle-chev {
   border-color: #2563EB;
   transform: rotate(-135deg) translate(-2rpx, -2rpx);
+}
+/* 展开态把手（v1.5.127）：被面板推到卡片最底部后翻成向上箭头 + 「上滑收起」文字，
+   整行铺满卡片宽度、min-height 56rpx —— 视觉与上滑手势热区（onBrandTouch*）都在底部。 */
+.bd-handle-open {
+  flex-direction: row;
+  gap: 8rpx;
+  min-height: 56rpx;
+  padding: 10rpx 0 12rpx;
+}
+.bd-handle-txt {
+  font-size: 22rpx;
+  line-height: 1.4;
+  color: #2563EB;
+  font-weight: 500;
+}
+.brand-row .bs-item.tap-scale-pressed,
+.brand-row .bd-item.tap-scale-pressed {
+  transform: scale(0.95);
 }
 
 /* 遮罩（v1.5.91 移出 .brand-row）：作为兄弟节点盖住下方页面。原来它画在品牌卡的
@@ -594,7 +622,7 @@ page {
 .bd-mask {
   position: fixed; left: 0; top: 0; right: 0; bottom: 0;
   z-index: 10;
-  background: rgba(15, 23, 42, 0.16);
+  background: var(--mask-soft);
   /* 透明度由 WXML 内联 style 驱动（v1.5.97）：跟手渐显/渐隐 + 松手过渡收尾 */
   transition: opacity 240ms ease;
 }
@@ -602,12 +630,32 @@ page {
 /* 展开面板（v1.5.91）：不再是第二张卡 —— 面板自带的底色/描边/阴影/模糊与卡片玻璃面
    不同源（遮罩还只压卡片不压面板），拼起来永远是两张卡。现在面板是 .brand-row 的
    普通子节点：透明坐在大卡的玻璃面上，展开 = 这张卡向下长出一截，材质零差异。 */
+/* 揭示容器（v1.5.116）：面板外包一层，用 max-height 从 0 裁切到完整高度 ——
+   品牌卡顶部横滑条位置固定不动，只有卡片底部随下拉往下「长出」面板，内容同步露出。
+   max-height / opacity 由 WXML 内联 style 驱动，松手/点按后过渡接管。 */
+.bd-reveal {
+  position: relative;
+  z-index: 4;
+  width: 100%;
+  overflow: hidden;
+  transition: max-height 280ms cubic-bezier(0.22, 0.9, 0.3, 1), opacity 240ms ease;
+}
+/* 跟手拖拽中：关掉过渡，揭示高度实时跟随手指；遮罩同理 */
+.bd-reveal.bd-drag, .bd-mask.bd-drag { transition: none; }
+/* 收起过渡期间：不再响应点击，等 JS 卸载节点。
+   收起时先用 max-height 把面板滑上去，最后 150ms 才开始渐隐 ——
+   否则高度收缩和透明渐隐同时跑完，点箭头看起来像「直接消失、没有滑动」。 */
+.bd-reveal.bd-closing {
+  pointer-events: none;
+  transition: max-height 300ms cubic-bezier(0.22, 0.9, 0.3, 1), opacity 130ms ease 170ms;
+}
 .brand-row .bd-panel {
   position: relative;
   z-index: 4;
   width: 100%;
   display: flex; flex-direction: column;
-  padding: 4rpx 20rpx 20rpx;
+  /* v1.5.127：底部留白收到 12rpx —— 面板之后紧跟 .bd-handle（上滑收起锚点，自带上下内距） */
+  padding: 4rpx 20rpx 12rpx;
   box-sizing: border-box;
   background: transparent;
   border: none;
@@ -615,32 +663,24 @@ page {
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
   animation: none;
-  /* 位移/透明度由 WXML 内联 style 驱动（v1.5.97）：松手/点按后过渡接管 ——
-     展开位 translateY(0)/opacity 1 ⇄ 上沿 translateY(-16px)/opacity 0，平滑双向过渡 */
-  transition: transform 280ms cubic-bezier(0.22, 0.9, 0.3, 1), opacity 240ms ease;
-  transform-origin: top center;
 }
-/* 跟手拖拽中（v1.5.97）：关掉过渡，面板位置实时跟随手指；遮罩同理 */
-.brand-row .bd-panel.bd-drag, .bd-mask.bd-drag { transition: none; }
-/* 收起过渡期间：不再响应点击，等 JS 280ms 后卸载节点 */
-.brand-row .bd-closing { pointer-events: none; }
-.bd-head { display: flex; align-items: center; justify-content: space-between; gap: 12rpx; padding: 0 4rpx 14rpx; }
-.bd-head-l { display: flex; align-items: baseline; gap: 10rpx; }
-.bd-title { font-size: 26rpx; font-weight: 600; color: #111827; }
-.bd-sub { font-size: 22rpx; color: #6B7280; }
-.bd-count { font-size: 22rpx; color: #2563EB; font-weight: 500; flex-shrink: 0; }
+.bd-head { display: flex; align-items: center; justify-content: space-between; gap: 12rpx; padding: 0 4rpx 16rpx; }
+.bd-head-l { display: flex; align-items: baseline; gap: 8rpx; }
+.bd-title { font-size: 26rpx; font-weight: 600; color: var(--t1, #111827); }
+.bd-sub { font-size: 22rpx; color: var(--t2, #6B7280); }
+.bd-count { font-size: 22rpx; color: var(--color-primary); font-weight: 500; flex-shrink: 0; }
 .bd-scroll { max-height: 480rpx; }
 .bd-grid { display: flex; flex-wrap: wrap; gap: 12rpx; padding-bottom: 4rpx; }
 .brand-row .bd-item {
   width: 216rpx;
   height: 68rpx;
   display: flex; align-items: center; gap: 8rpx;
-  padding: 0 10rpx;
+  padding: 0 8rpx;
   box-sizing: border-box;
   min-width: 0;
   border-radius: var(--radius-card);
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.62) 0%, rgba(255, 255, 255, 0.42) 100%);
-  border: 2rpx solid rgba(255, 255, 255, 0.86);
+  background: var(--glass-card-strong);
+  border: 2rpx solid var(--glass-border);
 }
 .brand-row .bd-item-on {
   background: linear-gradient(180deg, rgba(76, 131, 255, 0.90) 0%, rgba(37, 99, 235, 0.80) 100%);
@@ -653,38 +693,17 @@ page {
   display: flex; align-items: center; justify-content: center;
   overflow: hidden;
 }
-.bd-mark-logo { background: rgba(255, 255, 255, 0.82); }
+.bd-mark-logo { background: var(--glass-card-strong); }
 .bd-logo { width: 34rpx; height: 34rpx; display: block; }
 .bd-mark-txt { font-size: 22rpx; font-weight: 600; color: #FFFFFF; line-height: 1; }
 .bd-name {
   flex: 1; min-width: 0;
-  font-size: 24rpx; color: #374151; font-weight: 500;
+  font-size: 24rpx; color: var(--t2, #374151); font-weight: 500;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .brand-row .bd-item-on .bd-name { color: #FFFFFF; font-weight: 600; }
-.bd-empty { width: 100%; font-size: 22rpx; color: #6B7280; line-height: 1.5; padding: 12rpx 4rpx; }
+.bd-empty { width: 100%; font-size: 24rpx; color: var(--t2, #6B7280); line-height: 1.5; padding: 12rpx 4rpx; }
 .bd-foot { display: flex; align-items: center; justify-content: space-between; gap: 16rpx; padding-top: 16rpx; }
-/* 收起箭头（v1.5.95）：裸箭头（无框/无底/无阴影），放在「清空/完成」按钮条下方居中 ——
-   点按即收起，手势区也在这里（上滑/点按都在卡片最底部），与顶部把手（收起态）呼应。
-   箭头本体很小，热区由加高的透明容器承担。 */
-.bd-up {
-  height: 44rpx;
-  margin-top: 2rpx;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: transparent;
-  border: none;
-  box-shadow: none;
-  box-sizing: border-box;
-}
-.bd-up-chev {
-  width: 12rpx;
-  height: 12rpx;
-  border-right: 3rpx solid #2563EB;
-  border-bottom: 3rpx solid #2563EB;
-  transform: rotate(-135deg) translate(-2rpx, -2rpx);
-}
 .brand-row .bd-btn {
   height: 64rpx;
   display: flex; align-items: center; justify-content: center;
@@ -693,11 +712,11 @@ page {
   box-sizing: border-box;
 }
 .bd-clear {
-  padding: 0 32rpx; color: #4B5563;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.50) 0%, rgba(255, 255, 255, 0.26) 100%);
-  border: 2rpx solid rgba(255, 255, 255, 0.85);
+  padding: 0 32rpx; color: var(--t2, #4B5563);
+  background: var(--glass-card-strong);
+  border: 2rpx solid var(--glass-border);
 }
-.bd-clear.is-off { color: #A1A1AA; opacity: 0.7; }
+.bd-clear.is-off { color: var(--t3); opacity: 0.7; }
 .bd-ok {
   flex: 1; padding: 0 24rpx; color: #FFFFFF;
   background: linear-gradient(180deg, rgba(76, 131, 255, 0.92) 0%, rgba(37, 99, 235, 0.84) 100%);
@@ -719,7 +738,7 @@ page {
   justify-content: center;
   padding: 0 64rpx;
   box-sizing: border-box;
-  background: rgba(0, 0, 0, 0.55);
+  background: var(--mask-bg);
   animation: pm-fade 180ms ease-out;
 }
 @keyframes pm-fade { from { opacity: 0; } to { opacity: 1; } }
@@ -728,7 +747,7 @@ page {
   position: relative;
   width: 622rpx;
   max-height: 88vh;
-  background: #fff;
+  background: var(--color-card);
   border-radius: var(--radius-card);
   overflow: hidden;
   box-shadow: 0 24rpx 64rpx rgba(0, 0, 0, 0.24);
@@ -749,7 +768,7 @@ page {
   display: block;
   width: 622rpx;
   flex-shrink: 0;
-  background: #F3F4F6;
+  background: var(--color-bg-soft);
 }
 
 /* 关闭：压在图片右上内侧。既不用为它单独占一行，也不至于小到点不中 */
@@ -758,7 +777,7 @@ page {
   top: 20rpx; right: 20rpx;
   width: 56rpx; height: 56rpx;
   border-radius: var(--radius-card);
-  background: rgba(0, 0, 0, 0.38);
+  background: var(--mask-bg);
   color: #fff;
   font-size: 26rpx;
   line-height: 1;
@@ -781,7 +800,7 @@ page {
   font-size: 36rpx;
   font-weight: 700;
   line-height: 1.35;
-  color: #18191C;
+  color: var(--t1, #18191C);
 }
 .pm-desc {
   margin-top: 12rpx;
@@ -812,7 +831,7 @@ page {
   padding: 20rpx 0 24rpx;
   text-align: center;
   font-size: 22rpx;
-  color: #A1A1AA;
+  color: var(--t3);
 }
 
 /* ── 「只看有货」筛选按钮（v1.5.48）：贴在搜索框右侧，胶囊同高 ── */
@@ -820,15 +839,15 @@ page {
 .stock-filter {
   flex-shrink: 0;
   display: flex; align-items: center; gap: 8rpx;
-  height: 60rpx; padding: 0 22rpx;
+  height: 60rpx; padding: 0 24rpx;
   background: var(--color-bg); border-radius: var(--radius-card);
   border: 2rpx solid transparent;
 }
 .stock-filter-t { font-size: 24rpx; color: var(--color-text-2); line-height: 1; }
 .stock-filter.is-dim { opacity: 0.55; }   /* 还没有库存数据：按钮可见但弱化，点了会给提示 */
 /* v1.5.50：默认绿色「只看有货」，点选后黄色「查看全部」 */
-.stock-filter { background: #E9F9EF; border-color: #22B573; }
+.stock-filter { background: var(--color-cost-bg); border-color: #22B573; }
 .stock-filter .stock-filter-t { color: #1E9E63; font-weight: 600; }
-.stock-filter.is-on { background: #FDF3DC; border-color: #E8A312; }
+.stock-filter.is-on { background: var(--color-cost-bg); border-color: #E8A312; }
 .stock-filter.is-on .stock-filter-t { color: #C07F00; }
 .search-bar .search-box { flex: 1; min-width: 0; }   /* 行内弹性占满，按钮在右 */

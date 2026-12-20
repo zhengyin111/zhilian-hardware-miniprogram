@@ -1,11 +1,13 @@
+const { themed } = require('../../utils/theme');
 // pages/mine/edit.js
-// 编辑个人资料：头像（chooseAvatar）/ 昵称 / 公司名 / 姓名。
+// 编辑个人资料：头像（chooseAvatar）/ 昵称。
+// 公司名与联系人已移到「我的公司 / 客户与授权」维护，这里不再提交，避免覆盖原值。
 // 保存调 saveProfile 落库 users，mine 页与管理后台（adminGetUsers）实时同步。
 const { saveProfile } = require('../../services/user');
 const { callFunction } = require('../../utils/cloud');
 
 const { shareCard, timelineCard } = require('../../utils/share');
-Page({
+Page(themed({
   onShareAppMessage() {
     return shareCard({ title: '数通&布线订单报价 · 我的', path: '/pages/index/index' });
   },
@@ -18,8 +20,6 @@ Page({
     avatarUrl: '',
     nickName: '',
     nickInput: '',            // 昵称输入框恒空起步（微信 nickname input 有值时不弹默认面板）
-    company: '',
-    realName: '',
     saving: false,
     unregistering: false,
     isAdmin: false,
@@ -33,8 +33,6 @@ Page({
     this.setData({
       avatarUrl: u.avatarUrl || '',
       nickName: u.nickName || '',
-      company: app.globalData.company || '',
-      realName: app.globalData.realName || '',
       isAdmin: app.globalData.realRole === 'admin'
     });
     this.checkPrivacy();
@@ -176,12 +174,8 @@ Page({
   // 昵称输入写 nickInput（不直接覆盖 nickName）：nickName 是「原昵称」，保存时 nickInput 有值
   // 才用新值，为空则保留原值——这样 input 恒空（微信才会弹默认昵称面板）也不会丢老昵称。
   onNickInput(e) { this.setData({ nickInput: (e.detail && e.detail.value) || '' }); },
-  onCompanyInput(e) { this.setData({ company: (e.detail && e.detail.value) || '' }); },
-  onNameInput(e) { this.setData({ realName: (e.detail && e.detail.value) || '' }); },
 
   onNickBlur(e) { this.setData({ nickInput: ((e.detail && e.detail.value) || '').trim() }); },
-  onCompanyBlur(e) { this.setData({ company: ((e.detail && e.detail.value) || '').trim() }); },
-  onNameBlur(e) { this.setData({ realName: ((e.detail && e.detail.value) || '').trim() }); },
 
   async onSave() {
     if (this.data.saving) return;
@@ -189,17 +183,15 @@ Page({
     const nickName = (this.data.nickInput || '').trim() || (this.data.nickName || '').trim() || '微信用户';
     this.setData({ saving: true });
     try {
+      // 不传 company / realName：云端 saveProfile 对未传字段保留原值，
+      // 避免资料页把「我的公司 / 客户与授权」里维护的公司与联系人清空。
       const res = await saveProfile({
         avatarUrl: this.data.avatarUrl,
-        nickName,
-        company: this.data.company,
-        realName: this.data.realName
+        nickName
       });
       if (res && res.ok) {
         const app = getApp();
         app.globalData.userInfo = res.userInfo || { avatarUrl: this.data.avatarUrl, nickName };
-        app.globalData.company = res.company || '';
-        app.globalData.realName = res.realName || '';
         app.globalData.wxSynced = !!res.wxSynced;
         wx.showToast({ title: '已保存', icon: 'success' });
         setTimeout(() => wx.navigateBack(), 600);
@@ -212,4 +204,4 @@ Page({
       this.setData({ saving: false });
     }
   }
-});
+}));

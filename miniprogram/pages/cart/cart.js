@@ -1,3 +1,4 @@
+const { themed } = require('../../utils/theme');
 // pages/cart/cart.js
 const { decorateCartItem, saveCart, syncCartBadge, getQuoteEdit, clearQuoteEdit, markGift } = require('../../utils/cart');
 const { getAllProducts } = require('../../services/product');
@@ -8,7 +9,7 @@ const { shareCard, timelineCard } = require('../../utils/share');
 const fb = require('../../utils/feedback');
 // 三栏左右切换的水滴过渡（custom-tab-bar 记方向，目标页 onShow 消费）
 const tabTransition = require('../../utils/tab-transition');
-Page({
+Page(themed({
   onShareAppMessage() {
     return shareCard({ title: '数通&布线订单报价 · 购物车', path: '/pages/cart/cart' });
   },
@@ -30,10 +31,11 @@ Page({
     // 项目名称（顶部常驻输入框）：普通态填写后点「存为报价单」直接保存；
     // 编辑态预填报价单名称，改名与改商品随「保存报价单」一并回写原单。
     quoteNote: '',
-    // 拖拽排序
+    // 拖拽排序（v1.5.123：拖动项放大 1.1、其余卡缩小 0.9，按相邻槽位吸附、松手落位）
     dragging: false,
     dragKey: '',
-    transforms: [],      // 每项的位移（px），拖动时周围卡片让位、自身跟随手指
+    transforms: [],      // 每项的位移（px），按「新顺序占位布局」计算，拖动项吸附到目标槽位
+    scales: [],          // 每项缩放：拖动项 1.1，其余卡 0.9
     scrollTop: 0,        // 受控滚动位置，拖动到边缘时自动滚动
     targetIndex: -1,
     tabEnter: ''         // 三栏切换进场动画类（tab-enter-left / tab-enter-right）
@@ -58,7 +60,7 @@ Page({
     tabTransition.applyEnter(this);
     // 回到本页时清掉可能残留的拖拽态，避免列表被「锁」住无法滚动
     this._stopAuto && this._stopAuto();
-    this.setData({ dragging: false, dragKey: '', transforms: [], targetIndex: -1 });
+    this.setData({ dragging: false, dragKey: '', transforms: [], scales: [], targetIndex: -1 });
     // 代客开单上下文：客户管理页「代客开单」时写入，提交订单后由 confirm 页清除
     this.setData({ adminFor: wx.getStorageSync('adminFor') || null });
     // 赠品切换按钮仅管理员可见（云函数侧同样校验，前端只管藏入口）
@@ -186,10 +188,26 @@ Page({
   },
 
   async refresh() {
-    // 等登录态落地：否则首帧按访客渲染，成本价 / 经销商价会缺档
-    await waitReady();
-    const raw = await this.fillPrices(wx.getStorageSync('cart') || []);
-    const items = raw.map(decorateCartItem);
+    // 🚨 v1.5.125：先用本机 storage 立即渲染，再等登录态 / 回源补价做二次渲染。
+    //    以前整页 await fillPrices（内部可能要回源全量商品）：切换视角 / 登录态未落地时
+    //    只要回源稍慢或异常，setData 永远执行不到，购物车就显示成空 —— 原商品看不到。
+    //    现在不管补价成功与否，购物车里的商品都先出来，补价只是增强。
+    const seq = (this._refreshSeq = (this._refreshSeq || 0) + 1);
+    const raw = wx.getStorageSync('cart') || [];
+    this._renderCart(raw.map(decorateCartItem));
+    try {
+      // 等登录态落地：否则首帧按访客渲染，成本价 / 经销商价会缺档
+      await waitReady();
+      if (seq !== this._refreshSeq) return;
+      const filled = await this.fillPrices(raw);
+      if (seq !== this._refreshSeq) return;   // 期间又触发了新刷新（改数量/删除）：丢弃旧结果
+      this._renderCart(filled.map(decorateCartItem));
+    } catch (e) {
+      // 补价失败保留已渲染的原始购物车，绝不清空
+    }
+  },
+
+  _renderCart(items) {
     // 🚨 金额必须按「分」累加，杜绝浮点漂移：9.9×3 直接加会得到 29.700000000000003。
     // 每行先 round 到分再求和（与 ERP 行金额口径一致），最后 /100 还原成元，落库的 total 也是干净值。
     const totalCents = items.reduce(function (s, i) { return s + Math.round((i.quantity * i.unitPrice) * 100); }, 0);
@@ -322,13 +340,16 @@ Page({
      1) 拖动到列表上/下边缘时列表自动滚动，可拖到可视区外的商品；
      2) 拖动时自身跟随手指，周围卡片自动让出空位（行一/行二整体平移），
         松手即落在留出的空位，落位后写回 Storage（报价单 / 导表均按数组顺序）。 */
+  // v1.5.124：按下排序按钮立即进入拖拽（不再等长按 350ms），点击即有缩放反馈，手指移动即跟手。
   onGripTouchStart(e) {
-    this._startY = e.touches[0].clientY;
+    const y = e.touches[0].clientY;
+    this._startY = y;
+    this._lastClientY = y;
+    if (this.data.dragging) return;
+    this._beginGripDrag(e.currentTarget.dataset.key);
   },
 
-  onGripLongPress(e) {
-    if (this.data.dragging) return;
-    const key = e.currentTarget.dataset.key;
+  _beginGripDrag(key) {
     const index = this.data.items.findIndex(i => i.key === key);
     if (index < 0) return;
     const that = this;
@@ -346,12 +367,11 @@ Page({
         that._startScrollTop = that._scrollTop;
         that._heights = rects.map(function (r) { return r.height; });
         that._tops = rects.map(function (r) { return r.top - listRect.top + that._scrollTop; });
-        that._pitch = [];
-        for (let i = 0; i < that._tops.length; i++) {
-          that._pitch[i] = (i < that._tops.length - 1)
-            ? (that._tops[i + 1] - that._tops[i])
-            : (that._heights[i] + 16 * that._rpx);
-        }
+        // 相邻卡片间距（margin-bottom）：取首两项实测，单项时退回 16rpx
+        that._gap = that._tops.length > 1
+          ? Math.max(0, that._tops[1] - (that._tops[0] + that._heights[0]))
+          : 16 * that._rpx;
+        that._lastTarget = index;
         const last = that._tops.length - 1;
         const contentH = that._tops[last] + that._heights[last] + 20 * that._rpx;
         that._maxScroll = Math.max(0, contentH - that._listHeight);
@@ -359,9 +379,14 @@ Page({
           dragging: true,
           dragKey: key,
           transforms: that.data.items.map(function () { return 0; }),
+          scales: that.data.items.map(function (it, i) { return i === index ? 1.1 : 0.9; }),
           scrollTop: that._scrollTop,
           targetIndex: index
         });
+        // 查询是异步的：若按下后已经滑动，立刻补算一次落点，避免起手丢帧
+        if (that._lastClientY != null && Math.abs(that._lastClientY - (that._startY || that._lastClientY)) > 2) {
+          that._updateDrag(that._lastClientY);
+        }
       });
   },
 
@@ -380,28 +405,44 @@ Page({
   },
 
   // 根据手指位置计算落点与各项位移（含自动滚动后的最新 scrollTop）
+  // v1.5.123：不再让拖动项任意浮在手指间 —— 按拖动卡中心最近的「槽位中心」判定目标；
+  // 目标确定后，把所有卡片按「新顺序的自然占位」算出位移，拖动项吸附到目标槽位，
+  // 相邻卡同步让位并缩到 0.9；目标没变时不 setData，避免每帧跨桥导致卡顿。
   _updateDrag(y) {
+    if (!this._tops || !this._heights) return;
+    const items = this.data.items || [];
+    const from = items.findIndex((i) => i.key === this.data.dragKey);
+    if (from < 0 || from >= this._tops.length) return;
     const scrollTop = this._scrollTop || 0;
-    const deltaContent = (y - (this._startY || y)) + (scrollTop - (this._startScrollTop || 0));
-    const contentY = (y - (this._listTop || 0)) + scrollTop;
-    let target = this._tops.length - 1;
-    for (let i = 0; i < this._tops.length; i++) {
-      if (contentY < this._tops[i] + this._heights[i] / 2) { target = i; break; }
+    const dy = (y - (this._startY || y)) + (scrollTop - (this._startScrollTop || 0));
+    const n = this._tops.length;
+    // 拖动卡若自由跟手，它的中心位置 = 原中心 + 手指位移
+    const dragCenter = this._tops[from] + this._heights[from] / 2 + dy;
+    // 目标 = 中心距拖动卡中心最近的槽位
+    let target = 0;
+    let best = Infinity;
+    for (let i = 0; i < n; i++) {
+      const mid = this._tops[i] + this._heights[i] / 2;
+      const d = Math.abs(mid - dragCenter);
+      if (d < best) { best = d; target = i; }
     }
     if (target < 0) target = 0;
-    const from = this.data.items.findIndex(function (i) { return i.key === this.data.dragKey; }.bind(this));
-    const n = this.data.items.length;
-    const t = new Array(n).fill(0);
-    if (from >= 0) {
-      t[from] = deltaContent;                 // 被拖卡片跟随手指
-      const pitch = this._pitch[from] || 0;
-      if (target > from) {
-        for (let i = from + 1; i <= target && i < n; i++) t[i] = -pitch;  // 下方卡片上移让位
-      } else if (target < from) {
-        for (let i = target; i < from; i++) t[i] = pitch;                 // 上方卡片下移让位
-      }
+    if (target > n - 1) target = n - 1;
+    if (target === this._lastTarget && target === this.data.targetIndex) return;
+    this._lastTarget = target;
+    // 新顺序：原数组去掉拖动项，再插到 target 位置
+    const order = [];
+    for (let i = 0; i < n; i++) if (i !== from) order.push(i);
+    order.splice(target, 0, from);
+    // 按新顺序逐项铺开（原顶部位置 + 各自高度 + 间距），得到每张卡最终应处的位置
+    const tr = new Array(n).fill(0);
+    let cursor = this._tops[0] || 0;
+    for (let k = 0; k < order.length; k++) {
+      const idx = order[k];
+      tr[idx] = cursor - this._tops[idx];
+      cursor += this._heights[idx] + this._gap;
     }
-    this.setData({ transforms: t, targetIndex: target });
+    this.setData({ transforms: tr, targetIndex: target });
   },
 
   // 自动滚动：按住边缘时按方向持续滚动，并随滚动重新计算落点
@@ -450,7 +491,9 @@ Page({
       dragging: false,
       dragKey: '',
       transforms: [],
+      scales: [],
       targetIndex: -1
     });
+    this._lastTarget = -1;
   }
-});
+}));

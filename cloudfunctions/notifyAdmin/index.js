@@ -165,10 +165,7 @@ async function sendSubscribe(openid, cfg, p, page) {
 // ---------- 管理员名单 ----------
 async function listAdminOpenids() {
   const out = {};
-  try {
-    const w = await db.collection('config').doc('adminWhitelist').get();
-    (w.data && w.data.openids || []).forEach((o) => { if (o) out[o] = true; });
-  } catch (e) { /* 未配置则忽略 */ }
+  // v1.5.105：adminWhitelist 白名单机制退役，管理员名单只认 users.role==='admin'
   try {
     const us = await db.collection('users').where({ role: 'admin' }).field({ _openid: true }).limit(100).get();
     us.data.forEach((u) => { if (u._openid) out[u._openid] = true; });
@@ -395,9 +392,10 @@ exports.main = async (event) => {
     if (!me || (me.role !== 'admin' && !(await isCompanyAdminOpenid(OPENID)))) throw new Error('无权限：仅管理员可操作通知设置');
   }
 
-  // ---------- 用户提交日志（v1.5.88）----------
-  // 所有人的「我的 → 提交日志」都会带最近运行日志进来，直接推到企业微信「用户日志推送」群。
-  // 不校验管理员身份（普通用户/访客都能提交）；只做长度与频率保护，不落库，避免读放大。
+  // ---------- 用户提交日志（v1.5.114：合并原问题反馈）----------
+  // 所有人的「通用设置 → 提交运行日志」都会带最近运行日志进来；用户可同时写问题说明、传截图。
+  // 日志 + 说明 + 截图走同一条消息推到企微「用户日志推送」群，有说明/截图时另落 feedback 集合。
+  // 不校验管理员身份（普通用户/访客都能提交）；只做长度与频率保护。
   const logThrottle = global.__notifyLogThrottle || (global.__notifyLogThrottle = {});
   if (action === 'submitLog') {
     const wh = getWecomWebhooks(cfg);
@@ -410,6 +408,9 @@ exports.main = async (event) => {
     }
     const rawLogs = Array.isArray(event.logs) ? event.logs.slice(-80) : [];
     if (!rawLogs.length) return { success: false, errMsg: '没有可提交的日志' };
+    const text = clip(String(event.text || '').trim(), 800);
+    const images = (Array.isArray(event.images) ? event.images : [])
+      .filter((s) => typeof s === 'string' && s.indexOf('cloud://') === 0).slice(0, 4);
     const ctx = (event.ctx && typeof event.ctx === 'object') ? event.ctx : {};
     const logLines = rawLogs.map(function (s) {
       return '> ' + clip(String(s == null ? '' : s).replace(/[\r\n]+/g, ' '), 260);
@@ -442,14 +443,74 @@ exports.main = async (event) => {
     ];
     if (keep.length) keep.forEach(function (x) { lines.push(x); });
     else lines.push('> （暂无日志）');
+    let saved = false;
+    if (text || images.length) {
+      lines.push('', '**问题说明：**', text || '（未填写文字，见截图）');
+      if (images.length) lines.push('\n📎 截图 ' + images.length + ' 张（feedback 集合可查 fileID）：\n' + images.map((s) => '- ' + s).join('\n'));
+      try {
+        try { await db.createCollection('feedback'); } catch (e) { /* 已存在则忽略 */ }
+        await db.collection('feedback').add({
+          data: {
+            _openid: OPENID, text: text, images: images, logs: rawLogs.slice(-80),
+            route: clip(String(ctx.route || ''), 80), createdAt: db.serverDate()
+          }
+        });
+        saved = true;
+      } catch (e) { /* 落库失败不挡推送：企微里至少有日志和文字 */ }
+    }
     try {
       const r = await pushWecom(wh.log, lines.join('\n'));
       if (!r.ok) return { success: false, errMsg: r.msg };
       logThrottle[OPENID] = now;
-      return { success: true, sent: keep.length };
+      return { success: true, sent: keep.length, saved: saved, pushed: true };
     } catch (e) {
       return { success: false, errMsg: '日志推送异常：' + ((e && e.message) || String(e)) };
     }
+  }
+
+  // ---------- 用户问题反馈（v1.5.111：通用设置 → 发给开发者）----------
+  // 文字 + 最多 4 张截图（云存储 fileID）。反馈落库（feedback 集合）+ 推企微提醒，
+  // 不校验身份（所有用户可提交）；频率保护同 submitLog。
+  const fbThrottle = global.__notifyFbThrottle || (global.__notifyFbThrottle = {});
+  if (action === 'submitFeedback') {
+    const wh = getWecomWebhooks(cfg);
+    const text = clip(String(event.text || '').trim(), 800);
+    const images = (Array.isArray(event.images) ? event.images : [])
+      .filter((s) => typeof s === 'string' && s.indexOf('cloud://') === 0).slice(0, 4);
+    if (!text && !images.length) return { success: false, errMsg: '写点问题说明或加一张截图再发' };
+    const now = Date.now();
+    if (fbThrottle[OPENID] && now - fbThrottle[OPENID] < 10000) {
+      return { success: false, errMsg: '发送太频繁，请稍等几秒再试' };
+    }
+    try {
+      try { await db.createCollection('feedback'); } catch (e) { /* 已存在则忽略 */ }
+      await db.collection('feedback').add({
+        data: {
+          _openid: OPENID, text: text, images: images,
+          route: clip(String(event.route || ''), 80),
+          createdAt: db.serverDate()
+        }
+      });
+    } catch (e) { /* 落库失败不挡推送：企微里至少有文字 */ }
+    const who = [event.nick, event.role, event.company].filter(Boolean).join(' · ');
+    const lines = [
+      '### 🛠 用户问题反馈',
+      '> 用户：<font color="info">' + clip(who || '未填写资料', 70) + '</font>',
+      '> openid：' + OPENID,
+      '> 页面：' + clip(String(event.route || '未知'), 80),
+      '> 时间：' + fmtTime(new Date()),
+      '',
+      text || '（没有文字说明）'
+    ];
+    if (images.length) lines.push('\n📎 截图 ' + images.length + ' 张（feedback 集合可查 fileID）：\n' + images.map((s) => '- ' + s).join('\n'));
+    if (wh.log) {
+      try {
+        const r = await pushWecom(wh.log, lines.join('\n'));
+        if (!r.ok) return { success: true, saved: true, pushed: false, errMsg: '已保存，但企微推送失败：' + r.msg };
+      } catch (e) { /* 推送异常按已保存处理 */ }
+    }
+    fbThrottle[OPENID] = now;
+    return { success: true, saved: true, pushed: !!wh.log };
   }
 
   // 缺货告警推送：管理员在开单前发现库存不足，主动推到企业微信群。

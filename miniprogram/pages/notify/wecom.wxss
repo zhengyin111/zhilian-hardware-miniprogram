@@ -6,13 +6,13 @@
   border-radius: var(--radius-card); padding: 20rpx;
 }
 .msg-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12rpx; }
-.badge { font-size: 22rpx; color: #2F6BE5; background: rgba(232, 240, 254, 0.72); padding: 4rpx 12rpx; border-radius: var(--radius-sm); }
-.msg-time { font-size: 22rpx; color: #8A8A93; }
+.badge { font-size: 24rpx; color: #2F6BE5; background: var(--color-primary-bg); padding: 4rpx 12rpx; border-radius: var(--radius-sm); }
+.msg-time { font-size: 22rpx; color: var(--t3, #8A8A93); }
 .msg-card {
-  background: rgba(255, 255, 255, 0.46); border: 2rpx solid var(--glass-border);
-  border-radius: var(--radius-sm); padding: 20rpx; display: flex; flex-direction: column; gap: 10rpx;
+  background: var(--glass-card); border: 2rpx solid var(--glass-border);
+  border-radius: var(--radius-sm); padding: 20rpx; display: flex; flex-direction: column; gap: 8rpx;
 }
-.mc-title { font-size: 28rpx; font-weight: 600; color: #18191C; }
-.mc-line { font-size: 24rpx; color: #4B5563; }
+.mc-title { font-size: 28rpx; font-weight: 600; color: var(--t1, #18191C); }
+.mc-line { font-size: 24rpx; color: var(--t2, #4B5563); }
 .mc-action { font-size: 24rpx; color: #2F6BE5; }
-.tip { font-size: 22rpx; color: #8A8A93; line-height: 34rpx; }
+.tip { font-size: 22rpx; color: var(--t3, #8A8A93); line-height: 34rpx; }

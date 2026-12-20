@@ -11,8 +11,8 @@
 /* 搜索 + 筛选 吸顶：半透明浅玻璃条 + 模糊，滚动时订单卡从下面透出来 */
 .toolbar {
   position: sticky; top: 0; z-index: 10;
-  background: linear-gradient(180deg, rgba(244, 247, 253, 0.86) 0%, rgba(244, 247, 253, 0.64) 100%);
-  border-bottom: 2rpx solid rgba(255, 255, 255, 0.62);
+  background: var(--glass-card);
+  border-bottom: 2rpx solid var(--glass-border);
   -webkit-backdrop-filter: blur(20px) saturate(160%);
   backdrop-filter: blur(20px) saturate(160%);
   padding: 16rpx 24rpx 8rpx;
@@ -24,18 +24,18 @@
   display: flex; align-items: center; gap: 12rpx;
   height: 72rpx; padding: 0 24rpx;
   box-sizing: border-box;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.56) 0%, rgba(255, 255, 255, 0.34) 100%);
+  background: var(--glass-card-strong);
   border: 2rpx solid var(--glass-border);
   border-radius: var(--radius-card);
   box-shadow: var(--glass-highlight), 0 8rpx 20rpx rgba(30, 58, 138, 0.08);
   -webkit-backdrop-filter: blur(14px) saturate(160%);
   backdrop-filter: blur(14px) saturate(160%);
 }
-.s-ico { font-size: 26rpx; color: #8A8A93; flex-shrink: 0; }
-.s-input { flex: 1; height: 72rpx; line-height: 72rpx; font-size: 28rpx; color: #18191C; }
+.s-ico { font-size: 26rpx; color: var(--t3, #8A8A93); flex-shrink: 0; }
+.s-input { flex: 1; height: 72rpx; line-height: 72rpx; font-size: 28rpx; color: var(--t1, #18191C); }
 .s-clear {
   width: 36rpx; height: 36rpx; border-radius: var(--radius-card);
-  background: #D1D5DB; color: #fff; font-size: 22rpx;
+  background: var(--color-bg-soft); color: #fff; font-size: 22rpx;
   display: flex; align-items: center; justify-content: center; flex-shrink: 0;
 }
 /* 筛选条：管理员有 6 个筛选项（全部/待开单/已开单/待发货/已发货），
@@ -48,9 +48,9 @@
 }
 .seg-bar::-webkit-scrollbar { display: none; }
 .seg {
-  flex: 0 0 auto; font-size: 24rpx; color: #4B5563;
+  flex: 0 0 auto; font-size: 24rpx; color: var(--t2, #4B5563);
   padding: 12rpx 28rpx;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.54) 0%, rgba(255, 255, 255, 0.32) 100%);
+  background: var(--glass-card-strong);
   border: 2rpx solid var(--glass-border);
   box-shadow: var(--glass-highlight), 0 6rpx 14rpx rgba(30, 58, 138, 0.06);
   border-radius: var(--radius-card);
@@ -90,21 +90,21 @@
   /* 圆钮放大到 72rpx 后，上下留白取均衡，避免贴住上一组最后一张卡片 */
   padding: 16rpx 24rpx 12rpx;
 }
-.day-label { font-size: 26rpx; font-weight: 600; color: #18191C; }
-.day-count { font-size: 22rpx; color: #8A8A93; }
+.day-label { font-size: 26rpx; font-weight: 600; color: var(--t1, #18191C); }
+.day-count { font-size: 22rpx; color: var(--t3, #8A8A93); }
 /* 折叠箭头：浅蓝圆钮 + CSS 边框三角。
    三角不用 ▸/▾ 字符——那是 Unicode 的 small 字形变体，字号放大仍显小且基线飘忽；
    用 border 绘制可以精确控制尺寸，两个方向各自微调居中。 */
 .day-arrow {
   margin-left: auto; flex-shrink: 0;
   width: 72rpx; height: 72rpx; border-radius: var(--radius-card);
-  background: linear-gradient(180deg, rgba(238, 242, 255, 0.82) 0%, rgba(238, 242, 255, 0.56) 100%);
+  background: var(--color-primary-bg);
   border: 2rpx solid var(--glass-border);
   box-shadow: var(--glass-highlight);
   display: flex; align-items: center; justify-content: center;
   box-sizing: border-box;
 }
-.day-arrow:active { background: #DCE6FF; }
+.day-arrow:active { background: var(--color-primary-bg); }
 .day-arrow-tri { width: 0; height: 0; }
 /* 展开态：尖朝下 */
 .day-arrow-tri.down {
@@ -131,29 +131,29 @@
 }
 .olist .o-card.o-clickable { border: 2rpx solid rgba(37, 99, 235, 0.50); }
 .o-head { display: flex; align-items: center; justify-content: space-between; }
-.o-no { font-size: 26rpx; color: #4B5563; }
+.o-no { font-size: 26rpx; color: var(--t2, #4B5563); }
 
 /* 双状态徽标：待办=黄、完成=绿、已收货=灰。
    用胶囊底色而不是纯文字颜色，扫一眼就能分清"还差哪一步"。 */
-.o-badges { display: flex; align-items: center; gap: 10rpx; flex-shrink: 0; }
+.o-badges { display: flex; align-items: center; gap: 8rpx; flex-shrink: 0; }
 .o-badge {
-  font-size: 22rpx; padding: 4rpx 16rpx; border-radius: var(--radius-card); line-height: 1.6;
+  font-size: 24rpx; padding: 4rpx 16rpx; border-radius: var(--radius-card); line-height: 1.6;
 }
-.bd-wait { color: #B45309; background: #FEF3C7; }
-.bd-done { color: #15803D; background: #DCFCE7; }
-.bd-gray { color: #6B7280; background: #F3F4F6; }
+.bd-wait { color: var(--t1); background: var(--color-cost-bg); }
+.bd-done { color: #15803D; background: var(--color-retail-bg); }
+.bd-gray { color: var(--t2, #6B7280); background: var(--color-bg-soft); }
 /* 待开单 = 红（要立刻处理）；已发货 = 蓝（与「已开单」的绿区分开，两个维度不会看混） */
-.bd-red { color: #B91C1C; background: #FEE2E2; }
-.bd-ship { color: #1D4ED8; background: #DBEAFE; }
+.bd-red { color: #B91C1C; background: var(--color-dealer-bg); }
+.bd-ship { color: var(--color-primary); background: var(--color-primary-bg); }
 
 /* 客户主行：ERP 映射名优先，字号比订单号大一级，扫列表时最先看到的就是它 */
 .o-cust { display: flex; align-items: center; gap: 12rpx; flex-wrap: wrap; }
 /* 客户名用中性深灰，不再占用绿色——绿色在本项目语义里专属于「零售价」，避免扫列表时误读 */
-.o-cust-name { font-size: 30rpx; font-weight: 700; color: #1F2937; }
-.o-cust-bad .o-cust-name { color: #B45309; }
-.o-cust-warn { font-size: 22rpx; color: #B91C1C; background: #FEE2E2; border-radius: var(--radius-card); padding: 3rpx 14rpx; }
+.o-cust-name { font-size: 30rpx; font-weight: 700; color: var(--t1, #1F2937); }
+.o-cust-bad .o-cust-name { color: var(--t1); }
+.o-cust-warn { font-size: 24rpx; color: #B91C1C; background: var(--color-dealer-bg); border-radius: var(--radius-card); padding: 4rpx 16rpx; }
 /* 订单备注（需求①）：管理员的订单管理里红字突出显示 */
-.o-remark { font-size: 24rpx; color: #B91C1C; line-height: 1.6; word-break: break-all; background: #FEF2F2; border-radius: var(--radius-sm); padding: 8rpx 14rpx; }
+.o-remark { font-size: 24rpx; color: #B91C1C; line-height: 1.6; word-break: break-all; background: var(--color-dealer-bg); border-radius: var(--radius-sm); padding: 8rpx 16rpx; }
 
 .o-erpno { font-size: 22rpx; color: #15803D; }
 /* 客户身份的两态配色（v1.0.72）：
@@ -164,30 +164,30 @@
 .o-erpno.o-unlinked { color: #D97706; }
 .o-erperr { font-size: 22rpx; color: #E11D48; }
 
-.o-prod { display: flex; align-items: center; justify-content: space-between; font-size: 26rpx; color: #18191C; }
-.o-pqty { color: #8A8A93; }
-.o-foot { display: flex; align-items: center; justify-content: space-between; border-top: 2rpx solid rgba(17, 24, 39, 0.06); padding-top: 12rpx; }
+.o-prod { display: flex; align-items: center; justify-content: space-between; font-size: 26rpx; color: var(--t1, #18191C); }
+.o-pqty { color: var(--t3, #8A8A93); }
+.o-foot { display: flex; align-items: center; justify-content: space-between; border-top: 0rpx solid rgba(17, 24, 39, 0.06); padding-top: 12rpx; }
 .o-amt { display: flex; align-items: baseline; gap: 12rpx; flex-wrap: wrap; }
 .o-total { font-size: 28rpx; font-weight: 700; color: #EF4444; }
-.o-sub { font-size: 22rpx; color: #8A8A93; }
-.o-action { font-size: 24rpx; color: #2563EB; flex-shrink: 0; }
+.o-sub { font-size: 22rpx; color: var(--t3, #8A8A93); }
+.o-action { font-size: 24rpx; color: var(--color-primary); flex-shrink: 0; }
 
 /* 删除区：与「合计/详情」那一行用一条细分隔线隔开，避免误触相邻的详情入口。
    可删 = 红色描边胶囊（危险色但不填充，避免整卡最扎眼的是删除按钮）；
    不可删 = 灰色说明文字，直接把原因写死在卡片上。 */
 .o-delfoot {
   display: flex; align-items: center; justify-content: flex-end;
-  border-top: 2rpx solid rgba(255, 255, 255, 0.55); padding-top: 12rpx;
+  border-top: 0rpx solid rgba(255, 255, 255, 0.55); padding-top: 12rpx;
 }
 .o-del {
   font-size: 24rpx; color: #DC2626;
   padding: 8rpx 28rpx; border-radius: var(--radius-card);
-  border: 2rpx solid #FCA5A5; background: rgba(254, 242, 242, 0.72);
+  border: 2rpx solid #FCA5A5; background: var(--color-dealer-bg);
 }
-.o-del:active { background: #FEE2E2; }
-.o-del.is-busy { color: #9CA3AF; border-color: #E5E7EB; background: #F3F4F6; }
-.o-delnote { font-size: 22rpx; color: #9CA3AF; }
-.empty { text-align: center; color: #8A8A93; font-size: 26rpx; padding: 100rpx 0; }
+.o-del:active { background: var(--color-dealer-bg); }
+.o-del.is-busy { color: var(--t3, #9CA3AF); border-color: var(--color-border); background: var(--color-bg-soft); }
+.o-delnote { font-size: 22rpx; color: var(--t3, #9CA3AF); }
+.empty { text-align: center; color: var(--t3, #8A8A93); font-size: 24rpx; padding: 100rpx 0; }
 
 /* 分页底部提示（加载中 / 没有更多了）。
    只在两种状态显示文字，其余状态保留高度 —— 否则滑到底时行高突变，列表会「跳一下」。 */
@@ -202,11 +202,11 @@
   display: flex; align-items: center; justify-content: space-between;
   padding: 0 4rpx 16rpx;
 }
-.fold-tip { font-size: 22rpx; color: #8A8A93; }
+.fold-tip { font-size: 22rpx; color: var(--t3, #8A8A93); }
 .fold-btn {
-  font-size: 24rpx; color: #2563EB;
+  font-size: 24rpx; color: var(--color-primary);
   padding: 8rpx 24rpx; border-radius: var(--radius-card);
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.54) 0%, rgba(255, 255, 255, 0.32) 100%);
+  background: var(--glass-card-strong);
   border: 2rpx solid var(--glass-border);
   box-shadow: var(--glass-highlight);
 }

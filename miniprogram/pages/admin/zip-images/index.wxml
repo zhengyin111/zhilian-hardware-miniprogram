@@ -1,6 +1,7 @@
+<page-meta page-style="{{themeStyle}}" />
 <view class="zp">
   <view class="glass-bg"></view>
-  <view wx:if="{{!isAdmin}}" class="noauth card">无权限：仅管理员可批量上传产品图。</view>
+  <view wx:if="{{!isAdmin}}" class="noauth card snow-top">无权限：仅管理员可批量上传产品图。</view>
 
   <block wx:else>
     <!-- 匹配诊断：常驻卡片，不依赖上传流程。传图失败时先来这里，一次拿到「库里有什么、差在哪」 -->

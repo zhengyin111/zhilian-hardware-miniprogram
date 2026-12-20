@@ -1,3 +1,4 @@
+<page-meta page-style="{{themeStyle}}" />
 <view class="gen">
   <view class="glass-bg"></view>
   <!-- 项目名称（必填）：随报价单落库，预览 / 报价单列表 / 分享都显示 -->
@@ -8,7 +9,7 @@
 
   <!-- 产品清单：可上下滑动检查；底部合计与「生成报价单」固定在底部不动 -->
   <scroll-view scroll-y class="list">
-    <view wx:for="{{items}}" wx:key="key" class="q-item card">
+    <view wx:for="{{items}}" wx:key="key" class="q-item card snow-top">
       <view class="qi-name">{{item.model}} <text class="qi-unit">{{item.unit}}</text></view>
       <view class="qi-grid">
         <block wx:if="{{showCost}}">

@@ -1,3 +1,4 @@
+const { themed } = require('../../../utils/theme');
 // pages/admin/popup/popup.js
 // 首页运营弹窗配置（管理端）
 // · 总开关 + 多条弹窗（最多 5 条，按优先级排队，首页每天最多弹 1 次）
@@ -95,7 +96,7 @@ function cloudP(method, opt) {
   });
 }
 
-Page({
+Page(themed({
   data: {
     ready: false,
     isAdmin: false,
@@ -602,4 +603,4 @@ Page({
   },
 
   goBack() { wx.navigateBack(); }
-});
+}));

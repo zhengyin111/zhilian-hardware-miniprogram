@@ -1,3 +1,4 @@
+const { themed } = require('../../utils/theme');
 // pages/order/detail.js
 // 订单详情：所有角色均可查看，含型号 / 类别 / 数量 / 单价 / 金额。
 // 管理员在此完成订单全流程：编辑订单（含手动改单价 + 整单折扣）→ 开单到 ERP → 去发货。
@@ -122,7 +123,7 @@ function discountLabel(d) {
 }
 
 const { shareCard, timelineCard } = require('../../utils/share');
-Page({
+Page(themed({
   onShareAppMessage() {
     return shareCard({ title: '数通&布线订单报价 · 订单', path: '/pages/index/index' });
   },
@@ -164,9 +165,10 @@ Page({
     customerLinked: false,
     forCustomerFlag: false,
     shipTo: null,
-    // 订单备注（需求①：详情展示 + 一键复制；编辑态可改）
+    // 订单备注（需求①：详情展示 + 一键复制；编辑态与开单前都可改，共用 editRemark）
     remark: '',
     editRemark: '',
+    remarkSaving: false,
     // 复制兜底：剪贴板接口在真机上会 fail，彻底失败时把内容摊开并自动全选
     copyText: '',
     copyLen: 0,        // 文本长度：WXML 不能调 .length，全选范围得在 JS 里算好
@@ -326,8 +328,9 @@ Page({
         ? !!order.customerLinked
         : !!(order.customerText || order.forCustomer),
       forCustomerFlag: !!order.forCustomer,
-      // 订单备注：随订单落库，详情展示与复制都从这里取（需求①）
+      // 订单备注：详情展示、编辑态、开单前输入共用同一份值
       remark: order.remark || '',
+      editRemark: order.remark || '',
       // 收货地址：优先下单时确认的 shipTo；老单没存则回落到客户档案地址（云端已解析好）
       shipTo: order.shipTo || (order.customerAddress ? {
         name: order.customerContact || '',
@@ -656,9 +659,29 @@ Page({
     this.recomputeEditTotal();
   },
 
-  // 编辑态备注输入（需求①）
+  // 备注输入：编辑态与「开单到ERP」上方的输入框共用这一份状态
   onRemarkEdit(e) {
     this.setData({ editRemark: e.detail.value || '' });
+  },
+
+  // 仅保存备注（不改动商品/金额），走与编辑订单同一个落库入口。
+  // 云端 updateOrderItems 收到空 items + 字符串 remark 时只更新备注，避免重算金额。
+  async saveRemarkOnly(showToast) {
+    const remark = String(this.data.editRemark || '').slice(0, 200);
+    if (remark === String(this.data.remark || '')) return true;
+    if (this.data.remarkSaving) return false;
+    this.setData({ remarkSaving: true });
+    try {
+      const res = await updateOrderItems({ orderId: this.data.orderId, items: [], remark });
+      if (!res || res.success === false) throw new Error((res && res.errMsg) || '备注保存失败');
+      this.setData({ remark, remarkSaving: false });
+      if (showToast !== false) wx.showToast({ title: '备注已保存', icon: 'success' });
+      return true;
+    } catch (e) {
+      this.setData({ remarkSaving: false });
+      wx.showModal({ title: '备注保存失败', content: String((e && e.message) || e || '未知错误'), showCancel: false });
+      return false;
+    }
   },
 
   async saveEdit() {
@@ -807,6 +830,13 @@ Page({
     }
     if (!cr.ok) {
       this.setOpMsg('info', '已取消开单。', []);
+      return;
+    }
+
+    // 开单前先把页面上的备注落库；ERP 推送读的正是订单 remark。
+    // 失败就停在开单前，避免「ERP 摘要里没备注、页面上却写得很清楚」两边不一致。
+    if (!(await this.saveRemarkOnly(false))) {
+      this.setOpMsg('err', '备注未保存，已停止开单。', []);
       return;
     }
 
@@ -1312,4 +1342,4 @@ async runCancel({ orderId, clearOnly, dryRun, busyKey, busyText }) {
       wx.showModal({ title: '取消失败', content: String((e && e.message) || e || '未知错误'), showCancel: false });
     }
   }
-});
+}));

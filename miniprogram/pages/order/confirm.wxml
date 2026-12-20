@@ -1,3 +1,4 @@
+<page-meta page-style="{{themeStyle}}" />
 <view class="confirm">
   <view class="glass-bg"></view>
   <!-- 管理员代客开单横幅：让管理员全程知道这张单开给谁 -->
@@ -8,7 +9,7 @@
 
   <!-- 收货地址条：默认取「下单对象自己的地址」（代客=客户档案/客户地址簿，本人=我的默认地址），
        点一下可换。提交订单前还会再弹一次确认，避免默认地址没换就把货发到旧地址。 -->
-  <view class="addr card tap-bg" hover-class="tap-bg-pressed" hover-stay-time="80" bindtap="openAddrSheet">
+  <view class="addr card tap-bg snow-top card-tap" bindtap="openAddrSheet" hover-class="card-tap-pressed" hover-start-time="0" hover-stay-time="80">
     <view wx:if="{{shipTo}}" class="addr-in">
       <view class="addr-l1">
         <text class="addr-name">{{shipTo.name}}</text>
@@ -54,6 +55,7 @@
   <!-- 订单备注：用户/管理员开单可填，随订单落库，并入 ERP 单据与通知推送（需求①） -->
   <view class="remark-card card">
     <text class="remark-title">订单备注<text class="remark-opt">（选填）</text></text>
+    <text class="remark-hint">直发客户地址写在这个位置，不要更改自己常用地址</text>
     <textarea class="remark-input" value="{{remark}}" bindinput="onRemark"
               maxlength="200" placeholder="如：要货急、指定物流、开票信息、特殊包装等"
               placeholder-class="remark-ph" auto-height />

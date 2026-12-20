@@ -1,3 +1,4 @@
+const { themed } = require('../../utils/theme');
 // pages/order/pick.js
 // 管理员「添加型号」选择器：列出全量商品（按类别分组），点击后写入待添加列表并返回订单编辑页。
 // 搜索：型号 / 品牌 / 类别 / 参数 / 单位 任意片段模糊匹配（「路由器」「家用路由器」均可命中）。
@@ -24,7 +25,7 @@ function resolveOwner(p, auth) {
 }
 
 const { shareCard, timelineCard } = require('../../utils/share');
-Page({
+Page(themed({
   onShareAppMessage() {
     return shareCard({ title: '数通&布线订单报价 · 选品', path: '/pages/index/index' });
   },
@@ -114,4 +115,4 @@ Page({
     wx.setStorageSync(key, cur);
     wx.navigateBack();
   }
-});
+}));

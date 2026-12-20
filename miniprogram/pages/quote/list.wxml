@@ -1,3 +1,4 @@
+<page-meta page-style="{{themeStyle}}" />
 <view class="page">
   <view class="glass-bg"></view>
   <view wx:if="{{isAdmin}}" class="all-switch tap-bg" bindtap="toggleAll" hover-stay-time="80" hover-class="tap-bg-pressed">
@@ -6,7 +7,7 @@
   </view>
 
   <!-- 搜索：项目名称 / 型号 -->
-  <view class="search card">
+  <view class="search card snow-top">
     <text class="s-icon">🔍</text>
     <input class="s-input" value="{{keyword}}" bindinput="onKeyword"
            placeholder="搜索项目名称或型号" confirm-type="search" />
@@ -20,7 +21,7 @@
     <button wx:if="{{!searching}}" class="go-cart" bindtap="goCart">去购物车</button>
   </view>
 
-  <view wx:for="{{list}}" wx:key="_id" class="q card tap-bg" bindtap="goDetail" data-id="{{item._id}}" hover-stay-time="80" hover-class="tap-bg-pressed">
+  <view wx:for="{{list}}" wx:key="_id" class="q card tap-bg card-tap" bindtap="goDetail" data-id="{{item._id}}" hover-class="card-tap-pressed" hover-start-time="0" hover-stay-time="80">
     <view class="q-head">
       <text class="q-note">{{item.note}}</text>
       <text class="q-status {{item.status === 'ordered' ? 'st-done' : 'st-draft'}}">{{item.status === 'ordered' ? '已转订单' : '待提交'}}</text>

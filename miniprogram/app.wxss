@@ -15,6 +15,7 @@ page {
   --color-text-2: #4B5563;
   --color-text-3: #8A8A93;
   --color-bg: #F5F6F8;
+  --color-bg-soft: #F3F4F6;
   --color-card: #FFFFFF;
   --color-border: #E5E7EB;
   --color-cost: #B7791F;        /* 成本价 文字（琥珀黄，保证可读性） */
@@ -23,12 +24,27 @@ page {
   --color-retail-bg: #E6F7F0;   /* 零售价 浅绿底 */
   --color-dealer: #EF4444;      /* 经销商价 红 */
   --color-dealer-bg: #FDECEC;   /* 经销商价 浅红底 */
+
+  /* ══ 间距 / 尺寸档位（v1.5.111 · 4 的倍数；同类图标/头像统一容器）══
+     布局间距用 --sp-N；图标/头像容器尺寸用 --ic-N（四档）。 */
+  --sp-1: 8rpx;
+  --sp-2: 16rpx;
+  --sp-3: 24rpx;
+  --sp-4: 32rpx;
+  --sp-5: 40rpx;
+  --sp-6: 48rpx;
+  --ic-1: 16rpx;
+  --ic-2: 24rpx;
+  --ic-3: 32rpx;
+  --ic-4: 40rpx;
+
   /* 圆角三档（P1 收敛）：卡片 16rpx / 元素 8rpx / 胶囊 999rpx */
   --radius-card: 16rpx;
   --radius-sm: 8rpx;
   --radius-pill: 999rpx;
   /* 交互反馈令牌（v1.5.14）：按下缩放、动效时长、最小命中区、按下态背景 */
   --press-scale: 0.97;
+  --press-scale-card: 0.95;
   --fb-duration: 120ms;
   --tap-min: 88rpx;
   --press-bg: rgba(17, 24, 39, 0.05);
@@ -44,6 +60,7 @@ page {
   --glass-border: rgba(255, 255, 255, 0.88);
   --glass-highlight: inset 0 2rpx 2rpx rgba(255, 255, 255, 0.92);
   --glass-shadow: 0 12rpx 28rpx rgba(30, 58, 138, 0.10);
+  --glass-tab-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.46) 0%, rgba(255, 255, 255, 0.22) 100%);
   --glass-tab-space: calc(150rpx + env(safe-area-inset-bottom, 0rpx));
 
   font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Helvetica Neue', sans-serif;
@@ -109,7 +126,7 @@ view, text, image, button, input, textarea {
 }
 .btn-primary[disabled] { opacity: 0.5; }
 .btn-ghost {
-  background: #fff;
+  background: var(--color-card);
   color: var(--color-primary);
   border: 2rpx solid var(--color-primary);
 }
@@ -132,7 +149,7 @@ view, text, image, button, input, textarea {
 .cost-tag {
   display: inline-flex; align-items: center;
   background: var(--color-cost-bg); color: var(--color-cost);
-  font-size: 22rpx; font-weight: 600; padding: 4rpx 12rpx; border-radius: var(--radius-sm);
+  font-size: 24rpx; font-weight: 600; padding: 4rpx 12rpx; border-radius: var(--radius-sm);
 }
 
 /* 安全区：给容器（footer / 底部操作栏）加底部留白 */
@@ -169,18 +186,26 @@ button.safe-bottom {
 }
 .tap-scale-pressed { transform: scale(var(--press-scale)); }
 
+/* v1.5.121：卡片按压反馈 —— 所有可点击的卡片/卡片行按下整体缩到 0.95（hover-class 可靠通道） */
+.card-tap {
+  cursor: pointer;
+  transition: transform var(--fb-duration) ease, background-color var(--fb-duration) ease;
+  -webkit-tap-highlight-color: transparent;
+}
+.card-tap-pressed { transform: scale(0.95); }
+
 /* 全局按钮按下反馈：button 默认 hover-class='button-hover'，零改动覆盖即可 */
 button {
   transition: transform var(--fb-duration) ease, opacity var(--fb-duration) ease;
 }
 button.button-hover { transform: scale(var(--press-scale)); opacity: 0.9; }
-.btn-ghost.button-hover { background: #F1F5F9; }
+.btn-ghost.button-hover { background: var(--color-bg-soft); }
 
 /* 骨架屏（首屏 / 加载占位，各页按需启用） */
 .skeleton {
   position: relative;
   overflow: hidden;
-  background-color: #E9EDF2;
+  background-color: var(--color-bg-soft);
   border-radius: var(--radius-sm);
 }
 .skeleton::after {
@@ -231,4 +256,107 @@ button.button-hover { transform: scale(var(--press-scale)); opacity: 0.9; }
   52%  { opacity: 1; transform: translate3d(10rpx, 0, 0) scale(1.014, 1.016); }
   76%  { opacity: 1; transform: translate3d(-4rpx, 0, 0) scale(0.996, 0.995); }
   100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1, 1); }
+}
+
+/* ══ 暗色 / 主题基建（v1.5.111）═════════════════════════════════════
+   · 跟随系统：下面 @media 覆写令牌（配合 app.json darkmode + theme.json 导航/窗口语境）；
+   · 手动日间/夜间：utils/theme.pageStyle() 经 <page-meta page-style> 内联注入同名变量
+     （内联 > 媒体查询，强制日间时能压住系统暗色）。 */
+page {
+  --t1: var(--color-text);
+  --t2: var(--color-text-2);
+  --t3: var(--color-text-3);
+  --sheet-bg: rgba(255, 255, 255, 0.96);
+  --mask-soft: rgba(15, 23, 42, 0.16);
+  --glass-bg-canvas:
+    radial-gradient(120% 70% at 8% 0%, #C2D8FF 0%, rgba(194, 216, 255, 0) 62%),
+    radial-gradient(110% 70% at 100% 8%, #DCC8FF 0%, rgba(220, 200, 255, 0) 60%),
+    radial-gradient(120% 80% at 50% 100%, #BFF0E5 0%, rgba(191, 240, 229, 0) 64%),
+    #E9EEF8;
+  /* v1.5.127：页面自身的底就是玻璃晕染底（原先只有 --color-bg 浅灰底）。
+     切 tab / 首次渲染时，.glass-bg 与页面内容还没画出来的那一帧露出的也是同一张晕染底，
+     暗色下不会再先闪一下白；日间与夜间都随 --glass-bg-canvas 变量（含 page-meta 内联）切换。 */
+  background: var(--glass-bg-canvas, #E9EEF8);
+}
+@media (prefers-color-scheme: dark) {
+  /* 与 utils/theme.js 的 DARK_VARS 保持一致，保证系统跟随在 page-meta 注入前也已变暗 */
+  page {
+    --glass-card: linear-gradient(180deg, rgba(30, 38, 54, 0.72) 0%, rgba(22, 28, 42, 0.58) 100%);
+    --glass-card-strong: linear-gradient(180deg, rgba(34, 42, 60, 0.94) 0%, rgba(26, 32, 48, 0.86) 100%);
+    --glass-border: rgba(148, 163, 184, 0.38);
+    --glass-highlight: inset 0 2rpx 2rpx rgba(255, 255, 255, 0.12);
+    --glass-shadow: 0 12rpx 28rpx rgba(0, 0, 0, 0.36);
+    --glass-tab-bg: linear-gradient(180deg, rgba(24, 31, 46, 0.94) 0%, rgba(15, 21, 33, 0.90) 100%);
+    --t1: #F2F4F8;
+    --t2: #CBD3E0;
+    --t3: #A2ADBD;
+    --color-primary: #7EAEFF;
+    --color-primary-bg: rgba(59, 130, 246, 0.18);
+    --color-bg: #0B1220;
+    --color-bg-soft: #151D2C;
+    --color-card: #1A2233;
+    --color-border: rgba(148, 163, 184, 0.28);
+    --color-text: #F2F4F8;
+    --color-text-2: #CBD3E0;
+    --color-text-3: #A2ADBD;
+    --sheet-bg: rgba(24, 31, 46, 0.98);
+    --mask-bg: rgba(0, 0, 0, 0.62);
+    --mask-soft: rgba(0, 0, 0, 0.42);
+    --press-bg: rgba(255, 255, 255, 0.10);
+    --color-cost-bg: rgba(183, 121, 31, 0.24);
+    --color-retail-bg: rgba(16, 185, 129, 0.20);
+    --color-dealer-bg: rgba(239, 68, 68, 0.22);
+    --glass-bg-canvas:
+      radial-gradient(120% 70% at 8% 0%, rgba(56, 89, 168, 0.38) 0%, rgba(56, 89, 168, 0) 62%),
+      radial-gradient(110% 70% at 100% 8%, rgba(108, 74, 182, 0.32) 0%, rgba(108, 74, 182, 0) 60%),
+      radial-gradient(120% 80% at 50% 100%, rgba(23, 108, 92, 0.32) 0%, rgba(23, 108, 92, 0) 64%),
+      #0C1526;
+  }
+}
+
+/* 晕染底改走变量：日间默认值不变，暗色由上覆写 */
+.glass-bg {
+  background: var(--glass-bg-canvas);
+}
+
+/* 圣诞彩带（v1.5.113）：只缠绕卡片四周，不再整卡铺满斜纹。
+   四条细边各自取同一条彩带渐变；卡片自身背景盖住内侧，内容区保持干净、边界一眼可辨。 */
+.card,
+.brand-row {
+  position: relative;
+  z-index: 0;
+}
+.card::before,
+.brand-row::before {
+  content: '';
+  position: absolute;
+  left: calc(-1 * var(--xmas-edge, 6rpx));
+  right: calc(-1 * var(--xmas-edge, 6rpx));
+  top: calc(-1 * var(--xmas-edge, 6rpx));
+  bottom: calc(-1 * var(--xmas-edge, 6rpx));
+  border-radius: calc(var(--radius-card) + 6rpx);
+  background-image:
+    var(--card-ring, none), var(--card-ring, none),
+    var(--card-ring, none), var(--card-ring, none);
+  background-size:
+    100% var(--xmas-edge, 6rpx), 100% var(--xmas-edge, 6rpx),
+    var(--xmas-edge, 6rpx) 100%, var(--xmas-edge, 6rpx) 100%;
+  background-position: 0 0, 0 100%, 0 0, 100% 0;
+  background-repeat: no-repeat;
+  z-index: -1;
+  pointer-events: none;
+}
+/* 积雪（v1.5.117，v1.5.118 按用户要求恢复上一版）：只有每页第一张卡（.snow-top）放一堆实心雪，
+   其余卡只留彩带。--snow-cap 是整块内联 SVG（起伏雪丘 + 下垂雪泪），background-size:100% 100%
+   铺满容器；容器 top 为负、下沿压进卡面，形成雪堆盖在卡顶的观感；不吃点击。 */
+.card.snow-top::after,
+.brand-row.snow-top::after {
+  content: '';
+  position: absolute;
+  left: 12rpx; right: 12rpx; top: -30rpx; height: 92rpx;
+  background: var(--snow-cap, none);
+  background-repeat: no-repeat;
+  background-size: 100% 100%;
+  z-index: 3;
+  pointer-events: none;
 }

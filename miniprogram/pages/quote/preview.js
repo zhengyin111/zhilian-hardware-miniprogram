@@ -1,3 +1,4 @@
+const { themed } = require('../../utils/theme');
 // pages/quote/preview.js
 const { copySimple, copyOnPage, retryOnPage } = require('../../utils/clipboard');
 // 报价单预览：按 id 从云端（quotation get）拉快照渲染——生成报价单后购物车已清空，
@@ -39,7 +40,7 @@ function buildCols(isCost, isDealer) {
   return cols;
 }
 
-Page({
+Page(themed({
   data: {
     quoteId: '',
     note: '',          // 项目名称（生成报价单时必填）
@@ -388,4 +389,4 @@ Page({
       imageUrl: '/images/share-cover.png'
     };
   }
-});
+}));

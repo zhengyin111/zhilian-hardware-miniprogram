@@ -1,3 +1,4 @@
+<page-meta page-style="{{themeStyle}}" />
 <view class="container" wx:if="{{product}}">
   <!-- 液态玻璃晕染底（app.wxss 全局 .glass-bg） -->
   <view class="glass-bg"></view>
@@ -27,7 +28,7 @@
     </view>
 
     <!-- 型号 / 参数（原「简介」） / 价格 -->
-    <view class="info card">
+    <view class="info card snow-top">
       <view class="info-head">
         <text class="name">{{product.model}}</text>
         <view class="copy-chip tap-bg" bindtap="copyInfo" hover-stay-time="80" hover-class="tap-bg-pressed">复制型号+参数</view>

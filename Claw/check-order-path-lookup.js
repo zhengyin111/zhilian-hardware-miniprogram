@@ -205,7 +205,7 @@ function loadGetOrder(src, db, isAdmin) {
   console.log('\n=== B. 前端：详情页能只靠订单号打开 + 回填主键 ===');
 
   ok('services/order.js 的 getOrder 同时传 orderId 与 orderNo',
-    /callFunction\('getOrder',\s*\{\s*orderId:\s*orderId\s*\|\|\s*'',\s*orderNo:\s*orderNo\s*\|\|\s*''\s*\}\)/.test(SVC_SRC),
+    /callFunction\('getOrder',\s*\{\s*orderId:\s*orderId\s*\|\|\s*'',\s*orderNo:\s*orderNo\s*\|\|\s*''\s*(?:,\s*viewAs:\s*viewAsFlag\(\)\s*)?\}\)/.test(SVC_SRC),
     '没同时传两个 → 微信跳回只带单号时查不到');
   ok('services/order.js 的 getOrder 形参含 orderNo',
     /async function getOrder\(orderId,\s*orderNo\)/.test(SVC_SRC),
@@ -257,11 +257,11 @@ function loadGetOrder(src, db, isAdmin) {
 
   // 注入3：前端不传 orderNo → 判据必须变红
   const inj3 = SVC_SRC.replace(
-    /callFunction\('getOrder',\s*\{\s*orderId:\s*orderId\s*\|\|\s*'',\s*orderNo:\s*orderNo\s*\|\|\s*''\s*\}\)/,
+    /callFunction\('getOrder',\s*\{\s*orderId:\s*orderId\s*\|\|\s*'',\s*orderNo:\s*orderNo\s*\|\|\s*''\s*(?:,\s*viewAs:\s*viewAsFlag\(\)\s*)?\}\)/,
     "callFunction('getOrder', { orderId: orderId || '' })");
   ok('注入前置：注入3 真的改到了源码', inj3 !== SVC_SRC, '正则没匹配上，注入无效');
   red('注入3：前端不传 orderNo 后「同时传两个」',
-    /callFunction\('getOrder',\s*\{\s*orderId:\s*orderId\s*\|\|\s*'',\s*orderNo:\s*orderNo\s*\|\|\s*''\s*\}\)/.test(inj3),
+    /callFunction\('getOrder',\s*\{\s*orderId:\s*orderId\s*\|\|\s*'',\s*orderNo:\s*orderNo\s*\|\|\s*''\s*(?:,\s*viewAs:\s*viewAsFlag\(\)\s*)?\}\)/.test(inj3),
     '注入后判据仍成立 → 断言没鉴别力');
 
   console.log('\n结果：' + pass + ' 通过 / ' + fail + ' 失败');

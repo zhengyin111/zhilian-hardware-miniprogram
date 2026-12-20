@@ -672,13 +672,6 @@ async function isPlatformAdminOpenid(openid) {
   if (!openid) return false;
   // ① 白名单：doc().get() 返回**对象**，老代码写 res.data[0] 恒 undefined —— 白名单从来没生效过。
   //    这里的 openids 是「掉档自救」的兜底：role 被任何路径写乱，白名单仍把他认成管理员。
-  try {
-    const res = await db.collection('config').doc('adminWhitelist').get();
-    const d = res && res.data;
-    const doc = Array.isArray(d) ? d[0] : d;
-    const list = (doc && doc.openids) || [];
-    if (Array.isArray(list) && list.indexOf(openid) >= 0) return true;
-  } catch (e) { /* 配置缺失：继续按 users.role 判 */ }
   // ② users：_openid ∪ openid **双主键并集**。老档案只有业务字段 openid，
   //    只查 _openid 会把老管理员判成访客（本项目反复踩过的坑）。
   try {
