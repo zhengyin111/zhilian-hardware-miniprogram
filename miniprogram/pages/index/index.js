@@ -22,6 +22,8 @@ const fb = require('../../utils/feedback');
 const popupUtil = require('../../utils/popup');
 // 三栏左右切换的水滴过渡（custom-tab-bar 记方向，目标页 onShow 消费）
 const tabTransition = require('../../utils/tab-transition');
+// v1.5.136：单页面三栏宿主 —— 产品/购物车/我的 都在本页内切换，dock 不再 switchTab
+const tabHost = require('../../utils/tab-host');
 
 const SEARCH_DEBOUNCE = 180;
 
@@ -313,6 +315,16 @@ Page(themed({
     // 开关、图、文案、跳转目标、人群、有效期全在管理端配（云函数 popupMeta），这里只负责画。
     popupShow: false,
     popup: null,       // { id, image, imageH, title, desc, btnText, subText, target, tab }
+    // ── 单页面三栏（v1.5.136）──
+    activeTab: 'index',   // 当前内部栏位：index(产品) | cart(购物车) | mine(我的)
+    mountedCart: false,   // 购物车视图一旦访问过就保留实例（hidden 切换，保留滚动/输入状态）
+    mountedMine: false
+  },
+
+  // 分享/扫码带 ?tab=cart|mine 直达对应内部栏位（在 onShow 消费）
+  onLoad(options) {
+    const key = options && options.tab ? tabHost.keyOf(options.tab) : '';
+    if (key) tabHost.setPending(key);
   },
 
   onReady() {
@@ -376,20 +388,92 @@ Page(themed({
   },
 
   onShow() {
-    // 液态玻璃底部 Tab Bar（custom-tab-bar）：同步当前选中项（0=产品）+ 水滴滑动 + 购物车角标
-    // —— 这是切到本页后第一件事，水滴动画的 setData 第一时间发出（v1.5.91）
-    if (typeof this.getTabBar === 'function' && this.getTabBar()) {
-      this.getTabBar().selectTab(0);
-    }
-    // 页面进场动画按当前开关决定是否播放（v1.5.87 起暂关，只保留链路）
+    // 页面每次显示（冷启动 / 从子页返回 / 其他页 goTab 回宿主）：
+    //   · 有 pending 目标栏（从其他页 goTab 回来）→ 切到目标栏；
+    //   · 否则保持当前栏（从设置等子页返回时停在原来的我的/购物车/产品）。
     tabTransition.applyEnter(this);
-    // 其余加载整体推迟一拍（v1.5.91）：弹窗判断 / 授权 / 代客横幅 / 商品列表都会在
-    // 切页瞬间挤占逻辑层，把底栏水滴动画的首帧往后顶 —— 先让动画上屏，再干重活。
+    const pending = tabHost.takePending();
+    const cur = this.data.activeTab || 'index';
+    if (pending && pending !== cur) {
+      tabTransition.mark(this._tabIdx(cur), this._tabIdx(pending), tabHost.HOST_URL);
+      this._switchTabCore(pending, cur);
+      return;
+    }
+    this._showTab(cur);
+  },
+
+  // 内部栏位下标（与 custom-tab-bar TABS 顺序一致：0=产品 1=购物车 2=我的）
+  _tabIdx(key) { return key === 'cart' ? 1 : (key === 'mine' ? 2 : 0); },
+
+  // 取内部栏位的视图组件（产品栏就是本页）
+  _tabComp(key) {
+    if (key === 'cart') return this.selectComponent('#tabCart');
+    if (key === 'mine') return this.selectComponent('#tabMine');
+    return null;
+  },
+
+  // 显示某栏：先同步底部 dock，再跑该栏的显示逻辑
+  //   · 产品栏 = 原 onShow（推迟一拍再加载，先让水滴动画上屏）
+  //   · 购物车 / 我的 = 调组件内原 onShow（_tabShow）
+  _showTab(key) {
+    const tb = typeof this.getTabBar === 'function' ? this.getTabBar() : null;
+    if (tb) tb.selectTab(this._tabIdx(key));
+    if (key === 'cart' || key === 'mine') {
+      const c = this._tabComp(key);
+      if (c && typeof c._tabShow === 'function') { c._tabShow(); return; }
+      // 首次挂载的组件可能比 setData 回调再晚一帧才可选中：补一次，避免新栏空白/不刷新
+      setTimeout(() => {
+        if ((this.data.activeTab || 'index') !== key) return;
+        const c2 = this._tabComp(key);
+        if (c2 && typeof c2._tabShow === 'function') c2._tabShow();
+      }, 30);
+      return;
+    }
     if (this._showDeferT) clearTimeout(this._showDeferT);
     this._showDeferT = setTimeout(() => {
       this._showDeferT = null;
       this._afterShow();
     }, 0);
+  },
+
+  // 切换内部栏位核心：先收起旧栏（产品栏停定时器/关面板；组件调原 onHide），再显隐切换
+  _switchTabCore(key, curKey) {
+    if (curKey !== key) {
+      if (curKey === 'index') this._leaveIndex();
+      else {
+        const old = this._tabComp(curKey);
+        if (old && typeof old._tabHide === 'function') old._tabHide();
+      }
+    }
+    const patch = { activeTab: key };
+    if (key === 'cart') patch.mountedCart = true;
+    if (key === 'mine') patch.mountedMine = true;
+    try { wx.setNavigationBarTitle({ title: tabHost.titleOf(key) }); } catch (e) {}
+    this.setData(patch, () => { this._showTab(key); });
+  },
+
+  // 底部 dock / 其他页 goTab 的统一入口：只切本页内部栏位，绝不 wx.switchTab（无原生切页 → 无白闪）
+  switchTabTo(target) {
+    const key = tabHost.keyOf(target) || 'index';
+    const cur = this.data.activeTab || 'index';
+    if (key === cur) {
+      const tb = typeof this.getTabBar === 'function' ? this.getTabBar() : null;
+      if (tb) tb.selectTab(this._tabIdx(key));
+      return;
+    }
+    tabTransition.mark(this._tabIdx(cur), this._tabIdx(key), tabHost.HOST_URL);
+    this._switchTabCore(key, cur);
+  },
+
+  // 产品栏离开：原 onHide 逻辑（停定时器 / 收品牌面板 / 撤弹窗 / 冲热度队列）
+  _leaveIndex() {
+    if (this._showDeferT) { clearTimeout(this._showDeferT); this._showDeferT = null; }
+    if (this.timer) { clearTimeout(this.timer); this.timer = null; }
+    if (this._bdCloseT) { clearTimeout(this._bdCloseT); this._bdCloseT = null; }
+    if (this.data.brandDropOpen || this.data.brandDropClosing) this.setData({ brandDropOpen: false, brandDropClosing: false });
+    this.disarmHomePopup();
+    this.stopStockAutoAlign();
+    rank.flushNow();
   },
 
   // onShow 推迟一拍后才执行的加载（原 onShow 主体，逻辑不变）
@@ -427,17 +511,13 @@ Page(themed({
   },
 
   onHide() {
-    // 推迟的 onShow 重活还没跑就切走了：直接作废，避免背后空跑一次完整加载
-    if (this._showDeferT) { clearTimeout(this._showDeferT); this._showDeferT = null; }
-    if (this.timer) { clearTimeout(this.timer); this.timer = null; }
-    // 离页收掉品牌下拉面板：否则切回来自动弹开，还顶着一层遮罩（连收起动画一起清，不留尾巴）
-    if (this._bdCloseT) { clearTimeout(this._bdCloseT); this._bdCloseT = null; }
-    if (this.data.brandDropOpen || this.data.brandDropClosing) this.setData({ brandDropOpen: false, brandDropClosing: false });
-    this.disarmHomePopup();
-    this.stopStockAutoAlign();
-    // 用户可能搜完/加购完直接退出：不冲队列这一批热度就丢了。
-    // flushNow 不 await、不弹错，纯粹是后台补一刀。
-    rank.flushNow();
+    // 页面被压入子页 / 切后台：按当前栏位执行对应的离开逻辑
+    const cur = this.data.activeTab || 'index';
+    if (cur === 'index') this._leaveIndex();
+    else {
+      const c = this._tabComp(cur);
+      if (c && typeof c._tabHide === 'function') c._tabHide();
+    }
   },
 
   // 商品卡加购/减购后刷新底部玻璃 Tab Bar 的购物车角标
@@ -2189,21 +2269,27 @@ async loadStock(opts) {
     const isTab = !!(this._popupTabs && this._popupTabs[path]);
     const toastFail = function () { fb.toast('页面暂不可用'); };
     if (isTab) {
-      wx.switchTab({ url: path, fail: toastFail });
+      tabHost.goTab(path, { fail: toastFail });
       return;
     }
     // 目标被配成 tabBar 页（或页面已下线）时 navigateTo 会失败。
-    // 不再静默吞掉：换 switchTab 再试一次，两次都失败才提示，避免「点了没反应」。
-    wx.navigateTo({ url: url, fail: function () { wx.switchTab({ url: path, fail: toastFail }); } });
+    // 不再静默吞掉：换 goTab（单页面三栏内部切栏）再试一次，两次都失败才提示，避免「点了没反应」。
+    wx.navigateTo({ url: url, fail: function () { tabHost.goTab(path, { fail: toastFail }); } });
   },
 
   // ⚠️ 不指定 imageUrl 时微信会用**本页截图**做卡片配图 —— 首页商品卡上有三档价，
   //    收到的人在聊天窗口里就能看到发送者的价格体系。一律走 utils/share 的中性封面。
   onShareAppMessage() {
+    const k = this.data.activeTab || 'index';
+    if (k === 'cart') return shareCard({ title: '数通&布线订单报价 · 购物车', path: '/pages/index/index?tab=cart' });
+    if (k === 'mine') return shareCard({ title: '数通&布线订单报价 · 我的', path: '/pages/index/index?tab=mine' });
     return shareCard({ title: '数通&布线订单报价 · 产品', path: '/pages/index/index' });
   },
 
   onShareTimeline() {
+    const k = this.data.activeTab || 'index';
+    if (k === 'cart') return timelineCard({ title: '数通&布线订单报价 · 购物车' });
+    if (k === 'mine') return timelineCard({ title: '数通&布线订单报价 · 我的' });
     return timelineCard({ title: '数通&布线订单报价 · 产品' });
   }
 }));

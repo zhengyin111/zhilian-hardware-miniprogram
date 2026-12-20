@@ -40,6 +40,8 @@ const tabTransition = require('../utils/tab-transition');
 const todos = require('../utils/todos');
 // 主题（v1.5.111）：圣诞主题 = 雪花飘落层（盖全屏，不挡点击）+ dock 两侧圣诞树/圣诞老人
 const themeUtil = require('../utils/theme');
+// v1.5.136：单页面三栏 —— dock 点击不再 wx.switchTab，直接调宿主页内部切栏（无原生页面切换 → 无白闪）
+const tabHost = require('../utils/tab-host');
 // v1.5.127：首帧就带当前主题变量/圣诞开关（模块加载时求值）——
 // 初始 data 留空会让选中页的 dock 在第一帧按默认日间玻璃渲染，暗色下先闪一下亮底。
 const INIT_THEME_STYLE = themeUtil.pageStyle();
@@ -240,25 +242,25 @@ Component({
       const idx = Number(e.currentTarget.dataset.index);
       const item = TABS[idx];
       if (!item) return;
-      const pages = getCurrentPages();
-      const cur = pages && pages.length ? pages[pages.length - 1] : null;
-      // 已在当前页：不重复 switchTab，只对齐选中态
-      if (cur && ('/' + cur.route) === item.pagePath) {
+      // v1.5.136：单页面三栏宿主下，唯一真实 tab 页就是 /pages/index/index ——
+      // 不能再按「当前 route === item.pagePath」判断（否则点购物车/我的会被当成已在当前页）。
+      // 真正当前栏位以 tabTransition.current()（权威选中栏位）为准。
+      const from = tabTransition.current();
+      if (from === idx) {
         tabTransition.setCurrent(idx);
         this.setData({ selected: idx, lit: idx });
         return;
       }
-      // 起点只认「当前真正显示的页面」，绝不取 this.data.selected：
-      // 旧版在这里把旧页实例 selected 改成目标栏，下一次 tap 就会拿到错值 → 水滴从无关的栏位出发。
-      let from = TABS.findIndex(t => cur && ('/' + cur.route) === t.pagePath);
-      if (from < 0) from = tabTransition.current();
-      tabTransition.setCurrent(from);
-      if (from === idx) { this.setData({ selected: idx, lit: idx }); return; }
-      // 记下「从哪一栏出发 → 到哪一栏 + 目标页路径」：只有目标页 tab bar 能认领；旧页实例不做 setData，避免先滑一下
-      tabTransition.mark(from, idx, item.pagePath);
-      // v1.5.131：切 tab 之前再同步一次原生窗口/导航栏配色（赶在目标页创建之前压掉白底）
+      tabTransition.mark(from, idx, tabHost.HOST_URL);
       try { themeUtil.applyNativeChrome(); } catch (e) {}
-      wx.switchTab({ url: item.pagePath });
+      const host = tabHost.hostPage();
+      if (host) {
+        // 已在单页面宿主里：只切内部视图（零原生跳转、零白闪）
+        host.switchTabTo(item.pagePath);
+        return;
+      }
+      // 兜底：当前不在宿主页（理论上不会出现，除非停在旧入口壳页）→ goTab 回宿主并定位目标栏
+      tabHost.goTab(item.pagePath);
     }
   }
 });

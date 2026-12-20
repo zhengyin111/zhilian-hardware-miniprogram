@@ -5,6 +5,9 @@
             background-color-bottom="{{themeWinBg}}"
             background-text-style="{{themeBgText}}" />
 <view class="container {{tabEnter}}" style="{{rootH ? 'height:' + rootH + 'px' : ''}}">
+  <!-- v1.5.136：单页面三栏 —— 产品 / 购物车 / 我的 都在同一个 WebView 内的 .tab-pane 里，
+       dock 切换只做显隐（见 index.js switchTabTo），不再 wx.switchTab 新建页面 → 彻底没有切页白闪。 -->
+  <view class="tab-pane" style="display:{{activeTab === 'index' ? 'flex' : 'none'}}">
   <!-- 液态玻璃底层：固定晕染渐变（蓝 / 紫 / 青），玻璃卡更透时能透出这层才有层次 -->
   <view class="glass-bg"></view>
   <!-- 代客开单横幅：管理员从「客户管理 → 代客开单」跳进来时，必须立刻看到「现在在替谁下单」。
@@ -292,5 +295,12 @@
         <text wx:if="{{popup.showSub}}" class="pm-sub tap-scale" catchtap="onPopupSkipToday" hover-stay-time="80" hover-class="tap-scale-pressed">{{popup.subText}}</text>
       </view>
     </view>
+  </view>
+  </view>
+  <view wx:if="{{mountedCart}}" class="tab-pane" style="display:{{activeTab === 'cart' ? 'flex' : 'none'}}">
+    <tab-cart id="tabCart" style="flex:1;min-height:0;width:100%;display:flex;flex-direction:column;" />
+  </view>
+  <view wx:if="{{mountedMine}}" class="tab-pane" style="display:{{activeTab === 'mine' ? 'flex' : 'none'}}">
+    <tab-mine id="tabMine" style="flex:1;min-height:0;width:100%;display:flex;flex-direction:column;" />
   </view>
 </view>

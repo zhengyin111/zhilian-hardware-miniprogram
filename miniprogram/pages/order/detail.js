@@ -1,4 +1,5 @@
 const { themed } = require('../../utils/theme');
+const tabHost = require('../../utils/tab-host');
 // pages/order/detail.js
 // 订单详情：所有角色均可查看，含型号 / 类别 / 数量 / 单价 / 金额。
 // 管理员在此完成订单全流程：编辑订单（含手动改单价 + 整单折扣）→ 开单到 ERP → 去发货。
@@ -524,8 +525,7 @@ Page(themed({
     wx.showToast({ title: '已退回购物车', icon: 'success', duration: 600 });
     const that = this;
     setTimeout(function () {
-      wx.switchTab({
-        url: '/pages/cart/cart',
+      tabHost.goTab('cart', {
         complete: function () { that.setData({ backingToCart: false }); }
       });
     }, 400);

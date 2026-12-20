@@ -1,4 +1,5 @@
 const { themed } = require('../../utils/theme');
+const tabHost = require('../../utils/tab-host');
 // pages/auth/apply.js
 const { applyCert } = require('../../services/user');
 const { waitReady, isRegistered } = require('../../utils/auth');
@@ -86,7 +87,7 @@ Page(themed({
   goBack() {
     const pages = getCurrentPages();
     if (pages && pages.length > 1) { wx.navigateBack(); return; }
-    wx.switchTab({ url: '/pages/index/index', fail: function () { wx.navigateBack({ fail: function () {} }); } });
+    tabHost.goTab('index', { fail: function () { wx.navigateBack({ fail: function () {} }); } });
   },
 
   // 去注册：切到「我的」页并让它自动展开注册弹窗；记下回跳目标，注册成功后自动回本页。
@@ -96,7 +97,7 @@ Page(themed({
       app.globalData.afterRegisterGo = '/pages/auth/apply';
       app.globalData.openRegisterOnShow = true;
     }
-    wx.switchTab({ url: '/pages/mine/mine' });
+    tabHost.goTab('mine');
   },
 
   onInput(e) {

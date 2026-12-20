@@ -110,7 +110,7 @@ t('勾选隐藏后 orderPrice 仍是真实最低价（70）', () => {
   a(pr.orderPrice === 70 && pr.orderTier === 'dealer', '下单价被隐藏开关影响：' + pr.orderPrice);
 });
 t('下单/购物车页不引用 isLowestPriceHidden', () => {
-  ['miniprogram/pages/cart/cart.js', 'miniprogram/pages/order/detail.js', 'miniprogram/pages/order/confirm.js'].forEach(function (p) {
+  ['miniprogram/components/tab-cart/tab-cart.js', 'miniprogram/pages/order/detail.js', 'miniprogram/pages/order/confirm.js'].forEach(function (p) {
     const s = fs.readFileSync(path.join(__dirname, '..', p), 'utf8');
     a(!/isLowestPriceHidden/.test(s), p + ' 引用了展示层隐藏判据');
   });
@@ -118,8 +118,8 @@ t('下单/购物车页不引用 isLowestPriceHidden', () => {
 
 /* ── ④ 文案与开关可见范围 ── */
 console.log('── 文案与开关可见范围');
-const mineWxml = fs.readFileSync(path.join(__dirname, '../miniprogram/pages/mine/mine.wxml'), 'utf8');
-const mineJs = fs.readFileSync(path.join(__dirname, '../miniprogram/pages/mine/mine.js'), 'utf8');
+const mineWxml = fs.readFileSync(path.join(__dirname, '../miniprogram/components/tab-mine/tab-mine.wxml'), 'utf8');
+const mineJs = fs.readFileSync(path.join(__dirname, '../miniprogram/components/tab-mine/tab-mine.js'), 'utf8');
 t('开关文案为「隐藏成本价格」', () => {
   a(/隐藏成本价格/.test(mineWxml), '文案未改成隐藏成本价格');
   a(!/>隐藏价格</.test(mineWxml) && !/aria-label="隐藏经销商价格"/.test(mineWxml), '旧文案残留');

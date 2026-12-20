@@ -51,16 +51,17 @@ const tabWxss = read('custom-tab-bar/index.wxss');
 const idxWxml = read('pages/index/index.wxml');
 const idxWxss = read('pages/index/index.wxss');
 const idxJs = read('pages/index/index.js');
-const cartJs = read('pages/cart/cart.js');
+// v1.5.136：单页面三栏 —— 购物车/我的 逻辑迁入 components/tab-* 视图组件（pages/cart|mine 只剩旧入口转发壳）
+const cartJs = read('components/tab-cart/tab-cart.js');
 const cartUtil = read('utils/cart.js');
-const cartWxml = read('pages/cart/cart.wxml');
-const cartWxss = read('pages/cart/cart.wxss');
-const mineJs = read('pages/mine/mine.js');
-const mineWxml = read('pages/mine/mine.wxml');
+const cartWxml = read('components/tab-cart/tab-cart.wxml');
+const cartWxss = read('components/tab-cart/tab-cart.wxss');
+const mineJs = read('components/tab-mine/tab-mine.js');
+const mineWxml = read('components/tab-mine/tab-mine.wxml');
 // v1.5.111：通用设置页（提交日志入口已迁入，G15 连带检查）
 const settingsJs = read('pages/settings/settings.js');
 const settingsWxml = read('pages/settings/settings.wxml');
-const mineWxss = read('pages/mine/mine.wxss');
+const mineWxss = read('components/tab-mine/tab-mine.wxss');
 const detailWxml = read('pages/product/detail.wxml');
 const detailWxss = read('pages/product/detail.wxss');
 const orderWxml = read('pages/order/list.wxml');
@@ -290,7 +291,8 @@ function tabTransitionOk(app, tabJs, idxJs, cartJs, mineJs, idxWxml, cartWxml, m
 // G10 品牌区（v1.5.88）：整个品牌区是一张大玻璃卡 + 原横排品牌条保留 + 整框可下拉（无右侧按钮），
 //     下拉箭头画在大卡下沿、不单独做成小卡片；内部品牌项不再各自成卡
 function brandDropdownOk(wxml, css, js) {
-  const hideBlock = js.slice(js.indexOf('onHide()'), js.indexOf('onCartChange('));
+  // v1.5.136：离页收面板逻辑拆进 _leaveIndex()（内部切栏和页面 onHide 共用）
+  const hideBlock = js.slice(js.indexOf('_leaveIndex()'), js.indexOf('onCartChange('));
   const stripOk = /<scroll-view class="brand-strip"/.test(wxml)
     && /class="bs-item bs-all[^"]*"[^>]*catchtap="onBrandTap" data-name=""/.test(wxml)
     && /class="bs-item tap-bg[^"]*"[^>]*catchtap="onBrandTap" data-name="\{\{item\.name\}\}"/.test(wxml)
@@ -513,10 +515,13 @@ t('G3 自定义 Tab Bar：玻璃胶囊 + 水滴滑块（拉伸/拖尾/spring/瞬
   ok(glassTabBarOk(tabWxml, tabWxss, tabJs), '玻璃 Tab Bar / 水滴滑块 / 角标结构不达标');
 });
 
-t('G4 三个 tab 页 onShow 调 selectTab（0 产品 / 1 购物车 / 2 我的）', () => {
-  ok(selectedSynced(idxJs, 0), '首页 onShow 未调 selectTab(0)');
-  ok(selectedSynced(cartJs, 1), '购物车 onShow 未调 selectTab(1)');
-  ok(selectedSynced(mineJs, 2), '我的 onShow 未调 selectTab(2)');
+t('G4 三栏选中同步：单页面宿主按 _tabIdx 统一调 selectTab（0 产品 / 1 购物车 / 2 我的）', () => {
+  // v1.5.136：三个视图同处一页 —— 宿主 _showTab 统一调 tb.selectTab(_tabIdx(key))，
+  // 组件内原 onShow 仍可调用 tb.selectTab(1/2)（幂等）兜底。
+  ok(/tb\.selectTab\(this\._tabIdx\(key\)\)/.test(idxJs), '宿主 _showTab 未按栏位调 selectTab');
+  ok(/_tabIdx\(key\)\s*\{\s*return key === 'cart' \? 1 : \(key === 'mine' \? 2 : 0\);/.test(idxJs), '_tabIdx 栏位映射不是 0/1/2');
+  ok(selectedSynced(cartJs, 1), '购物车组件 onShow 未调 selectTab(1)');
+  ok(selectedSynced(mineJs, 2), '我的组件 onShow 未调 selectTab(2)');
 });
 
 t('G5 角标实时化：cart 订阅 onCartBadgeChange + 触发事件 + 购物车页 syncTabBadge', () => {
@@ -663,9 +668,8 @@ t('G19 底部滑块时序（v1.5.91）：权威选中栏位 + 按目标认领过
     && /module\.exports\s*=\s*\{[^}]*claim/.test(util)
     && /tabTransition\.current\(\)/.test(js)
     && /tabTransition\.claim\(to, this\._ownPath\(\)\)/.test(js)
-    && /tabTransition\.mark\(from, idx, item\.pagePath\)/.test(js)
+    && /tabTransition\.mark\(from, idx, tabHost\.HOST_URL\)/.test(js)
     && /attached\(\)\s*\{[\s\S]{0,500}this\._tryStart\(to\)/.test(js)  // 首帧开播，不等 onShow
-    && /TABS\.findIndex/.test(js)                       // 起点认「当前真正显示的页面」
     && !/tabTransition\.mark\(Number\(this\.data\.selected\)/.test(js)   // 旧版错值起点已废弃
     && /onDropLanded/.test(js)                          // v1.5.91 点亮由动画播完事件驱动
     && /bindanimationend="onDropLanded"/.test(wxml)     // WXML 挂上动画结束回调
@@ -770,15 +774,16 @@ t('G20 交互修正（v1.5.127/128）：按压缩小改为对应区块/按钮自
 });
 
 t('G21 交互收口（v1.5.129~131）：购物车/头像卡不再整卡缩 / 积雪只在首卡 / 切 tab 纯色底兜底', () => {
-  const cartW = read('pages/cart/cart.wxml');
-  const mineW = read('pages/mine/mine.wxml');
+  // v1.5.136：购物车/我的 视图迁入 components/tab-cart|tab-mine
+  const cartW = read('components/tab-cart/tab-cart.wxml');
+  const mineW = read('components/tab-mine/tab-mine.wxml');
   const orderW = read('pages/order/list.wxml');
   const genW = read('pages/quote/generate.wxml');
   const addrW = read('pages/mine/addresses.wxml');
   const prodW = read('pages/admin/products/products.wxml');
   const idxCss = read('pages/index/index.wxss');
-  const cartCss = read('pages/cart/cart.wxss');
-  const mineCss = read('pages/mine/mine.wxss');
+  const cartCss = read('components/tab-cart/tab-cart.wxss');
+  const mineCss = read('components/tab-mine/tab-mine.wxss');
   const appCss = read('app.wxss');
   const themeJs = read('utils/theme.js');
   const appJs = read('app.js');
@@ -821,7 +826,7 @@ t('G21 交互收口（v1.5.129~131）：购物车/头像卡不再整卡缩 / 积
     && /\.glass-bg\s*\{[^}]*background-color:\s*var\(--page-bg-solid/.test(appW)
     && /backgroundColorTop"?\s*:\s*["']@bgColor["']/.test(appJson) && /backgroundColorBottom"?\s*:\s*["']@bgColor["']/.test(appJson)
     && /onLaunch\(\)\s*\{[\s\S]{0,260}applyNativeChrome\(\)/.test(appJ)
-    && /themeUtil\.applyNativeChrome\(\)[\s\S]{0,80}wx\.switchTab/.test(tabJs)
+    && /try \{ themeUtil\.applyNativeChrome\(\); \} catch \(e\) \{\}/.test(tabJs) && !/wx\.switchTab\s*\(/.test(tabJs)
     && /\.container\s*\{[^}]*background-color:\s*var\(--page-bg-solid/.test(idxW)
     && /\.container\s*\{[^}]*background-color:\s*var\(--page-bg-solid/.test(cartWx)
     && /\.mine\s*\{[^}]*background-color:\s*var\(--page-bg-solid/.test(mineWx);
@@ -867,6 +872,89 @@ t('G22b 全量页面 page-meta 配色统一（30 页全部声明 root-background
   })(root);
   ok(out.length >= 30 && out.every(([, s]) => /root-background-color="\{\{themeRootBg\}\}"/.test(s) && /page-style="\{\{themePageStyle\}\}"/.test(s)), '仍有页面 page-meta 未声明根背景色 / 页面样式');
   ok(!out.some(([, s]) => /page-style="\{\{themeStyle\}\}"/.test(s)), '仍有页面沿用旧 page-style={{themeStyle}}');
+});
+
+t('G23 切页防白闪·真根治（v1.5.136）：单页面三栏 —— dock 不再 wx.switchTab，三视图同 WebView 内显隐切换', () => {
+  const tabHostSrc = read('utils/tab-host.js');
+  const tabCompSrc = read('utils/tab-component.js');
+  const cartShellJs = read('pages/cart/cart.js');
+  const mineShellJs = read('pages/mine/mine.js');
+  const cartShellWxml = read('pages/cart/cart.wxml');
+  const mineShellWxml = read('pages/mine/mine.wxml');
+  const idxJson = JSON.parse(read('pages/index/index.json'));
+  const mineShellOk = (js, w, key) => new RegExp("tabHost\\.setPending\\('" + key + "'\\)").test(js)
+    && /wx\.switchTab\(\{\s*url:\s*tabHost\.HOST_URL/.test(js)
+    && /themePageStyle/.test(w) && /themeRootBg/.test(w);
+  // ① 首页模板挂载两个内部视图组件，三者都在同一个 .container 内的 .tab-pane 中，由 activeTab 控制显隐
+  const panesOk = (w) => /class="tab-pane" style="display:\{\{activeTab === 'index' \? 'flex' : 'none'\}\}"/.test(w)
+    && /wx:if="\{\{mountedCart\}\}" class="tab-pane" style="display:\{\{activeTab === 'cart' \? 'flex' : 'none'\}\}"/.test(w)
+    && /wx:if="\{\{mountedMine\}\}" class="tab-pane" style="display:\{\{activeTab === 'mine' \? 'flex' : 'none'\}\}"/.test(w)
+    && /<tab-cart id="tabCart"/.test(w) && /<tab-mine id="tabMine"/.test(w);
+  ok(panesOk(idxWxml), '首页不是单页面三栏：缺内部 .tab-pane 显隐容器或 tab-cart/tab-mine 组件挂载');
+  ok(idxJson.usingComponents && idxJson.usingComponents['tab-cart'] && idxJson.usingComponents['tab-mine'], 'index.json 未注册 tab-cart / tab-mine 组件');
+  ok(!panesOk(idxWxml.replace('wx:if="{{mountedCart}}"', 'wx:if="{{false}}"')), '判据失效：缺购物车视图挂载竟然通过');
+
+  // ② 首页逻辑：内部切栏入口 switchTabTo / _switchTabCore，三栏生命周期分流，产品栏离页原逻辑保留
+  const idxLogicOk = (js) => /activeTab:\s*'index'/.test(js)
+    && /mountedCart:\s*false/.test(js) && /mountedMine:\s*false/.test(js)
+    && /switchTabTo\s*\(\s*target\s*\)\s*\{/.test(js)
+    && /_switchTabCore\s*\(\s*key\s*,\s*curKey\s*\)\s*\{/.test(js)
+    && /_tabComp\s*\(\s*key\s*\)\s*\{/.test(js)
+    && /_showTab\s*\(\s*key\s*\)\s*\{/.test(js)
+    && /_leaveIndex\s*\(\s*\)\s*\{/.test(js)
+    && /panel\._tabShow\(\)|_tabShow\s*\(\s*\)/.test(js)
+    && /c\._tabShow\(\)/.test(js) && /c2\._tabShow\(\)/.test(js)
+    && /_tabHide\(\)/.test(js)
+    && /wx\.setNavigationBarTitle\(\{\s*title:\s*tabHost\.titleOf\(key\)/.test(js)
+    && /tabHost\.takePending\(\)/.test(js)
+    && /options\.tab/.test(js) && /tabHost\.setPending\(key\)/.test(js);
+  ok(idxLogicOk(idxJs), '首页单页面切栏逻辑不完整（switchTabTo / 组件 _tabShow / 切回 _leaveIndex / 标题 / pending）');
+  ok(!idxLogicOk(idxJs.replace('switchTabTo(target) {', 'switchTabToX(target) {')), '判据失效：缺 switchTabTo 竟然通过');
+  ok(!idxLogicOk(idxJs.replace(/c\._tabShow\(\)/g, 'x()').replace(/c2\._tabShow\(\)/g, 'x()')), '判据失效：组件不调 _tabShow 竟然通过');
+
+  // ③ dock 点击真实调用路径：onTabTap 只走宿主内部切栏；不得再出现真正的 wx.switchTab(...) 调用
+  const tapStart = tabJs.indexOf('onTabTap(e) {');
+  const tapBlock = tapStart >= 0 ? tabJs.slice(tapStart, tabJs.indexOf('  }\n});', tapStart)) : '';
+  ok(/tabHost\.hostPage\(\)/.test(tapBlock) && /host\.switchTabTo\(item\.pagePath\)/.test(tapBlock), 'dock onTabTap 未走宿主内部切栏 switchTabTo');
+  ok(!/wx\.switchTab\s*\(/.test(tapBlock), 'dock onTabTap 仍在调用 wx.switchTab（会重建页面闪白）');
+  ok(!/wx\.switchTab\s*\(/.test(tabJs), 'custom-tab-bar 仍存在 wx.switchTab 调用（代码，不含注释）');
+
+  // ④ 历史页面跳转全部走 goTab（已在宿主内直接切栏；在其他页则写 pending 回宿主），无残留 wx.switchTab 调用
+  const goTabPages = [
+    'pages/order/success.js', 'pages/order/detail.js', 'pages/auth/apply.js',
+    'pages/quote/preview.js', 'pages/quote/list.js', 'pages/admin/customers.js'
+  ];
+  const cleanSwitch = (src) => !/wx\.switchTab\s*\(/.test(src.replace(/\/\/[^\n]*/g, '')) && /tabHost\.goTab\(/.test(src);
+  ok(goTabPages.every((f) => cleanSwitch(read(f))), '仍有页面直接用 wx.switchTab 跳三栏（应统一 tabHost.goTab）');
+  ok(cleanSwitch(cartJs), '购物车组件 goBrowse 未走 tabHost.goTab("index")');
+
+  // ⑤ 组件适配层：Page 配置适配成 Component（原方法全进 methods，getTabBar 转发宿主，apply-shared 共享全局玻璃样式）
+  ok(/function makeTabComponent\s*\(/.test(tabCompSrc)
+    && /methods\.getTabBar = function/.test(tabCompSrc)
+    && /getTabBar\(\)/.test(tabCompSrc)
+    && /styleIsolation:\s*'apply-shared'/.test(tabCompSrc)
+    && /methods\._tabShow = function/.test(tabCompSrc)
+    && /methods\._tabHide = function/.test(tabCompSrc)
+    && /lifetimes:\s*\{[\s\S]{0,160}attached\(\)/.test(tabCompSrc), 'tab-component 适配层不完整');
+  ok(/Component\(tabComponent\.makeTabComponent\(__pageCfg\)\)/.test(cartJs) && /Component\(tabComponent\.makeTabComponent\(__pageCfg\)\)/.test(mineJs), '购物车/我的组件未通过适配层注册为 Component');
+  ok(/<scroll-view scroll-y class="tab-scroll">/.test(mineWxml) && /\.tab-scroll\s*\{[^}]*height:\s*100%/.test(mineWxss), '我的视图缺少内部滚动容器（单页面内无法整页滚动）');
+  ok(/\.container\s*\{[^}]*height:\s*100%/.test(cartWxss) && !/\.container\s*\{[^}]*height:\s*100vh/.test(cartWxss), '购物车视图 .container 仍写死 100vh');
+
+  // ⑥ 旧入口壳：页面 path 仍保留（tabBar.list 合规），只写 pending 再切回唯一宿主页，且整屏主题底色不露白
+  ok(mineShellOk(cartShellJs, cartShellWxml, 'cart'), '购物车旧入口壳不完整');
+  ok(mineShellOk(mineShellJs, mineShellWxml, 'mine'), '我的旧入口壳不完整');
+  ok(/position:\s*fixed[\s\S]{0,80}background-color:\s*var\(--page-bg-solid/.test(read('pages/cart/cart.wxss')), '购物车壳页缺整屏主题底色');
+  ok(/position:\s*fixed[\s\S]{0,80}background-color:\s*var\(--page-bg-solid/.test(read('pages/mine/mine.wxss')), '我的壳页缺整屏主题底色');
+
+  // ⑦ tab-host 关键协议
+  ok(/const HOST_ROUTE = 'pages\/index\/index'/.test(tabHostSrc)
+    && /const HOST_URL = '\/pages\/index\/index'/.test(tabHostSrc)
+    && /function goTab\s*\(/.test(tabHostSrc)
+    && /function hostPage\s*\(/.test(tabHostSrc)
+    && /function setPending\s*\(/.test(tabHostSrc)
+    && /function takePending\s*\(/.test(tabHostSrc)
+    && /hostPage\(\)[\s\S]{0,220}host\.switchTabTo\(key\)/.test(tabHostSrc)
+    && /setPending\(key\);[\s\S]{0,160}wx\.switchTab/.test(tabHostSrc), 'tab-host 协议不完整');
 });
 
 (async function run() {

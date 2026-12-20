@@ -11,8 +11,8 @@ const fs = require('fs');
 const path = require('path');
 
 const ROOT = path.join(__dirname, '..');
-const wxml = fs.readFileSync(path.join(ROOT, 'miniprogram/pages/mine/mine.wxml'), 'utf8');
-const wxss = fs.readFileSync(path.join(ROOT, 'miniprogram/pages/mine/mine.wxss'), 'utf8');
+const wxml = fs.readFileSync(path.join(ROOT, 'miniprogram/components/tab-mine/tab-mine.wxml'), 'utf8');
+const wxss = fs.readFileSync(path.join(ROOT, 'miniprogram/components/tab-mine/tab-mine.wxss'), 'utf8');
 
 let pass = 0, fail = 0;
 const queue = [];
@@ -104,7 +104,7 @@ t('view 标签开闭平衡', () => {
 });
 t('反向注入：旧结构/旧样式必须被判据拒绝（防假绿）', () => {
   ok(!threeColumn(wxml.replace('class="profile-actions"', 'class="identity card"')), '判据失效：拆回独立卡竟通过');
-  ok(!conditionsIntact(wxml.replace('wx:if="{{realIsAdmin}}" class="pa-switch-btn tap-bg"', 'class="pa-switch-btn tap-bg"')), '判据失效：漏 wx:if 竟通过');
+  ok(!conditionsIntact(wxml.replace(/wx:if="\{\{realIsAdmin\}\}"\s+class="pa-switch-btn/, 'class="pa-switch-btn')), '判据失效：漏 wx:if 竟通过');
   ok(!cssOk('.avatar, .avatar-ph { border-radius: var(--radius-pill); }'), '判据失效：头像回到正圆竟通过');
 });
 

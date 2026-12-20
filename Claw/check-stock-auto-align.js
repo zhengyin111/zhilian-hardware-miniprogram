@@ -351,18 +351,24 @@ console.log('\n⑤ 源码守卫（定时器的起停与界面绑定）');
 t('onShow 里启动自动对齐', () => {
   // v1.5.91 起 onShow 只做「底栏动画优先 + 推迟一拍调 _afterShow」，加载主体（含
   // startStockAutoAlign）整体搬进 _afterShow —— 用户可见行为不变（进页即启动），判据跟随。
+  // v1.5.136 单页面三栏：onShow 委托 _showTab(cur)（切栏时由 _switchTabCore 回调），
+  // _showTab 仍是推迟一拍调 _afterShow，链路不变。
   const mShow = idxSrc.match(/onShow\(\)[\s\S]*?\n  \},/);
-  assert.ok(mShow && /_afterShow\(\)/.test(mShow[0]), 'onShow 没有衔接 _afterShow（动画优先链路断了）');
+  assert.ok(mShow && /_showTab\(cur\)/.test(mShow[0]), 'onShow 没有衔接 _showTab（动画优先链路断了）');
+  const mTab = idxSrc.match(/\n  _showTab\(key\) \{[\s\S]*?\n  \},/);
+  assert.ok(mTab && /_afterShow\(\)/.test(mTab[0]), '_showTab 没有调 _afterShow');
   const m = idxSrc.match(/async _afterShow\(\) \{[\s\S]*?\n  \},/);
   assert.ok(m, '没找到 _afterShow');
   assert.ok(/startStockAutoAlign\(\)/.test(m[0]), '_afterShow 里没启动 = 页面停着时时间永远不动');
 });
 t('onHide / onUnload 里停掉（不当后台空转）', () => {
-  ['onHide', 'onUnload'].forEach((fn) => {
-    const m = idxSrc.match(new RegExp(fn + '\\(\\)[\\s\\S]*?\\n  \\},'));
-    assert.ok(m, '没找到 ' + fn);
-    assert.ok(/stopStockAutoAlign\(\)/.test(m[0]), fn + ' 里没停定时器');
-  });
+  // v1.5.136：产品栏离开统一走 _leaveIndex()（onHide 与内部切栏共用），onUnload 仍直接停
+  const mHide = idxSrc.match(/onHide\(\) \{[\s\S]*?\n  \},/);
+  assert.ok(mHide && /_leaveIndex\(\)/.test(mHide[0]), 'onHide 没有停定时器（未走 _leaveIndex）');
+  const mLeave = idxSrc.match(/\n  _leaveIndex\(\) \{[\s\S]*?\n  \},/);
+  assert.ok(mLeave && /stopStockAutoAlign\(\)/.test(mLeave[0]), '_leaveIndex 里没停定时器');
+  const mUnload = idxSrc.match(/onUnload\(\) \{[\s\S]*?\n  \},/);
+  assert.ok(mUnload && /stopStockAutoAlign\(\)/.test(mUnload[0]), 'onUnload 里没停定时器');
 });
 t('WXML 库存条只保留快照时间 + 刷新按钮（v1.5.88 起不再显示同步提醒副行）', () => {
   assert.ok(/stockAgeText/.test(wxmlSrc), 'WXML 没用上相对时间');

@@ -1,0 +1,135 @@
+<view class="container {{tabEnter}}">
+  <!-- 液态玻璃晕染底（app.wxss 全局 .glass-bg），玻璃卡片透出这层才有层次 -->
+  <view class="glass-bg"></view>
+  <!-- 报价单项目名称栏（常驻顶部）：
+       普通态 —— 填项目名称，点「存为报价单」直接保存；
+       编辑态 —— 报价单列表点开时进入，购物车即该单编辑器，保存回写原单、不新增。 -->
+  <view class="quote-wrap" wx:if="{{items.length}}">
+    <view class="quote-bar {{quoteEdit ? 'qe-mode' : ''}}">
+      <text wx:if="{{quoteEdit}}" class="qb-tag">报价单</text>
+      <input class="qb-input" value="{{quoteNote}}" bindinput="onQuoteNote"
+             placeholder="{{quoteEdit ? '' : '项目名称，存为报价单时必填'}}" placeholder-class="qb-ph"
+             disabled="{{quoteEdit && quoteEdit.ordered}}" />
+      <text wx:if="{{quoteEdit && quoteEdit.ordered}}" class="qb-done">已转订单</text>
+      <text wx:if="{{quoteEdit}}" class="qb-exit tap-scale" hover-class="tap-scale-pressed" hover-stay-time="80" bindtap="exitQuoteEdit">退出</text>
+    </view>
+    <view wx:if="{{quoteEdit}}" class="qe-hint">{{quoteEdit.ordered ? '这张报价单已提交过订单，当前作为再次下单的清单，改完直接点「提交订单」' : '改数量或增删商品后点下方「保存报价单」，改动回写这张报价单，不会新增'}}</view>
+  </view>
+
+  <!-- 管理员代客开单横幅：进购物车就能看到这张单开给谁，可取消 -->
+  <view wx:if="{{adminFor}}" class="admin-for">
+    <text class="af-tag">代客开单</text>
+    <!-- 与首页横幅同口径：ERP 客户名优先（title），档案名不一致时降级为副标题 -->
+    <view class="af-main">
+      <view class="af-line1">
+        <text class="af-name">{{adminFor.title || adminFor.company || adminFor.name || '该客户'}}</text>
+        <text wx:if="{{adminFor.titleFromErp}}" class="af-erp">ERP</text>
+      </view>
+      <text wx:if="{{adminFor.sub}}" class="af-tip">档案：{{adminFor.sub}}</text>
+    </view>
+    <text class="af-cancel tap-scale" hover-class="tap-scale-pressed" hover-stay-time="80" bindtap="cancelAdminFor">取消</text>
+  </view>
+
+  <!-- 工具行：件数 + 合计 + 一键清空 -->
+  <view wx:if="{{items.length}}" class="cart-tools">
+    <text class="ct-count">共 {{items.length}} 项 · 合计 <text class="ct-total">¥{{totalText}}</text></text>
+    <text class="ct-clear tap-scale" hover-class="tap-scale-pressed" hover-stay-time="80" bindtap="clearCart">清空购物车</text>
+  </view>
+
+  <scroll-view scroll-y class="cart-list {{dragging ? 'dragging-list' : ''}}" scroll-top="{{scrollTop}}" bindscroll="onScroll">
+    <!-- v1.5.129：整卡不再按下缩小（否则点加号/减号整张卡都缩）—— 详情区 .ci-top 与加减按钮各自缩自己 -->
+    <view wx:for="{{items}}" wx:for-index="index" wx:key="key"
+          class="cart-item {{item.key === dragKey ? 'dragging' : ''}} {{dragging && item.key !== dragKey ? 'ci-shrink' : ''}} {{dragging && index === targetIndex && item.key !== dragKey ? 'ci-target' : ''}}"
+          style="{{dragging ? 'transform:translateY(' + transforms[index] + 'px) scale(' + scales[index] + ');' : ''}}">
+      <view class="ci-grip"
+            data-key="{{item.key}}"
+            bindtouchstart="onGripTouchStart"
+            catchtouchmove="onGripTouchMove"
+            bindtouchend="onGripTouchEnd"
+            bindtouchcancel="onGripTouchEnd">
+        <view class="grip-icon">
+          <text class="grip-arr">↑</text>
+          <text class="grip-arr">↓</text>
+        </view>
+      </view>
+      <view class="ci-main">
+        <view class="ci-top tap-bg tap-scale" catchtap="goDetail" data-id="{{item.productId}}" hover-stay-time="80" hover-class="tap-scale-pressed">
+          <view class="ci-thumb">
+            <image wx:if="{{item.image}}" src="{{item.image}}" mode="aspectFill" class="ci-img" />
+            <view wx:else class="ci-ph">{{item.model}}</view>
+          </view>
+          <view class="ci-info">
+            <view class="ci-name-row">
+              <text class="ci-name">{{item.model}}</text>
+              <text wx:if="{{item.gift}}" class="ci-gift-tag">赠品</text>
+            </view>
+            <text wx:if="{{item.summary}}" class="ci-summary">{{item.summary}}</text>
+            <text wx:if="{{item.paramText}}" class="ci-params">{{item.paramText}}</text>
+          </view>
+        </view>
+        <view class="ci-price-box">
+          <!-- 赠品行（买赠活动）：不显示价档，单价固定 ¥0.00；管理员可切回正常行 -->
+          <block wx:if="{{item.gift}}">
+            <view class="ci-line">
+              <view class="ci-price-line ci-gift-line" catchtap="noop">
+                <text class="ci-plabel">赠品</text>
+                <text class="ci-price">¥0.00</text>
+              </view>
+              <view class="stepper">
+                <view class="step-btn tap-scale" hover-class="tap-scale-pressed" hover-stay-time="80" data-key="{{item.key}}" data-delta="-1" bindtap="changeQty" aria-label="减少数量">−</view>
+                <input class="step-input" type="number" value="{{item.quantity}}" data-key="{{item.key}}" bindblur="setQty" bindconfirm="setQty" catchtap="onQtyTap" />
+                <view class="step-btn tap-scale" hover-class="tap-scale-pressed" hover-stay-time="80" data-key="{{item.key}}" data-delta="1" bindtap="changeQty" aria-label="增加数量">＋</view>
+              </view>
+            </view>
+            <view wx:if="{{isAdmin}}" class="ci-line gift-toggle-row">
+              <text class="gift-toggle tap-scale" hover-class="tap-scale-pressed" hover-stay-time="80" data-key="{{item.key}}" data-on="{{false}}" bindtap="toggleGift">取消赠品（恢复正常价）</text>
+            </view>
+          </block>
+          <block wx:else>
+          <view class="ci-line">
+            <view wx:if="{{item.cost != null}}" class="ci-price-line ci-b2b {{item.orderLabel === '成本价' ? 'ci-order' : ''}}" catchtap="noop">
+              <text class="ci-plabel">成本价</text>
+              <text class="ci-price">¥{{item.cost}}</text>
+              <text wx:if="{{item.orderLabel === '成本价'}}" class="ci-default">默认</text>
+            </view>
+            <view class="ci-price-line ci-retail {{item.orderLabel === '零售价' ? 'ci-order' : ''}}" catchtap="noop">
+              <text class="ci-plabel">零售价</text>
+              <text class="ci-price">¥{{item.retail}}</text>
+              <text wx:if="{{item.orderLabel === '零售价'}}" class="ci-default">默认</text>
+            </view>
+          </view>
+          <view class="ci-line ci-line2">
+            <view wx:if="{{item.dealer != null}}" class="ci-price-line ci-dealer {{item.orderLabel === '经销商价' ? 'ci-order' : ''}}" catchtap="noop">
+              <text class="ci-plabel">经销商价</text>
+              <text class="ci-price">¥{{item.dealer}}</text>
+              <text wx:if="{{item.orderLabel === '经销商价'}}" class="ci-default">默认</text>
+            </view>
+            <view class="stepper">
+              <view class="step-btn tap-scale" hover-class="tap-scale-pressed" hover-stay-time="80" data-key="{{item.key}}" data-delta="-1" bindtap="changeQty" aria-label="减少数量">−</view>
+              <input class="step-input" type="number" value="{{item.quantity}}" data-key="{{item.key}}" bindblur="setQty" bindconfirm="setQty" catchtap="onQtyTap" />
+              <view class="step-btn tap-scale" hover-class="tap-scale-pressed" hover-stay-time="80" data-key="{{item.key}}" data-delta="1" bindtap="changeQty" aria-label="增加数量">＋</view>
+            </view>
+          </view>
+          <view wx:if="{{isAdmin}}" class="ci-line gift-toggle-row">
+            <text class="gift-toggle tap-scale" hover-class="tap-scale-pressed" hover-stay-time="80" data-key="{{item.key}}" data-on="{{true}}" bindtap="toggleGift">设为赠品（¥0）</text>
+          </view>
+          </block>
+        </view>
+      </view>
+      <view class="ci-del tap-scale" hover-class="tap-scale-pressed" hover-stay-time="80" data-key="{{item.key}}" bindtap="removeItem">删除</view>
+    </view>
+    <view wx:if="{{items.length === 0}}" class="empty">
+      <view class="empty-icon">🛒</view>
+      <view class="empty-title">购物车还是空的</view>
+      <view class="empty-tip">去挑几款产品，回来就能转发报价单或下单</view>
+      <button class="empty-go" bindtap="goBrowse">去逛逛</button>
+    </view>
+  </scroll-view>
+
+  <view class="footer safe-bottom" wx:if="{{items.length}}">
+    <button class="btn-ghost footer-btn" bindtap="goQuote">转发报价单</button>
+    <button wx:if="{{quoteEdit && !quoteEdit.ordered}}" class="btn-quote footer-btn" loading="{{savingEdit}}" bindtap="saveQuoteEdits">保存报价单</button>
+    <button wx:else class="btn-quote footer-btn" loading="{{savingEdit}}" bindtap="saveAsQuote">存为报价单</button>
+    <button class="btn-primary footer-btn" bindtap="goOrder">提交订单</button>
+  </view>
+</view>

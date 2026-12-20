@@ -1,4 +1,5 @@
 const { themed } = require('../../utils/theme');
+const tabHost = require('../../utils/tab-host');
 // pages/quote/preview.js
 const { copySimple, copyOnPage, retryOnPage } = require('../../utils/clipboard');
 // 报价单预览：按 id 从云端（quotation get）拉快照渲染——生成报价单后购物车已清空，
@@ -323,7 +324,7 @@ Page(themed({
     replaceCartWithQuoteItems(items);
     setQuoteEdit(editMode ? { id: id, note: q.note || '未命名项目', ordered: q.status === 'ordered' } : null);
     wx.showToast({ title: '已放入购物车', icon: 'success', duration: 600 });
-    setTimeout(function () { wx.switchTab({ url: '/pages/cart/cart' }); }, 350);
+    setTimeout(function () { tabHost.goTab('cart'); }, 350);
   },
 
   // 直接提交订单：取默认地址 → 二次确认 → 调 toOrder → 跳成功页（复用列表页逻辑）。

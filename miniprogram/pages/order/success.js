@@ -1,4 +1,5 @@
 const { themed } = require('../../utils/theme');
+const tabHost = require('../../utils/tab-host');
 // pages/order/success.js
 const { shareCard, timelineCard } = require('../../utils/share');
 Page(themed({
@@ -15,5 +16,5 @@ Page(themed({
     this.setData({ orderId: options.orderId || '', orderNo: options.orderNo || options.orderId || '' });
   },
   goOrders() { wx.redirectTo({ url: '/pages/order/list' }); },
-  goHome() { wx.switchTab({ url: '/pages/index/index' }); }
+  goHome() { tabHost.goTab('index'); }
 }));

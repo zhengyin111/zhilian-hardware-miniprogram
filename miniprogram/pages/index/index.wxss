@@ -22,6 +22,23 @@ page {
   position: relative;
   background-color: var(--page-bg-solid, #E9EEF8);
 }
+/* v1.5.136：内部栏位容器（同一 WebView 内的产品 / 购物车 / 我的），占满剩余高度；
+   组件宿主标签也强制成纵向 flex，保证内部 .container / scroll-view 的 100% 高度有参照 */
+.tab-pane {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+}
+.tab-pane tab-cart,
+.tab-pane tab-mine {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+}
 /* 液态玻璃底 .glass-bg 已抽到 app.wxss（所有页面共用一份晕染底）。
    本页层级：顶层区块 z-index:1 压在晕染底上；品牌下拉容器 z-index:20 才能盖住下方列表。 */
 .admin-for, .home { position: relative; z-index: 1; }

@@ -1,4 +1,5 @@
 const { themed } = require('../../utils/theme');
+const tabHost = require('../../utils/tab-host');
 // pages/admin/customers.js
 const { copySimple } = require('../../utils/clipboard');
 // 客户与授权管理（管理员）：授权已合并进客户档案（见卡片「权限」徽章 + 内联编辑）。
@@ -1774,8 +1775,7 @@ Page(themed({
     wx.setStorageSync('adminFor', payload);
     const who = title;
     wx.showToast({ title: '代客开单：' + who, icon: 'none', duration: 2500 });
-    wx.switchTab({
-      url: '/pages/index/index',
+    tabHost.goTab('index', {
       fail() { wx.showToast({ title: '跳转首页失败，请从底部「产品」进入', icon: 'none' }); }
     });
   },

@@ -26,8 +26,9 @@ function ok(cond, name, detail) {
 
 const idxWxml = read('pages/index/index.wxml');
 const idxJs = read('pages/index/index.js');
-const cartWxml = read('pages/cart/cart.wxml');
-const cartJs = read('pages/cart/cart.js');
+// v1.5.136：单页面三栏 —— 购物车视图迁入 components/tab-cart（页面仅剩旧入口转发壳）
+const cartWxml = read('components/tab-cart/tab-cart.wxml');
+const cartJs = read('components/tab-cart/tab-cart.js');
 const cardWxml = read('components/product-card/product-card.wxml');
 const cardWxss = read('components/product-card/product-card.wxss');
 const orderWxss = read('pages/order/list.wxss');
@@ -51,7 +52,8 @@ function cartEmptyAction(wxml, js) {
   const hasBtn = /class="empty-go"[^>]*>\s*去逛逛/.test(wxml);
   const w = wxml.match(/<view class="quote-wrap"[^>]*>/);
   const hiddenInput = !!w && /wx:if="\{\{items\.length\}\}"/.test(w[0]);
-  const switchTab = /goBrowse\(\)\s*\{[^}]*wx\.switchTab\(\{\s*url:\s*'\/pages\/index\/index'/.test(js);
+  // v1.5.136：单页面三栏 —— 回首页改走 tabHost.goTab('index')（宿主页内直接切栏，不再 wx.switchTab）
+  const switchTab = /goBrowse\(\)\s*\{[^}]*tabHost\.goTab\('index'\)/.test(js);
   return { hasBtn, hiddenInput, switchTab, all: hasBtn && hiddenInput && switchTab };
 }
 function placeholderClean(wxml, wxss) {

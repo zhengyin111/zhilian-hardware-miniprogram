@@ -283,7 +283,7 @@ t('购物车取最低价不得被 NaN 污染', () => {
 });
 
 t('购物车页回填价目不得用 isAdmin() 直通', () => {
-  const cartPage = read('miniprogram/pages/cart/cart.js');
+  const cartPage = read('miniprogram/components/tab-cart/tab-cart.js');
   const code = strip(cartPage);
   const i = code.indexOf('async fillPrices');
   a(i > 0, 'fillPrices 未找到');
