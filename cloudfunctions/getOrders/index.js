@@ -127,6 +127,12 @@ exports.main = async (event) => {
     const own = [{ _openid: OPENID }, { 'forCustomer.linkedOpenid': OPENID }];
     if (myCids.length) own.push({ 'forCustomer.customerId': db.command.in(myCids) });
     ands.push(db.command.or(own));
+    // v1.5.137：真实管理员切到「经销商/工程商视角」的「我的订单」——
+    // 排除管理员代客开的单（createdByAdmin=true，_openid 记的是开单管理员）。
+    // 代客单属于客户（客户通过 forCustomer 认领），不该算成管理员本人的订单，
+    // 否则切到工程商视角后「我的订单」仍是 65 张客户单（与 pendingCounts.myOrdersSelf 同口径）。
+    // ⚠️ 只在该场景生效：普通顾客/工程商照样能看到管理员代自己开的单（createdByAdmin=true）。
+    if (realAdmin) ands.push({ createdByAdmin: db.command.neq(true) });
   }
   if (status) ands.push({ status: status });
   const where = !ands.length ? {} : (ands.length === 1 ? ands[0] : db.command.and(ands));

@@ -957,6 +957,36 @@ t('G23 切页防白闪·真根治（v1.5.136）：单页面三栏 —— dock �
     && /setPending\(key\);[\s\S]{0,160}wx\.switchTab/.test(tabHostSrc), 'tab-host 协议不完整');
 });
 
+t('G24 单页面三栏收尾（v1.5.137）：切栏回来品牌一行不塌 / 工程商视角角标排除管理员代客单', () => {
+  const idxCss = read('pages/index/index.wxss');
+  const pendingCf = readRepo('cloudfunctions/pendingCounts/index.js');
+  const getOrdersCf = readRepo('cloudfunctions/getOrders/index.js');
+  const todosSrc2 = read('utils/todos.js');
+
+  // ① 横滑 scroll-view 在 display:none 过再显示时会塌成 0 高 → 品牌条显式定高（一行 102rpx）+ 不被压缩
+  const stripOk = (css) => /\.brand-strip\s*\{[^}]*height:\s*102rpx/.test(css)
+    && /\.brand-strip\s*\{[^}]*flex-shrink:\s*0/.test(css);
+  ok(stripOk(idxCss), '品牌条未显式定高：切栏回来 scroll-view 塌成 0 高，整行品牌看不见');
+  ok(!stripOk(idxCss.replace(/height:\s*102rpx;?/, '')), '判据失效：品牌条缺固定高度竟然通过');
+
+  // ② 工程商/经销商视角角标：真实管理员切视角时「我的订单」排除管理员代客单（createdByAdmin=true），角标与列表同口径
+  const cfOk2 = (src) => /out\.myOrdersSelf\s*=/.test(src)
+    && /createdByAdmin:\s*_\.neq\(true\)/.test(src)
+    && /myOrdersSelf:\s*0/.test(src);
+  ok(cfOk2(pendingCf), 'pendingCounts 未返回 myOrdersSelf（工程商视角我的订单仍会算进管理员代客单）');
+  ok(!cfOk2(pendingCf.replace('createdByAdmin: _.neq(true)', '')), '判据失效：pendingCounts 不排除代客单竟然通过');
+
+  const todosOk2 = (src) => /isRealAdmin/.test(src)
+    && /dealerView\s*=\s*!adminView\s*&&\s*isRealAdmin\(\)/.test(src)
+    && /if \(dealerView\) myOrders = Number\(raw\.myOrdersSelf\) \|\| 0/.test(src);
+  ok(todosOk2(todosSrc2), 'todos 未在工程商视角改用 myOrdersSelf（切视角后 65 角标残留）');
+  ok(!todosOk2(todosSrc2.replace(/if \(dealerView\) myOrders = Number\(raw\.myOrdersSelf\) \|\| 0;?/, '')), '判据失效：todos 不按视角换算竟然通过');
+
+  const goOk2 = (src) => /if \(realAdmin\) ands\.push\(\{ createdByAdmin: db\.command\.neq\(true\) \}\)/.test(src);
+  ok(goOk2(getOrdersCf), 'getOrders 工程商视角未排除管理员代客单（列表与角标对不上）');
+  ok(!goOk2(getOrdersCf.replace(/if \(realAdmin\) ands\.push\(\{ createdByAdmin: db\.command\.neq\(true\) \}\);?/, '')), '判据失效：getOrders 不排除代客单竟然通过');
+});
+
 (async function run() {
   for (const [name, fn] of queue) {
     try { await fn(); pass++; console.log('  ✓ ' + name); }

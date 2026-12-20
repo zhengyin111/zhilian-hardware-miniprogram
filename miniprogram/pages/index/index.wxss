@@ -530,6 +530,11 @@ page {
   position: relative;
   z-index: 3;
   width: 100%;
+  /* v1.5.137：单页面三栏切走再切回时，display:none 过的 scroll-view 重新显示会塌成 0 高
+     （真机/内核不再按 inline 内容重算高度）→ 品牌整行看不见。这里钉死「一行品牌」的高度
+     （bs-item 94rpx + 顶部 8rpx = 102rpx），切栏回来品牌条照常显示；更多品牌仍靠横滑或下拉面板。 */
+  height: 102rpx;
+  flex-shrink: 0;
   white-space: nowrap;
   padding: 8rpx 8rpx 0rpx 16rpx;
   background: transparent;

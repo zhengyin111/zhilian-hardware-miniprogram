@@ -10,7 +10,7 @@
 //   顾客 / 经销商视角：「我的订单」显示本人未完成订单数，管理入口角标归 0。
 // 节流：sync() 默认 2 秒内合并重复调用（三个 tab 页 onShow 都会触发，避免来回切页刷接口读数）。
 const { callFunction } = require('./cloud');
-const { isAdmin } = require('./auth');
+const { isAdmin, isRealAdmin } = require('./auth');
 
 let raw = null;      // 云端原始计数（最近一次成功结果）
 let at = 0;          // 最近一次成功时间戳
@@ -33,7 +33,11 @@ function derive() {
   if (!raw || !loginDone || (at && Date.now() - at > STALE_MS)) {
     return { isAdmin: adminView, myOrders: 0, quotes: 0, adminOrders: 0, adminCert: 0, tabTotal: 0 };
   }
-  const myOrders = Number(raw.myOrders) || 0;
+  let myOrders = Number(raw.myOrders) || 0;
+  // v1.5.137：真实管理员切到「经销商/工程商视角」——「我的订单」排除管理员代客开的单
+  // （云端 myOrdersSelf；代客单 _openid 记的是开单管理员，不排除会把 65 张客户单挂成他的待办）。
+  const dealerView = !adminView && isRealAdmin();
+  if (dealerView) myOrders = Number(raw.myOrdersSelf) || 0;
   const quotes = Number(raw.quoteDraft) || 0;
   const adminOrders = Number(raw.adminOrders) || 0;
   const adminCert = Number(raw.adminCert) || 0;

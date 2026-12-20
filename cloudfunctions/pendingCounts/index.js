@@ -46,7 +46,11 @@ exports.main = async () => {
   const { OPENID } = cloud.getWXContext();
   if (!OPENID) return { success: false, errMsg: '未获取到 openid' };
   const isAdmin = await resolveIsAdmin(OPENID);
-  const out = { success: true, isAdmin: isAdmin, myOrders: 0, quoteDraft: 0, adminOrders: 0, adminCert: 0 };
+  // myOrdersSelf（v1.5.137）：真实管理员切到「经销商/工程商视角」时「我的订单」口径 ——
+  // 必须排除管理员代客开的单（createdByAdmin=true，订单 _openid 记的是开单管理员），
+  // 否则 65 张代客单会以「我的订单」+ 底部「我的」Tab 角标挂到管理员头上。
+  // 随 pendingCounts 一次返回，切视角时 todos.recompute() 本地换算即可，不用重新打接口。
+  const out = { success: true, isAdmin: isAdmin, myOrders: 0, myOrdersSelf: 0, quoteDraft: 0, adminOrders: 0, adminCert: 0 };
 
   // ① 本人未完成订单：待发货(pending) + 已发货(shipped) 还没收货的都算「待处理」
   //   口径与 getOrders 非管理员分支完全一致（v1.5.125 补齐）：
@@ -67,6 +71,16 @@ exports.main = async () => {
       { status: _.in(['pending', 'shipped']) }
     ])).count();
     out.myOrders = (r && r.total) || 0;
+    // 管理员视角专属：真实管理员切到「经销商/工程商视角」时用的本人订单数 ——
+    // 排除管理员代客开的单（createdByAdmin=true），否则代客单会被算成管理员本人的「我的订单」角标。
+    if (isAdmin) {
+      const rs = await db.collection('orders').where(_.and([
+        _.or(own),
+        { status: _.in(['pending', 'shipped']) },
+        { createdByAdmin: _.neq(true) }
+      ])).count();
+      out.myOrdersSelf = (rs && rs.total) || 0;
+    }
   } catch (e) { /* 单个统计失败不阻断其它角标 */ }
 
   // ② 本人待提交报价单（草稿）：quotation.status === 'draft'
