@@ -1130,6 +1130,31 @@ t('G28 商品管理左右分栏独立滚动（v1.5.141）：page 锁视口高禁
 });
 
 
+t('G29 雪堆压在顶部彩带之上 + 夜间下拉刷新不再白底（v1.5.142）：雪 SVG 顶边 y=0 实心 / 刷新底与转圈跟随主题', () => {
+  const themeSrc2 = read('utils/theme.js');
+  const prodWxml3 = read('pages/admin/products/products.wxml');
+
+  // ① 雪堆 SVG 必须从顶边 y=0 实心铺起（覆盖 6rpx 彩带），不能再是 y=4~30 起伏的雪带（会落在彩带下方）
+  const mB64 = themeSrc2.match(/const SNOW_SVG_B64 = '([^']+)'/);
+  ok(!!mB64, 'theme.js 缺少 SNOW_SVG_B64');
+  const svgDecoded = mB64 ? Buffer.from(mB64[1], 'base64').toString('utf8') : '';
+  const snowTopOk = (svg) => /d="M0 0 L400 0 L400/.test(svg) && !/d="M0 30/.test(svg);
+  ok(snowTopOk(svgDecoded), '雪堆 SVG 顶边仍未封实（雪带落在顶部彩带下方）');
+  ok(!snowTopOk(svgDecoded.replace('M0 0 L400 0 L400', 'M0 30 C 30 6, 70 4, 100 24 C 125 40 L400 24')), '判据失效：原始起伏顶边雪 SVG 竟然通过');
+
+  // ② 下拉刷新底色/转圈不再写死 transparent 或落回原生默认白底，绑定主题数据
+  const refreshBindOk = (w) => /refresher-background="\{\{themeRefresherBg\}\}"/.test(w)
+    && /refresher-default-style="\{\{themeRefresherStyle\}\}"/.test(w);
+  ok(refreshBindOk(prodWxml3), '商品列表下拉刷新仍写死背景/未跟随主题：夜间刷新会露白底');
+  ok(!refreshBindOk(prodWxml3.replace('refresher-background="{{themeRefresherBg}}"', 'refresher-background="transparent"')), '判据失效：transparent 刷新底竟然通过');
+
+  const themeDataOk = (js) => /themeRefresherBg:\s*c\.winBg/.test(js)
+    && /themeRefresherStyle:\s*isDark\(\)\s*\?\s*'white'\s*:\s*'black'/.test(js);
+  ok(themeDataOk(themeSrc2), 'themeData 未提供随主题变化的下拉刷新底色/转圈样式');
+  ok(!themeDataOk(themeSrc2.replace('themeRefresherBg: c.winBg', 'themeRefresherBg: "#FFFFFF"')), '判据失效：刷新底写死白色竟然通过');
+});
+
+
 (async function run() {
   for (const [name, fn] of queue) {
     try { await fn(); pass++; console.log('  ✓ ' + name); }

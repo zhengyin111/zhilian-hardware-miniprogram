@@ -68,9 +68,9 @@ const XMAS_RING = [
   '--xmas-edge: 6rpx',
   '--card-ring: repeating-linear-gradient(45deg, rgba(224, 49, 49, 0.92) 0 8rpx, rgba(255, 255, 255, 0.94) 8rpx 16rpx, rgba(47, 158, 68, 0.92) 16rpx 24rpx, rgba(255, 255, 255, 0.94) 24rpx 32rpx)'
 ].join('; ');
-// 卡顶积雪（v1.5.117，v1.5.118 按用户要求恢复上一版）：
-// 内联实心 SVG（起伏雪丘 + 几道下垂雪泪），整块铺在卡片顶部，纯白→淡蓝填充，边界清晰。
-const SNOW_SVG_B64 = 'PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA0MDAgMTIwIiBwcmVzZXJ2ZUFzcGVjdFJhdGlvPSJub25lIj4KPGRlZnM+CjxsaW5lYXJHcmFkaWVudCBpZD0iZyIgeDE9IjAiIHkxPSIwIiB4Mj0iMCIgeTI9IjEiPgo8c3RvcCBvZmZzZXQ9IjAiIHN0b3AtY29sb3I9IiNmZmZmZmYiLz4KPHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjZWFmMmZmIi8+CjwvbGluZWFyR3JhZGllbnQ+CjwvZGVmcz4KPHBhdGggZmlsbD0idXJsKCNnKSIgZD0iTTAgMzAKIEMgMzAgNiwgNzAgNCwgMTAwIDI0CiBDIDEyNSA0MCwgMTUwIDE0LCAxODUgMjAKIEMgMjE1IDI1LCAyMzUgOCwgMjY4IDE4CiBDIDMwMCAyOCwgMzMwIDEwLCAzNjAgMjIKIEMgMzc4IDI5LCAzOTAgMjgsIDQwMCAyNAogTDQwMCAzNAogTDM5MiAzNAogQyAzODggMzQgMzg2IDQwIDM4NSA3OCBDIDM4NCA5MiAzNzYgOTIgMzc1IDc4IEMgMzczIDQ0IDM3MiAzNiAzNjYgMzYKIEwzNTggMzYgQyAzNTQgMzYgMzUyIDQ0IDM1MSA2NCBDIDM1MCA3NiAzNDMgNzYgMzQyIDY0IEMgMzQwIDQ0IDMzOCAzOCAzMzIgMzgKIEwzMDAgMzggQyAyOTYgMzggMjk0IDQ2IDI5MyA3MCBDIDI5MiA4NCAyODQgODQgMjgzIDcwIEMgMjgxIDQ2IDI3OSA0MCAyNzIgNDAKIEwxMjAgNDAgQyAxMTQgNDAgMTEyIDQ4IDExMSA4OCBDIDExMCAxMDQgMTAxIDEwNCAxMDAgODggQyA5OCA1MCA5NiA0MiA4OCA0MgogTDYwIDQyIEMgNTUgNDIgNTMgNTAgNTIgNzIgQyA1MSA4NiA0MyA4NiA0MiA3MiBDIDQwIDUwIDM4IDQ0IDMwIDQ0CiBMMCA0NCBaIi8+Cjwvc3ZnPg==';
+// 卡顶积雪（v1.5.142）：顶边从 y=0 实心铺起、下沿起伏 + 几道下垂雪泪——
+// 收进卡顶后整片雪盖住顶部 6rpx 彩带（不再落在彩带下方）。纯白→淡蓝填充，边界清晰。
+const SNOW_SVG_B64 = 'PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA0MDAgMTIwIiBwcmVzZXJ2ZUFzcGVjdFJhdGlvPSJub25lIj4KPGRlZnM+CjxsaW5lYXJHcmFkaWVudCBpZD0iZyIgeDE9IjAiIHkxPSIwIiB4Mj0iMCIgeTI9IjEiPgo8c3RvcCBvZmZzZXQ9IjAiIHN0b3AtY29sb3I9IiNmZmZmZmYiLz4KPHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjZWFmMmZmIi8+CjwvbGluZWFyR3JhZGllbnQ+CjwvZGVmcz4KPHBhdGggZmlsbD0idXJsKCNnKSIgZD0iTTAgMCBMNDAwIDAgTDQwMCAzNCBMMzkyIDM0IEMgMzg4IDM0IDM4NiA0MCAzODUgNzggQyAzODQgOTIgMzc2IDkyIDM3NSA3OCBDIDM3MyA0NCAzNzIgMzYgMzY2IDM2IEwzNTggMzYgQyAzNTQgMzYgMzUyIDQ0IDM1MSA2NCBDIDM1MCA3NiAzNDMgNzYgMzQyIDY0IEMgMzQwIDQ0IDMzOCAzOCAzMzIgMzggTDMwMCAzOCBDIDI5NiAzOCAyOTQgNDYgMjkzIDcwIEMgMjkyIDg0IDI4NCA4NCAyODMgNzAgQyAyODEgNDYgMjc5IDQwIDI3MiA0MCBMMTIwIDQwIEMgMTE0IDQwIDExMiA0OCAxMTEgODggQyAxMTAgMTA0IDEwMSAxMDQgMTAwIDg4IEMgOTggNTAgOTYgNDIgODggNDIgTDYwIDQyIEMgNTUgNDIgNTMgNTAgNTIgNzIgQyA1MSA4NiA0MyA4NiA0MiA3MiBDIDQwIDUwIDM4IDQ0IDMwIDQ0IEwwIDQ0IFoiLz4KPC9zdmc+';
 const XMAS_SNOW_CAP = '--snow-cap: url("data:image/svg+xml;base64,' + SNOW_SVG_B64 + '")';
 
 let systemDark = false;
@@ -174,6 +174,10 @@ function themeData() {
     themePageStyle: pageStyle() + ' background-color: ' + c.rootBg + ';',
     themeRootBg: c.rootBg,
     themeWinBg: c.winBg,
+    // v1.5.142：scroll-view 内置下拉刷新区域背景（原生层不吃 CSS 变量，
+    // 不传会落回默认 #FFF——夜间下拉刷新会露一块纯白）；底色与转圈样式都跟随主题。
+    themeRefresherBg: c.winBg,
+    themeRefresherStyle: isDark() ? 'white' : 'black',
     themeBgText: c.bgText
   };
 }
