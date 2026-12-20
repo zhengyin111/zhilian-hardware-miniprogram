@@ -39,8 +39,6 @@ Component({
     dealer: null,
     unit: '',
     cartQty: 0,
-    // v1.5.127：整卡缩小只由 .pc-top 的按压驱动（点加号/减号/价格区不缩小，见 wxml 顶部注释）
-    cardPressed: false,
     stockVisible: false,
     stockText: '',
     stockLevel: 'unknown'
@@ -118,30 +116,6 @@ Component({
         stockText: stockTextOf(q),
         stockLevel: q > 0 ? 'ok' : 'zero'
       });
-    },
-    // ── 整卡按压缩小（v1.5.127）──
-    // 只在 .pc-top（真正会跳商品详情的区域）上按下时触发；价格区/加号/减号不绑定这些事件，
-    // 所以点它们卡片保持原样。手指按下后纵向滑动滚动列表（位移 > 10px）或 touchcancel 立刻还原，
-    // 避免卡片缩着不弹回来。
-    onPressStart(e) {
-      const t = (e.touches && e.touches[0]) || null;
-      if (!t) return;
-      this._pressAt = { x: t.clientX, y: t.clientY };
-      if (!this.data.cardPressed) this.setData({ cardPressed: true });
-    },
-    onPressMove(e) {
-      if (!this.data.cardPressed) return;
-      const t = (e.touches && e.touches[0]) || null;
-      const s = this._pressAt;
-      if (!t || !s) return;
-      if (Math.abs(t.clientX - s.x) > 10 || Math.abs(t.clientY - s.y) > 10) {
-        this._pressAt = null;
-        this.setData({ cardPressed: false });
-      }
-    },
-    onPressEnd() {
-      this._pressAt = null;
-      if (this.data.cardPressed) this.setData({ cardPressed: false });
     },
     // ⚠️ 事件名必须是 open，绝不能叫 tap：
     //    页面在组件标签上写 bind:tap 时，组件内部的**原生** tap 也会冒泡穿过组件边界

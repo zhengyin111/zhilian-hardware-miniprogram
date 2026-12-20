@@ -252,16 +252,18 @@
   padding: 0;
 }
 
-/* v1.5.126：自定义组件默认样式隔离（isolated），app.wxss 里的 .card-tap / .tap-bg
-   不会作用到组件内部 —— 这里在组件内本地声明按下反馈。
-   v1.5.127：整卡缩到 0.95 改由 JS cardPressed 驱动（只在上区 .pc-top 按下时置位，
-   点加号/减号/价格区不会缩小）；.tap-bg-pressed 仍走 hover-class 做上区底色反馈。 */
-.pc-card.card-tap {
-  cursor: pointer;
-  transition: transform var(--fb-duration, 120ms) ease;
+/* v1.5.128：按压反馈从「整卡缩到 0.95」改为「对应按钮/区块自己缩」——
+   哪个按下缩哪个，卡片本身不动、设计布局不变。组件样式隔离，app.wxss 里的 .tap-scale 进不来，
+   所以在组件内按同一套命名本地声明：.pc-top 按下 0.97（带轻微变淡），加号/减号按下 0.9
+   （小圆按钮 0.97 只有 1rpx 变化，看不出来，所以单独加大到 0.9）。 */
+.tap-scale {
+  transition: transform var(--fb-duration, 120ms) ease, opacity var(--fb-duration, 120ms) ease;
   -webkit-tap-highlight-color: transparent;
 }
-.card-tap-pressed { transform: scale(0.95); }
+.tap-scale-pressed { transform: scale(0.97); }
+.pc-top.tap-scale-pressed { opacity: 0.9; }
+.pc-add.tap-scale-pressed,
+.pc-step.tap-scale-pressed { transform: scale(0.9); }
 .tap-bg {
   transition: opacity var(--fb-duration, 120ms) ease, background-color var(--fb-duration, 120ms) ease;
   -webkit-tap-highlight-color: transparent;

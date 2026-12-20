@@ -687,25 +687,42 @@ t('G19 底部滑块时序（v1.5.91）：权威选中栏位 + 按目标认领过
   ok(!timingOk(utilTabTransition, tabJs.replace('this._slideT1 = setTimeout(() => this._settle(to), 400)', 'this._slideT1 = setTimeout(() => this._settle(to), 40)'), tabWxss, tabWxml), '判据失效：兜底定时器不等渲染层开播就早早点亮竟然通过');
 });
 
-t('G20 交互修正（v1.5.127）：卡片仅跳转区按压缩小 / 切页首帧不闪白 / 上滑收起锚点在面板底部', () => {
+t('G20 交互修正（v1.5.127/128）：按压缩小改为对应区块/按钮自身缩小 / 切页首帧不闪白 / 上滑收起锚点在面板底部', () => {
   const cardWxml = read('components/product-card/product-card.wxml');
+  const cardWxss = read('components/product-card/product-card.wxss');
   const themeJs = read('utils/theme.js');
   const appJs = read('app.js');
   const themeJson = JSON.parse(read('theme.json'));
 
-  // ① 商品卡：整卡缩到 0.95 只由 .pc-top（跳详情区）的 touch 驱动；根节点不再用 hover-class 对整卡生效
-  const pressOk = (wxml, js) => {
-    const bottomAt = wxml.indexOf('class="pc-bottom');
-    return /class="pc-card card-tap \{\{cardPressed \? 'card-tap-pressed' : ''\}\}"/.test(wxml)
-      && !/class="pc-card[^"]*"[^>]*hover-class="card-tap-pressed"/.test(wxml)
-      && /class="pc-top tap-bg"[^>]*bindtouchstart="onPressStart"[\s\S]{0,200}?bindtouchend="onPressEnd"/.test(wxml)
-      && bottomAt > 0 && wxml.slice(bottomAt).indexOf('onPressStart') < 0
-      && /data:\s*\{[\s\S]{0,400}cardPressed:\s*false/.test(js)
-      && /onPressStart\s*\(\s*e\)\s*\{/.test(js) && /onPressMove\s*\(\s*e\)\s*\{/.test(js) && /onPressEnd\s*\(\s*\)\s*\{/.test(js);
+  // ① 商品卡（v1.5.128）：不再缩整卡 —— 按哪个区块/按钮就只缩它自己：
+  //    .pc-top（详情区）与加号 .pc-add / 加减 .pc-step 各自挂 tap-scale + hover-class="tap-scale-pressed"；
+  //    价格区/空白处不缩小；卡片根节点不挂 hover-class，也不再保留 JS 按压状态。
+  //    组件样式隔离，app.wxss 的 .tap-scale 进不来 → 组件 wxss 必须本地声明基类与按下态（按钮单独放大到 0.9）。
+  const pressOk = (wxml, css, js) => {
+    const topTag = (wxml.match(/<view class="pc-top[^>]*>/) || [''])[0];
+    const addTag = (wxml.match(/<view wx:if="\{\{cartQty === 0\}\}" class="pc-add[^>]*>/) || [''])[0];
+    const stepTags = wxml.match(/<view class="pc-step[^>]*>/g) || [];
+    const bottomTag = (wxml.match(/<view class="pc-bottom[^>]*>/) || [''])[0];
+    const actionTag = (wxml.match(/<view class="pc-action[^>]*>/) || [''])[0];
+    return /<view class="pc-card">/.test(wxml)
+      && !/<view class="pc-card[^"]*"[^>]*hover-class=/.test(wxml)
+      && !/card-tap-pressed|cardPressed|onPressStart|onPressMove|onPressEnd/.test(wxml + css + js)
+      && /class="pc-top[^"]*\btap-scale\b[^"]*"/.test(topTag) && /hover-class="tap-scale-pressed"/.test(topTag)
+      && /class="pc-add[^"]*\btap-scale\b[^"]*"/.test(addTag) && /hover-class="tap-scale-pressed"/.test(addTag)
+      && stepTags.length === 2 && stepTags.every((t) => /\btap-scale\b/.test(t) && /hover-class="tap-scale-pressed"/.test(t))
+      && !/tap-scale/.test(bottomTag) && !/tap-scale/.test(actionTag)
+      && /hover-class="tap-bg-pressed"/.test(bottomTag)
+      && /\.tap-scale\s*\{[^}]*transition:\s*transform/.test(css)
+      && /\.tap-scale-pressed\s*\{[^}]*transform:\s*scale\(0\.97\)/.test(css)
+      && /\.pc-top\.tap-scale-pressed\s*\{[^}]*opacity:\s*0\.9/.test(css)
+      && /\.pc-add\.tap-scale-pressed,\s*\n\.pc-step\.tap-scale-pressed\s*\{[^}]*transform:\s*scale\(0\.9\)/.test(css);
   };
-  ok(pressOk(cardWxml, cardJs), '商品卡缩小的触发范围不对：应只在 .pc-top 按下时缩小，价格区/加减不缩小');
-  ok(!pressOk(cardWxml.replace('bindtouchstart="onPressStart"', ''), cardJs), '判据失效：上区不绑按压竟然通过');
-  ok(!pressOk(cardWxml, cardJs.replace('cardPressed: false', 'cardPressed: true')), '判据失效：cardPressed 初值异常竟然通过');
+  ok(pressOk(cardWxml, cardWxss, cardJs), '商品卡按压反馈不对：应为详情区/加减按钮各自缩小，不缩整卡、价格区不缩');
+  ok(!pressOk(cardWxml, cardWxss, cardJs.replace(/onPriceTap\(\) \{\}/, 'onPriceTap() {}\n    onPressStart() {}')), '判据失效：旧 JS 按压状态残留竟然通过');
+  ok(!pressOk(cardWxml, cardWxss.replace(/\.pc-add\.tap-scale-pressed[\s\S]*?scale\(0\.9\);\s*\}/, ''), cardJs), '判据失效：加减按钮无 0.9 缩小样式竟然通过');
+  ok(!pressOk(cardWxml, cardWxss.replace(/\.tap-scale\s*\{/, '.tap-scale-x {'), cardJs), '判据失效：组件内没声明基类过渡竟然通过');
+  ok(!pressOk(cardWxml.replace(/(<view wx:if="\{\{cartQty === 0\}\}" class="pc-add[^>]*?hover-class=")tap-scale-pressed/, '$1tap-bg-pressed'), cardWxss, cardJs), '判据失效：加号没挂自身缩小竟然通过');
+  ok(!pressOk(cardWxml.replace('<view class="pc-card">', '<view class="pc-card" hover-class="card-tap-pressed">'), cardWxss, cardJs), '判据失效：整卡缩放回潮竟然通过');
 
   // ② 切页不闪白：page 自身的底 = 玻璃晕染底；原生导航栏/窗口底色随当前主题同步；首帧 data 就带主题变量
   const flashOk = (app, themeCss, thJs, appJ, tj, tab, idx) => /page\s*\{[^}]*background:\s*var\(--glass-bg-canvas/.test(themeCss)
