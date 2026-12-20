@@ -157,7 +157,7 @@
     </view>
 
     <view class="content">
-      <scroll-view class="list {{selectMode ? 'list-select-pad' : ''}}" scroll-y="true" bindscrolltolower="onReachBottom">
+      <scroll-view class="list {{selectMode ? 'list-select-pad' : ''}}" scroll-y="true" refresher-enabled="{{true}}" refresher-background="transparent" refresher-triggered="{{refreshing}}" bindrefresherrefresh="onListRefresh" bindscrolltolower="onReachBottom">
         <view wx:if="{{loading}}" class="loading">读取中…</view>
 
         <block wx:elif="{{list.length}}">

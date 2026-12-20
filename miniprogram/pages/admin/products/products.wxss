@@ -1,5 +1,8 @@
 /* ⚠️ 必须显式声明 page 高度：真机上 page 默认 auto，.page 的 flex 链会塌成 0 高，
    两侧 scroll-view（类别 / 列表）全部不可见。开发者工具内核会把 page 撑满，看不出问题。 */
+/* v1.5.141：把 page 锁成视口高并禁止整页滚动 —— 否则 .page 的 height:100% 会按内容撑开，
+   两个 scroll-view 都失去内部滚动高度，整页一起滚，左侧类别与右侧商品滑动同步。 */
+page { height: 100%; overflow: hidden; }
 .page { position: relative; height: 100%; display: flex; flex-direction: column; background: transparent; box-sizing: border-box; overflow: hidden; }
 
 /* 库存状态条：说明快照时间 + 覆盖范围，右侧是「真的去 ERP 拉一次」的按钮 */

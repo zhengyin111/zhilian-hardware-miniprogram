@@ -1104,6 +1104,32 @@ t('G27 圣诞装饰内沿完整显示 + 商品管理夜间白块暗化（v1.5.14
 });
 
 
+t('G28 商品管理左右分栏独立滚动（v1.5.141）：page 锁视口高禁整页滚动 / 右侧列表内置下拉刷新 / 刷新方法存在', () => {
+  const prodCss2 = read('pages/admin/products/products.wxss');
+  const prodWxml2 = read('pages/admin/products/products.wxml');
+  const prodJson2 = read('pages/admin/products/products.json');
+  const prodJs2 = read('pages/admin/products/products.js');
+
+  // ① page 必须锁成视口高并禁止整页滚动，否则 .page height:100% 被内容撑开 → 两栏 scroll-view 都失效、整页一起滚
+  const pageLockOk = (css) => /(?:^|\n)page\s*\{[^}]*height:\s*100%[^}]*overflow:\s*hidden/.test(css);
+  ok(pageLockOk(prodCss2), '商品管理页未锁定 page 高度/禁止整页滚动：左右两栏会跟随整页同步滑动');
+  ok(!pageLockOk(prodCss2.replace('page { height: 100%; overflow: hidden; }', '')), '判据失效：缺少 page 锁定竟然通过');
+  ok(/"disableScroll"\s*:\s*true/.test(prodJson2) && !/"enablePullDownRefresh"\s*:\s*true/.test(prodJson2), '商品管理页仍开启整页下拉刷新/未禁整页滚动：会与左右分栏滚动打架');
+
+  // ② 右侧商品列表：自身滚动 + 内置下拉刷新（替代整页下拉刷新）
+  const listOk = (w) => /<scroll-view class="list[^"]*"[^>]*scroll-y="true"[^>]*refresher-enabled="\{\{true\}\}"[^>]*refresher-triggered="\{\{refreshing\}\}"[^>]*bindrefresherrefresh="onListRefresh"/.test(w);
+  ok(listOk(prodWxml2), '右侧商品列表未接内置下拉刷新：锁定页面高度后无法下拉刷新');
+  ok(!listOk(prodWxml2.replace('refresher-enabled="{{true}}"', '')), '判据失效：列表无 refresher-enabled 竟然通过');
+  ok(/<scroll-view class="cats"\s+scroll-y="true">/.test(prodWxml2), '左侧类别 scroll-view 不再独立纵向滚动');
+
+  // ③ JS：refreshing 状态 + onListRefresh 落地并复位
+  const refreshOk = (js) => /refreshing:\s*false/.test(js)
+    && /onListRefresh\(\)\s*\{[\s\S]*?this\.setData\(\{\s*refreshing:\s*true\s*\}\)[\s\S]*?this\.load\(\)\.then\(\(\)\s*=>\s*this\.setData\(\{\s*refreshing:\s*false\s*\}\)\)/.test(js);
+  ok(refreshOk(prodJs2), '商品管理页缺少 onListRefresh / refreshing 复位逻辑');
+  ok(!refreshOk(prodJs2.replace('refreshing: false }))', 'loading: false }))')), '判据失效：onListRefresh 不复位竟然通过');
+});
+
+
 (async function run() {
   for (const [name, fn] of queue) {
     try { await fn(); pass++; console.log('  ✓ ' + name); }

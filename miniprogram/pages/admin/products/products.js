@@ -154,6 +154,7 @@ Page(themed({
   data: {
     isAdmin: false,
     loading: true,
+    refreshing: false,      // 右侧列表内置下拉刷新中（页面高度已锁定，整页不再滚动）
     keyword: '',
     brandFilter: 'all',     // 'all' 或品牌名
     categoryFilter: 'all',  // 'all' 或 categoryId（与 activeCat 同步）
@@ -1898,6 +1899,13 @@ Page(themed({
   onPullDownRefresh() {
     if (!isAdmin()) { wx.stopPullDownRefresh(); return; }
     this.load().then(() => wx.stopPullDownRefresh());
+  },
+
+  // 右侧列表内置下拉刷新（页面高度已锁定，整页不再滚动，下拉改由列表自身承担）
+  onListRefresh() {
+    if (!isAdmin()) { this.setData({ refreshing: false }); return; }
+    this.setData({ refreshing: true });
+    this.load().then(() => this.setData({ refreshing: false }));
   },
 
   // 阻止弹层内容区点击穿透到遮罩（关闭）
