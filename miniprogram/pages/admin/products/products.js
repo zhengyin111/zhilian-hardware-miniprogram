@@ -155,6 +155,7 @@ Page(themed({
     isAdmin: false,
     loading: true,
     refreshing: false,      // 右侧列表内置下拉刷新中（页面高度已锁定，整页不再滚动）
+    toolsHidden: false,     // v1.5.143：列表下滑时收起顶部操作区（库存条/操作大按钮/可见性条），把屏幕还给列表
     keyword: '',
     brandFilter: 'all',     // 'all' 或品牌名
     categoryFilter: 'all',  // 'all' 或 categoryId（与 activeCat 同步）
@@ -911,7 +912,30 @@ Page(themed({
     });
     this.fullList = sorted;
     const PAGE = this.data.pageSize || 60;
-    this.setData({ list: sorted.slice(0, PAGE), selectAll: sorted.length > 0 && selCount === sorted.length });
+    // 筛选/重载后把顶部操作区放出来（否则列表很短无法滚动时，收起的工具条再也拉不回来）
+    this._listTop = 0; this._downRun = 0; this._upRun = 0;
+    this.setData({ list: sorted.slice(0, PAGE), selectAll: sorted.length > 0 && selCount === sorted.length, toolsHidden: false });
+  },
+
+  // v1.5.143：商品列表滚动时自动收起/展开顶部操作区。
+  // 下滑超过一屏的一小段 → 收起库存条+操作按钮+可见性条（省出约 250px，列表可滑区域从半屏变八成屏）；
+  // 上滑或回到顶部 → 重新展开。带方向累计量，防止手指轻微抖动来回闪。
+  onListScroll(e) {
+    const top = (e && e.detail && e.detail.scrollTop) || 0;
+    const last = typeof this._listTop === 'number' ? this._listTop : top;
+    const dy = top - last;
+    this._listTop = top;
+    if (dy > 0) { this._downRun = (this._downRun || 0) + dy; this._upRun = 0; }
+    else if (dy < 0) { this._upRun = (this._upRun || 0) - dy; this._downRun = 0; }
+    if (!this.data.toolsHidden) {
+      if (top > 140 && this._downRun > 36) {
+        this._downRun = 0;
+        this.setData({ toolsHidden: true });
+      }
+    } else if (top < 28 || this._upRun > 48) {
+      this._upRun = 0;
+      this.setData({ toolsHidden: false });
+    }
   },
 
   onKeyword(e) { this.setData({ keyword: e.detail.value }); },

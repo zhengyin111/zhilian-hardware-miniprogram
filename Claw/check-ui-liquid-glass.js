@@ -1155,6 +1155,35 @@ t('G29 雪堆压在顶部彩带之上 + 夜间下拉刷新不再白底（v1.5.14
 });
 
 
+t('G30 商品管理顶部操作区随列表下滑自动收起（v1.5.143）：锁高后不再被顶部固定块吃掉半屏，列表可滑区回到约八成屏', () => {
+  const prodWxml4 = read('pages/admin/products/products.wxml');
+  const prodCss3 = read('pages/admin/products/products.wxss');
+  const prodJs3 = read('pages/admin/products/products.js');
+
+  // ① 四个顶部固定块（库存条 / 大按钮 / 同步日志 / 可见性条）都要挂折叠类，列表 scroll-view 监听滚动
+  const foldBindOk = (w) => /class="stock-bar \{\{toolsHidden \? 'tools-off' : ''\}\}"/.test(w)
+    && /class="actions \{\{toolsHidden \? 'tools-off' : ''\}\}"/.test(w)
+    && /class="sync-log \{\{toolsHidden \? 'tools-off' : ''\}\}"/.test(w)
+    && /class="vis-bar \{\{toolsHidden \? 'tools-off' : ''\}\}"/.test(w)
+    && /<scroll-view class="list[^"]*"[^>]*scroll-y="true"[^>]*bindscroll="onListScroll"/.test(w);
+  ok(foldBindOk(prodWxml4), '顶部操作区未挂折叠类或列表未监听 bindscroll：滑动时收不起工具条，半屏被固定块占住');
+  ok(!foldBindOk(prodWxml4.replace('bindscroll="onListScroll"', '')), '判据失效：列表无 bindscroll 竟然通过');
+  ok(!foldBindOk(prodWxml4.replace('class="actions {{toolsHidden ? \'tools-off\' : \'\'}}"', 'class="actions"')), '判据失效：大按钮未挂折叠类竟然通过');
+
+  // ② 折叠样式：四个块 tools-off 时必须 display:none 且优先级压过各自 display:flex
+  const foldCssOk = (css) => /\.stock-bar\.tools-off,\s*\.actions\.tools-off,\s*\.sync-log\.tools-off,\s*\.vis-bar\.tools-off\s*\{\s*display:\s*none\s*!important;\s*\}/.test(css);
+  ok(foldCssOk(prodCss3), '缺少 tools-off 折叠样式：工具条收起后仍占位，列表拿不到腾出的高度');
+  ok(!foldCssOk(prodCss3.replace('display: none !important;', 'display: flex;')), '判据失效：tools-off 仍 display:flex 竟然通过');
+
+  // ③ JS：滚动方向累计 + 阈值收起（top>140 且下滑累计>36），上滑累计>48 或回顶(<28)展开；筛选重载后强制复位
+  const foldJsOk = (js) => /toolsHidden:\s*false/.test(js)
+    && /onListScroll\(e\)\s*\{[\s\S]*?this\._downRun\s*=\s*\(this\._downRun \|\| 0\) \+ dy[\s\S]*?this\._upRun\s*=\s*\(this\._upRun \|\| 0\) - dy[\s\S]*?top > 140 && this\._downRun > 36[\s\S]*?this\.setData\(\{\s*toolsHidden:\s*true\s*\}\)[\s\S]*?top < 28 \|\| this\._upRun > 48[\s\S]*?this\.setData\(\{\s*toolsHidden:\s*false\s*\}\)/.test(js)
+    && /this\.setData\(\{\s*list:\s*sorted\.slice\(0, PAGE\),\s*selectAll:\s*sorted\.length > 0 && selCount === sorted\.length,\s*toolsHidden:\s*false\s*\}\)/.test(js);
+  ok(foldJsOk(prodJs3), 'onListScroll 收起/展开逻辑缺失或 applyFilter 未复位 toolsHidden（短列表会卡在收起态）');
+  ok(!foldJsOk(prodJs3.replace('list: sorted.slice(0, PAGE), selectAll: sorted.length > 0 && selCount === sorted.length, toolsHidden: false', 'list: sorted.slice(0, PAGE), selectAll: sorted.length > 0 && selCount === sorted.length')), '判据失效：applyFilter 不复位 toolsHidden 竟然通过');
+});
+
+
 (async function run() {
   for (const [name, fn] of queue) {
     try { await fn(); pass++; console.log('  ✓ ' + name); }

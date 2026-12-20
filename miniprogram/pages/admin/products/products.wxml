@@ -20,13 +20,13 @@
 
   <!-- 库存状态条：口径与首页商品卡完全一致（未映射=红 / 有货=绿 / 0=黄 / 没取到=不显示）。
        这里的「刷新」会真的连一次管家婆（后台接力，不卡界面），不是读本地旧数字。 -->
-  <view class="stock-bar">
+  <view class="stock-bar {{toolsHidden ? 'tools-off' : ''}}">
     <text class="sbar-t">{{stockBarText || '库存：读取中…'}}</text>
     <view class="sbar-btn {{stockRefreshing ? 'sbar-off' : ''}}" catchtap="refreshStock">{{stockRefreshing ? '同步中…' : '刷新库存'}}</view>
   </view>
 
   <!-- 顶部操作。「下载模板」与「上传商品」是同一个页面（上传页里自带模板下载），重复入口已移除 -->
-  <view class="actions">
+  <view class="actions {{toolsHidden ? 'tools-off' : ''}}">
     <view class="act tap-bg" bindtap="goUpload" hover-stay-time="80" hover-class="tap-bg-pressed">
       <text class="act-ico">⤒</text>
       <text class="act-t">上传商品</text>
@@ -56,7 +56,7 @@
     <!-- 存量清理入口 v1.5.88 起已移除 -->
   </view>
   <!-- 批量映射进度 / 结果：常驻显示，失败原因能直接复制给技术 -->
-  <view wx:if="{{goodsSyncLog}}" class="sync-log">
+  <view wx:if="{{goodsSyncLog}}" class="sync-log {{toolsHidden ? 'tools-off' : ''}}">
     <text class="sl-b" user-select="true">{{goodsSyncLog}}</text>
     <text class="sl-copy tap-scale" bindtap="copyGoodsLog" hover-stay-time="80" hover-class="tap-scale-pressed">复制</text>
   </view>
@@ -87,7 +87,7 @@
   <!-- v1.3.54 用户端可见性操作条：这两个入口放在筛选条正下方，
        因为它们都是**跨商品批量**动作（藏掉所有未映射 / 全部恢复），
        放在多选态里会让人误以为要先勾选。 -->
-  <view wx:if="{{isAdmin}}" class="vis-bar">
+  <view wx:if="{{isAdmin}}" class="vis-bar {{toolsHidden ? 'tools-off' : ''}}">
     <view class="vb-item tap-bg" bindtap="hideUnmapped" hover-stay-time="80" hover-class="tap-bg-pressed">
       <text class="vb-t">隐藏未映射商品</text>
       <text class="vb-s">用户端看不到这些</text>
@@ -157,7 +157,7 @@
     </view>
 
     <view class="content">
-      <scroll-view class="list {{selectMode ? 'list-select-pad' : ''}}" scroll-y="true" refresher-enabled="{{true}}" refresher-background="{{themeRefresherBg}}" refresher-default-style="{{themeRefresherStyle}}" refresher-triggered="{{refreshing}}" bindrefresherrefresh="onListRefresh" bindscrolltolower="onReachBottom">
+      <scroll-view class="list {{selectMode ? 'list-select-pad' : ''}}" scroll-y="true" refresher-enabled="{{true}}" refresher-background="{{themeRefresherBg}}" refresher-default-style="{{themeRefresherStyle}}" refresher-triggered="{{refreshing}}" bindrefresherrefresh="onListRefresh" bindscroll="onListScroll" bindscrolltolower="onReachBottom">
         <view wx:if="{{loading}}" class="loading">读取中…</view>
 
         <block wx:elif="{{list.length}}">
