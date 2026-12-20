@@ -9,16 +9,9 @@
 <view class="gt-wrap {{xmas ? 'xmas-on' : ''}}" style="{{themeStyle}}">
   <!-- 圣诞树（v1.5.119）：换成内联 SVG 矢量卡通树，按最终尺寸直接渲染，不再用表情放大导致发虚 -->
   <view wx:if="{{xmas}}" class="xmas-deco xmas-tree" aria-hidden="true"></view>
-  <!-- 圣诞老人：纯 CSS 画的卡通小老头（红帽 / 白胡子 / 红衣），不用表情符号 -->
-  <view wx:if="{{xmas}}" class="xmas-deco xmas-santa" aria-hidden="true">
-    <view class="santa-hat"></view>
-    <view class="santa-head">
-      <view class="santa-eye santa-eye-l"></view>
-      <view class="santa-eye santa-eye-r"></view>
-      <view class="santa-beard"></view>
-    </view>
-    <view class="santa-body"></view>
-  </view>
+  <!-- 圣诞老人（v1.5.156）：换成内联 SVG 矢量「经典 Q 版招手」造型（白眉豆豆眼/蓬松白胡子/黑腰带金扣/一手抬起招手），
+       不再用几块 CSS 色块拼装；整张矢量图直接按 72×96rpx 成品尺寸渲染，头与帽子是同一张图，天然不会穿模 -->
+  <view wx:if="{{xmas}}" class="xmas-deco xmas-santa" aria-hidden="true"></view>
   <view class="gt-bar">
     <!-- 水滴滑块：选中高亮由它承载，切换时像水滴一样左右滑到新栏位（translateX 按 selected 算） -->
     <!-- 起点/终点栏位通过 CSS 变量交给 keyframes（首帧即滑，无需等 JS 预摆位）；

@@ -318,73 +318,21 @@
   0%, 100% { transform: translateY(0) rotate(-3deg); }
   50%      { transform: translateY(-3rpx) rotate(3deg); }
 }
-/* 卡通圣诞老人（v1.5.115）：用几块圆角色块拼出帽子 / 脸 / 白胡子 / 红衣，
-   彻底替掉 🎅 表情；尺寸仍走设计刻度，外观在小尺寸下也能认出来。
-   v1.5.153 修复穿模：帽子层级必须在头之上（z-index 3 > 头 1 / 胡子 2），
-   且整体上移（top -6rpx）让白帽檐只压额头、不遮眼睛。 */
+/* 卡通圣诞老人 · 经典 Q 版招手（v1.5.156）：
+   换成内联 SVG 矢量整图（viewBox 0 0 120 160）：白眉豆豆眼、腮红、蓬松白胡子、黑腰带金扣、
+   一手抬起招手，另一手自然下垂；帽身/白帽檐/绒球/胡子都在同一张矢量图里按顺序叠画，
+   不再用多块 CSS 色块拼装，彻底杜绝「头压帽子」的穿模。
+   72×96rpx = 3:4 与 viewBox 同比，原位置（dock 右侧）不变；仅保留轻微上下浮动 + 摇摆。 */
 .xmas-santa {
   right: 6rpx;
   bottom: calc(22rpx + env(safe-area-inset-bottom, 0rpx));
   width: 72rpx;
-  height: 92rpx;
+  height: 96rpx;
+  font-size: 0;
+  background-image: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMjAgMTYwIj48cGF0aCBkPSJNMzAgMTQyaDI2YTcgNyAwIDAgMSAwIDE0SDM3YTcgNyAwIDAgMS03LTd2LTd6IiBmaWxsPSIjMkIyRjM2Ii8+PHBhdGggZD0iTTY0IDE0MmgyNmE3IDcgMCAwIDEgMCAxNEg3MWE3IDcgMCAwIDEtNy03di03eiIgZmlsbD0iIzJCMkYzNiIvPjxwYXRoIGQ9Ik0zNiA5NGMwLTEwIDEwLTE2IDI0LTE2czI0IDYgMjQgMTZsNCA0MGMxIDEwLTYgMTQtMTQgMTRINDZjLTggMC0xNS00LTE0LTE0eiIgZmlsbD0iI0Q5MzAyNSIvPjxwYXRoIGQ9Ik04NCA5NmM3LTQgMTQtMTIgMTgtMjIiIHN0cm9rZT0iI0Q5MzAyNSIgc3Ryb2tlLXdpZHRoPSIxNCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIi8+PGNpcmNsZSBjeD0iMTA1IiBjeT0iNjYiIHI9IjgiIGZpbGw9IiNGNkM5QTQiLz48cGF0aCBkPSJNMzYgOTZjLTcgNS0xMSAxNS0xMiAyNSIgc3Ryb2tlPSIjRDkzMDI1IiBzdHJva2Utd2lkdGg9IjE0IiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiLz48Y2lyY2xlIGN4PSIyNCIgY3k9IjEyOCIgcj0iNyIgZmlsbD0iI0Y2QzlBNCIvPjxyZWN0IHg9IjMyIiB5PSIxMTgiIHdpZHRoPSI1NiIgaGVpZ2h0PSIxMSIgcng9IjQiIGZpbGw9IiMyQjJGMzYiLz48cmVjdCB4PSI1MiIgeT0iMTE1IiB3aWR0aD0iMTYiIGhlaWdodD0iMTciIHJ4PSI0IiBmaWxsPSIjRjVCODNEIi8+PHJlY3QgeD0iNTYiIHk9IjExOCIgd2lkdGg9IjgiIGhlaWdodD0iMTEiIHJ4PSIyIiBmaWxsPSIjMkIyRjM2Ii8+PHBhdGggZD0iTTM2IDY4Yy0yIDE4IDggMzggMjQgNDQgMTYtNiAyNi0yNiAyNC00NC00IDE0LTE0IDIwLTI0IDIwcy0yMC02LTI0LTIweiIgZmlsbD0iI0ZGRkZGRiIvPjxlbGxpcHNlIGN4PSI2MCIgY3k9IjY2IiByeD0iMjEiIHJ5PSIxOSIgZmlsbD0iI0Y2QzlBNCIvPjxjaXJjbGUgY3g9IjQzIiBjeT0iNzEiIHI9IjQuNiIgZmlsbD0iI0YyOEI3RSIgb3BhY2l0eT0iLjU1Ii8+PGNpcmNsZSBjeD0iNzciIGN5PSI3MSIgcj0iNC42IiBmaWxsPSIjRjI4QjdFIiBvcGFjaXR5PSIuNTUiLz48cGF0aCBkPSJNNDcgNTdjMy0zIDYtMyA4IDBNNjUgNTdjMy0zIDYtMyA4IDAiIHN0cm9rZT0iI0ZGRkZGRiIgc3Ryb2tlLXdpZHRoPSIzIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiLz48Y2lyY2xlIGN4PSI1MS41IiBjeT0iNjQiIHI9IjIuOCIgZmlsbD0iIzJCMkEyOCIvPjxjaXJjbGUgY3g9IjY4LjUiIGN5PSI2NCIgcj0iMi44IiBmaWxsPSIjMkIyQTI4Ii8+PGVsbGlwc2UgY3g9IjYwIiBjeT0iNzAuNSIgcng9IjUuMiIgcnk9IjQuNCIgZmlsbD0iI0VDOTg3OCIvPjxlbGxpcHNlIGN4PSI1MiIgY3k9IjgwIiByeD0iOSIgcnk9IjYiIGZpbGw9IiNGRkZGRkYiIHRyYW5zZm9ybT0icm90YXRlKC04IDUyIDgwKSIvPjxlbGxpcHNlIGN4PSI2OCIgY3k9IjgwIiByeD0iOSIgcnk9IjYiIGZpbGw9IiNGRkZGRkYiIHRyYW5zZm9ybT0icm90YXRlKDggNjggODApIi8+PHBhdGggZD0iTTc0IDIwYzEwLTIgMjAgNiAyMSAyMCIgc3Ryb2tlPSIjRDkzMDI1IiBzdHJva2Utd2lkdGg9IjEwIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiLz48Y2lyY2xlIGN4PSI5NiIgY3k9IjQyIiByPSI4LjUiIGZpbGw9IiNGRkZGRkYiLz48cGF0aCBkPSJNMzYgNTBjMi0yNCAyMC0zOCA0Mi0zMiAxMiA0IDE4IDIwIDE2IDMyeiIgZmlsbD0iI0Q5MzAyNSIvPjxyZWN0IHg9IjMyIiB5PSI0NCIgd2lkdGg9IjYxIiBoZWlnaHQ9IjEzIiByeD0iNi41IiBmaWxsPSIjRkZGRkZGIi8+PC9zdmc+");
+  background-repeat: no-repeat;
+  background-size: 100% 100%;
   animation-delay: 1.2s;
-}
-.santa-hat {
-  position: absolute;
-  top: -6rpx; left: 16rpx;
-  width: 42rpx; height: 28rpx;
-  background: #D93025;
-  border-radius: var(--radius-card) var(--radius-card) var(--radius-sm) var(--radius-sm);
-  transform: rotate(-10deg);
-  z-index: 3;
-}
-.santa-hat::after {
-  content: '';
-  position: absolute;
-  left: -4rpx; right: -4rpx; bottom: -6rpx;
-  height: 12rpx;
-  background: #FFFFFF;
-  border-radius: var(--radius-sm);
-}
-.santa-head {
-  position: absolute;
-  top: 22rpx; left: 18rpx;
-  width: 36rpx; height: 34rpx;
-  background: #F4C7A1;
-  border-radius: var(--radius-pill);
-  z-index: 1;
-}
-.santa-eye {
-  position: absolute;
-  top: 11rpx;
-  width: 6rpx; height: 6rpx;
-  background: #3A2A22;
-  border-radius: var(--radius-pill);
-}
-.santa-eye-l { left: 8rpx; }
-.santa-eye-r { right: 8rpx; }
-.santa-beard {
-  position: absolute;
-  top: 18rpx; left: 1rpx;
-  width: 34rpx; height: 28rpx;
-  background: #FFFFFF;
-  border-radius: var(--radius-sm) var(--radius-sm) var(--radius-card) var(--radius-card);
-  z-index: 2;
-}
-.santa-body {
-  position: absolute;
-  left: 10rpx; bottom: 0;
-  width: 52rpx; height: 40rpx;
-  background: #D93025;
-  border-radius: var(--radius-card) var(--radius-card) var(--radius-sm) var(--radius-sm);
-  z-index: 0;
-}
-.santa-body::after {
-  content: '';
-  position: absolute;
-  left: 0; right: 0; top: 20rpx;
-  height: 8rpx;
-  background: #FFFFFF;
 }
 @keyframes xs-bob {
   0%, 100% { transform: translateY(0) rotate(-3deg); }
