@@ -199,12 +199,51 @@ function evalCheck(result, expected, ctx) {
   };
 }
 
+
+// ── 2.1) 互斥规则检测（v1.8.70）──────────────────────────────
+// 「互斥规则」= 同一主题上口径相反：一条肯定（必须/一律/只能…），另一条否定（不能/禁止/别…）。
+// 典型：先「光模块一律选锐捷」，后说「光模块禁止锐捷」→ 两条不能同时生效。
+// 约定：新规则覆盖旧规则 —— 调用方拿到与此函数返回的 hit 列表后，把旧规则 enabled=false（supersededBy 记新规则）。
+const NEG_RE = /(不|禁止|严禁|不得|不能|不准|勿|别|取消|停用|不要再|别再|不要|不用|不配|不含)/;
+const RULE_STOP_RE = /(必须|一律|只能|只用|一定要|一律用|务必|应当|应该|统一|优先|全部用|严禁|禁止|不得|不能|不准|勿|不要再|别再|不要|不用|不配|不含|不包含|不|别|用|选|配|的|要|可以|可|将|把|就|都|全)/g;
+function ruleTopicWords(s) {
+  return String(s || '').replace(RULE_STOP_RE, ' ').split(/[，,。；;：:、\s（）()【】「」"'“”]+/)
+    .map(function (x) { return x.trim(); })
+    .filter(function (x) { return x.length >= 2; });
+}
+function rulePolarity(s) { return NEG_RE.test(String(s || '')) ? 'neg' : 'pos'; }
+// 两条规则是否互斥：主题词有交集 且 极性相反（一肯定一否定）
+function rulesConflict(newRule, oldRule) {
+  const a = (newRule && newRule.title ? newRule.title + ' ' : '') + String((newRule && (newRule.content || newRule.principle)) || '');
+  const b = (oldRule && oldRule.title ? oldRule.title + ' ' : '') + String((oldRule && (oldRule.content || oldRule.principle)) || '');
+  const aw = ruleTopicWords(a), bw = ruleTopicWords(b);
+  const overlap = aw.filter(function (w) { return bw.indexOf(w) >= 0; });
+  if (!overlap.length) return null;
+  const ap = rulePolarity(a), bp = rulePolarity(b);
+  if (ap === bp) return null;
+  return { overlap: overlap.slice(0, 3), detail: '主题「' + overlap.slice(0, 2).join('、') + '」上口径相反（' + (ap === 'neg' ? '新规则否定、旧规则肯定' : '新规则肯定、旧规则否定') + '）' };
+}
+// newRule: { title, content|principle }；list: 既有规则数组 → 返回与之互斥的条目（最多 6 条）
+function detectRuleConflicts(newRule, list) {
+  const out = [];
+  (Array.isArray(list) ? list : []).forEach(function (r) {
+    if (!r) return;
+    if (r.enabled === false) return;
+    const c = rulesConflict(newRule, r);
+    if (!c) return;
+    out.push({ id: r._id || r.id || '', title: r.title || '', content: String(r.content || '').slice(0, 120), overlap: c.overlap, detail: c.detail });
+  });
+  return out.slice(0, 6);
+}
+
 module.exports = {
   simpleHash: simpleHash,
   normText: normText,
   textSim: textSim,
   attributeFailure: attributeFailure,
   detectConflicts: detectConflicts,
+  detectRuleConflicts: detectRuleConflicts,
+  rulesConflict: rulesConflict,
   isNegation: isNegation,
   decayScore: decayScore,
   relevanceScore: relevanceScore,

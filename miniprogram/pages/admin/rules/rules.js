@@ -111,7 +111,17 @@ Page(themed({
       const r = f.id ? await ai.rulesUpdate(payload) : await ai.rulesAdd(payload);
       wx.hideLoading();
       if (!r || !r.success) return wx.showToast({ title: (r && r.errMsg) || '保存失败', icon: 'none' });
-      wx.showToast({ title: '已保存，配单时自动生效', icon: 'none' });
+      // v1.8.70：保存后若与已有规则疑似冲突 → 明确提示（不阻断；管理员可到「冲突复审」处理）
+      if (r && r.conflicts && r.conflicts.length) {
+        const _cf = r.conflicts[0];
+        wx.showModal({
+          title: '已保存，但与已有规则疑似冲突',
+          content: '与「' + String(_cf.title || '') + '」' + String(_cf.detail || '') + '。\n可到「AI 成长中心 → 冲突复审」停用/保留其一；配单时按优先级高的先执行。',
+          showCancel: false, confirmText: '知道了'
+        });
+      } else {
+        wx.showToast({ title: '已保存，配单时自动生效', icon: 'none' });
+      }
       this.setData({ 'form.show': false });
       this.load();
     } catch (e) {

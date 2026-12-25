@@ -5169,6 +5169,24 @@ async function runTask(taskId, payload, openid, preHost) {
       const _rtxt = String(payload.message || '').trim();
       const _rp = (_rtxt || '').slice(0, 400);
       let _ruleSaved = false;
+      let _ruleNewId = '';
+      // v1.8.70：★ 互斥规则 → 新规则覆盖旧规则（超管已选此策略）
+      //   写入前先扫既有启用规则：与新规则「同主题 + 相反口径」的旧规则自动停用（enabled:false，记 conflictOp:'superseded'），
+      //   回复里告知「已取代旧规则 X」。这样同一个主题永远只有最新一条生效，旧规则不会继续在配单时抢权重。
+      const _superseded = [];
+      try {
+        const _existR = await db.collection(RULES.RULES_COL).where({ enabled: true }).limit(200).get().catch(function () { return null; });
+        const _rowsR = (_existR && _existR.data) || [];
+        const _clash = GROWTH.detectRuleConflicts({ title: _rp.slice(0, 40), content: _rp }, _rowsR);
+        for (let ci = 0; ci < _clash.length; ci++) {
+          const c = _clash[ci];
+          if (!c || !c.id) continue;
+          try {
+            await db.collection(RULES.RULES_COL).doc(c.id).update({ data: { enabled: false, conflictOp: 'superseded', conflictAt: Date.now(), conflictBy: String(openid || ''), supersededBy: 'chatRuleAuto', updatedAt: Date.now() } });
+            _superseded.push({ id: c.id, title: c.title, detail: c.detail });
+          } catch (eSup) {}
+        }
+      } catch (eClash) {}
       try {
         const _rk = 'auto:' + _rp.replace(/[\s,，。；;:：、（）()\-_]/g, '').slice(0, 26);
         const _dupR = await db.collection(RULES.RULES_COL).where({ intentKey: _rk }).limit(1).get().catch(function () { return null; });
@@ -5178,11 +5196,25 @@ async function runTask(taskId, payload, openid, preHost) {
             category: '自动规则', priority: 88, enabled: true, builtin: false, source: 'chatRuleAuto',
             intentKey: _rk, createdBy: openid, createdAt: Date.now(), updatedAt: Date.now()
           });
-          _ruleSaved = !!(_ar && _ar._id);
-        } else _ruleSaved = true;
+          _ruleNewId = (_ar && _ar._id) || '';
+          _ruleSaved = !!_ruleNewId;
+        } else {
+          _ruleNewId = (_dupR.data[0] && _dupR.data[0]._id) || '';
+          _ruleSaved = true;
+        }
       } catch (eRuleW) {}
       await pushStep(taskId, 'think', '意图识别', '识别为「配单规则」 → 直接写入配单规则库（以后每次配单自动遵守）', 'done');
       if (_ruleSaved) await pushStep(taskId, 'kb', '写入配单规则库', _rp.slice(0, 80), 'done');
+      if (_superseded.length) await pushStep(taskId, 'kb', '互斥规则已替换', '已停用旧规则：' + _superseded.map(function (x) { return x.title; }).join('、'), 'done');
+      // v1.8.70：新规则登记「取代了哪些旧规则」（旧规则文档上也写 supersededBy=newId），复审时能看清来龙去脉
+      try {
+        if (_ruleNewId && _superseded.length) {
+          await db.collection(RULES.RULES_COL).doc(_ruleNewId).update({ data: { supersededIds: _superseded.map(function (x) { return x.id; }), supersededAt: Date.now(), updatedAt: Date.now() } });
+          for (let si = 0; si < _superseded.length; si++) {
+            try { await db.collection(RULES.RULES_COL).doc(_superseded[si].id).update({ data: { supersededBy: _ruleNewId } }); } catch (eSb) {}
+          }
+        }
+      } catch (eSupLink) {}
       // v1.8.69：★ 规则优先并入「正在调用的技能」；只有没选技能（或找不到该技能）时才退回
       //   原来的路径：超管写 aiSkills（source:'auto'）/ 普通用户写 aiSkillCandidates 待审。
       let _ruleSkill = null;
@@ -5206,14 +5238,17 @@ async function runTask(taskId, payload, openid, preHost) {
           await pushStep(taskId, 'kb', '写入技能库', _ruleModeTxt, 'done');
         }
       } catch (eRS) {}
+      const _ruleSupNote = _superseded.length
+        ? ('\n⚠️ 与以下旧规则互斥，已自动停用旧规则（新规则为准）：' + _superseded.map(function (x) { return '「' + x.title + '」'; }).join('、') + '。如需恢复可到「配单规则库」重新启用。')
+        : '';
       const _ruleSkillNote = _ruleSkill
         ? (_ruleSkill.mode === 'append'
           ? ('\n已并入正在调用的技能「' + String(_ruleSkill.skillName || '') + '」的规则里（下次调用该技能自动带上这条）。')
           : ('\n已同步写入「技能库」' + (_ruleSkill.mode === 'skill' ? '（超管自动写入）' : '候选，待超管审批后生效') + '。'))
         : '';
-      const _ruleReply = '**规则已理解：**' + _rp + '\n' + (_ruleSaved ? '已直接写入「配单规则库」，以后每次配单都会自动遵守；想查看/修改可到「通用设置 → AI 知识库 → 配单规则库」。' : '识别为配单规则，但写入规则库失败，请到「配单规则库」手动补一条。') + _ruleSkillNote;
+      const _ruleReply = '**规则已理解：**' + _rp + '\n' + (_ruleSaved ? '已直接写入「配单规则库」，以后每次配单都会自动遵守；想查看/修改可到「通用设置 → AI 知识库 → 配单规则库」。' : '识别为配单规则，但写入规则库失败，请到「配单规则库」手动补一条。') + _ruleSupNote + _ruleSkillNote;
       try { await setTask(taskId, { attemptReason: '', attemptStartedAt: 0, ckpt: null }); } catch (eRA2) {}
-      await setTask(taskId, { status: 'done', result: { reply: _ruleReply, notice: '', items: [], kbSources: [], kbUsed: 0, embUsed: false, modelSource: '', modelName: '', thinking: '', followUps: [], routeKind: 'rule', ruleAsk: true, ruleText: _rp.slice(0, 600), rulePrinciple: _rp.slice(0, 400), ruleAutoSaved: _ruleSaved, ruleSkill: _ruleSkill, skillsUsed: _skillsUsed, costMs: Math.max(0, Date.now() - _tStart), stepsCount: 1 }, finishedAt: Date.now() });
+      await setTask(taskId, { status: 'done', result: { reply: _ruleReply, notice: '', items: [], kbSources: [], kbUsed: 0, embUsed: false, modelSource: '', modelName: '', thinking: '', followUps: [], routeKind: 'rule', ruleAsk: true, ruleText: _rp.slice(0, 600), rulePrinciple: _rp.slice(0, 400), ruleAutoSaved: _ruleSaved, ruleSkill: _ruleSkill, ruleSuperseded: _superseded, skillsUsed: _skillsUsed, costMs: Math.max(0, Date.now() - _tStart), stepsCount: 1 }, finishedAt: Date.now() });
       return;
     }
     // v1.8.45：关联录入直接落库并收尾（不进入模型调用）：写 aiRelations（启用）+ 回传关系确认卡片
@@ -6157,9 +6192,19 @@ async function runTask(taskId, payload, openid, preHost) {
       _rulePrinciple = ((_rm && _rm[1]) || String(payload.message || '')).trim().slice(0, 400);
       // v1.8.45：★ 规则类自动进「配单规则库」（aiRules）—— 用户说完规则，除了给知识沉淀候选，也写一条规则（enabled=true），
       //   以后每次配单都会注入（loadRulesForUser 读 aiRules），不用手动去规则库填。
+      // v1.8.70：★ 互斥规则 → 新规则覆盖旧规则（与 _isRuleAsk 路由分支同口径：旧规则自动停用）
       try {
         const _ruleBody = (_rulePrinciple || String(payload.message || '')).slice(0, 500);
         if (_ruleBody) {
+          try {
+            const _existR2 = await db.collection(RULES.RULES_COL).where({ enabled: true }).limit(200).get().catch(function () { return null; });
+            const _clash2 = GROWTH.detectRuleConflicts({ title: _ruleBody.slice(0, 40), content: _ruleBody }, (_existR2 && _existR2.data) || []);
+            for (let ci = 0; ci < _clash2.length; ci++) {
+              const c = _clash2[ci];
+              if (!c || !c.id) continue;
+              try { await db.collection(RULES.RULES_COL).doc(c.id).update({ data: { enabled: false, conflictOp: 'superseded', conflictAt: Date.now(), conflictBy: String(openid || ''), updatedAt: Date.now() } }); } catch (eSup2) {}
+            }
+          } catch (eClash2) {}
           const _rk = 'auto:' + _ruleBody.replace(/[\s,，。；;:：、（）()\-_]/g, '').slice(0, 26);
           const _dupR = await db.collection(RULES.RULES_COL).where({ intentKey: _rk }).limit(1).get().catch(function () { return null; });
           if (!(_dupR && _dupR.data && _dupR.data.length)) {

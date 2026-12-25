@@ -3188,8 +3188,8 @@ const _runtimeGuard = (async () => {
     'v1.8.45：_router.js 意图识别（rule / relation / kb / quote）');
   ok(/const _isRelAsk = !_isSkillMode && !_isRevokeAsk && _route\.kind === 'relation'/.test(ac1845) && /_isRelAsk && _route\.relation/.test(ac1845) && /写入关联库/.test(ac1845),
     'v1.8.45：关联类意图（必配/配套/同数量）自动写 aiRelations（关联库），不生成配单');
-  ok(/if \(_isRuleAsk\) \{[\s\S]{0,1400}写入配单规则库/.test(ac1845) && /source: 'chatRuleAuto'/.test(ac1845) && /routeKind: 'rule'/.test(ac1845),
-    'v1.8.45：规则类意图自动写 aiRules（配单规则库）并直接生效（不走模型、不重复弹知识沉淀卡）');
+  ok(/if \(_isRuleAsk\) \{[\s\S]{0,3200}写入配单规则库/.test(ac1845) && /source: 'chatRuleAuto'/.test(ac1845) && /routeKind: 'rule'/.test(ac1845),
+    'v1.8.45/70：规则类意图自动写 aiRules（配单规则库）并直接生效（V1.8.70 加了互斥覆盖，窗口放宽到 3200）');
   ok(/adopted: _adoptedFallback/.test(ac1845) && /opts\.adoptedBlock/.test(ac1845) && /已经采用的知识沉淀/.test(ac1845),
     'v1.8.45：已采用的沉淀兜底注入 buildPrompt（没被检索命中的沉淀也能带上）');
   ok(/try \{ await bumpKbVersion\(\); \} catch/.test(cfg1845) && (cfg1845.match(/bumpKbVersion\(\)/g) || []).length >= 5,
@@ -3428,6 +3428,35 @@ const _runtimeGuard = (async () => {
   ok(/【补充规则 · AI 自动记录】/.test(ac169) && /already = ruleTxt && tContent\.indexOf\(ruleTxt\) >= 0/.test(ac169), 'v1.8.69：追加带小标题 + 幂等（规则文本已在技能里不重复追加）');
   ok(/已并入正在调用的技能「' \+ String\(_ruleSkill\.skillName \|\| ''\) \+ '」的规则里/.test(ac169), 'v1.8.69：回复/步骤明确「已并入技能 X」');
   ok(/if \(_targetId \|\| _targetName\)/.test(ac169) && /if \(!target && _targetName\)/.test(ac169), 'v1.8.69：按 id 查技能失败可退回按 name 查（技能 id 变过也能命中）');
+}
+
+// ── v1.8.70：互斥规则 → 新规则覆盖旧规则（同主题 + 相反口径 → 旧规则自动停用）──
+{
+  const ac170 = read('cloudfunctions/aiChat/index.js');
+  const g170 = read('cloudfunctions/aiChat/_growth.js');
+  const g170c = read('cloudfunctions/aiConfig/_growth.js');
+  ok(g170 === g170c, 'v1.8.70：_growth.js 两份一致（aiChat / aiConfig）');
+  ok(/function detectRuleConflicts\(newRule, list\)/.test(g170) && /function rulesConflict\(newRule, oldRule\)/.test(g170), 'v1.8.70：新增互斥规则检测函数 detectRuleConflicts / rulesConflict');
+  ok(/detectRuleConflicts: detectRuleConflicts/.test(g170) && /rulesConflict: rulesConflict/.test(g170), 'v1.8.70：_growth 导出互斥检测');
+  ok(/v1\.8\.70：★ 互斥规则 → 新规则覆盖旧规则/.test(ac170) && /GROWTH\.detectRuleConflicts\(/.test(ac170), 'v1.8.70：规则写入分支接入互斥检测');
+  ok(/conflictOp: 'superseded'/.test(ac170) && /enabled: false, conflictOp: 'superseded'/.test(ac170), 'v1.8.70：互斥旧规则自动停用（enabled:false + conflictOp:superseded）');
+  ok(/已停用旧规则：' \+ _superseded\.map/.test(ac170) && /与以下旧规则互斥，已自动停用旧规则（新规则为准）/.test(ac170), 'v1.8.70：步骤/回复告知「已停用哪些旧规则」');
+  ok(/ruleSuperseded: _superseded/.test(ac170), 'v1.8.70：任务结果带 ruleSuperseded（前端/审计可查）');
+  // 运行期：互斥检测（同主题 + 相反极性）
+  const G170 = require('../cloudfunctions/aiChat/_growth.js');
+  const rows170 = [
+    { _id: 'r1', title: '光模块一律选锐捷', content: '光模块一律选锐捷', enabled: true },
+    { _id: 'r2', title: '交换机必须24口', content: '交换机必须24口', enabled: true },
+    { _id: 'r3', title: '光模块一律选锐捷（已停用）', content: '光模块一律选锐捷', enabled: false }
+  ];
+  const c170a = G170.detectRuleConflicts({ title: '光模块禁止锐捷', content: '光模块禁止选锐捷' }, rows170);
+  ok(c170a.length === 1 && c170a[0].id === 'r1', 'v1.8.70 运行期：同主题相反口径 → 命中旧规则（光模块禁止锐捷 vs 光模块一律选锐捷）');
+  const c170b = G170.detectRuleConflicts({ title: '交换机不能用24口', content: '交换机不能用24口' }, rows170);
+  ok(c170b.length === 1 && c170b[0].id === 'r2', 'v1.8.70 运行期：交换机主题互斥也命中（不能用24口 vs 必须24口）');
+  const c170c = G170.detectRuleConflicts({ title: '光模块优先锐捷', content: '光模块优先锐捷' }, rows170);
+  ok(c170c.length === 0, 'v1.8.70 运行期：同极性（都是肯定）不算互斥（可能是补充/细化）');
+  const c170d = G170.detectRuleConflicts({ title: '光模块禁止锐捷', content: '光模块禁止锐捷' }, rows170);
+  ok(c170d.length === 1, 'v1.8.70 运行期：只扫 enabled 规则（已停用的不再被命中）');
 }
 
 _runtimeGuard.then(function () {
