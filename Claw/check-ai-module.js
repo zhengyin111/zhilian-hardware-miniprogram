@@ -1103,7 +1103,7 @@ ok(/async function loadAllProducts/.test(aiChat98) && /ALL_PROD_TTL/.test(aiChat
 ok(/function productSummaryLine/.test(aiChat98) && /参数:' \+ ptxt/.test(aiChat98), 'v1.6.98：摘要行带 参数:…（型号/名称/品牌/摘要/类别/参数）');
 ok(/const scoredOf = function \(p, i\)/.test(aiChat98) && /const arr = \[\];\s*\n\s*for \(let i = 0; i < scopeAll\.length; i\+\+\)/.test(aiChat98) && /if \(f\.params\.indexOf\(w\) >= 0\) s1 \+= 12/.test(aiChat98) && /const kwGroups = kws\.map\(function \(w\) \{ return expandSynonyms\(w\)/.test(aiChat98), 'v1.8.68：全库打分排序（型号 60 / 名称 30 / 参数 12 / 摘要 6 / 类别 8）同义组内最高分 + 核心品类词加权（打分只用于排序，不再截断候选）');
 ok(/商品库摘要只是按本次需求召回的候选子集（不是全库全量）/.test(aiChat98) && /以「工具查到的结果」为准（不是以摘要为准）/.test(aiChat98), 'v1.6.98/159：prompt 明确摘要只是候选子集（非全量）、以工具查到的为准（不写「摘要才是权威」）');
-ok(/【商品库型号摘要（\*\*全库召回，已按本次需求相关度排序\*\*/.test(aiChat98) && /摘要被字数截断/.test(aiChat98) && /选型优先直接在这份摘要里找/.test(aiChat98), 'v1.8.68：商品库摘要 system 消息明确全库召回（已按相关度排序）+ 只有被字数截断才需调工具查');
+ok(/【商品库型号摘要（\*\*全库召回，已按本次需求相关度排序\*\*/.test(aiChat98) && /摘要行整体被字数裁掉的尾部/.test(aiChat98) && /选型优先直接在这份摘要里找/.test(aiChat98), 'v1.8.68/77：商品库摘要 system 消息明确全库召回（已按相关度排序）+ 只有摘要行整体被裁才需调工具查；参数截取是展示压缩不是数据缺失');
 ok(/\(商品\|产品\|型号\)\.\{0,4\}\(库\|表\|数据\|数量\|总数\|有多少\|一共\|总共\)/.test(aiChat98), 'v1.6.98：isDbQuestion 不误伤「商品库有多少型号」类提问');
 
 // ── 91. v1.6.99：追问建议必须紧扣上一条回答（宁缺毋滥）+ 导出表格不再依赖 SheetJS 引擎 ──
@@ -2006,7 +2006,7 @@ const RI137 = require('../miniprogram/utils/rules-import.js');
   const ac159 = read('cloudfunctions/aiChat/index.js');
   const rl159 = read('cloudfunctions/aiChat/_rules.js');
   ok(/【商品库型号摘要（\*\*全库召回，已按本次需求相关度排序\*\*/.test(ac159) && !/自动同步的商品库最新全量/.test(ac159), 'v1.8.68：摘要消息标题改为「全库召回，按需求相关度排序」（不再写「最新全量」，也去掉旧的「召回候选子集」口径）');
-  ok(/这份摘要就是商品库\*\*全量\*\*/.test(ac159) && /选型优先直接在这份摘要里找/.test(ac159) && /只有摘要被字数截断/.test(ac159) && /工具也查不到才说「库里暂无」/.test(ac159), 'v1.8.68：摘要头明确全库语义（直接按摘要选型）+ 截断/工具查不到时的正确措辞');
+  ok(/这份摘要就是商品库\*\*全量\*\*/.test(ac159) && /选型优先直接在这份摘要里找/.test(ac159) && /摘要行整体被字数裁掉的尾部/.test(ac159) && /工具也查不到才说「库里暂无」/.test(ac159), 'v1.8.68/77：摘要头明确全库语义（直接按摘要选型）+ 参数压缩说明与工具查不到的措辞');
   ok(/2\.3 【搜不到 ≠ 没有】/.test(ac159) && /以「工具查到的结果」为准（不是以摘要为准）/.test(ac159), 'v1.6.159：prompt 规则 2 / 2.3（搜不到≠没有，以工具为准）');
   ok(/4\. 摘要里没有对应安装方式的品类时，\*\*先用工具 search_products/.test(ac159) || /摘要里没有对应安装方式的品类时，\*\*先用工具/.test(ac159), 'v1.6.159：AP 安装方式规则 10.1 摘要没有 → 先查工具');
   ok(/摘要只是按需求召回的一部分候选，不是全库全量/.test(ac159) && /工具也查不到才说「商品库暂无/.test(ac159), 'v1.7.0：agent 提示保留「摘要≠全量、以工具为准」（用词随新提示更新）');
@@ -3538,6 +3538,21 @@ const _runtimeGuard = (async () => {
   ok(hit174.indexOf('吸顶AP') >= 0, 'v1.8.74 运行期：规则「禁止使用吸顶AP」+ 清单含吸顶AP → 命中');
   const miss174 = rcRun([{ title: '客房不要用吸顶AP', content: '客房区域禁止使用吸顶AP，必须用面板AP' }], [{ model: 'RG-AP120', name: '面板AP', brand: '锐捷', categoryName: '无线AP', summary: '面板AP', params: '入墙86' }]);
   ok(miss174.length === 0, 'v1.8.74 运行期：清单全是面板AP → 不误报');
+}
+
+// ── v1.8.77：摘要参数是「展示压缩」不是数据缺失 → 行尾「…」+ 数据说明 + prompt 口径 ──
+{
+  const ac177 = read('cloudfunctions/aiChat/index.js');
+  ok(/function formatDigestLines\(uniq, profile, catMap, cap\)/.test(ac177) && /const joined = formatDigestLines\(uniq, profile, catMap, CAPS\[ci\]\)/.test(ac177), 'v1.8.77：摘要行统一走 formatDigestLines（截断标记 + 数据说明）');
+  ok(/'…'/.test(ac177) && /【数据说明】以上为商品库全库的压缩摘要行/.test(ac177) && /那是展示压缩，不是数据缺失/.test(ac177), 'v1.8.77：摘要参数被截的行尾标「…」+ 尾部数据说明（明确不是数据缺失）');
+  ok(/摘要参数是展示压缩/.test(ac177) && /不是“参数被截断”/.test(ac177) && /摘要行整体被字数裁掉的尾部/.test(ac177), 'v1.8.77：摘要头 prompt 改口径（参数是展示压缩、要看完整参数调 get_product_detail）');
+  ok(/【摘要参数 ≠ 完整参数】/.test(ac177) && /不要因为摘要里参数写着半句就判定「参数被截断\/缺数据」/.test(ac177), 'v1.8.77：agent 收束提示补「摘要参数≠完整参数」');
+  const _T177 = require('../cloudfunctions/aiChat/index.js')._test;
+  const _ps177 = []; for (let i = 0; i < 6; i++) _ps177.push({ label: '参数' + i, value: '值'.repeat(30) });
+  const _out177 = _T177.formatDigestLines([{ model: 'RG-XXX', brand: '锐捷', categoryId: 'c', name: '测试交换机', summary: '摘要文字'.repeat(12), params: _ps177 }], { role: 'visitor' }, { c: '交换机' }, 40);
+  ok(/…/.test(_out177) && /【数据说明】/.test(_out177) && /那是展示压缩，不是数据缺失/.test(_out177), 'v1.8.77 运行期：长参数被截的行尾带「…」+ 数据说明');
+  const _out177b = _T177.formatDigestLines([{ model: 'RG-YYY', brand: '锐捷', categoryId: 'c', name: '短参数型号', summary: 'x', params: [{ label: '端口', value: '24口' }] }], { role: 'visitor' }, { c: '交换机' }, 40);
+  ok(_out177b.split('\n')[0].indexOf('…') < 0, 'v1.8.77 运行期：参数没被截的行不加「…」');
 }
 
 // ── v1.8.76：框式交换机 vs 盒式固化 + 端口需求数量两条「想对了输出却换了」校验 ──
