@@ -205,23 +205,31 @@ function evalCheck(result, expected, ctx) {
 // 典型：先「光模块一律选锐捷」，后说「光模块禁止锐捷」→ 两条不能同时生效。
 // 约定：新规则覆盖旧规则 —— 调用方拿到与此函数返回的 hit 列表后，把旧规则 enabled=false（supersededBy 记新规则）。
 const NEG_RE = /(不|禁止|严禁|不得|不能|不准|勿|别|取消|停用|不要再|别再|不要|不用|不配|不含)/;
-const RULE_STOP_RE = /(必须|一律|只能|只用|一定要|一律用|务必|应当|应该|统一|优先|全部用|严禁|禁止|不得|不能|不准|勿|不要再|别再|不要|不用|不配|不含|不包含|不|别|用|选|配|的|要|可以|可|将|把|就|都|全)/g;
+// v1.8.72：★ 停用词补全「语气/元词」—— 线上误判实证：新规则「记住 olt 侧的分光口数量必须多于…」与
+//   两条旧规则（POE 供电、核心/汇聚/接入）只因**都带「记住」**就判成「同主题」→ 旧规则被误停用。
+//   「记住 / 规则 / 配单 / 用户 / 要求 / 清单 / 项目 / 理解 …」不是主题，必须过滤掉。
+const RULE_STOP_RE = /(必须|一律|只能|只用|一定要|一律用|务必|应当|应该|统一|优先|全部用|严禁|禁止|不得|不能|不准|勿|不要再|别再|不要|不用|不配|不含|不包含|不|别|用|选|配|的|要|可以|可|将|把|就|都|全|记住|记一下|记牢|请记住|帮我|请问|规则|配单规则|配单|用户|或者|原清单|清单|明确|要求|没有|如果|那么|那就|最好|一个|项目|理解|需要注意|注意|千万|千万别|顺便|另外|还有|以后|往后|今后|每次|默认|始终|总是|一直|希望|麻烦|请)+/g;
 function ruleTopicWords(s) {
   return String(s || '').replace(RULE_STOP_RE, ' ').split(/[，,。；;：:、\s（）()【】「」"'“”]+/)
     .map(function (x) { return x.trim(); })
     .filter(function (x) { return x.length >= 2; });
 }
 function rulePolarity(s) { return NEG_RE.test(String(s || '')) ? 'neg' : 'pos'; }
-// 两条规则是否互斥：主题词有交集 且 极性相反（一肯定一否定）
+// v1.8.72：★ 主题词重叠必须「够实」才算同主题 —— 只有 1 个通用/短词（如「记住」「数量」「侧」）重叠时不算，
+//   至少要有 1 个「像主题」的词（长度≥2 且不是纯语气/量词），或 2 个以上重叠词。
+const RULE_WEAK_WORDS = { '侧': 1, '数量': 1, '多于': 1, '少于': 1, '数量一致': 1, '一样': 1, '相同': 1, '不同': 1, '一般': 1, '尽量': 1, '可能': 1, '尽量用': 1 };
 function rulesConflict(newRule, oldRule) {
   const a = (newRule && newRule.title ? newRule.title + ' ' : '') + String((newRule && (newRule.content || newRule.principle)) || '');
   const b = (oldRule && oldRule.title ? oldRule.title + ' ' : '') + String((oldRule && (oldRule.content || oldRule.principle)) || '');
   const aw = ruleTopicWords(a), bw = ruleTopicWords(b);
   const overlap = aw.filter(function (w) { return bw.indexOf(w) >= 0; });
   if (!overlap.length) return null;
+  // 只重叠弱词（语气/量词）→ 不算同主题
+  const strongOverlap = overlap.filter(function (w) { return !RULE_WEAK_WORDS[w] && w.length >= 2; });
+  if (!strongOverlap.length) return null;
   const ap = rulePolarity(a), bp = rulePolarity(b);
   if (ap === bp) return null;
-  return { overlap: overlap.slice(0, 3), detail: '主题「' + overlap.slice(0, 2).join('、') + '」上口径相反（' + (ap === 'neg' ? '新规则否定、旧规则肯定' : '新规则肯定、旧规则否定') + '）' };
+  return { overlap: strongOverlap.slice(0, 3), detail: '主题「' + strongOverlap.slice(0, 2).join('、') + '」上口径相反（' + (ap === 'neg' ? '新规则否定、旧规则肯定' : '新规则肯定、旧规则否定') + '）' };
 }
 // newRule: { title, content|principle }；list: 既有规则数组 → 返回与之互斥的条目（最多 6 条）
 function detectRuleConflicts(newRule, list) {

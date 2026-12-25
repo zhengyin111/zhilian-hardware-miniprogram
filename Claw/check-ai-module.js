@@ -3486,6 +3486,26 @@ const _runtimeGuard = (async () => {
   }
 }
 
+// ── v1.8.72：修互斥误判 —— 「记住」等语气/元词不算主题词，单靠通用词重叠不判互斥 ──
+{
+  const g172 = read('cloudfunctions/aiChat/_growth.js');
+  const g172c = read('cloudfunctions/aiConfig/_growth.js');
+  ok(g172 === g172c, 'v1.8.72：_growth.js 两份一致');
+  ok(/记住\|记一下\|记牢\|请记住/.test(g172) && /用户\|或者\|原清单\|清单\|明确\|要求/.test(g172), 'v1.8.72：RULE_STOP_RE 补「记住/规则/配单/用户/清单/要求」等语气元词');
+  ok(/RULE_WEAK_WORDS/.test(g172) && /strongOverlap/.test(g172) && /if \(!strongOverlap\.length\) return null/.test(g172), 'v1.8.72：弱词（侧/数量/多于…）重叠不算同主题，需有实词重叠');
+  const G172 = require('../cloudfunctions/aiChat/_growth.js');
+  // 截图复现：新规则「记住 olt 侧…必须多于…」vs 两条旧规则 → 不得误判
+  const nr172 = { title: '记住 olt 侧的分光口数量必须多于 om 系列 olt 侧分光模块的数量', content: '记住 olt 侧的分光口数量必须多于 om 系列 olt 侧分光模块的数量' };
+  const o1 = { _id: 'a', title: '记住配单规则，如果用户或者原清单没有明确要求，且 POE 交换机能够满足 AP 供电，那', content: '记住配单规则，如果用户或者原清单没有明确要求，且 POE 交换机能够满足 AP 供电，那就用 POE 交换机给 AP 供电，不要再单独配电源', enabled: true };
+  const o2 = { _id: 'b', title: '记住配单，理解核心交换机和汇聚交换机还有接入交换机的位置关系，一个项目最好只有一', content: '记住配单，理解核心交换机和汇聚交换机还有接入交换机的位置关系，一个项目最好只有一台核心交换机，不要每层都配核心', enabled: true };
+  ok(G172.detectRuleConflicts(nr172, [o1]).length === 0, 'v1.8.72 运行期：新规则 vs POE 供电旧规则 不误判互斥（只因「记住」重叠 → 已过滤）');
+  ok(G172.detectRuleConflicts(nr172, [o2]).length === 0, 'v1.8.72 运行期：新规则 vs 核心/汇聚/接入旧规则 不误判互斥');
+  // 真互斥仍要命中
+  const r172 = [{ _id: 'r1', title: '光模块一律选锐捷', content: '光模块一律选锐捷', enabled: true }];
+  ok(G172.detectRuleConflicts({ title: '光模块禁止锐捷', content: '光模块禁止锐捷' }, r172).length === 1, 'v1.8.72 运行期：真互斥（光模块禁止锐捷 vs 光模块一律选锐捷）仍命中');
+  ok(G172.detectRuleConflicts({ title: '光模块优先锐捷', content: '光模块优先锐捷' }, r172).length === 0, 'v1.8.72 运行期：同极性不命中');
+}
+
 _runtimeGuard.then(function () {
   console.log('\nAI 模块守门汇总：失败 ' + bad + ' 条（bad=' + bad + '）');
   if (bad) console.log('AI 模块守门：' + bad + ' 项失败');
