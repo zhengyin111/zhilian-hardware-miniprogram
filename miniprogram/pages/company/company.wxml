@@ -199,13 +199,6 @@
           <text class="co-arrow">›</text>
         </view>
       </view>
-      <!-- v1.8.64：公司管理员保留「我的 ERP 账号」入口（erp 页只显示 personal 表单，平台能力已收归平台管理员） -->
-      <view class="card menu-card card-tap" wx:if="{{canEditCompany}}" bindtap="goMyErp" hover-class="card-tap-pressed" hover-start-time="0" hover-stay-time="80">
-        <view class="menu-row">
-          <text class="menu-label">🔌 我的 ERP 账号</text>
-          <text class="co-arrow">›</text>
-        </view>
-      </view>
 
       <!-- 创建者：移交公司 / 注销公司（v1.5.100，与截图设计一致） -->
       <view class="card menu-card card-tap" wx:if="{{company.isOwner}}" hover-class="card-tap-pressed" hover-start-time="0" hover-stay-time="80">

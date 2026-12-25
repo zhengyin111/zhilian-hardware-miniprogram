@@ -106,6 +106,17 @@ t('C1 erpApi 门禁组合与全局账套平台专属', () => {
   assert.ok(/账套设置仅平台管理员可改/.test(erpApi), '全局 saveConfig 未限定平台管理员');
 });
 
+t('C3 ERP 账号只有平台管理员才有（非平台管理员无 personal 通道）', () => {
+  assert.ok(!/personalOnly/.test(erpApi), 'erpApi 仍保留 personalOnly 通道（非平台管理员不应能走 getConfig/saveConfig personal）');
+  assert.ok(/if \(!isAdmin\) \{[\s\S]{0,160}canTryToken/.test(erpApi), '入口应只放 isAdmin，其余只留一次性凭据的 pushOrder');
+  // 前端：erp 页不对公司管理员开放
+  assert.ok(!/isCompanyAdmin/.test(erpPageJs), 'erp.js 仍引用 isCompanyAdmin（公司管理员不应能进 ERP 页）');
+  assert.ok(/return isAdmin\(\);/.test(erpPageJs), 'erp.js 进页许可应只认 isAdmin()');
+  // 公司页不再有「我的 ERP 账号」入口
+  assert.ok(!/goMyErp/.test(companyWxml), '公司页仍有「我的 ERP 账号」入口');
+  assert.ok(!/goMyErp/.test(companyJs), 'company.js 仍有 goMyErp');
+});
+
 t('D1 erpAccounts 个人凭证链路', () => {
   assert.ok(/async function getPersonalErp\(openid\)/.test(erpApi), 'getPersonalErp 缺失');
   assert.ok(/async function getConfigFor\(openid\)/.test(erpApi), 'getConfigFor 缺失');

@@ -5806,15 +5806,10 @@ exports.main = async (event) => {
   }
   if (!scheduled) {
     const isAdmin = await resolveIsAdmin(OPENID);
-    // v1.8.64：非平台管理员（含公司管理员）只保留「我的 ERP 账号」通道：
-    //   · getConfig：当前用户读自己的配置状态（只返回个人账号状态 + 账套公共字段）
-    //   · saveConfig personal:true：把 user/password 存进 erpAccounts（本人名下）
-    // 其它 action 一律拒（账套设置 / 映射 / 开单 / 撤销 / 库存 / 同步）。
-    const personalOnly = !isAdmin && (
-      ev.action === 'getConfig' ||
-      (ev.action === 'saveConfig' && ev.personal === true)
-    );
-    if (!isAdmin && !personalOnly) {
+    // v1.8.65：ERP 账号只有平台管理员才有 —— 非平台管理员（含公司管理员 / 公司员工）一律拒。
+    //   原来的「我的 ERP 账号」personal 通道（getConfig + saveConfig personal:true）已关闭；
+    //   唯一例外是 createOrder 内部带一次性凭据的 pushOrder。
+    if (!isAdmin) {
       // 非管理员只剩一条合法通道：带一次性凭据的 pushOrder（createOrder 内部调用）。
       // 没有凭据的 pushOrder = 客户/游客想直接推别人的单 → 拒。
       const canTryToken = (ev.action === 'pushOrder') && !!ev.erpPushToken;
@@ -5886,16 +5881,13 @@ exports.main = async (event) => {
     }
     switch (ev.action) {
       case 'getConfig': {
-        // v1.5.99：回显 = 全局账套 + 个人账号（hasPassword/personal 反映「我的 ERP 账号」状态）
+        // v1.8.65：入口只放平台管理员 → 回显 = 全局账套 + 个人账号（hasPassword/personal 反映「我的 ERP 账号」状态）
         const p = await getPersonalErp(OPENID);
-        const _isPlat = await isPlatformAdminOpenid(OPENID);
-        // v1.8.64：非平台管理员（含公司管理员）走「我的 ERP 账号」通道时，
-        //   只回显账套公共字段 + 自己的个人账号状态，不暴露全局账号名（user）。
         return { success: true, config: {
-          company: cfg.company || '', user: _isPlat ? (cfg.user || '') : '', dbName: cfg.dbName || '',
+          company: cfg.company || '', user: cfg.user || '', dbName: cfg.dbName || '',
           ktypeid: cfg.ktypeid || '00001', etypeid: cfg.etypeid || '', etypeName: cfg.etypeName || '',
           billPrefix: cfg.billPrefix || '', autoPush: !!cfg.autoPush,
-          hasPassword: _isPlat ? !!(cfg.password) : !!(p && p.password), enabled: !!cfg.enabled,
+          hasPassword: !!(p ? p.password : cfg.password), enabled: !!cfg.enabled,
           personal: !!p
         } };
       }

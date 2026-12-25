@@ -7,7 +7,7 @@ const {
   erpApiGetConfig, erpApiSaveConfig, erpApiTest, erpApiDiag, erpApiAccounts,
   driveJob
 } = require('../../services/erp');
-const { isAdmin, isSuper, isCompanyStaff, isCompanyAdmin } = require('../../utils/auth');
+const { isAdmin, isSuper, isCompanyStaff } = require('../../utils/auth');
 
 function failMsg(e, fallback) {
   return String((e && e.message) || e || fallback);
@@ -58,8 +58,8 @@ Page(themed({
     stats: { custCount: 0, goodsCount: 0 }
   },
 
-  // v1.8.64：进页许可 = 平台管理员 或 公司管理员（公司管理员只显示「我的 ERP 账号」形态）
-  _canEnter() { return isAdmin() || isCompanyAdmin(); },
+  // v1.8.65：ERP 账号只有平台管理员才有 —— 进页许可只认 isAdmin()（平台管理员）
+  _canEnter() { return isAdmin(); },
   onLoad() {
     this.setData({ isAdmin: this._canEnter() });
   },
