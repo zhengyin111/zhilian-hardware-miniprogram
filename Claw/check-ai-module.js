@@ -1031,7 +1031,7 @@ ok(/followUps/.test(aiChat91) && /deriveFollowUps/.test(aiChat91), 'v1.6.91：�
 ok(/askFollow\(e\)/.test(tabAiJs91) && /(bindtap|catchtap)="askFollow"/.test(tabAiWxml91) && /ai-follow/.test(tabAiWxml91), 'v1.6.91：追问建议可点击直接发送');
 ok(/regenReply\(e\)/.test(tabAiJs91) && /(bindtap|catchtap)="regenReply"/.test(tabAiWxml91), 'v1.6.91：回答可「重答」（重发上一条提问）');
 ok(/editAndResend\(e\)/.test(tabAiJs91) && /(bindtap|catchtap)="editAndResend"/.test(tabAiWxml91), 'v1.6.91：用户消息可「编辑重发」（原文放回输入框、移除旧消息）');
-ok(/shareReply\(e\)/.test(tabAiJs91) && /catchtap="shareReply"/.test(tabAiWxml91), 'v1.6.91/132：回答支持分享（v1.6.132 已删「有用 / 差评」反馈按钮）');
+ok(/catchtap="regenReply"/.test(tabAiWxml91) && !/catchtap="shareReply"/.test(tabAiWxml91), 'v1.8.81：回答底部操作已删除「分享」按钮（保留 复制 / 全部产物 / 赞踩 / 重新问）');
 ok(/action === 'feedback'/.test(aiCfg91) && /aiFeedback/.test(aiCfg91), 'v1.6.91：aiConfig 保存反馈（config/aiFeedback 最近 200 条）');
 
 // ── 85. v1.6.92：AI 头像缩小 / 回答框右侧收窄 / 三按钮缩小 / 底部横排 / 多样产物 / 差评理由 ──
@@ -1488,7 +1488,7 @@ ok(/function artifactsOf\(m\)/.test(tabAiJs132) && /out\.push\(\{ act: 'exportIt
 ok(/patch\.artifacts = artifactsOf\(m\)/.test(tabAiJs132), 'v1.6.132：attachRich 统一给每条回答挂 artifacts（新回答/历史会话同口径）');
 ok(/onArtifactTap\(e\)/.test(tabAiJs132) && /wx:for="\{\{item\.artifacts\}\}"/.test(tabAiWxml132) && /data-act="\{\{art\.act\}\}"/.test(tabAiWxml132), 'v1.6.132：产物区按 item.artifacts 动态渲染 + 统一分发');
 ok(!/catchtap="feedback"/.test(tabAiWxml132) && !/feedback\(e\)/.test(tabAiJs132), 'v1.6.132：回答底部「有用 / 差评」改用 rateMsg（v1.6.141 恢复，上报 ai.feedback）');
-ok(/catchtap="shareReply"/.test(tabAiWxml132) && /catchtap="regenReply"/.test(tabAiWxml132), 'v1.6.132：底部操作保留 复制 / 全部产物 / 分享 / 重新问');
+ok(!/catchtap="shareReply"/.test(tabAiWxml132) && /catchtap="regenReply"/.test(tabAiWxml132) && /catchtap="rateMsg"/.test(tabAiWxml132), 'v1.8.81：底部操作保留 复制 / 全部产物 / 赞踩 / 重新问（已删分享）');
 {
   const T132 = require('../cloudfunctions/aiChat/index.js')._test;
   ok(typeof T132 === 'object', 'v1.6.132：云端 aiChat 不受本次纯前端改动影响');
@@ -3538,6 +3538,15 @@ const _runtimeGuard = (async () => {
   ok(hit174.indexOf('吸顶AP') >= 0, 'v1.8.74 运行期：规则「禁止使用吸顶AP」+ 清单含吸顶AP → 命中');
   const miss174 = rcRun([{ title: '客房不要用吸顶AP', content: '客房区域禁止使用吸顶AP，必须用面板AP' }], [{ model: 'RG-AP120', name: '面板AP', brand: '锐捷', categoryName: '无线AP', summary: '面板AP', params: '入墙86' }]);
   ok(miss174.length === 0, 'v1.8.74 运行期：清单全是面板AP → 不误报');
+}
+
+// ── v1.8.81：删除 AI 回答底部「分享」按钮（tab-ai.wxml + tab-ai.js shareReply）──
+{
+  const w181 = read('miniprogram/components/tab-ai/tab-ai.wxml');
+  const j181 = read('miniprogram/components/tab-ai/tab-ai.js');
+  ok(!/catchtap="shareReply"/.test(w181) && !/>分享<\/view>/.test(w181), 'v1.8.81：tab-ai.wxml 已无「分享」按钮');
+  ok(/catchtap="regenReply"/.test(w181) && /catchtap="copyReply"/.test(w181), 'v1.8.81：底部操作保留 复制 / 全部产物 / 赞踩 / 重新问');
+  ok(!/shareReply\(e\)/.test(j181), 'v1.8.81：tab-ai.js 已删除 shareReply 方法');
 }
 
 // ── v1.8.80：_agRes 块级 const 被块外引用 → _agResOut 往外带 ──

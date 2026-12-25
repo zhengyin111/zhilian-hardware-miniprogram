@@ -328,7 +328,7 @@
               <view class="ai-blocks-h">已自动按 {{item.blocks.length}} 个板块拆好并生成，下面是完整清单</view>
             </view>
             <!-- v1.6.132：底部操作单行横排：复制 · 全部产物 › · 分享 · 重答；v1.6.141 恢复「赞 / 踩」 -->
-            <!-- v1.8.0：底部操作分「复制 / 全部产物」与「赞踩 / 分享 / 重新问」两段，板块之间拉开间距 -->
+            <!-- v1.8.81：底部操作分「复制 / 全部产物」与「赞踩 / 重新问」两段（已删除「分享」按钮），板块之间拉开间距 -->
             <view class="ai-prod-bar">
               <view class="ai-prod-left">
                 <view class="ai-art ai-copy-btn tap-bg" data-id="{{item.id}}" catchtap="copyReply" hover-stay-time="80" hover-class="tap-bg-pressed">复制</view>
@@ -341,7 +341,6 @@
               <view class="ai-more-ops">
                 <view class="ai-mini tap-bg {{item.fb === 'up' ? 'ai-mini-on' : ''}}" data-id="{{item.id}}" data-val="up" catchtap="rateMsg" hover-stay-time="80" hover-class="tap-bg-pressed" aria-label="有用">👍</view>
                 <view class="ai-mini tap-bg {{item.fb === 'down' ? 'ai-mini-on' : ''}}" data-id="{{item.id}}" data-val="down" catchtap="rateMsg" hover-stay-time="80" hover-class="tap-bg-pressed" aria-label="没用">👎</view>
-                <view class="ai-mini tap-bg" data-id="{{item.id}}" catchtap="shareReply" hover-stay-time="80" hover-class="tap-bg-pressed">分享</view>
                 <view class="ai-mini tap-bg" data-id="{{item.id}}" catchtap="regenReply" hover-stay-time="80" hover-class="tap-bg-pressed">↻ 重新问</view>
               </view>
             </view>

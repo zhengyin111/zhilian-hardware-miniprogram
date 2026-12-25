@@ -1727,23 +1727,6 @@ const __compCfg = ({
     wx.showToast({ title: next === 'up' ? '感谢反馈' : '已记录，会用于改进', icon: 'none' });
   },
 
-  // v1.6.91：分享回答（复制文本给好友：回答 + 配单型号摘要）
-  shareReply(e) {
-    const id = e.currentTarget.dataset.id;
-    const msg = (this.data.messages || []).find(function (m) { return m.id === id; });
-    if (!msg) return;
-    let txt = String(msg.text || '').trim();
-    if (msg.items && msg.items.length) {
-      txt += '\n\n【配单清单】\n' + msg.items.map(function (it, i) { return (i + 1) + '. ' + it.model + ' × ' + (it.qty || 1) + (it.name ? '（' + it.name + '）' : ''); }).join('\n');
-    }
-    if (!txt) { wx.showToast({ title: '没有可分享的内容', icon: 'none' }); return; }
-    wx.setClipboardData({
-      data: txt,
-      success: function () { wx.showToast({ title: '已复制，可粘贴分享给好友', icon: 'none' }); },
-      fail: function () { wx.showToast({ title: '复制失败', icon: 'none' }); }
-    });
-  },
-
   // v1.6.132：产物入口按「实际有什么列什么」分发（目前只有 📊 表格）
   onArtifactTap(e) {
     const act = e.currentTarget.dataset.act;
