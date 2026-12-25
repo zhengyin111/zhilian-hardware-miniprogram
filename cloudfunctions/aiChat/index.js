@@ -5433,6 +5433,7 @@ async function runTask(taskId, payload, openid, preHost) {
     //   每个 agent 轮次有自己的 reasoning 累积：轮次之间用分隔符切开；写入任务文档 thinkingDraft（实时）
     //   与 steps 里的『模型思考』步骤（结束后保留），前端「思考过程」默认展开显示这段原文。
     let _liveThinkStepId = 'lt-think';
+    let _lastTurnThkOut = '';   // v1.8.79：最后一轮思考（先声明，避免在声明前被读取触发 TDZ）
     let _liveThinkAt = 0;
     let _thinkLogged = false;
     let _reasonLogged = false;
@@ -5884,7 +5885,7 @@ async function runTask(taskId, payload, openid, preHost) {
     // v1.6.62：思考过程 / 回答里的「内部口径」一律清洗掉
     // v1.6.151：思考原文是用户明确要看的内容 —— 不再截成 1500 字，最多保留 6000 字；清洗后保留
     // v1.8.78：★ 展示的思考只取「产出最终清单那一轮」的原文（_agRes.thinking），不再拿整段累积流（前几轮的草稿会让人以为思考定了 A、清单却给了 B）
-    let _lastTurnThkOut = String((_agRes && _agRes.thinking) || '').trim();
+    try { _lastTurnThkOut = String((_agRes && _agRes.thinking) || '').trim(); } catch (eThk1) { _lastTurnThkOut = ''; }
     thinking = String(_lastTurnThkOut || (out && (out.reasoning_content || out.reasoning)) || '').trim();
     // v1.6.157：先剥掉思考里的 Markdown 表格/JSON 草稿再清洗（展开不再像乱码）
     thinking = cleanThoughtNoise(thinking);
@@ -6638,7 +6639,20 @@ async function runTask(taskId, payload, openid, preHost) {
     //   英文原文弹给用户（用户看到英文字符串不知道发生了什么，还以为是型号问题）。
     //   判断口径：JS 运行期错误（TypeError / ReferenceError / SyntaxError / is not a function）都算内部错误。
     const _isRefErr = /Cannot access '.*' before initialization|is not defined|is not a function|Cannot read propert|is not iterable|undefined is not|SyntaxError/i.test(_em);
-    const _userMsg = _isRefErr ? '这次生成遇到内部错误（代码逻辑异常），已记录，请点「↻ 重新问」再试一次；反复出现请把这条反馈发给我们。' : _em.slice(0, 300);
+    // v1.8.79：把真实错误原因（哪一行/哪个 key 读不到）也拼进给用户看的提示 —— 之前只笼统说「代码逻辑异常」，
+    //   用户反复遇到也没法反馈是哪里坏；带上 120 字以内的原因，且「重新问」不需要用户手抄。
+    const _why = (function () {
+      const t = String((e && e.stack) || '').split('\n').find(function (l) { return l.indexOf('aiChat/index.js') >= 0; }) || '';
+      const pos = t ? t.replace(/^.*aiChat\/index\.js:(\d+).*$/, '第$1行') : '';
+      return (_em || '').slice(0, 100) + (pos ? ('（' + pos + '）') : '');
+    })();
+    // v1.8.79：附「错误编号」—— errorDetail 的短指纹，用户报错时把这 8 位发来即可在 aiFailureCase 里定位那一条
+    const _errCode = (function () {
+      const raw = String(_em || '') + '|' + String((payload && payload.message) || '').slice(0, 40);
+      let h = 0; for (let i = 0; i < raw.length; i++) h = ((h << 5) - h + raw.charCodeAt(i)) | 0;
+      return 'E' + String((h >>> 0).toString(16)).toUpperCase().slice(0, 6).padStart(6, '0');
+    })();
+    const _userMsg = _isRefErr ? ('这次生成遇到内部错误（代码逻辑异常：' + _why + '；错误编号 ' + _errCode + '），已记录，请点「↻ 重新问」再试一次；反复出现请把这条反馈和错误编号发给我们。') : _em.slice(0, 300);
     console.log('[runTask] error: ' + _em.slice(0, 300));
     await pushStep(taskId, 'error', '生成失败', _userMsg.slice(0, 200), 'error');
     // v1.6.150：把真实错误原文也记进任务（errorDetail），便于排查「代码逻辑异常」到底是哪一行
@@ -6649,6 +6663,7 @@ async function runTask(taskId, payload, openid, preHost) {
       await ensureWriteAdd('aiFailureCase', {
         taskId: String(taskId || ''), openid: String(openid || ''),
         errType: /超时|timeout|ETIMEDOUT/i.test(_em) ? 'timeout' : (_isRefErr ? 'codeError' : 'runtimeError'),
+        errCode: _errCode,
         errorDetail: _em.slice(0, 600), userMsg: String(_userMsg || '').slice(0, 200),
         question: String((payload && payload.message) || '').slice(0, 300),
         createdAt: Date.now()

@@ -1774,7 +1774,7 @@ const RI137 = require('../miniprogram/utils/rules-import.js');
   const iSkel = ac145.indexOf('if (isSkeleton && parsed.blocks && parsed.blocks.length)');
   ok(iDecl > 0 && iDecl < ac145.indexOf('safeReply = _isSkillMode'), 'v1.6.145/151：followUps 在回答收尾前声明（修 Cannot access followUps before initialization）');
   ok(/预算不足不再静默 return/.test(ac145) && /预算不够也给出可读答复/.test(ac145) && (ac145.match(/buildSlowModelHint\(payload\.message/g) || []).length >= 2, 'v1.6.145：预算耗尽不再静默 return（任务停在 running 让前端干等 330s），改为给出可读答复');
-  ok(/Cannot access '\.\*' before initialization/.test(ac145) && /这次生成遇到内部错误（代码逻辑异常）/.test(ac145), 'v1.6.145：内部异常（ReferenceError 等）转成中文可读提示，不把英文原文丢给用户');
+  ok(/Cannot access '\.\*' before initialization/.test(ac145) && /这次生成遇到内部错误（代码逻辑异常：/.test(ac145) && /代码逻辑异常/.test(ac145), 'v1.6.145/79：内部异常（ReferenceError 等）转成中文可读提示，并带上真实原因（v1.8.79 起括号里附原因），不把英文原文丢给用户');
   ok(/then\(function \(rr\) \{[\s\S]{0,120}lastKick = 0/.test(sv145) && /resume 失败/.test(sv145), 'v1.6.145：resume 补发失败时不吞错、重置 lastKick 下轮重试');
   ok(/\(Date\.now\(\) - Number\(r\.lastBeat\)\) < 60000\) \{ lastActive = Date\.now\(\); \}/.test(sv145), 'v1.6.145：心跳判活窗口 20s→60s（续跑刚起、准备阶段无写入不被误判）');
 }
@@ -3538,6 +3538,15 @@ const _runtimeGuard = (async () => {
   ok(hit174.indexOf('吸顶AP') >= 0, 'v1.8.74 运行期：规则「禁止使用吸顶AP」+ 清单含吸顶AP → 命中');
   const miss174 = rcRun([{ title: '客房不要用吸顶AP', content: '客房区域禁止使用吸顶AP，必须用面板AP' }], [{ model: 'RG-AP120', name: '面板AP', brand: '锐捷', categoryName: '无线AP', summary: '面板AP', params: '入墙86' }]);
   ok(miss174.length === 0, 'v1.8.74 运行期：清单全是面板AP → 不误报');
+}
+
+// ── v1.8.79：代码逻辑异常 报错可定位（真原因 + 行号 + 错误编号） + _lastTurnThkOut 提前声明 ──
+{
+  const ac179 = read('cloudfunctions/aiChat/index.js');
+  ok(/let _lastTurnThkOut = '';/.test(ac179) && /v1\.8\.79：最后一轮思考（先声明/.test(ac179), 'v1.8.79：_lastTurnThkOut 提前声明（避免 TDZ 风险）');
+  ok(/const _why = \(function/.test(ac179) && /第\$1行/.test(ac179) && /错误编号 /.test(ac179) && /_errCode/.test(ac179), 'v1.8.79：异常提示带真实原因 + 行号 + 错误编号');
+  ok(/errCode: _errCode/.test(ac179), 'v1.8.79：失败案例记 errCode（可按编号定位）');
+  ok(/try \{ _lastTurnThkOut = String\(\(_agRes && _agRes\.thinking\)/.test(ac179), 'v1.8.79：thinking 取值加 try/catch 兜底（别让诊断拖垮主流程）');
 }
 
 // ── v1.8.78：思考结论 vs 最终清单不一致 → 只展示最后一轮思考 + 收束要求一致 + 诊断 ──
