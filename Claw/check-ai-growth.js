@@ -278,7 +278,7 @@ ok(/await this\.loadConflict\(\)/.test(grJs) && /已修改 · 该条不再冲突
   'v1.8.61：保存后自动重跑冲突检测，不冲突的条目不显示');
 ok(/ai\.rulesUpdate\(\{ id: this\.data\.ceId, title: title, content: content \}\)/.test(grJs) && /ai\.kbUpdate\(this\.data\.ceId, \{ title: title, content: content \}\)/.test(grJs),
   'v1.8.61：规则走 rulesUpdate / 知识走 kbUpdate（按 kind 分流）');
-ok(/const FALLBACK = '1\.8\.6[1-9]'/.test(ver), 'v1.8.61：版本号 FALLBACK 已升');
+ok(/const FALLBACK = '1\.8\.(6[1-9]|[7-9]\d)'/.test(ver), 'v1.8.61：版本号 FALLBACK 已升');
 
 // ── 11. v1.8.62：复审后卡片/条目显示「已保留 / 已停用」标签 ──
 ok(/const OP_TEXT = \{ keep: '已保留', disable: '已停用', touch: '已复审' \}/.test(cfg) && /op: opOf\(left\), opText: OP_TEXT\[opOf\(left\)\]/.test(cfg) && /op: opOf\(right\), opText: OP_TEXT\[opOf\(right\)\]/.test(cfg),
@@ -295,7 +295,7 @@ ok(/\.gr-op-tag/.test(grWxss) && /\.gr-op-keep/.test(grWxss) && /\.gr-op-off/.te
   'v1.8.62：标签与已处理行样式（绿=已保留 / 红=已停用）');
 ok(/conflictRecent: 'conflictRecentV'/.test(grJs) && /conflictRecent: recent/.test(grJs) && /timeText: fmtTime\(x\.at\)/.test(grJs),
   'v1.8.62：前端接 conflictReview.recent（带 key + 时间文本）');
-ok(/const FALLBACK = '1\.8\.6[2-9]'/.test(ver), 'v1.8.62：版本号 FALLBACK 已升');
+ok(/const FALLBACK = '1\.8\.(6[2-9]|[7-9]\d)'/.test(ver), 'v1.8.62：版本号 FALLBACK 已升');
 
 console.log('\n成长闭环守门汇总：失败 ' + bad + ' 条');
 process.exitCode = bad ? 1 : 0;

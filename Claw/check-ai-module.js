@@ -3258,7 +3258,7 @@ const _runtimeGuard = (async () => {
     'v1.8.54：AI 配单对话框顶部技能入口常驻（技能库为空也显示「技能」胶囊 + 空态说明，不再整体消失）');
   ok(/sourceLabel: x\.source === 'chatAutoRelation'/.test(relJs54) && /ru-card-src/.test(relWxml54) && /scopeLabel: SCOPE_LABEL\[x\.scope/.test(relJs54),
     'v1.8.54：产品关联库卡片标「AI 自动」来源与范围（平台/本公司/个人），避免「AI 说写入了却看不到」');
-  ok(/const FALLBACK = '1\.8\.(5[4-9]|6\d)'/.test(read('miniprogram/utils/version.js')), 'v1.8.54：版本号 FALLBACK 已升');
+  ok(/const FALLBACK = '1\.8\.(5[4-9]|6\d|[7-9]\d)'/.test(read('miniprogram/utils/version.js')), 'v1.8.54：版本号 FALLBACK 已升');
 }
 
 // ── v1.8.55：根治关联分支裸变量 qtyLink（ReferenceError 被包成「内部错误（代码逻辑异常）」）──
@@ -3457,6 +3457,33 @@ const _runtimeGuard = (async () => {
   ok(c170c.length === 0, 'v1.8.70 运行期：同极性（都是肯定）不算互斥（可能是补充/细化）');
   const c170d = G170.detectRuleConflicts({ title: '光模块禁止锐捷', content: '光模块禁止锐捷' }, rows170);
   ok(c170d.length === 1, 'v1.8.70 运行期：只扫 enabled 规则（已停用的不再被命中）');
+}
+
+// ── v1.8.71：8 条即时流水改为 40~50 秒内随机出现（不再开头刷完然后静默干等）──
+{
+  const tabJs171 = read('miniprogram/components/tab-ai/tab-ai.js');
+  ok(/v1\.8\.71：★ 8 条即时流水改为「在 40~50 秒内按随机秒数逐条出现」/.test(tabJs171), 'v1.8.71：假流水时间表改为 40~50s 随机（注释/口径在位）');
+  ok(/const _totalSpan = 40000 \+ Math\.floor\(Math\.random\(\) \* 10000\)/.test(tabJs171), 'v1.8.71：总跨度取 40000~50000ms 随机');
+  ok(/for \(let _gi = 0; _gi < 7; _gi\+\+\) _gapPool\.push\(-Math\.log\(1 - Math\.random\(\) \* 0\.999\) \+ 0\.2\)/.test(tabJs171), 'v1.8.71：7 段间隔按指数权重随机分配（间隔长短参差，非等距）');
+  ok(/const _gapMin = 1200/.test(tabJs171) && /_times\.push\(Math\.round\(_acc\)\)/.test(tabJs171), 'v1.8.71：每段最小 1.2 秒 + 累加得 7 个落点');
+  ok(/const _hintTexts = \[/.test(tabJs171) && /const _hintPhases = \['', '', '', 'kb', 'stock', 'match', 'think', ''\]/.test(tabJs171), 'v1.8.71：8 条文案 + phase 映射保留（kb/stock/match/think 与云端步骤对齐）');
+  ok(/_startLiveHints\(cid, _hints, 1000\)/.test(tabJs171), 'v1.8.71：流水推进间隔 1200→1000ms（按随机时间点扫描）');
+  ok(!/_hints\.push\(\{ at: 9000/.test(tabJs171) && !/_hints\.push\(\{ at: 1200/.test(tabJs171), 'v1.8.71：旧固定时间点（0/1.2/…/9 秒）已移除');
+  // 运行期：从源码抽时间分配块跑 300 次验证
+  const m171 = tabJs171.match(/const _totalSpan = 40000 \+ Math\.floor\(Math\.random\(\) \* 10000\);(?:[\s\S]*?)_times\.push\(Math\.round\(_acc\)\);[\s\S]*?\n    \}/);
+  ok(!!m171, 'v1.8.71 运行期：时间分配代码块可抽取');
+  if (m171) {
+    const fn171 = new Function('return (function(){' + m171[0] + '; return {_totalSpan, _times};})()');
+    let okAll = true; let minLast = Infinity; let maxLast = 0;
+    for (let i = 0; i < 300; i++) {
+      const r = fn171();
+      if (r._times.length !== 8 || r._times[0] !== 0) okAll = false;
+      for (let k = 1; k < 8; k++) { if (r._times[k] <= r._times[k - 1]) okAll = false; if (r._times[k] - r._times[k - 1] < 1200) okAll = false; }
+      minLast = Math.min(minLast, r._times[7]); maxLast = Math.max(maxLast, r._times[7]);
+    }
+    ok(okAll, 'v1.8.71 运行期：8 条严格递增且每段间隔 ≥1.2s');
+    ok(minLast >= 40000 && maxLast <= 50000, 'v1.8.71 运行期：末条落在 40~50 秒（不再 9 秒刷完）');
+  }
 }
 
 _runtimeGuard.then(function () {

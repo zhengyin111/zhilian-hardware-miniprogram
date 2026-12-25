@@ -1387,21 +1387,48 @@ const __compCfg = ({
     this._liveSig = '';
     // v1.8.40：★ 即时反馈流水 —— 提交/首轮检索要十几秒，这期间前端先逐条展示「正在做的事」
     //   每条带 at(毫秒)：时间到即出现；带 phase 的与云端真实步骤对齐；云端思考批/正文一到，流水整体让位
+    // v1.8.71：★ 8 条即时流水改为「在 40~50 秒内按随机秒数逐条出现」——
+    //   原来 0/1.2/2.4/3.6/4.8/6/7.2/9 秒：一发出去 9 秒就把 8 条流水全刷完，然后开始长时间静默干等（截图问题）。
+    //   现在把 8 个时间点随机打散铺在 40~50 秒区间（递增、首条 0 秒即亮），流水在整个思考期间慢慢冒，
+    //   不再「开头流水刷完 → 后面干等」。
     const _hints = [];
     const _hasFiles = files.length > 0;
     const _isRegen = !!this._pendingRegenCtx;
-    _hints.push({ at: 0, t: _hasFiles ? ('收到需求 + ' + files.length + ' 个附件，正在解析…') : '收到需求，正在理解你要配什么…' });
-    _hints.push({ at: 1200, t: _hasFiles ? '正在解析附件内容…' : '正在读取你的需求要点…' });
-    _hints.push({ at: 2400, t: '正在核对品牌与品类，确认配单范围…' });
-    _hints.push({ at: 3600, phase: 'kb', t: '正在检索知识库（相关经验与规则）…' });
-    _hints.push({ at: 4800, phase: 'stock', t: '正在读取商品库与库存…' });
-    _hints.push({ at: 6000, phase: 'match', t: '正在从商品库筛选候选型号…' });
-    _hints.push({ at: 7200, phase: 'think', t: '正在分析需求，设计方案…' });
-    _hints.push({ at: 9000, t: '正在调用模型思考最优方案…' });
+    const _hintTexts = [
+      _hasFiles ? ('收到需求 + ' + files.length + ' 个附件，正在解析…') : '收到需求，正在理解你要配什么…',
+      _hasFiles ? '正在解析附件内容…' : '正在读取你的需求要点…',
+      '正在核对品牌与品类，确认配单范围…',
+      '正在检索知识库（相关经验与规则）…',
+      '正在读取商品库与库存…',
+      '正在从商品库筛选候选型号…',
+      '正在分析需求，设计方案…',
+      '正在调用模型思考最优方案…'
+    ];
+    const _hintPhases = ['', '', '', 'kb', 'stock', 'match', 'think', ''];
+    // 随机跨度 40~50 秒：总跨度取 [40000, 50000] 内随机；8 条在该跨度内随机递增（首条 0）
+    const _totalSpan = 40000 + Math.floor(Math.random() * 10000);
+    // 把「剩余时长」按指数权重随机分成 7 段（每段再加 1.2 秒最小间距），累加得落点 → 末条落在 40~50s 附近。
+    // 指数权重 = 间隔长短真实参差（有的 2 秒、有的十几秒），不会看起来像等距计时器。
+    const _gapMin = 1200;
+    const _gapPool = [];
+    for (let _gi = 0; _gi < 7; _gi++) _gapPool.push(-Math.log(1 - Math.random() * 0.999) + 0.2);
+    const _poolSum = _gapPool.reduce(function (a, b) { return a + b; }, 0);
+    const _spare = Math.max(0, _totalSpan - _gapMin * 7);
+    let _acc = 0;
+    const _times = [0];
+    for (let _gi = 0; _gi < _gapPool.length; _gi++) {
+      _acc += _gapMin + (_gapPool[_gi] / _poolSum) * _spare;
+      _times.push(Math.round(_acc));
+    }
+    for (let _hi = 0; _hi < _hintTexts.length; _hi++) {
+      const _h = { at: _times[_hi], t: _hintTexts[_hi] };
+      if (_hintPhases[_hi]) _h.phase = _hintPhases[_hi];
+      _hints.push(_h);
+    }
     if (_isRegen) _hints[0] = { at: 0, t: '收到修改意见，正在读取上一版清单…' };
     this.setData({ messages: messages, input: '', inputRows: 1, pendingFiles: [], thinking: true, aiThinking: true, errorTip: '', curConvId: cid, liveSteps: [], liveDraft: '', liveThink: '', liveStepsOpen: false, livePhase: '', livePhaseText: '', liveReply: '', liveConfirms: [], genStopped: false, liveHints: [] });
     // 逐条推进（1.2s 一条）：给用户「AI 正在动」的节奏感；云端真实步骤/思考批一到就自动让位（见 onTick / wxml 条件）
-    this._startLiveHints(cid, _hints, 1200);
+    this._startLiveHints(cid, _hints, 1000);
     persistConv(cid, messages, { thinking: true });
     this._refreshHist(loadConvs().list);
     // v1.6.107：发起新提问 → 强制贴底（之前可能被用户上滑过）
