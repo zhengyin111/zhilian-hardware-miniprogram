@@ -3520,6 +3520,26 @@ const _runtimeGuard = (async () => {
   ok(/v1\.8\.73：★ getTaskSafe/.test(ac173) && /v1\.6\.65：doc\(\)\.get\(\) 在部分环境下 data 是数组/.test(ac173), 'v1.8.73：原 getTask 保留兼容（其它调用方不受影响）');
 }
 
+// ── v1.8.74：规则/沉淀「注入了却不照做」—— 规则块放大防截断 + 收束前复检 + 清单规则核对 ──
+{
+  const rc174 = read('cloudfunctions/aiChat/_rules.js');
+  const rc174c = read('cloudfunctions/aiConfig/_rules.js');
+  const ac174 = read('cloudfunctions/aiChat/index.js');
+  ok(/const RULES_MAX_CHARS = 12000;/.test(rc174), 'v1.8.74：规则块预算 6000→12000（低优先级规则不再被整条截掉）');
+  ok(/\.slice\(0, 800\);/.test(rc174) && /另有 ' \+ omitted \+ ' 条规则因字数上限未带入/.test(rc174), 'v1.8.74：单条正文 500→800 字 + 截断时明示「另有 N 条未带入」');
+  ok(rc174 === rc174c, 'v1.8.74：两份 _rules.js 一致');
+  ok(/_toolCtx\.rulesBrief = _ruleBrief/.test(ac174) && /_toolCtx\.trainBrief = _trainBrief/.test(ac174), 'v1.8.74：ctx 挂规则/沉淀要点（收束、重试用）');
+  ok(/规则库要点 · 出清单前逐条对一遍/.test(ac174) && /训练沉淀要点 · 适用场景命中就必须照做/.test(ac174), 'v1.8.74：收束消息带「规则库 + 训练沉淀」复检要点');
+  ok(/规则库 \+ 训练沉淀要点 · 出清单前逐条对一遍/.test(ac174), 'v1.8.74：输出契约重试也带规则/沉淀要点');
+  ok(/规则：规则库「' \+ String\(r\.title \|\| ''\)\.slice\(0, 24\) \+ '」禁止/.test(ac174) && /_stripV/.test(ac174), 'v1.8.74：清单核对新增「规则禁用语」确定性核对（只提示不换型）');
+  // 运行期：禁用语核对逻辑复算
+  const rcRun = new Function('rules, quoteItems', 'const out=[]; const blob=quoteItems.map(q=>[q.model,q.name,q.brand,q.categoryName,q.summary,q.params].join(" ")).join(" || ").toLowerCase(); rules.forEach(r=>{const rc=String(r.content||""); const bre=/(?:禁止|不得|不能|不要|别)\\s*([^，。；;,.]{1,12})/g; const strip=w=>String(w||"").replace(/^(使用|用|选|配|采用|购买|安装|换成|改|再)+/,"").trim(); let m; while((m=bre.exec(rc))){const w=strip(m[1]); if(w.length>=2 && blob.indexOf(w.toLowerCase())>=0) out.push(w);}}); return out;');
+  const hit174 = rcRun([{ title: '客房不要用吸顶AP', content: '客房区域禁止使用吸顶AP，必须用面板AP' }], [{ model: 'RG-AP820-A', name: '吸顶无线AP', brand: '锐捷', categoryName: '无线AP', summary: 'WiFi6 吸顶AP', params: '吸顶' }]);
+  ok(hit174.indexOf('吸顶AP') >= 0, 'v1.8.74 运行期：规则「禁止使用吸顶AP」+ 清单含吸顶AP → 命中');
+  const miss174 = rcRun([{ title: '客房不要用吸顶AP', content: '客房区域禁止使用吸顶AP，必须用面板AP' }], [{ model: 'RG-AP120', name: '面板AP', brand: '锐捷', categoryName: '无线AP', summary: '面板AP', params: '入墙86' }]);
+  ok(miss174.length === 0, 'v1.8.74 运行期：清单全是面板AP → 不误报');
+}
+
 _runtimeGuard.then(function () {
   console.log('\nAI 模块守门汇总：失败 ' + bad + ' 条（bad=' + bad + '）');
   if (bad) console.log('AI 模块守门：' + bad + ' 项失败');

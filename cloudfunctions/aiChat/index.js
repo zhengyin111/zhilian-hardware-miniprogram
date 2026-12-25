@@ -4221,7 +4221,17 @@ async function runAgentLoop(cfg, msgs, opts) {
     if (opts.leftMs && opts.leftMs() < 30000) break;
     if (forceToolFree && !forceToolFreeNoted) {
       forceToolFreeNoted = true;
-      msgs.push({ role: 'system', content: '【核对已完成 · 立即收束】选型已全部核对通过，禁止再调用任何工具，也不要重新理解需求。请直接根据上面工具返回的型号与数量，现在输出最终回复和一个完整的 ```json 代码块清单（含 reply/strategy/items/alternatives/followUps）。' });
+      // v1.8.74：★ 收束前复检 —— 把「规则库 + 训练沉淀」要点再带给模型一遍（线上：思考里调用了规则/沉淀，
+      //   但最终清单没照做）。收束是最后一轮，正是最容易「忘掉前面约束」的节点 → 在这里二次亮出要点，
+      //   明确要求「逐条对一遍再出 JSON」。
+      let _recheck = '';
+      try {
+        const _rb = String((ctx && ctx.rulesBrief) || '');
+        const _tb = String((ctx && ctx.trainBrief) || '');
+        if (_rb) _recheck += '\n【规则库要点 · 出清单前逐条对一遍，违反任一不得输出】\n' + _rb;
+        if (_tb) _recheck += '\n【训练沉淀要点 · 适用场景命中就必须照做；与通用原则冲突时以沉淀为准】\n' + _tb;
+      } catch (eRC) {}
+      msgs.push({ role: 'system', content: '【核对已完成 · 立即收束】选型已全部核对通过，禁止再调用任何工具，也不要重新理解需求。请直接根据上面工具返回的型号与数量，现在输出最终回复和一个完整的 ```json 代码块清单（含 reply/strategy/items/alternatives/followUps）。' + (_recheck ? ('\n⚠️ 但出 JSON 之前，必须先对照下面的规则/沉淀复检清单，逐条确认你的选型与数量都符合；不符合就改掉再输出：' + _recheck) : '') });
     }
     let out;
     try {
@@ -5436,6 +5446,19 @@ async function runTask(taskId, payload, openid, preHost) {
         const _curModels = {};
         (regen && regen.lastItems || []).forEach(function (it) { if (it && it.model) _curModels[normModel(it.model)] = 1; });
         const _toolCtx = { profile: profile, catMap: catMap, currentModels: _curModels, brandFilter: (_brandFilter.length === 1 ? _brandFilter[0] : ''), _learnedBuf: [] };
+        // v1.8.74：★ 把「规则库 + 训练沉淀」的精简要点挂到 ctx —— 收束/重试时再提醒模型对一遍
+        //   线上现象：思考过程里调用到了规则与沉淀，但最终输出没照做（prompt 里写了 ≠ 模型会照做）。
+        //   这里在「强制收束」「输出契约重试」两处再喂一次精简要点，降低「说到没做到」。
+        try {
+          const _ruleBrief = (function () {
+            const rs = (rulesRes && Array.isArray(rulesRes.rules) ? rulesRes.rules : []);
+            return rs.filter(function (r) { return r && r.enabled !== false && String(r.content || '').trim(); })
+              .slice(0, 40).map(function (r) { return '- ' + String(r.title || '').slice(0, 30) + '：' + String(r.content || '').trim().slice(0, 90); }).join('\n').slice(0, 4000);
+          })();
+          const _trainBrief = String(_trainingBlock || '').slice(0, 2500);
+          _toolCtx.rulesBrief = _ruleBrief;
+          _toolCtx.trainBrief = _trainBrief;
+        } catch (eRB) {}
         _kbLearnedBuf = _toolCtx._learnedBuf;
         _toolCtx._onSynLearn = function (term, other) {
           try { if (_kbLearnedBuf && !_kbLearnedBuf.some(function (x) { return x.term === term && x.other === other; })) _kbLearnedBuf.push({ term: term, other: other }); } catch (eOnL) {}
@@ -5769,6 +5792,12 @@ async function runTask(taskId, payload, openid, preHost) {
         const _toolFactText = _toolFacts.slice(-12).join('\n').slice(-20000);
         const retryMsgs = _retryBase.filter(function (m) { return m && (m.role === 'system' || m.role === 'user' || (m.role === 'assistant' && !Array.isArray(m.tool_calls))); }).slice(-8).map(function (m) { return { role: m.role, content: String(m.content || '').slice(0, 12000) }; });
         if (_toolFactText) retryMsgs.push({ role: 'system', content: '【已查到的商品库/核对工具结果 · 直接采用这里面的型号与数量】\n' + _toolFactText });
+        // v1.8.74：★ 输出契约重试也带上规则/沉淀要点（同收束消息）—— 重试时模型容易只盯格式、忘掉规则
+        try {
+          const _rb2 = String((_toolCtx && _toolCtx.rulesBrief) || '');
+          const _tb2 = String((_toolCtx && _toolCtx.trainBrief) || '');
+          if (_rb2 || _tb2) retryMsgs.push({ role: 'system', content: '【规则库 + 训练沉淀要点 · 出清单前逐条对一遍】\n' + (_rb2 ? ('· 规则库：\n' + _rb2 + '\n') : '') + (_tb2 ? ('· 训练沉淀：\n' + _tb2) : '') });
+        } catch (eRB2) {}
         retryMsgs.push({ role: 'user', content: '你上次已经查库核对过型号，但最终回复没有按约定格式给出 JSON 清单。现在**禁止重新理解需求或重新核对**，直接根据上面已查到的工具结果输出**只含一个 JSON 代码块**的回复（不要解释、不要 Markdown 表格）：{"reply":"简短说明","strategy":"配单思路","items":[{"model":"型号","qty":数量,"reason":"理由","note":"备注"}],"alternatives":[{"model":"备选型号","qty":数量,"reason":"什么情况改选","forModel":"可替换型号"}],"followUps":[]}。items 直接用工具核对通过的型号；只有确实没查到任何型号时才给空 items 并在 reply 说明。每条 reason ≤15 字。' });
         const retryOut = await callChatModel(cfg, retryMsgs, { model: modelToUse, maxTokens: 4096, temperature: 0.1, thinking: false, timeout: Math.max(20000, Math.min(120000, __leftMs() - 40000)), idleMs: 30000 });
         const retryParsed = parseModelOutput((retryOut && retryOut.content) || '');
@@ -6105,6 +6134,33 @@ async function runTask(taskId, payload, openid, preHost) {
           _checkWarn.push('价格：用户要「最便宜/预算低」，清单里最贵的是 ' + top.model + '（¥' + top.price.unitPrice + '），确认选型是否满足');
         }
       }
+      // v1.8.74：★ 按「配单规则库 + 训练沉淀」对清单做一次确定性核对（只提示、不私自换型号）。
+      //   线上现象：思考过程里规则/沉淀都调用了，但最终清单没照做（prompt 软约束不可靠）。
+      //   这里把规则里「可判定的硬事实」抽出来逐条对清单：① 禁用语（禁止/不得/不能/不要 + 某词）命中清单；
+      //   ② 必须/只用/只能 + 某词（必须含该词，清单里某行不含也不算？太严，仅命中「必须用 X」类做提示）。
+      //   宁缺毋滥：只在明确冲突时记一条，避免误报。
+      try {
+        const _ruleRows = (rulesRes && Array.isArray(rulesRes.rules) ? rulesRes.rules : []).filter(function (r) { return r && r.enabled !== false && String(r.content || '').trim(); });
+        const _lb = String(payload.message || '') + ' ' + String(_brandFilter && _brandFilter.length ? '' : '');
+        const _itemsBlob = quoteItems.map(function (q) { return [q.model, q.name, q.brand, q.categoryName, q.summary, q.params].join(' '); }).join(' || ').toLowerCase();
+        const _seenRuleWarn = {};
+        _ruleRows.forEach(function (r) {
+          const rc = String(r.content || '').trim();
+          // 抽「禁止/不得/不能/不要/别 + 目标词」→ 目标词出现在清单里就提示
+          const bans = [];
+          const bre = /(?:禁止|不得|不能|不要|别)\s*([^，。；;,.\n]{1,12})/g;
+          // v1.8.74：抽到的常是「使用吸顶AP」这类带动词的短语 → 去掉动词前缀再与清单比对（否则永远匹配不上）
+          const _stripV = function (w) { return String(w || '').replace(/^(使用|用|选|配|采用|购买|安装|换成|改|再)+/, '').replace(/(的|了|啊|呢|等)$/, '').trim(); };
+          let m; while ((m = bre.exec(rc))) { const w = _stripV(String(m[1] || '').trim()); if (w.length >= 2) bans.push(w); }
+          bans.forEach(function (w) {
+            if (_itemsBlob.indexOf(w.toLowerCase()) >= 0) {
+              const k = 'ban|' + w;
+              if (_seenRuleWarn[k]) return; _seenRuleWarn[k] = 1;
+              _checkWarn.push('规则：规则库「' + String(r.title || '').slice(0, 24) + '」禁止「' + w + '」，但清单里出现了含它的型号（' + (quoteItems.find(function (q) { return (String(q.model||'') + ' ' + String(q.name||'') + ' ' + String(q.summary||'')).toLowerCase().indexOf(w.toLowerCase()) >= 0; }) || {}).model + '）');
+            }
+          });
+        });
+      } catch (eRuleChk) {}
       if (_checkWarn.length) {
         await pushStep(taskId, 'price', '清单核对', _checkWarn.slice(0, 6).join('；').slice(0, 300));
       }

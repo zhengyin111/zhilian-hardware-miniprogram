@@ -10,7 +10,7 @@
 
 const RULES_COL = 'aiRules';
 const RULES_MAX = 40;
-const RULES_MAX_CHARS = 6000;
+const RULES_MAX_CHARS = 12000;   // v1.8.74：6000 → 12000（规则库越来越长，6000 会把低优先级规则整条截掉 → 规则「注入了却没生效」）
 
 // 内置种子规则（按 priority 从高到低）
 const BUILTIN_RULES = [
@@ -100,18 +100,21 @@ function formatRulesBlock(rules) {
     return r && r.enabled !== false && String(r.content || '').trim();
   }).slice(0, RULES_MAX);
   let used = 0;
+  let omitted = 0;
   const lines = [];
   for (let i = 0; i < list.length; i++) {
     const r = list[i];
     // v1.8.12：数据库里历史种子规则仍带「价格口径 / 内部口径 / 折算口径」标签时，注入前统一换成中性表述，避免模型在思考里复述
     const cat = String(r.category || '配单规则').replace(/^价格口径$/, '报价参考');
     const title = String(r.title || '规则').replace(/回答不解释系统规则与内部口径/g, '回答聚焦技术与配单结论').slice(0, 40);
-    const body = String(r.content).trim().replace(/按折算口径/g, '按计算方式').replace(/折算口径/g, '计算依据').replace(/参考价口径/g, '报价说明').slice(0, 500);
+    const body = String(r.content).trim().replace(/按折算口径/g, '按计算方式').replace(/折算口径/g, '计算依据').replace(/参考价口径/g, '报价说明').slice(0, 800);   // v1.8.74：单条正文 500 → 800 字（避免规则被腰斩）
     const line = (i + 1) + '. 【' + cat + '｜' + title + '】' + body;
-    if (used + line.length > RULES_MAX_CHARS) break;
+    // v1.8.74：超预算不再静默 break —— 记下被截掉多少条，在末尾明说（否则低优先级规则「注入了却没生效」查不出来）
+    if (used + line.length > RULES_MAX_CHARS) { omitted = list.length - i; break; }
     lines.push(line);
     used += line.length;
   }
+  if (omitted > 0) lines.push('（另有 ' + omitted + ' 条规则因字数上限未带入本次提示；如需它们生效，请精简高优先级规则或调高上限）');
   return lines.length ? lines.join('\n') : '';
 }
 
