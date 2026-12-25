@@ -3351,6 +3351,13 @@ function buildPrompt(opts) {
       '【已经采用的知识沉淀 · 参考（这些是之前人工确认写入的知识，可能和本次问题不完全同类；适用的请用，不适用的忽略）】',
       ...opts.adoptedBlock.slice(0, 6).map(function (a, i) { return (i + 1) + '. ' + String(a.title || '') + '：' + String(a.content || '').slice(0, 300); })
     ] : []),
+    // v1.8.75：★ 三条高频易漏硬约束（用户实证：思考里想到了、清单却没照做）——显式写进 system，
+    //   程序侧另有 _checkWarn 确定性校验兜底（速率/光模块、PON 口 vs 分光模块、吸顶AP→PoE交换机）。
+    '',
+    '【易漏硬约束（每条都必须做到，否则清单不合格）】',
+    'A. 光模块速率必须与所配的光 AP/ONU 一致（如 APF1250 是千兆光 AP → 配 1G 光模块，不能配 2.5G/10G）；不确定就先查该 AP 的速率再选。',
+    'B. PON 口数量必须多于分光模块数量：清单里分光模块的总个数不能超过 OLT 的 PON 口数（不够就补 OLT 或减少分光模块，并在说明里写明）。',
+    'C. 清单里有吸顶 AP 时，必须同时配上带 PoE 供电的交换机给它们供电（缺就补一台 PoE 交换机）。',
     ...(opts.memoryBlock ? ['', opts.memoryBlock] : [])
   ].join('\n');
 
@@ -6161,6 +6168,68 @@ async function runTask(taskId, payload, openid, preHost) {
           });
         });
       } catch (eRuleChk) {}
+      // ══ v1.8.75：三条「确定性」规则校验（用户实证：思考里规则都想到了，清单却没照做）══
+      // ① 光模块速率必须与 AP/ONU 匹配：APF1250 是千兆光AP → 只能配 1G 光模块，不能配 2.5G/10G
+      // ② PON 口数量必须多于分光模块数量（OLT 的 PON 口 >=？少于分光模块 → 提示）
+      // ③ 吸顶 AP 必须配 PoE 交换机（清单里有吸顶AP 却没有 PoE/POE 交换机 → 提示）
+      // 一律「只提示不私自换型」；判定靠商品事实（名称/摘要/参数里的速率字样）不猜。
+      try {
+        const _normQ = function (q) { return [q.model, q.name, q.brand, q.categoryName, q.summary, q.params].join(' '); };
+        // ① 光模块速率匹配
+        const _rateOf = function (txt) {
+          const t = String(txt || '');
+          if (/2\.5\s?G|2\.5G|2500M|2\.5Gb/i.test(t)) return '2.5G';
+          if (/10\s?G|10G|万兆|SFP\+|10000M/i.test(t)) return '10G';
+          if (/1\s?G|1000M|千兆|SFP\b(?!\+)|1Gb/i.test(t)) return '1G';
+          return '';
+        };
+        // v1.8.75：光模块判定看「品类 + 名称」，不看整段参数 —— AP 参数里常有「SFP=支持」，会被误判成光模块
+        const _isOptModule = function (q) {
+          const cat = String(q.categoryName || '') + ' ' + String(q.name || '');
+          return /光模块|SFP模块|SFP光模块|SFP电子/.test(cat) || (/^SFP|SFP\+/i.test(String(q.model || '')) && /模块|光模块|transceiver/i.test(cat));
+        };
+        const _isOptAp = function (q) { const t = _normQ(q); return (/光AP|ONU|光猫|无线光AP|(?:^|\s)AP/i.test(t) || /APF|AP\d{3,}/i.test(String(q.model || ''))) && !_isOptModule(q); };
+        const _rateModules = quoteItems.filter(function (q) { return q && _isOptModule(q); });
+        if (_rateModules.length) {
+          const _optAps = quoteItems.filter(function (q) { return q && _isOptAp(q); });
+          // 光 AP 的速率（型号/名称里的「千兆/1G/2.5G/10G」）→ 光模块必须同速率
+          _optAps.forEach(function (ap) {
+            const _apRate = _rateOf(_normQ(ap)) || (String(ap.model || '').toUpperCase().indexOf('F1250') >= 0 ? '1G' : '');
+            if (!_apRate) return;
+            _rateModules.forEach(function (md) {
+              const _mdRate = _rateOf(_normQ(md));
+              if (_mdRate && _mdRate !== _apRate) {
+                _checkWarn.push('光模块速率：' + ap.model + ' 是「' + _apRate + '」光AP，配的光模块 ' + md.model + ' 是「' + _mdRate + '」，速率不匹配（应配 ' + _apRate + ' 光模块）');
+              }
+            });
+          });
+        }
+        // ② PON 口数量 vs 分光模块数量（OLT 的 PON 口：从 OLT 行参数里找「PON」数字）
+        const _oltRows = quoteItems.filter(function (q) { return q && /OLT|光线路终端/i.test(_normQ(q)); });
+        const _splitRows = quoteItems.filter(function (q) { return q && /分光模块|分光器|分光路器/i.test(_normQ(q)) && !/口/.test(String(q.name || '') + String(q.categoryName || '')); });
+        if (_oltRows.length && _splitRows.length) {
+          const _ponPorts = _oltRows.reduce(function (sum, q) {
+            const t = _normQ(q);
+            let m = t.match(/PON\s*口?\s*[:：]?\s*(\d{1,3})/i) || t.match(/(\d{1,3})\s*(?:个|口)?\s*PON/i);
+            return sum + (m ? Number(m[1]) : 0);
+          }, 0);
+          const _splitQty = _splitRows.reduce(function (sum, q) { return sum + Math.max(0, Number(q.qty) || 0); }, 0);
+          if (_ponPorts > 0 && _splitQty > _ponPorts) {
+            _checkWarn.push('PON 口：OLT 的 PON 口约 ' + _ponPorts + ' 个，但清单里分光模块共 ' + _splitQty + ' 个，PON 口不够（应保证 PON 口多于分光模块，请补 OLT 或减分光模块）');
+          }
+        }
+        // ③ 吸顶 AP 必须配 PoE 交换机
+        const _ceilAps = quoteItems.filter(function (q) { return q && apFormOfProduct(q, String(q.categoryName || '')) === '吸顶'; });
+        if (_ceilAps.length) {
+          const _poeSw = quoteItems.some(function (q) {
+            const t = _normQ(q);
+            return /POE|PoE/i.test(t) && /交换机|switch/i.test(t);
+          });
+          if (!_poeSw) {
+            _checkWarn.push('PoE 供电：清单里有 ' + _ceilAps.length + ' 台吸顶AP（' + _ceilAps.slice(0, 2).map(function (x) { return x.model; }).join('、') + '），但没有配 PoE 交换机给它们供电');
+          }
+        }
+      } catch (eRuleChk2) {}
       if (_checkWarn.length) {
         await pushStep(taskId, 'price', '清单核对', _checkWarn.slice(0, 6).join('；').slice(0, 300));
       }

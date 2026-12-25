@@ -3540,6 +3540,23 @@ const _runtimeGuard = (async () => {
   ok(miss174.length === 0, 'v1.8.74 运行期：清单全是面板AP → 不误报');
 }
 
+// ── v1.8.75：三条「想到了却没照做」的规则 → 确定性校验 + system 硬约束 ──
+{
+  const ac175 = read('cloudfunctions/aiChat/index.js');
+  ok(/v1\.8\.75：三条「确定性」规则校验/.test(ac175) && /光模块速率：/.test(ac175), 'v1.8.75：清单核对新增「光模块速率匹配」校验');
+  ok(/PON 口：OLT 的 PON 口约/.test(ac175), 'v1.8.75：清单核对新增「PON 口数量 vs 分光模块」校验');
+  ok(/PoE 供电：清单里有/.test(ac175) && /没有配 PoE 交换机给它们供电/.test(ac175), 'v1.8.75：清单核对新增「吸顶AP 必须配 PoE 交换机」校验');
+  ok(/_isOptModule = function \(q\) \{[\s\S]{0,200}categoryName/.test(ac175) && /SFP=支持/.test(ac175), 'v1.8.75：光模块判定看品类+名称（不把 AP 参数里的「SFP=支持」误判成光模块）');
+  ok(/【易漏硬约束（每条都必须做到，否则清单不合格）】/.test(ac175) && /A\. 光模块速率必须与所配的光 AP\/ONU 一致/.test(ac175) && /B\. PON 口数量必须多于分光模块数量/.test(ac175) && /C\. 清单里有吸顶 AP 时，必须同时配上带 PoE 供电的交换机/.test(ac175), 'v1.8.75：三条易漏硬约束写进 system（与程序校验双保险）');
+  // 运行期：三条校验的判定逻辑复算（与源码同口径）
+  const _rate = function (txt) { const t=String(txt||''); if(/2\.5\s?G|2500M|2\.5Gb/i.test(t))return '2.5G'; if(/10\s?G|10G|万兆|SFP\+|10000M/i.test(t))return '10G'; if(/1\s?G|1000M|千兆|1Gb/i.test(t))return '1G'; return ''; };
+  ok(_rate('RG-APF1250 千兆无线光AP') === '1G' && _rate('2.5G 光模块') === '2.5G' && _rate('10G SFP+') === '10G', 'v1.8.75 运行期：速率识别 1G/2.5G/10G');
+  const _isOptModule = function (q) { const cat = String(q.categoryName||'') + ' ' + String(q.name||''); return /光模块|SFP模块|SFP光模块|SFP电子/.test(cat) || (/^SFP|SFP\+/i.test(String(q.model||'')) && /模块|光模块|transceiver/i.test(cat)); };
+  ok(_isOptModule({ model:'RG-APF1250', name:'壁挂式双频千兆无线光AP', categoryName:'无线AP', params:'SFP=支持' }) === false && _isOptModule({ model:'RG-SFP-2.5G', name:'2.5G光模块', categoryName:'光模块' }) === true, 'v1.8.75 运行期：AP 参数带 SFP 不被误判为光模块，真光模块能识别');
+  const _apF = function (q) { const blob = String(q.categoryName||'')+' '+String(q.name||'')+' '+String(q.summary||''); if (!/AP|无线接入/.test(q.categoryName||'') && !/AP/.test(String(q.model||'')+String(q.name||''))) return ''; if (/面板|墙面|入墙|86/.test(blob)) return '面板'; if (/吸顶|放装|吸顶式/.test(blob)) return '吸顶'; return ''; };
+  ok(_apF({ model:'RG-AP220', name:'吸顶AP', categoryName:'无线AP', summary:'吸顶式WiFi6' }) === '吸顶' && _apF({ model:'RG-APF1261', name:'面板AP', categoryName:'无线AP', summary:'86面板' }) === '面板', 'v1.8.75 运行期：AP 安装方式归类（吸顶/面板）可用于 PoE 校验');
+}
+
 _runtimeGuard.then(function () {
   console.log('\nAI 模块守门汇总：失败 ' + bad + ' 条（bad=' + bad + '）');
   if (bad) console.log('AI 模块守门：' + bad + ' 项失败');
