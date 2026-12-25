@@ -59,7 +59,19 @@
         "products/products",
         "products/edit",
         "popup/popup",
-        "zip-images/index"
+        "zip-images/index",
+        "kb/kb",
+        "rules/rules", "skills/skills",
+        "relations/relations",
+        "model-stats/model-stats",
+        "growth/growth"
+      ]
+    },
+    {
+      "root": "pages/ai",
+      "pages": [
+        "ai",
+        "result"
       ]
     }
   ],

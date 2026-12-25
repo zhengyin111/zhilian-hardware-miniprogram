@@ -1,0 +1,164 @@
+<page-meta page-style="{{themePageStyle}}"
+            root-background-color="{{themeRootBg}}"
+            background-color="{{themeWinBg}}"
+            background-color-top="{{themeWinBg}}"
+            background-color-bottom="{{themeWinBg}}"
+            background-text-style="{{themeBgText}}" />
+<!-- pages/admin/rules/rules.wxml —— AI 配单规则库 / 记忆库（v1.6.135） -->
+<view class="page">
+  <view class="glass-bg"></view>
+  <view class="ru-page">
+    <view class="ru-head">
+      <text class="ru-back tap-bg" bindtap="goBack" hover-stay-time="80" hover-class="tap-bg-pressed" aria-label="返回">‹</text>
+      <text class="ru-title">配单规则库</text>
+      <view class="ru-chip"><text class="ru-chip-t">{{items.length}} 条</text></view>
+    </view>
+
+    <view class="ru-tip">
+      <text class="ru-tip-t">🧠 AI 的配单记忆</text>
+      <text class="ru-tip-s">这里每条规则都会在 AI 配单时自动生效。知识库是「按需查资料」，规则库是「每次必遵守」。</text>
+    </view>
+
+    <view wx:if="{{noAuth}}" class="ru-noauth"><text class="ru-noauth-t">仅超级管理员或公司管理员可查看配单规则</text></view>
+
+    <block wx:else>
+    <!-- 范围切换：平台规则（超管）/ 公司规则（公司管理员，只显示本公司） -->
+    <view class="ru-seg" wx:if="{{canGlobal || canCompany}}">
+      <view wx:if="{{canGlobal}}" class="ru-seg-i tap-bg {{scope === 'global' ? 'ru-seg-on' : ''}}" data-s="global" bindtap="switchScope" hover-stay-time="80" hover-class="tap-bg-pressed">平台规则</view>
+      <view wx:if="{{canCompany}}" class="ru-seg-i tap-bg {{scope === 'company' ? 'ru-seg-on' : ''}}" data-s="company" bindtap="switchScope" hover-stay-time="80" hover-class="tap-bg-pressed">{{companyName || '本公司'}}规则</view>
+    </view>
+
+    <view class="ru-ops">
+      <view wx:if="{{canEdit}}" class="ru-btn ru-btn-primary tap-bg" bindtap="openAdd" hover-stay-time="80" hover-class="tap-bg-pressed">＋ 新增规则</view>
+      <view wx:if="{{canEdit}}" class="ru-btn ru-btn-ghost tap-bg" bindtap="openBatch" hover-stay-time="80" hover-class="tap-bg-pressed">📥 批量上传</view>
+      <view wx:if="{{canGlobal && scope === 'global'}}" class="ru-btn ru-btn-ghost tap-bg" bindtap="doSeed" hover-stay-time="80" hover-class="tap-bg-pressed">导入内置</view>
+    </view>
+
+    <view wx:if="{{!canEdit}}" class="ru-noauth"><text class="ru-noauth-t">当前身份仅可查看规则；平台规则归超管维护，公司规则归公司管理员维护。</text></view>
+
+    <!-- 规则卡片 -->
+    <view wx:for="{{items}}" wx:key="id" class="ru-card {{item.enabled ? '' : 'ru-card-off'}}">
+      <view class="ru-card-h">
+        <text class="ru-card-t">{{item.title}}</text>
+        <text wx:if="{{item.auto}}" class="ru-card-auto">AI 自动</text>
+        <text class="ru-card-tag">{{item.category}}</text>
+      </view>
+      <text class="ru-card-c" user-select="{{true}}" selectable="{{true}}">{{item.content}}</text>
+      <view class="ru-card-f">
+        <text class="ru-card-meta">优先级 {{item.priority}}{{item.builtin ? ' · 内置' : ''}}{{item.enabled ? '' : ' · 已停用'}}</text>
+        <view class="ru-card-acts" wx:if="{{canEdit}}">
+          <text class="ru-act tap-bg" data-id="{{item.id}}" bindtap="toggleRule" hover-stay-time="80" hover-class="tap-bg-pressed">{{item.enabled ? '停用' : '启用'}}</text>
+          <text class="ru-act tap-bg" data-id="{{item.id}}" bindtap="openEdit" hover-stay-time="80" hover-class="tap-bg-pressed">编辑</text>
+          <text class="ru-act ru-act-del tap-bg" data-id="{{item.id}}" bindtap="removeRule" hover-stay-time="80" hover-class="tap-bg-pressed">删除</text>
+        </view>
+      </view>
+    </view>
+
+    <view wx:if="{{!loading && !items.length}}" class="ru-empty">
+      <text class="ru-empty-t">暂无规则</text>
+      <text class="ru-empty-s">点「导入内置规则」把已沉淀的配单规矩写入，或直接新增一条自己的规则</text>
+    </view>
+    <view wx:if="{{loading}}" class="ru-loading"><text class="ru-loading-t">加载中…</text></view>
+    </block>
+  </view>
+
+  <!-- 新增 / 编辑规则弹层 -->
+  <view wx:if="{{form.show}}" class="ru-mask" bindtap="closeForm" catchtouchmove="noop">
+    <view class="ru-sheet" catchtap="noop">
+      <view class="ru-sheet-handle"></view>
+      <view class="ru-sheet-h">
+        <text class="ru-sheet-title">{{form.id ? '编辑规则' : '新增配单规则'}}</text>
+        <text class="ru-sheet-x tap-bg" bindtap="closeForm" hover-stay-time="80" hover-class="tap-bg-pressed" aria-label="关闭">✕</text>
+      </view>
+      <scroll-view class="ru-sheet-body" scroll-y="true">
+        <view class="ru-field">
+          <text class="ru-field-h">规则标题（简短好认）</text>
+          <input class="ru-input" value="{{form.title}}" bindinput="onTitle" placeholder="例：AP 优先推荐吸顶 WiFi6 型号" maxlength="60" placeholder-class="input-ph" />
+        </view>
+        <view class="ru-field">
+          <text class="ru-field-h">分类（可点选，也可手写）</text>
+          <view class="ru-cats">
+            <text wx:for="{{categories}}" wx:key="*this" class="ru-cat tap-bg {{form.category === item ? 'ru-cat-on' : ''}}" data-c="{{item}}" bindtap="pickCat">{{item}}</text>
+          </view>
+          <input class="ru-input" value="{{form.category}}" bindinput="onCat" placeholder="也可手动输入分类，如：网络 / 安防 / 机房" maxlength="12" placeholder-class="input-ph" />
+        </view>
+        <view class="ru-field">
+          <text class="ru-field-h">优先级（0~100，越大越先生效；超过 100 按 100 算）</text>
+          <input class="ru-input" type="number" value="{{form.priority}}" bindinput="onPriority" placeholder="50" placeholder-class="input-ph" />
+        </view>
+        <view class="ru-field">
+          <text class="ru-field-h">规则内容（AI 每次配单都会遵守）</text>
+          <textarea class="ru-ta" value="{{form.content}}" bindinput="onContent" placeholder="写清楚什么场景下怎么做，例：用户提到 400 人规模时，网关按 400~500 人带机量选型" maxlength="1000" placeholder-class="input-ph" />
+        </view>
+      </scroll-view>
+      <view class="ru-sheet-btns">
+        <view class="ru-btn ru-btn-ghost tap-bg" bindtap="closeForm" hover-stay-time="80" hover-class="tap-bg-pressed">取消</view>
+        <view class="ru-btn ru-btn-primary tap-bg" bindtap="saveRule" hover-stay-time="80" hover-class="tap-bg-pressed">保存规则</view>
+      </view>
+    </view>
+  </view>
+
+  <!-- v1.6.137：批量上传规则表格 -->
+  <view wx:if="{{batch.show}}" class="ru-mask" bindtap="closeBatch" catchtouchmove="noop">
+    <view class="ru-sheet" catchtap="noop">
+      <view class="ru-sheet-handle"></view>
+      <view class="ru-sheet-h">
+        <text class="ru-sheet-title">批量上传规则表格</text>
+        <text class="ru-sheet-x tap-bg" bindtap="closeBatch" hover-stay-time="80" hover-class="tap-bg-pressed" aria-label="关闭">✕</text>
+      </view>
+      <scroll-view class="ru-sheet-body" scroll-y="true">
+        <view class="ru-batch-tip">
+          <text class="ru-batch-tip-t">表格列：分类 / 优先级 / 标题 / 内容 / 启用</text>
+          <text class="ru-batch-tip-s">第一行写表头（列顺序不限，按表头识别）；标题、内容必填，其余留空按默认值（分类「其他」、优先级 50（范围 0~100，超过 100 按 100 算）、启用）。</text>
+        </view>
+
+        <view class="ru-batch-row">
+          <view class="ru-btn ru-btn-primary ru-btn-sm tap-bg" bindtap="chooseBatchFile" hover-stay-time="80" hover-class="tap-bg-pressed">📄 选择表格文件</view>
+          <view class="ru-btn ru-btn-ghost ru-btn-sm tap-bg" bindtap="exportTemplate" hover-stay-time="80" hover-class="tap-bg-pressed">⬇ 下载导入模板</view>
+        </view>
+        <text wx:if="{{batch.fileName}}" class="ru-batch-file">已读取：{{batch.fileName}}</text>
+
+        <view class="ru-batch-paste-h tap-bg" bindtap="toggleBatchPaste" hover-stay-time="80" hover-class="tap-bg-pressed">
+          <text class="ru-batch-paste-t">{{batch.pasteOpen ? '收起粘贴区' : '也可以直接粘贴表格内容（含表头）'}}</text>
+          <text class="ru-batch-paste-x">{{batch.pasteOpen ? '▲' : '▼'}}</text>
+        </view>
+        <block wx:if="{{batch.pasteOpen}}">
+          <textarea class="ru-ta ru-batch-ta" value="{{batch.pasteText}}" bindinput="onBatchPaste" placeholder="从 Excel 复制整块（第一行表头），粘贴到这里…" maxlength="20000" placeholder-class="input-ph" />
+          <view class="ru-btn ru-btn-ghost ru-btn-sm tap-bg ru-batch-parse" bindtap="confirmBatchPaste" hover-stay-time="80" hover-class="tap-bg-pressed">解析粘贴内容</view>
+        </block>
+
+        <view class="ru-field ru-batch-field">
+          <text class="ru-field-h">已有同名规则时</text>
+          <view class="ru-seg ru-seg-inline">
+            <view class="ru-seg-i tap-bg {{batch.mode === 'skip' ? 'ru-seg-on' : ''}}" data-m="skip" bindtap="pickBatchMode" hover-stay-time="80" hover-class="tap-bg-pressed">跳过，不覆盖</view>
+            <view class="ru-seg-i tap-bg {{batch.mode === 'overwrite' ? 'ru-seg-on' : ''}}" data-m="overwrite" bindtap="pickBatchMode" hover-stay-time="80" hover-class="tap-bg-pressed">覆盖更新</view>
+          </view>
+        </view>
+
+        <block wx:if="{{batch.parsed}}">
+          <view class="ru-batch-stat">
+            <text class="ru-batch-stat-t">已解析 {{batch.parsed.list.length}} 条可上传</text>
+            <text class="ru-batch-stat-s">表格数据 {{batch.parsed.totalRows}} 行{{batch.parsed.dupInFile ? ' · 文件内重复 ' + batch.parsed.dupInFile + ' 条已合并' : ''}}{{batch.parsed.invalid.length ? ' · 无效 ' + batch.parsed.invalid.length + ' 行' : ''}}</text>
+          </view>
+          <view wx:for="{{batch.preview}}" wx:key="title" class="ru-batch-item">
+            <view class="ru-card-h">
+              <text class="ru-card-t">{{item.title}}</text>
+              <text class="ru-card-tag">{{item.category}}</text>
+            </view>
+            <text class="ru-batch-item-c">{{item.content}}</text>
+            <text class="ru-batch-item-m">优先级 {{item.priority}}{{item.enabled ? '' : ' · 停用'}}</text>
+          </view>
+          <text wx:if="{{batch.more}}" class="ru-batch-file">…还有 {{batch.more}} 条，上传后在列表查看</text>
+          <view wx:if="{{batch.invalidShow.length}}" class="ru-batch-invalid">
+            <text class="ru-batch-invalid-t">以下行未导入：</text>
+            <text wx:for="{{batch.invalidShow}}" wx:key="row" class="ru-batch-invalid-i">第 {{item.row}} 行：{{item.reason}}</text>
+          </view>
+        </block>
+      </scroll-view>
+      <view class="ru-sheet-btns">
+        <view class="ru-btn ru-btn-ghost tap-bg" bindtap="closeBatch" hover-stay-time="80" hover-class="tap-bg-pressed">取消</view>
+        <view class="ru-btn ru-btn-primary tap-bg {{batch.parsed && batch.parsed.list.length && !batch.submitting ? '' : 'ru-btn-off'}}" bindtap="submitBatch" hover-stay-time="80" hover-class="tap-bg-pressed">{{batch.submitting ? '上传中…' : '确认上传'}}{{batch.parsed && batch.parsed.list.length ? ' ' + batch.parsed.list.length + ' 条' : ''}}</view>
+      </view>
+    </view>
+  </view>
+</view>

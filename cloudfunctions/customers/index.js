@@ -60,6 +60,40 @@ async function isCompanyAdminOpenid(openid) {
     return (b.data || []).length > 0;
   } catch (e) { return false; }
 }
+/* ══════════ 超管（v1.6.11）══════════
+   口径调整：users.role==='admin' 只是「平台管理后台」身份，不再等于豁免公司管理的超级身份。
+   公司员工被标成平台管理员档后，与普通员工一样受本公司管理（价目档 / 公司管理员身份 / 不可被改的
+   只是「超管专属权限」：平台模型、全局知识库、重置管理员档位等）。
+   谁是「超管」：users.isSuper === true，或 openid 在 config.platformSuper.openids 名单里。
+   两条都是加法——不改历史数据也能立刻把某个 admin 账号升为超管（控制台改一条 config 即可）。 */
+async function isSuperOpenid(openid) {
+  if (!openid) return false;
+  try {
+    const r = await db.collection('config').doc('platformSuper').get().catch(function () { return null; });
+    const d = r && r.data;
+    const doc = Array.isArray(d) ? d[0] : d;
+    const list = (doc && Array.isArray(doc.openids)) ? doc.openids : [];
+    if (list.indexOf(openid) >= 0) return true;
+  } catch (e) { /* config 不存在 = 没配超管名单 */ }
+  try {
+    const docs = await findUserDocs(openid);
+    if (docs.some(function (u) { return u && u.isSuper === true; })) return true;
+  } catch (e) { /* 继续兜底 */ }
+  // v1.6.11 补（v1.6.19 修正）：系统里一个超管都没登记时的兜底 —— 只有当整个系统**只有一个 admin**
+  //（= 唯一管理员，没有别的管理员可管它）才把他当超管；有多个 admin 时不再把所有 admin 当超管
+  //（此前会把公司里「平台管理员档」员工全显示成超管，权限按钮也被隐藏）。
+  try {
+    const r2 = await db.collection('users').where({ isSuper: true }).limit(1).get().catch(function () { return null; });
+    if (r2 && (r2.data || []).length > 0) return false;
+    const allAdmins = await db.collection('users').where({ role: 'admin' }).field({ _openid: true }).limit(50).get().catch(function () { return { data: [] }; });
+    const ids = (allAdmins.data || []).map(function (u) { return u && u._openid; }).filter(Boolean);
+    if (ids.length === 1) return ids[0] === openid; // 唯一 admin → 就是超管
+    return false;
+  } catch (e2) { return false; }
+}
+
+// v1.6.60：平台管理员是个人身份（users.role==='admin'），不存在「公司持有平台管理员权限、员工共享」。
+// 管理后台入口 = 个人平台管理员（含超管）或公司管理员（仅本公司管理）；旧 isInPlatformAdminCompany 已删除。
 async function isAdminOpenid(openid) {
   if (await isCompanyAdminOpenid(openid)) return true; // v1.5.99 公司管理员放通管理后台
   if (!openid) return false;
@@ -68,14 +102,46 @@ async function isAdminOpenid(openid) {
   // ② users：_openid ∪ openid **双主键并集**。老档案只有业务字段 openid，
   //    只查 _openid 会把老管理员判成访客（本项目反复踩过的坑）。
   try {
-    const [a, b] = await Promise.all([
-      db.collection('users').where({ _openid: openid }).field({ role: true }).get(),
-      db.collection('users').where({ openid: openid }).field({ role: true }).get()
-    ]);
-    const hit = (arr) => (arr || []).some((u) => u && u.role === 'admin');
-    return hit(a.data) || hit(b.data);
+    const docs = await findUserDocs(openid);
+    return docs.some(function (u) { return u && u.role === 'admin'; });
   } catch (e) { return false; }
 
+}
+
+// v1.6.60：超管本人公司的成员集合（内部员工）。平台管理员只能从超管公司的成员里授予，
+// 取消后他们回到普通员工 —— 历史遗留的 pending 工程商认证申请属于「客户认证」，不该冒出来
+// 变成客户管理里的「待认证」。读侧直接不展示这些内部账号的 certApply（写侧 adminSetPerm 也会结掉）。
+async function internalStaffSet() {
+  // v1.6.60：曾为平台管理员的人（everPlatformAdmin）一并视为内部账号 —— 取消管理员后，
+  // 他们历史上提交过的工程商认证申请（pending）不能变成客户管理里的「待认证」。
+  const supers = { _ever: 1 };
+  try {
+    const r = await db.collection('config').doc('platformSuper').get().catch(function () { return null; });
+    const d = r && r.data; const doc = Array.isArray(d) ? d[0] : d;
+    (doc && Array.isArray(doc.openids) ? doc.openids : []).forEach(function (o) { if (o) supers[o] = 1; });
+  } catch (e) {}
+  try {
+    const su = await db.collection('users').where({ isSuper: true }).field({ _openid: true, openid: true }).limit(50).get();
+    (su.data || []).forEach(function (u) { if (u && (u._openid || u.openid)) supers[u._openid || u.openid] = 1; });
+  } catch (e) {}
+  const set = {};
+  try {
+    // v1.6.60：曾为平台管理员者（everPlatformAdmin）与超管本人，一并纳入内部账号集合 ——
+    // 取消管理员后，他们历史上提交过的工程商认证申请（pending）不能变成客户管理里的「待认证」。
+    const ever = await db.collection('users').where({ everPlatformAdmin: true }).field({ _openid: true, openid: true }).limit(200).get();
+    // everPlatformAdmin 的人会把集合标出来；若他又是超管本人，也要保留在超管集合里
+    (ever.data || []).forEach(function (u) { const o = u && (u._openid || u.openid); if (o) set[o] = 1; });
+  } catch (e) {}
+  try {
+    const co = await db.collection('customers').where({ createdBy: 'user' })
+      .field({ ownerOpenid: true, linkedOpenid: true, admins: true, members: true }).limit(100).get();
+    (co.data || []).forEach(function (c) {
+      if (!c || !supers[c.ownerOpenid]) return;
+      [c.ownerOpenid, c.linkedOpenid].concat(Array.isArray(c.admins) ? c.admins : [], Array.isArray(c.members) ? c.members : [])
+        .forEach(function (o) { if (o) set[o] = 1; });
+    });
+  } catch (e) {}
+  return set;
 }
 
 // 集合就绪检查只做一次：容器复用期间后续请求不再付这次网络往返。
@@ -203,6 +269,20 @@ function memberOpenidsOf(c) {
   if (c.linkedOpenid) return [c.linkedOpenid];
   return [];
 }
+
+// v1.6.60：ERP 映射归属公司创始人身份（createdBy:'user' 自建档案的 ownerOpenid）。
+// 取消合并（unbindUser）只应从 erpCustomers 里删「没有创始人公司承接」的临时映射：
+//   · 手动档案带进来的映射（该 openid 并非任何 createdBy:'user' 档案的 owner/member/主账号）→ 必删；
+//   · 员工/管理员自己就是创始人公司档案的 owner → 保留（由该档案重新 sync 出映射）；
+//   · 普通成员 / 公司管理员被从手动档案取消合并 → 手动档案的映射也要收紧：只按创始人档案重新 sync。
+function hasFounderCompanyDoc(c) {
+  return !!(c && c.createdBy === 'user');
+}
+function isFounderArchiveFor(arc, openid) {
+  // 只有 self 建的公司档案（createdBy:'user'）的 ownerOpenid 才是「创始人」；
+  // 手动建档（createdBy 缺省）即便 ownerOpenid 被写成某人，也不具备带给全员的资格。
+  return !!(openid && arc && arc.createdBy === 'user' && arc.ownerOpenid === openid);
+}
 // 公司管理员 = 创建者 ∪ admins 名单（v1.5.107）。邀请/审批/移除/权限这类成员管理
 // 操作统一按这个口径 —— 文案早就叫「仅公司管理员可…」，判定原来却只认创建者，
 // 被提名的公司管理员实际上一什么都做不了。
@@ -253,16 +333,24 @@ async function joinConflictOf(openid, col, exceptCompanyId) {
   });
   return out;
 }
-// 自动解散本人自行注册的公司（v1.5.155）：仅删 createdBy:'user' && ownerOpenid===openid 的
-// 「我的公司」档案，清理口径与 dissolveCompany 一致（其他成员清 ERP 映射 / 收回内部价 / 清备注，
-// 关闭待处理邀请，删除档案）。⚠️ 管理员手动建档的客户档案（ERP 绑定 / 历史订单）绝不在此列。
-async function autoDissolveOwnCompanies(openid, col) {
-  const r = await col.where({ createdBy: 'user', ownerOpenid: openid }).limit(20).get();
-  const docs = r.data || [];
+// 自动解散本人当前所在的公司（v1.6.147 扩写）——
+//   原来（v1.5.155）只删 createdBy:'user' && ownerOpenid===openid 的「自建公司」；
+//   用户要求：接受别家公司邀请后，原公司自动注销 —— 不论原公司是自建的还是加入的（成员/管理员），
+//   也不论该档案是谁建的，**本人关联到的公司一律清理**（exceptCompanyId 除外：刚加入的新公司不能删）。
+//   清理口径与 dissolveCompany 一致：其他成员清 ERP 映射 / 收回内部价 / 清备注，清待处理邀请，删档案。
+async function autoDissolveOwnCompanies(openid, col, exceptCompanyId) {
+  // 找出本人关联的所有公司：owner / linkedOpenid / members 任一命中
+  let docs = [];
+  try {
+    const r = await col.where(_.or([
+      { ownerOpenid: openid }, { linkedOpenid: openid }, { members: openid }
+    ])).limit(30).get();
+    docs = (r.data || []).filter(function (x) { return x && x._id !== exceptCompanyId; });
+  } catch (e) { docs = []; }
   let removed = 0;
   for (let i = 0; i < docs.length; i++) {
     const c = docs[i];
-    if (!c || c.createdBy !== 'user' || c.ownerOpenid !== openid) continue;
+    if (!c || !c._id) continue;
     const others = (Array.isArray(c.members) ? c.members : []).filter(function (o) { return o && o !== openid; });
     for (let j = 0; j < others.length; j++) {
       try {
@@ -274,6 +362,7 @@ async function autoDissolveOwnCompanies(openid, col) {
       } catch (e) { /* 单人失败继续 */ }
     }
     try { await clearMemberErpMap(openid, c); } catch (e) { /* 映射清理失败不阻断 */ }
+    try { await resetMemberPerm(openid); } catch (e) { /* 本人权限也收回 */ }
     try {
       await db.collection('companyInvites').where({ companyId: c._id, status: 'pending' }).remove();
     } catch (e) { /* 清邀请失败不挡解散 */ }
@@ -284,11 +373,11 @@ async function autoDissolveOwnCompanies(openid, col) {
   }
   return removed;
 }
-// 邀请/申请接收方查重：blocking 非空 → 拦截；只有 owned → 允许（加入时自动解散）。
+// 邀请/申请接收方查重（v1.6.147：对方已有公司也允许被邀请，接受时原公司自动注销 —— 不再用 blocking 拦截）。
+//   joinConflictOf 仍保留（owned 表示「本人自行创建的公司」，接受时会被 autoDissolveOwnCompanies 解散）。
 function joinConflictErr(conflict, self) {
-  if (conflict && conflict.blocking && conflict.blocking.length) {
-    return self ? '你已属于一家公司，请先退出' : '对方已属于其他公司';
-  }
+  // v1.6.147：允许邀请已有公司的人 —— 一律放行（原来 blocking 非空就返回错误）。
+  //   真正的冲突只保留「自己邀请自己」「已是本公司成员」这类由调用方单独处理的情况。
   return '';
 }
 // 成员加入公司后：同步 ERP 映射 + 授权 + 建档备注（公司已绑 ERP 才写映射）。
@@ -308,9 +397,10 @@ async function afterJoinMember(comp, openid) {
         加入公司后永远停在工程商，哪怕公司是经销商。
 
    现口径：**成员权限完全对齐公司管理员（主账号）**，含降级。两条例外：
-     · 成员本人是 admin（平台管理员）→ 永不降级；
+     · 成员本人是**超管**（isSuper）→ 永不降级（超管是平台所有者，不归任何公司管）；
      · 主账号自己没有内部价权限（未认证，纯访客）→ 不授予也不剥夺（无档可对齐）。
-   另外：主账号是 admin 时不抄它（它天然全品牌，抄了等于人人经销价）。
+   v1.6.11：平台管理员档（users.role==='admin'）的成员**不再是例外** —— 他和普通员工一样
+   受公司管（价目档可被公司设、可被公司降级）。主账号是超管时不抄它（它天然全品牌，抄了等于人人经销价）。
 
    被移出 / 自行退出 → 收回为访客价：内部价是公司档位，不跟人走。
    与 createOrder 的 aggregateCompanyAuth 区别：那是「代客开单取同公司最高权限」，
@@ -357,6 +447,7 @@ function permSig(role, pa) {
 async function ownerTierOf(comp) {
   const owner = (comp && (comp.ownerOpenid || comp.linkedOpenid)) || '';
   if (!owner) return { skip: 'no-owner' };
+  if (await isSuperOpenid(owner)) return { skip: 'owner-super' };
   const docs = await findUserDocs(owner);
   // 🚨 主账号没有 users 档案（自己建了公司但还没登录过 / 老档案只有 customers）时不能直接 return：
   //    这种情况恰恰最需要退回「档案 perm」，否则管理员在客户管理里设的档位对全公司都不生效。
@@ -375,7 +466,9 @@ async function ownerTierOf(comp) {
     });
   });
 
-  if (maxRole === 'admin') return { skip: 'owner-admin' };
+  // 注：v1.6.11 前这里是「主账号是 admin 就整家跳过」。现在 admin 不再等于超管：
+  // 主账号若是平台管理员档（非超管），他的价目档从 pricesAuthorized 取（adminSetPerm 已按档写入），
+  // 不再凭 role 白拿全品牌直通；只有真超管在上面 isSuperOpenid 那行就跳过了。
   const hasTier = maxRole === 'dealer' || maxRole === 'wholesaler' || pa.wholesale || pa.dealer;
   if (!hasTier) {
     // 主账号自己还没有档位（自己建公司、还没认证）→ 退回「客户管理里给这家公司预设的 perm」。
@@ -439,8 +532,13 @@ async function writeOwnerTier(comp, t) {
 async function syncMemberToOwner(comp, openid, tier) {
   const docs = await findUserDocs(openid);
   if (!docs.length) return { applied: 0, reason: 'no-user' };
-  // 平台管理员永不降级（他是系统身份，不是价档）
-  if (docs.some(function (d) { return d && d.role === 'admin'; })) return { applied: 0, reason: 'admin' };
+  // v1.6.11：平台管理员档成员不再豁免 —— 只有真超管永不降级
+  if (await isSuperOpenid(openid)) return { applied: 0, reason: 'super' };
+  // v1.6.15：公司管理员在「我的公司 → 成员 → 权限」里手动给这位成员定过档（经销商 / 工程商 / 访客）
+  // → 这是他的个人档位，不被「全员对齐主账号档」覆盖（以前下次主账号打开公司页就被改回去）。
+  if (docs.some(function (d) { return d && (d.permManualTier === 'dealer' || d.permManualTier === 'wholesaler' || d.permManualTier === 'visitor'); })) {
+    return { applied: 0, reason: 'manual' };
+  }
 
   const t = tier || await ownerTierOf(comp);
   if (!t || t.skip) return { applied: 0, reason: (t && t.skip) || 'no-tier' };
@@ -454,16 +552,15 @@ async function syncMemberToOwner(comp, openid, tier) {
   let applied = 0;
   for (let i = 0; i < docs.length; i++) {
     const d = docs[i];
-    if (permSig(d.role, d.pricesAuthorized) === wantSig) continue;   // 已一致：不产生写
+    // v1.6.11：平台管理员档成员保留 role='admin'（仅改 pricesAuthorized 对齐公司档），
+    // 不把管理后台身份冲成工程商/访客。
+    const wantRole = d.role === 'admin' ? 'admin' : t.role;
+    if (permSig(wantRole, d.pricesAuthorized) === permSig(wantRole, t.pa)) continue;   // 已一致：不产生写
     try {
-      await db.collection('users').doc(d._id).update({
-        data: {
-          role: t.role,
-          pricesAuthorized: t.pa,
-          permSyncedAt: db.serverDate(),
-          permSyncedFrom: 'company'
-        }
-      });
+      const data = d.role === 'admin'
+        ? { pricesAuthorized: t.pa, permSyncedAt: db.serverDate(), permSyncedFrom: 'company' }
+        : { role: t.role, pricesAuthorized: t.pa, permSyncedAt: db.serverDate(), permSyncedFrom: 'company' };
+      await db.collection('users').doc(d._id).update({ data: data });
       applied++;
     } catch (e) { /* 单条失败不阻断其它成员 */ }
   }
@@ -493,7 +590,9 @@ async function resetMemberPerm(openid) {
   let applied = 0;
   for (let i = 0; i < docs.length; i++) {
     const d = docs[i];
-    if (!d || d.role === 'admin') continue;
+    if (!d) continue;
+    // v1.6.11：平台管理员档成员离开公司同样收回内部价（只保留 role='admin' 的管理身份）
+    if (await isSuperOpenid(openid)) continue;
     if (permSig(d.role, d.pricesAuthorized) === permSig('visitor', EMPTY_PA)) continue;
     try {
       await db.collection('users').doc(d._id).update({
@@ -501,7 +600,8 @@ async function resetMemberPerm(openid) {
           role: 'visitor',
           pricesAuthorized: { wholesale: false, dealer: false, dealerBrands: [], showStock: false },
           permSyncedAt: db.serverDate(),
-          permSyncedFrom: 'company-left'
+          permSyncedFrom: 'company-left',
+          permManualTier: ''   // v1.6.15：离开公司 → 手动档标记一并清掉（下次按公司档对齐）
         }
       });
       applied++;
@@ -509,16 +609,35 @@ async function resetMemberPerm(openid) {
   }
   return applied;
 }
-// 成员离开/被移除：只清「正是本公司」的那条 ERP 映射，别误删其本人别的绑定。
+// 成员离开/被移除：只清「正是该公司档案」的那条 ERP 映射，别误删其本人别的绑定。
+// v1.6.60：原实现用 forEach(async …) 不 await —— 循环里的删除没跑完函数就返回了，
+// 且条件只比 name / btypeid；现在逐条 await，并按 name / btypeid / erpCode 三选一命中即删。
 async function clearMemberErpMap(openid, comp) {
+  let removed = 0;
+  if (!openid) return 0;
   try {
     const r = await db.collection('erpCustomers').where({ _openid: openid }).get();
-    (r.data || []).forEach(async function (m) {
-      const same = normCustKey(comp.erpName) === normCustKey(m.erpName) ||
-        (comp.erpBtypeid && m.btypeid && comp.erpBtypeid === m.btypeid);
-      if (same) await db.collection('erpCustomers').doc(m._id).remove();
-    });
+    const rows = r.data || [];
+    const compName = normCustKey(comp && comp.erpName);
+    const compCode = normCustKey(comp && comp.erpCode);
+    const compBid = String((comp && comp.erpBtypeid) || '').trim();
+    for (let i = 0; i < rows.length; i++) {
+      const m = rows[i];
+      if (!m || !m._id) continue;
+      const mName = normCustKey(m.erpName);
+      const mCode = normCustKey(m.erpCode);
+      const mBid = String(m.btypeid || '').trim();
+      const same = (!!compName && compName === mName) ||
+        (!!compCode && compCode === mCode) ||
+        (!!compBid && compBid === mBid);
+      if (!same) continue;
+      try {
+        await db.collection('erpCustomers').doc(m._id).remove();
+        removed++;
+      } catch (e) { /* 单条失败继续 */ }
+    }
   } catch (e) { /* 映射集合不可用不阻断 */ }
+  return removed;
 }
 function genInviteCode() {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // 去歧义字符
@@ -581,10 +700,10 @@ const USER_COMPANY_ACTIONS = {
 };
 
 // 成员档位标签（v1.5.97）：公司页成员列表展示 + 权限面板当前档回显。
-// 平台管理员（users.role==='admin'）不属于公司管，单独标出。
+// v1.6.11：平台管理员档（role==='admin'）不再单独标 —— 他也按 pricesAuthorized 归属访客/工程商/经销商档，
+// 和普通员工同一套口径；超管不归公司管（isSuper 由调用方标）。
 function tierOfUser(u) {
   if (!u) return { key: 'visitor', text: '访客' };
-  if (u.role === 'admin') return { key: 'admin', text: '平台管理员' };
   const pa = u.pricesAuthorized || {};
   if (u.role === 'dealer' || (pa.dealer && Array.isArray(pa.dealerBrands) && pa.dealerBrands.length)) {
     return { key: 'dealer', text: '经销商' };
@@ -640,7 +759,10 @@ async function handleUserCompany(ev, OPENID, col) {
           const inv = await db.collection('companyInvites')
             .where({ toOpenid: OPENID, status: 'pending' }).limit(50).get();
           const received = (inv.data || []).map(function (x) {
-            return { id: x._id, companyName: x.companyName || '', fromOpenid: x.fromOpenid || '', type: x.type, createdAt: x.createdAt };
+            return {
+              id: x._id, companyName: x.companyName || '', fromOpenid: x.fromOpenid || '',
+              type: x.type, createdAt: x.createdAt, oldCompanyName: x.toOldCompany || ''
+            };
           });
           return { success: true, company: null, receivedInvites: received };
         }
@@ -674,20 +796,30 @@ async function handleUserCompany(ev, OPENID, col) {
           }
         }
         const us = await db.collection('users').where({ _openid: _.in(memberOpenids) })
-          .field({ _openid: true, company: true, realName: true, userInfo: true, phone: true, role: true, pricesAuthorized: true }).limit(100).get();
+          .field({ _openid: true, company: true, realName: true, userInfo: true, phone: true, role: true, pricesAuthorized: true, isSuper: true }).limit(100).get();
         const umap = {};
-        (us.data || []).forEach(function (u) {
+        for (let ui = 0; ui < (us.data || []).length; ui++) {
+          const u = us.data[ui];
           const t = tierOfUser(u);
+          const isCompanyAdmin = (c.admins || []).indexOf(u._openid) >= 0;
+          const sup = u.isSuper === true || (await isSuperOpenid(u._openid));
           umap[u._openid] = {
             openid: u._openid,
             name: (u.userInfo && u.userInfo.nickName) || u.realName || u.company || '未命名',
             phone: u.phone || '',
+            // 价目档位（访客 / 工程商 / 经销商）：只用于「权限」设置与副标题，不再当作成员身份展示。
+            // v1.6.11：平台管理员档也归到实际价目档（admin 不再是「公司管不了」的档）。
             tierKey: t.key, tierText: t.text,
-            isCompanyAdmin: (c.admins || []).indexOf(u._openid) >= 0
+            isCompanyAdmin: isCompanyAdmin,
+            // v1.5.165：成员身份只看公司内角色 —— 公司管理员 / 员工。
+            roleText: isCompanyAdmin ? '公司管理员' : '员工',
+            // v1.6.11：超管（平台所有者）不归公司管，前端据此隐藏「权限」按钮；普通 admin 档员工照常受管。
+            isSuper: sup,
+            isPlatformAdmin: u.role === 'admin'
           };
-        });
+        }
         const members = memberOpenids.map(function (o) {
-          return umap[o] || { openid: o, name: '未注册', phone: '', tierKey: 'visitor', tierText: '访客' };
+          return umap[o] || { openid: o, name: '未注册', phone: '', tierKey: 'visitor', tierText: '访客', isCompanyAdmin: false, roleText: '员工', isSuper: false, isPlatformAdmin: false };
         });
         let invites = [];
         if (isOwner || isCompanyManager(c, OPENID)) {
@@ -700,18 +832,21 @@ async function handleUserCompany(ev, OPENID, col) {
             };
           });
         }
-        // v1.5.155：自行注册公司的主账号（我的公司档案 owner）也会收到别家公司的邀请 —
-        // 即使当前已有公司也把待接受邀请带回，前端在「我的公司」顶部展示，接受即自动解散原公司。
+        // v1.6.147：任何「已有公司」的人也可能收到别家公司邀请（对方已属于其他公司不再拦截）——
+        //   一律把待接受邀请带回，前端在「我的公司」顶部展示，接受即自动注销原公司。
         let receivedInvites = [];
-        if (isOwnCompanyArchive(c) && c.ownerOpenid === OPENID) {
-          try {
-            const inv2 = await db.collection('companyInvites')
-              .where({ toOpenid: OPENID, status: 'pending' }).limit(50).get();
-            receivedInvites = (inv2.data || []).map(function (x) {
-              return { id: x._id, companyName: x.companyName || '', fromOpenid: x.fromOpenid || '', type: x.type, createdAt: x.createdAt };
-            });
-          } catch (e) { receivedInvites = []; }
-        }
+        try {
+          const inv2 = await db.collection('companyInvites')
+            .where({ toOpenid: OPENID, status: 'pending' }).limit(50).get();
+          receivedInvites = (inv2.data || []).map(function (x) {
+            return {
+              id: x._id, companyName: x.companyName || '', fromOpenid: x.fromOpenid || '',
+              type: x.type, createdAt: x.createdAt,
+              // v1.6.147：对方原公司名（接受后原公司自动注销的提示）
+              oldCompanyName: x.toOldCompany || (c && c.company) || ''
+            };
+          });
+        } catch (e) { receivedInvites = []; }
         return {
           success: true,
           receivedInvites: receivedInvites,
@@ -719,7 +854,11 @@ async function handleUserCompany(ev, OPENID, col) {
             id: c._id, company: c.company, name: c.name || '', phone: c.phone || '',
             address: c.address || '', erpBound: erpBoundOf(c), ownerOpenid: c.ownerOpenid,
             isOwner: isOwner, members: members, invites: invites,
-            companyAdmin: isOwner || (c.admins || []).indexOf(OPENID) >= 0
+            companyAdmin: isOwner || (c.admins || []).indexOf(OPENID) >= 0,
+            // v1.6.60：公司级「平台管理员权限」已下线（不再返回 platformAdmin）。
+            // platformAdminBySuper 仅表示「当前访问者是超管」→ 成员管理里显示逐个成员的
+            // 「设为 / 取消平台管理员」按钮；平台管理员是个人身份，不属于公司。
+            platformAdminBySuper: await isSuperOpenid(OPENID)
           }
         };
       }
@@ -734,12 +873,12 @@ async function handleUserCompany(ev, OPENID, col) {
         const target = u._openid;
         if (target === OPENID) return { success: false, errMsg: '不能邀请自己' };
         if ((c.members || []).indexOf(target) >= 0) return { success: false, errMsg: '对方已是本公司成员' };
-        // v1.5.155：对方若只是「自行注册公司」的主账号 → 允许邀请（接受时自动解散原公司）；
-        // 其余已属其他公司（手动建档公司主账号 / 别人员工）仍拦截
+        // v1.6.147：对方已有公司也允许邀请 —— 不再拦截「对方已属于其他公司」。
+        //   接受时原公司自动注销（见 acceptInvite → autoDissolveOwnCompanies 扩展）。
         const targetConflict = await joinConflictOf(target, col, c._id);
-        if (targetConflict.blocking.length) {
-          return { success: false, errMsg: '对方已属于其他公司' };
-        }
+        // 记录对方原公司名（给前端「接受后原公司自动注销」提示用；没有则为空）
+        const targetOldCompany = (targetConflict.blocking[0] && targetConflict.blocking[0].company)
+          || (targetConflict.owned[0] && targetConflict.owned[0].company) || '';
         await ensureCollection('companyInvites');
         const dup = await db.collection('companyInvites')
           .where({ companyId: c._id, phone: phone, status: 'pending' }).limit(1).get();
@@ -748,6 +887,7 @@ async function handleUserCompany(ev, OPENID, col) {
           data: {
             companyId: c._id, companyName: c.company, fromOpenid: OPENID, toOpenid: target,
             phone: phone, type: 'phone', status: 'pending',
+            toOldCompany: targetOldCompany,   // v1.6.147：对方原公司名（接受后自动注销的提示）
             createdAt: db.serverDate(), expireAt: Date.now() + 7 * 86400000
           }
         });
@@ -764,12 +904,10 @@ async function handleUserCompany(ev, OPENID, col) {
         const cdoc = (await col.doc(iv.companyId).get().catch(function () { return null; }));
         const comp = cdoc && cdoc.data;
         if (!comp) return { success: false, errMsg: '公司不存在' };
-        // v1.5.155：本人是「自行注册公司」的主账号 → 自动解散原公司，以员工身份加入新公司
-        // （只解散 createdBy:'user' 的我的公司档案；手动建档公司/别人员工仍按一人一家拦截）
-        const conflict = await joinConflictOf(OPENID, col, iv.companyId);
-        const conflictErr = joinConflictErr(conflict, true);
-        if (conflictErr) return { success: false, errMsg: conflictErr };
-        const dissolved = await autoDissolveOwnCompanies(OPENID, col);
+        // v1.6.147：对方已有公司也允许接受 —— 不再因「已属其他公司」拦截；
+        //   接受后原公司自动注销（autoDissolveOwnCompanies 覆盖 自建 + 加入的所有关联公司；
+        //   排除刚加入的新公司 iv.companyId，避免误删）。
+        const dissolved = await autoDissolveOwnCompanies(OPENID, col, iv.companyId);
         const members = (comp.members || []).filter(Boolean);
         if (members.indexOf(OPENID) < 0) members.push(OPENID);
         await col.doc(comp._id).update({ data: { members: members, updatedAt: db.serverDate() } });
@@ -815,18 +953,18 @@ async function handleUserCompany(ev, OPENID, col) {
         const inv = (await db.collection('companyInvites').where({ code: code, type: 'code', status: 'pending' }).limit(1).get()).data[0];
         if (!inv) return { success: false, errMsg: '邀请码无效或已失效' };
         if (inv.expireAt && inv.expireAt < Date.now()) return { success: false, errMsg: '邀请码已过期' };
-        // v1.5.155：自行注册公司的主账号可以申请加入（批准时才自动解散原公司，此时不解散；
-        // 审批被拒/不批不会丢公司）；其余已属公司仍拦截
+        // v1.6.147：已有公司也可申请加入（批准时自动注销原公司）；不再因已属公司拦截
         const conflict = await joinConflictOf(OPENID, col, inv.companyId);
-        const conflictErr = joinConflictErr(conflict, true);
-        if (conflictErr) return { success: false, errMsg: conflictErr };
         await db.collection('companyInvites').doc(inv._id).update({
           data: { toOpenid: OPENID, requestedAt: db.serverDate() }
         });
+        // 原公司提示：优先 covered 的自建公司名，再 blocking（已加入的其他公司）
+        const _old = (conflict.owned[0] && conflict.owned[0].company)
+          || (conflict.blocking[0] && conflict.blocking[0].company) || '';
         return {
           success: true, pending: true, companyName: inv.companyName || '',
-          willDissolve: conflict.owned.length > 0,
-          dissolveName: conflict.owned.length ? (conflict.owned[0].company || '') : ''
+          willDissolve: !!(conflict.owned.length || conflict.blocking.length),
+          dissolveName: _old
         };
       }
       case 'approveJoin': {
@@ -838,6 +976,11 @@ async function handleUserCompany(ev, OPENID, col) {
         const iv = inv && inv.data;
         if (!iv || iv.companyId !== c._id) return { success: false, errMsg: '邀请不存在' };
         if (iv.status !== 'pending') return { success: false, errMsg: '该申请已处理' };
+        // v1.5.165：只有「邀请码 → 对方主动申请加入」才走审批。手机号邀请由对方本人点「接受」
+        // 即自动加入（acceptInvite），管理员不能代批 —— 否则员工还没同意就被拉进公司。
+        if (iv.type !== 'code') {
+          return { success: false, errMsg: '手机号邀请由对方确认后自动加入，无需批准' };
+        }
         const target = iv.toOpenid;
         if (!target) return { success: false, errMsg: '对方尚未打开邀请' };
         if (target === OPENID) return { success: false, errMsg: '不能审批自己的申请' };
@@ -845,11 +988,9 @@ async function handleUserCompany(ev, OPENID, col) {
           await db.collection('companyInvites').doc(id).update({ data: { status: 'accepted' } });
           return { success: false, errMsg: '对方已是成员' };
         }
-        // v1.5.155：对方是「自行注册公司」的主账号 → 批准时自动解散其原公司，以员工加入本公司
-        const targetConflict = await joinConflictOf(target, col, c._id);
-        const targetConflictErr = joinConflictErr(targetConflict, false);
-        if (targetConflictErr) return { success: false, errMsg: targetConflictErr };
-        const dissolved = await autoDissolveOwnCompanies(target, col);
+        // v1.6.147：对方已有公司也允许批准加入 —— 批准时自动注销其原公司，以员工加入本公司
+        //   （autoDissolveOwnCompanies 覆盖 自建 + 加入的所有关联公司；排除本公司 c._id）
+        const dissolved = await autoDissolveOwnCompanies(target, col, c._id);
         const members = (c.members || []).filter(Boolean);
         members.push(target);
         await col.doc(c._id).update({ data: { members: members, updatedAt: db.serverDate() } });
@@ -866,6 +1007,7 @@ async function handleUserCompany(ev, OPENID, col) {
         const inv = (await db.collection('companyInvites').doc(id).get().catch(function () { return null; }));
         const iv = inv && inv.data;
         if (!iv || iv.companyId !== c._id) return { success: false, errMsg: '邀请不存在' };
+        if (iv.type !== 'code') return { success: false, errMsg: '手机号邀请请用「撤回」取消' };
         await db.collection('companyInvites').doc(id).update({ data: { status: 'rejected', rejectedAt: db.serverDate() } });
         return { success: true };
       }
@@ -935,7 +1077,9 @@ async function handleUserCompany(ev, OPENID, col) {
       }
       // v1.5.97 公司内统一权限管理：公司创建者（默认公司管理员）给成员设权限档。
       // 档位：visitor=访客（收回内部价） / wholesaler=工程商（可见成本价） / dealer=经销商（全品牌经销商价）。
-      // 平台管理员（users.role==='admin'）不受公司管、不可被改；不能改自己。
+      // v1.6.11：平台管理员档（users.role==='admin'）成员与普通员工一样归公司管：
+      //   改的是 pricesAuthorized（价目授权），role 保留 'admin'（管理后台身份不动，别把他后台权限弄丢）；
+      //   只有真超管不可被公司改；不能改自己。
       case 'setMemberPerm': {
         const c = await findMyCompany(OPENID, col);
         if (!c) return { success: false, errMsg: '你不在任何公司' };
@@ -947,6 +1091,7 @@ async function handleUserCompany(ev, OPENID, col) {
         if (['visitor', 'wholesaler', 'dealer'].indexOf(tier) < 0) return { success: false, errMsg: '未知的权限档' };
         const docs = await findUserDocs(target);
         if (!docs.length) return { success: false, errMsg: '该成员尚未注册，无法设置权限' };
+        if (await isSuperOpenid(target)) return { success: false, errMsg: '超级管理员不归公司管理，无法设置权限' };
         const pa = tier === 'visitor'
           ? { wholesale: false, dealer: false, dealerBrands: [], showStock: false }
           : { wholesale: true, dealer: tier === 'dealer', dealerBrands: tier === 'dealer' ? await getAllBrandsSafe() : [], showStock: false };
@@ -954,20 +1099,18 @@ async function handleUserCompany(ev, OPENID, col) {
         let applied = 0;
         for (let i = 0; i < docs.length; i++) {
           const d = docs[i];
-          if (!d || d.role === 'admin') continue; // 平台管理员档位不归公司管
+          if (!d) continue;
           try {
-            await db.collection('users').doc(d._id).update({
-              data: {
-                role: role,
-                pricesAuthorized: pa,
-                permSyncedAt: db.serverDate(),
-                permSyncedFrom: 'company-owner'
-              }
-            });
+            // 平台管理员档：只改价目授权，role 保留 'admin'（后台身份不等于价目档）
+            // v1.6.15：同时记 permManualTier（手动定档）→ 全员对齐时尊重这个档，不再被主账号覆盖。
+            const data = d.role === 'admin'
+              ? { pricesAuthorized: pa, permManualTier: tier, permManualAt: db.serverDate(), permSyncedAt: db.serverDate(), permSyncedFrom: 'company-owner' }
+              : { role: role, pricesAuthorized: pa, permManualTier: tier, permManualAt: db.serverDate(), permSyncedAt: db.serverDate(), permSyncedFrom: 'company-owner' };
+            await db.collection('users').doc(d._id).update({ data: data });
             applied++;
           } catch (e) { /* 单条失败继续 */ }
         }
-        if (!applied) return { success: false, errMsg: '对方是平台管理员或档案不可写，未做修改' };
+        if (!applied) return { success: false, errMsg: '档案不可写，未做修改' };
         return { success: true, applied: applied, tier: tier };
       }
       case 'setCompanyAdmin': {
@@ -977,9 +1120,9 @@ async function handleUserCompany(ev, OPENID, col) {
         const target = clean(ev.openid, 64);
         if (!target || (c.members || []).indexOf(target) < 0) return { success: false, errMsg: '对方不是本公司成员' };
         if (target === OPENID) return { success: false, errMsg: '不能修改自己的管理员身份' };
-        const docs = await findUserDocs(target);
-        const isPlat = (docs || []).some(function (d) { return d && d.role === 'admin'; });
-        if (isPlat) return { success: false, errMsg: '平台管理员不属于公司管' };
+        // v1.6.11：平台管理员档成员也可以被提为 / 取消「公司管理员」（admin 不再豁免公司管理）；
+        // 只有超管本人不归公司管。
+        if (await isSuperOpenid(target)) return { success: false, errMsg: '超级管理员不归公司管理' };
         const cur = c.admins || [];
         const has = cur.indexOf(target) >= 0;
         const want = !!ev.on;
@@ -1214,6 +1357,32 @@ exports.main = async (event) => {
         //    没带 _openid（云函数写入不会自动补），这类用户原来被静默丢掉、整页看不见。
         //    现在照样列出来并打上 noOpenid 标记，管理员能看到「这人有记录但数据不全」，
         //    让他重新登录小程序即可重建（openid 由小程序端写入）。
+        // v1.6.60：超管公司的内部员工（含刚被取消平台管理员的人）不展示历史 pending 认证申请
+        const internalSuper = await internalStaffSet();
+        // v1.6.60：平台管理员公司（平台管理员为创始人的 createdBy:'user' 公司）内部员工
+        // 的历史 pending 认证同样按内部账号处理（取消平台管理员后不再冒出来）。
+        // v1.6.60 补：曾为平台管理员者（everPlatformAdmin）的 pending 认证、以及平台管理员本人
+        // 创建的 createdBy:'user' 公司内部成员，也不展示 pending 认证（与 pendingCounts 角标同口径）。
+        try {
+          const ever2 = await db.collection('users').where({ everPlatformAdmin: true }).field({ _openid: true, openid: true }).limit(200).get();
+          (ever2.data || []).forEach(function (u) { const o = u && (u._openid || u.openid); if (o) internalSuper[o] = 1; });
+          const padv = await db.collection('users').where({ role: 'admin' }).field({ _openid: true, openid: true }).limit(50).get();
+          const owners = [];
+          (padv.data || []).forEach(function (u) {
+            if (!u) return;
+            const o = u._openid || u.openid;
+            if (o && !internalSuper[o]) owners.push(o);
+          });
+          if (owners.length) {
+            const co2 = await db.collection('customers').where({ createdBy: 'user' })
+              .field({ ownerOpenid: true, linkedOpenid: true, admins: true, members: true }).limit(100).get();
+            (co2.data || []).forEach(function (c) {
+              if (!c || owners.indexOf(c.ownerOpenid) < 0) return;
+              [c.ownerOpenid, c.linkedOpenid].concat(Array.isArray(c.admins) ? c.admins : [], Array.isArray(c.members) ? c.members : [])
+                .forEach(function (o) { if (o) internalSuper[o] = 1; });
+            });
+          }
+        } catch (e) {}
         const orphanUsers = allUsers.filter((u) => u && u._id && u.role !== 'admin')
           .map((u) => {
             const pa = u.pricesAuthorized || {};
@@ -1254,7 +1423,14 @@ exports.main = async (event) => {
               staffRemark: u.staffRemark || '',
               // 工程商认证申请（管理员在「待认证」区审核）。pending 才需要审核，
               // approved/rejected 历史也一并带回，前端可展示状态徽标。
-              certApply: u.certApply || null
+              // v1.6.60：内部员工（超管公司的成员）的 pending 认证申请不展示。
+              // 另外：取消平台管理员后（role 回到 visitor）的人，历史上若留过 pending 认证申请，
+              // 读侧也不让它冒出来变成客户「待认证」—— 写侧 adminSetPerm 已结掉，这里兜底。
+              certApply: internalSuper[u._openid]
+                ? null
+                : (u.certApply && u.certApply.status === 'pending' && u.everPlatformAdmin
+                  ? null
+                  : (u.certApply || null))
             };
           });
         list.forEach((c) => {
@@ -1284,7 +1460,8 @@ exports.main = async (event) => {
         allUsers.forEach(function (u) {
           if (!u || !u._id) return;
           if (u.role === 'admin') {
-            excluded.push({ openid: u._openid || '', name: nameOf(u), phone: u.phone || '', reason: 'admin', role: 'admin' });
+            // v1.6.11：超管与原管理员标记一并带出（管理员分栏展示超管、可撤销超管）
+            excluded.push({ openid: u._openid || '', name: nameOf(u), phone: u.phone || '', reason: 'admin', role: 'admin', isSuper: u.isSuper === true });
           } else if (!u._openid) {
             excluded.push({ openid: '', name: nameOf(u), phone: u.phone || '', reason: 'noOpenid', role: u.role || 'visitor' });
           }
@@ -1754,25 +1931,39 @@ exports.main = async (event) => {
         const archPrefix = '建档客户：' + (c.company || '');
         for (let i = 0; i < targets.length; i++) {
           const openid = targets[i];
-          // 他自己的公司档案（我的公司）—— 取消合并时只保留/恢复它，绝不改动它
+          // v1.6.60：ERP 映射只在两种归属里存在：
+          //   ① 公司档案（createdBy:'user'，创始人维护的「我的公司」）—— 映射由公司档案带给公司全体成员；
+          //   ② 手动建档档案合并时临时写给该用户的那一条。
+          // 取消合并 = 解除 ②：卡片 / ERP 对接里那条映射必须随之消失；
+          // 只有 ①（员工本身所在公司档案确实绑了 ERP，由创始人身份带给公司）才按公司档案重新同步保留。
           let ownDoc = null;
+          let ownRole = '';
           try {
-            const own = await col.where(_.or([
-              { createdBy: 'user', members: openid },
-              { createdBy: 'user', linkedOpenid: openid },
-              { createdBy: 'user', ownerOpenid: openid }
-            ])).limit(1).get();
-            ownDoc = (own.data || [])[0] || null;
+            // v1.6.60：映射由公司创始人身份带给公司 —— 先找本人自建的公司档案（创始人），
+            // 再找本公司普通成员的公司档案；手动建档不带 createdBy:'user'，永远不会进来。
+            const own1 = await col.where({ createdBy: 'user', ownerOpenid: openid }).limit(1).get();
+            ownDoc = (own1.data || [])[0] || null;
+            if (ownDoc) ownRole = 'founder';
+            if (!ownDoc) {
+              const own2 = await col.where({ createdBy: 'user', members: openid }).limit(1).get();
+              ownDoc = (own2.data || [])[0] || null;
+              if (ownDoc) ownRole = 'member';
+            }
           } catch (e) { ownDoc = null; }
 
-          // 取消 ERP 映射：只删「这份手动档案」的映射；员工自己的公司档案若也绑了 ERP，按它恢复
           try {
-            if (ownDoc && erpBoundOf(ownDoc)) {
-              await syncMapFromProfile(ownDoc, true);
-              erpCleared++;
-            } else if (erpBoundOf(c)) {
-              await clearMemberErpMap(openid, c);
-              erpCleared++;
+            if (ownRole === 'founder') {
+              // 本人是创始人公司档案的 owner：映射归公司档案带，按档案重算（绑了 → 写；没绑 → 清）
+              await syncMapFromProfile(ownDoc, erpBoundOf(ownDoc));
+            } else {
+              // 普通成员 / 公司管理员 / 不属于任何自建公司：取消合并 = 摘掉手动档案经手的那条映射。
+              // 注意：即使员工公司另有成员、也不能保留这条映射（必须由创始人身份带）。
+              const removed = await clearMemberErpMap(openid, c);
+              erpCleared += removed;
+              if (ownDoc && erpBoundOf(ownDoc)) {
+                // 该成员仍在某家创始人公司的真实成员名单里 → 按创始人公司档案重新同步（不是本手动档案的映射）
+                await syncMapFromProfile(ownDoc, true);
+              }
             }
           } catch (e) { /* 映射清理失败不阻断解绑 */ }
 

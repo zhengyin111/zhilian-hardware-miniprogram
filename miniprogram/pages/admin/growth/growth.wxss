@@ -1,0 +1,77 @@
+/* pages/admin/growth/growth.wxss —— AI 成长中心（v1.8.48 / v1.8.49） */
+.page { position: relative; min-height: 100vh; box-sizing: border-box; }
+.gr-page { position: relative; z-index: 1; min-height: 100vh; box-sizing: border-box; padding: 16rpx 24rpx 48rpx; }
+.gr-head { display: flex; align-items: center; gap: 8rpx; padding: 8rpx 8rpx 16rpx; }
+.gr-back { font-size: 48rpx; color: var(--t1, #18191C); padding: 0 8rpx; }
+.gr-title { flex: 1; font-size: 36rpx; font-weight: 700; color: var(--t1, #18191C); }
+.gr-chip { padding: 6rpx 16rpx; border-radius: var(--radius-pill); background: var(--color-primary-bg); }
+.gr-chip-t { font-size: 22rpx; font-weight: 600; color: var(--color-primary); }
+
+.gr-tabs { display: flex; flex-wrap: wrap; gap: 10rpx; margin: 0 8rpx 18rpx; }
+.gr-tab { padding: 10rpx 20rpx; border-radius: var(--radius-pill); border: 2rpx solid var(--glass-border, rgba(0,0,0,.06)); background: var(--glass-card, #fff); }
+.gr-tab-on { border-color: var(--color-primary); background: var(--color-primary-bg); }
+.gr-tab-t { font-size: 24rpx; font-weight: 600; color: var(--t2, #6B7280); }
+.gr-tab-on .gr-tab-t { color: var(--color-primary); }
+
+.gr-sum { display: flex; gap: 12rpx; margin: 0 8rpx 16rpx; }
+.gr-sum-i { flex: 1; background: var(--glass-card, #fff); border: 2rpx solid var(--glass-border, rgba(0,0,0,.06)); border-radius: var(--radius-card); padding: 18rpx 0; display: flex; flex-direction: column; align-items: center; gap: 4rpx; }
+.gr-sum-n { font-size: 32rpx; font-weight: 700; color: var(--t1, #18191C); }
+.gr-sum-l { font-size: 22rpx; color: var(--t3, #9CA3AF); }
+
+.gr-bar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12rpx; margin: 0 8rpx 16rpx; }
+.gr-bar-t { flex: 1; min-width: 0; font-size: 24rpx; font-weight: 600; line-height: 1.5; color: var(--t1, #18191C); }
+.gr-btn { flex-shrink: 0; white-space: nowrap; font-size: 24rpx; font-weight: 600; color: var(--color-primary); padding: 6rpx 14rpx; border-radius: var(--radius-pill); background: var(--color-primary-bg); }
+
+.gr-card { margin: 0 8rpx 16rpx; background: var(--glass-card, #fff); border: 2rpx solid var(--glass-border, rgba(0,0,0,.06)); border-radius: var(--radius-card); padding: 18rpx 22rpx; display: flex; flex-direction: column; gap: 10rpx; }
+.gr-card-h { display: flex; align-items: center; justify-content: space-between; gap: 12rpx; }
+.gr-card-t { flex: 1; min-width: 0; font-size: 28rpx; font-weight: 700; line-height: 1.4; color: var(--t1, #18191C); }
+.gr-tag { flex-shrink: 0; font-size: 22rpx; font-weight: 600; color: var(--color-primary); padding: 4rpx 12rpx; border-radius: var(--radius-pill); background: var(--color-primary-bg); }
+.gr-time, .gr-meta { font-size: 22rpx; line-height: 1.5; word-break: break-all; color: var(--t3, #9CA3AF); }
+.gr-time { flex-shrink: 0; }
+.gr-q { font-size: 26rpx; line-height: 1.5; color: var(--t1, #18191C); word-break: break-all; }
+.gr-attr { display: flex; flex-direction: column; gap: 8rpx; padding: 10rpx 12rpx; border-radius: var(--radius-card); background: var(--color-primary-bg); }
+.gr-attr-row { display: flex; flex-direction: column; align-items: flex-start; gap: 4rpx; }
+.gr-attr-t { font-size: 24rpx; font-weight: 600; color: var(--t1, #18191C); }
+.gr-attr-s { font-size: 22rpx; line-height: 1.5; color: var(--t3, #9CA3AF); }
+.gr-card-f { display: flex; align-items: center; justify-content: space-between; gap: 12rpx; padding-top: 8rpx; border-top: 2rpx solid var(--color-border, #EEF0F4); }
+.gr-row { display: flex; align-items: center; justify-content: space-between; gap: 12rpx; padding: 10rpx 0; border-top: 2rpx solid var(--color-border, #EEF0F4); }
+.gr-row-l { flex: 1; min-width: 0; font-size: 24rpx; line-height: 1.5; color: var(--t1, #18191C); word-break: break-all; }
+.gr-row-r { font-size: 22rpx; color: var(--t3, #9CA3AF); }
+.gr-on { color: var(--color-primary); font-weight: 600; }
+.gr-input { width: 100%; box-sizing: border-box; font-size: 26rpx; color: var(--t1, #18191C); border: 2rpx solid var(--glass-border, rgba(0,0,0,.08)); border-radius: var(--radius-card); padding: 14rpx 18rpx; background: var(--glass-bg, transparent); }
+/* v1.8.56：评测用例输入框修复 —— input 是行内替换元素，在 flex 列里给 height/line-height 才不被压扁；
+   24rpx 行高 + 上下 14rpx 内边距 + 4rpx 边框 = 至少 88rpx 可见高度 */
+.gr-field { min-height: 88rpx; height: 88rpx; line-height: 60rpx; flex-shrink: 0; }
+.gr-search { display: flex; align-items: center; gap: 10rpx; margin: 0 8rpx 16rpx; padding: 10rpx 18rpx; border-radius: var(--radius-pill); background: var(--glass-card, #fff); border: 2rpx solid var(--glass-border, rgba(0,0,0,.06)); }
+.gr-search-ic { flex-shrink: 0; font-size: 24rpx; color: var(--t3, #9CA3AF); }
+.gr-search-in { flex: 1; min-width: 0; height: 40rpx; line-height: 40rpx; font-size: 26rpx; color: var(--t1, #18191C); }
+.gr-search-clr { flex-shrink: 0; font-size: 24rpx; color: var(--t3, #9CA3AF); padding: 0 8rpx; }
+.gr-kw-empty { margin: 0 8rpx 16rpx; padding: 32rpx 24rpx; text-align: center; }
+.gr-empty { padding: 80rpx 32rpx; display: flex; flex-direction: column; align-items: center; gap: 12rpx; text-align: center; }
+.gr-empty-t { font-size: 28rpx; color: var(--t2, #6B7280); }
+.gr-empty-s { font-size: 22rpx; color: var(--t3, #9CA3AF); line-height: 1.5; margin: 0 8rpx 16rpx; }
+.gr-gov { display: flex; flex-wrap: wrap; gap: 10rpx; }
+.gr-gov-i { flex: 1 1 200rpx; display: flex; flex-direction: column; gap: 4rpx; padding: 14rpx 16rpx; border-radius: var(--radius-card); background: var(--color-bg-soft, #F4F6FA); }
+.gr-gov-t { font-size: 24rpx; font-weight: 600; color: var(--t1, #18191C); }
+.gr-gov-s { font-size: 22rpx; color: var(--t3, #9CA3AF); }
+.gr-scopes { display: flex; flex-wrap: wrap; gap: 8rpx; }
+.gr-scope { font-size: 22rpx; color: var(--t2, #6B7280); padding: 8rpx 16rpx; border-radius: var(--radius-pill); background: var(--glass-card, #fff); border: 2rpx solid var(--glass-border, rgba(0,0,0,.06)); }
+.gr-scope-on { color: var(--color-primary); background: var(--color-primary-bg); border-color: var(--color-primary); }
+.gr-acts { display: flex; align-items: center; gap: 12rpx; }
+.gr-btn-ok { border: 2rpx solid var(--color-primary); }
+
+/* v1.8.56：冲突复审 —— 双方并排 + 停用/保留 选择条 */
+.gr-pick { display: flex; flex-direction: column; gap: 10rpx; }
+.gr-pick-row { display: flex; align-items: flex-start; gap: 12rpx; padding: 12rpx; border-radius: var(--radius-card); background: var(--color-bg-soft, #F4F6FA); }
+.gr-pick-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4rpx; }
+.gr-pick-t { font-size: 24rpx; font-weight: 600; line-height: 1.4; color: var(--t1, #18191C); word-break: break-all; }
+.gr-pick-s { font-size: 22rpx; line-height: 1.5; color: var(--t3, #9CA3AF); word-break: break-all; }
+.gr-pick-btns { flex-shrink: 0; display: flex; flex-direction: column; gap: 8rpx; }
+.gr-pick-btn { flex-shrink: 0; font-size: 22rpx; font-weight: 600; padding: 8rpx 16rpx; border-radius: var(--radius-pill); text-align: center; }
+.gr-pick-btn.off { color: #DC2626; background: #FEE2E2; }
+.gr-pick-btn.on { color: var(--color-primary); background: var(--color-primary-bg); }
+
+/* v1.8.56：工具策略 —— 中文名 + 白话说明 + 英文原名（小字） */
+.gr-tool-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2rpx; }
+.gr-tool-desc { font-size: 22rpx; line-height: 1.5; color: var(--t3, #9CA3AF); word-break: break-all; }
+.gr-tool-code { font-size: 22rpx; line-height: 1.4; color: var(--t3, #9CA3AF); opacity: .75; }

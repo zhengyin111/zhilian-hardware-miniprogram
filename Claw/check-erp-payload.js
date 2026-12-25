@@ -577,6 +577,12 @@ ok(/defaultEtypeid/.test(pageDetailJs) && /留空将使用默认经手人/.test(
 ok(!!wxmlErp && !/所有单统一用这个编号/.test(wxmlErp),
   'G17c ERP 设置页说明已删（v1.5.105），该口径由订单详情 G17b 承载');
 
+// ── v1.8.55：订单备注落点 —— 摘要(summary)/附加说明(comment)/单据备注(custom15) + 开单后回读 ──
+ok(/summary: orderRemark \|\| orderTag/.test(SRC) && /comment: orderTag \+ \(orderRemark \? '｜' \+ orderRemark : ''\)/.test(SRC) && /custom15: orderRemark/.test(SRC),
+  'v1.8.55：开单报文带订单备注：summary=备注(无则单号)、comment=来源｜备注、custom15=备注');
+ok(/async function readBillRemarkFields\(billNo, cookie, cfg\)/.test(SRC) && /remarkCheck = await readBillRemarkFields\(billNo, s\.cookie, cfg\)/.test(SRC) && /erpRemarkCheck: remarkCheck/.test(SRC),
+  'v1.8.55：开单成功后回读 ERP 单据核对备注落点，写入订单 erpRemarkCheck（只读、失败不影响开单）');
+
 /* ---- G18 🚨 按单号反查 vchcode：多形态 + 只读诊断（2026-10-14 线上卡死实例） ----
  * 背景：BJ202610130001 误清标记后重开 → 撞同号 → 自动恢复「已开单」（这段按预期工作）
  *   → 再点「撤销开单」却报「没有 vchcode、按单号也反查不到」→ 删不掉。

@@ -26,3 +26,6 @@ vfy2/
 # 渲染脚本本身保留（28 KB，「review-shots/*」只忽略内容，才能让下面的例外生效）
 review-shots/*
 !review-shots/render.py
+
+# WorkBuddy 个人草稿目录（设计备选页等，非项目代码）
+.workbuddy/

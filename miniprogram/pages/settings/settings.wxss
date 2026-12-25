@@ -29,6 +29,7 @@
   font-size: 26rpx;
   border-radius: var(--radius-sm);
   background: var(--color-primary-bg);
+  transition: transform var(--fb-duration) ease; /* v1.5.165 点击卡片时只缩图标 */
 }
 .sf-sum { font-size: 24rpx; color: var(--t3, #8A8A93); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sf-chev {
@@ -128,3 +129,109 @@
 
 /* 液态玻璃铺开：内容压在晕染底上 */
 .page > view:not(.glass-bg) { position: relative; z-index: 1; }
+
+/* v1.6.9：输入框占位文字颜色（placeholder-class="input-ph"） */
+.input-ph { color: var(--t2, #4B5563); }
+
+/* ══ v1.6.30：AI 设置（原 pages/ai/models 的样式并入本页；全部走主题变量）══ */
+.ai-seg { display: flex; gap: 12rpx; margin-bottom: 16rpx; }
+.ai-seg-i { flex: 1; text-align: center; font-size: 24rpx; color: var(--t2, #6B7280); padding: 14rpx 0; border-radius: var(--radius-sm); background: var(--color-bg-soft, #F4F6FA); }
+.ai-seg-on { background: var(--color-primary); color: #fff; font-weight: 600; }
+.ai-body { display: flex; flex-direction: column; gap: 16rpx; }
+.ai-hint { font-size: 22rpx; color: var(--t3, #9CA3AF); line-height: 1.6; }
+.ai-field { display: flex; flex-direction: column; gap: 8rpx; }
+.ai-label { font-size: 24rpx; font-weight: 600; color: var(--t2, #374151); }
+.ai-input { width: 100%; height: 84rpx; box-sizing: border-box; background: var(--color-bg-soft, #F4F6FA); border-radius: var(--radius-sm); padding: 0 20rpx; font-size: 26rpx; color: var(--t1, #18191C); }
+.ai-picker { display: flex; align-items: center; justify-content: space-between; }
+.ai-input-t { font-size: 26rpx; color: var(--t1, #18191C); }
+.ai-arrow { color: var(--t3, #9CA3AF); font-size: 24rpx; }
+.ai-actions { display: flex; flex-direction: column; gap: 16rpx; margin-top: 8rpx; }
+.ai-btn { height: 84rpx; border-radius: var(--radius-sm); display: flex; align-items: center; justify-content: center; font-size: 28rpx; font-weight: 600; }
+.ai-btn-primary { background: var(--color-primary); color: #fff; }
+.ai-btn-ghost { background: var(--color-bg-soft, #F4F6FA); color: var(--t2, #374151); }
+.ai-btn-busy { opacity: 0.6; }
+.ai-tip { margin-top: 8rpx; }
+.ai-tip-t { font-size: 22rpx; color: var(--t3, #8A8A93); }
+.ai-row { display: flex; align-items: center; justify-content: space-between; padding: 12rpx 0; }
+.ai-row-k { font-size: 24rpx; color: var(--t3, #8A8A93); }
+.ai-row-v { font-size: 24rpx; color: var(--t1, #18191C); }
+.ai-readonly { background: var(--color-bg-soft, #F4F6FA); border-radius: var(--radius-sm); padding: 20rpx; }
+.ai-readonly-t { font-size: 26rpx; color: var(--t2, #374151); }
+.ai-empty { padding: 40rpx 0; text-align: center; }
+.ai-empty-t { font-size: 26rpx; color: var(--t3, #9CA3AF); }
+.ai-switch-row { display: flex; align-items: center; justify-content: space-between; padding: 16rpx 0; }
+.ai-switch-l { display: flex; flex-direction: column; gap: 4rpx; }
+.ai-switch-t { font-size: 26rpx; font-weight: 600; color: var(--t1, #18191C); }
+.ai-switch-s { font-size: 22rpx; color: var(--t3, #9CA3AF); }
+.ai-test-r { margin-top: 8rpx; padding: 16rpx 20rpx; border-radius: var(--radius-sm); font-size: 24rpx; line-height: 1.5; word-break: break-all; }
+.ai-test-ok { background: #ECFDF3; color: #12A150; }
+.ai-test-err { background: #FEF2F2; color: #DC2626; }
+/* 余额行：左文本 + 右「刷新余额」小按钮 */
+.ai-bal-row { display: flex; align-items: center; justify-content: space-between; gap: 16rpx; padding: 12rpx 16rpx; border-radius: var(--radius-sm); background: var(--color-primary-bg); }
+.ai-bal-t { flex: 1; min-width: 0; font-size: 24rpx; color: var(--t1, #18191C); line-height: 1.5; word-break: break-all; }
+.ai-bal-btn { flex-shrink: 0; font-size: 22rpx; font-weight: 600; color: var(--color-primary); padding: 6rpx 16rpx; border-radius: var(--radius-pill); background: var(--glass-card); }
+/* 当前使用 */
+.ai-use { margin-top: 24rpx; padding: 24rpx 0 0; border-top: 2rpx solid var(--color-border, #EEF0F4); }
+.ai-use-h { display: block; font-size: 22rpx; color: var(--t3, #8A8A93); margin-bottom: 12rpx; }
+.ai-use-row { display: flex; gap: 12rpx; }
+.ai-use-i { flex: 1; text-align: center; font-size: 24rpx; padding: 14rpx 0; border-radius: var(--radius-sm); background: var(--color-bg-soft, #F4F6FA); color: var(--t2, #6B7280); }
+.ai-use-on { background: var(--color-primary-bg); color: var(--color-primary); font-weight: 600; }
+/* 知识库内嵌区 */
+.ai-kb { margin-top: 24rpx; padding-top: 24rpx; border-top: 2rpx solid var(--color-border, #EEF0F4); }
+.ai-kb-h { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12rpx; padding: 0 8rpx; }
+.ai-kb-t { font-size: 30rpx; font-weight: 700; color: var(--t1, #18191C); }
+.ai-kb-s { font-size: 22rpx; color: var(--t3, #8A8A93); }
+/* v1.6.33：已保存模型名回显提示 */
+.ai-saved { padding: 8rpx 16rpx; border-radius: var(--radius-sm); background: var(--color-primary-bg); }
+.ai-saved-t { font-size: 22rpx; color: var(--color-primary); font-weight: 600; }
+
+/* v1.6.36：模型名「可手输 + 可下拉选」：输入框 + 右侧选择按钮 */
+.ai-row2 { display: flex; align-items: center; gap: 12rpx; }
+.ai-input-grow { flex: 1; min-width: 0; }
+.ai-pick-btn { flex-shrink: 0; height: 84rpx; padding: 0 24rpx; border-radius: var(--radius-sm); background: var(--color-primary-bg); display: flex; align-items: center; justify-content: center; }
+.ai-pick-btn .ai-arrow { color: var(--color-primary); font-size: 24rpx; font-weight: 600; }
+
+/* v1.6.43：语义检索（embedding）配置段 */
+.ai-emb { margin-top: 24rpx; padding-top: 24rpx; border-top: 2rpx solid var(--color-border, #EEF0F4); display: flex; flex-direction: column; gap: 16rpx; }
+.ai-emb-h { display: flex; align-items: center; justify-content: space-between; gap: 12rpx; }
+
+/* v1.6.47：模型推荐说明 + 每轮问答约费用 */
+.ai-model-hint { margin-top: 2rpx; }
+.ai-model-hint-t { font-size: 22rpx; color: var(--color-primary); line-height: 1.5; }
+
+/* v1.6.52：千问接口地址快捷按钮（Token Plan / 按量付费） */
+.ai-base-ops { display: flex; align-items: center; flex-wrap: wrap; gap: 12rpx; margin-top: 8rpx; }
+.ai-base-btn { font-size: 22rpx; font-weight: 600; color: var(--color-primary); padding: 8rpx 16rpx; border-radius: var(--radius-sm); background: var(--color-primary-bg); }
+.ai-base-btn-g { color: var(--t2, #6B7280); background: var(--color-bg-soft, #F4F6FA); }
+
+/* v1.6.76：AI 知识库独立折叠卡 + 「查看知识库条目」入口行 */
+.ai-kb-entry { margin-top: 24rpx; }
+.kb-entry-row { display: flex; align-items: center; justify-content: space-between; gap: 16rpx; padding: 24rpx 28rpx; margin: 8rpx 0 24rpx; border-radius: var(--radius-sm); background: var(--color-bg-soft, #F4F6FA); }
+.kb-entry-card { display: flex; align-items: center; justify-content: space-between; gap: 16rpx; padding: 24rpx 28rpx; margin-top: 24rpx; }
+.kb-entry-l { display: flex; flex-direction: column; gap: 6rpx; min-width: 0; }
+.kb-entry-t { font-size: 30rpx; font-weight: 600; color: var(--t1, #18191C); }
+.kb-entry-s { font-size: 24rpx; color: var(--t3, #8A8A93); }
+.kb-entry-a { font-size: 26rpx; font-weight: 600; color: var(--color-primary, #2563EB); flex-shrink: 0; }
+
+/* v1.6.92：AI 回答反馈统计条（超管） */
+.ai-fb-stat { display: flex; align-items: center; justify-content: space-between; padding: 14rpx 20rpx; border-radius: var(--radius-sm); background: var(--color-bg-soft, #F4F6FA); }
+.ai-fb-stat-t { font-size: 24rpx; font-weight: 600; color: var(--t1, #18191C); }
+.ai-fb-stat-h { font-size: 22rpx; color: var(--color-primary); }
+
+/* ── v1.6.146：平台模型「按身份开放」多选 ── */
+.ai-open-block { padding: 16rpx 0; display: flex; flex-direction: column; gap: 12rpx; }
+.ai-open-chips { display: flex; flex-wrap: wrap; gap: 12rpx; }
+.ai-open-chip { padding: 10rpx 28rpx; border-radius: var(--radius-pill); font-size: 26rpx; color: var(--t1, #18191C); background: var(--color-bg-soft, #F4F6FA); border: 2rpx solid var(--color-border, #C9CFDA); }
+.ai-open-chip-on { color: #fff; background: var(--color-primary); border-color: var(--color-primary); font-weight: 600; }
+.kb-num-badge { display: inline-block; min-width: 32rpx; padding: 2rpx 10rpx; border-radius: var(--radius-pill); background: #EF4444; color: #fff; font-size: 22rpx; line-height: 1.5; text-align: center; margin-left: 8rpx; }
+.kb-entry-r { display: flex; align-items: center; flex-shrink: 0; }
+.kb-entry-r .kb-num-badge { margin-right: 10rpx; }
+
+/* ── v1.8.39：历史配单（本地留存 + 按时间清理） ── */
+.hist-clean-list { display: flex; flex-direction: column; gap: 12rpx; margin-top: 20rpx; }
+.hist-clean-row { display: flex; align-items: center; justify-content: space-between; gap: 16rpx; padding: 20rpx 24rpx; border-radius: var(--radius-sm); background: var(--color-bg-soft, #F4F6FA); }
+.hist-clean-l { display: flex; flex-direction: column; gap: 6rpx; min-width: 0; }
+.hist-clean-t { font-size: 28rpx; font-weight: 600; color: var(--t1, #18191C); }
+.hist-clean-s { font-size: 22rpx; color: var(--t3, #8A8A93); }
+.hist-clean-btn { flex-shrink: 0; padding: 12rpx 32rpx; border-radius: var(--radius-pill); background: #EF4444; color: #fff; font-size: 26rpx; font-weight: 600; }
+.hist-clean-btn-dis { background: #D5DAE3; color: #fff; }

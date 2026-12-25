@@ -1,0 +1,550 @@
+<!-- components/tab-ai/tab-ai.wxml —— AI 配单视图（v1.6.2：dock 新增 AI 配单栏；原 pages/ai/ai.wxml 迁入） -->
+<!-- pages/ai/ai.wxml —— AI 配单对话页（v1.6.0） -->
+<view class="ai-tab {{tabEnter}}">
+  <view class="glass-bg"></view>
+  <view class="ai-page">
+    <!-- v1.6.49：头部两个入口 —— 「AI 配单」= 新对话，「历史配单」= 历史配单列表；模型入口缩小放到右侧 -->
+    <view class="ai-head">
+      <view class="ai-tabs" role="tablist">
+        <view class="ai-toptab {{!histView ? 'ai-toptab-on' : ''}} tap-scale" bindtap="newChat" hover-stay-time="80" hover-class="tap-scale-pressed" role="tab" aria-label="AI配单新对话">
+          <text class="ai-toptab-tap">＋</text>
+          <text class="ai-toptab-t">AI配单</text>
+          <!-- v1.6.73：思考中徽标挂在「AI配单」（正在思考的这条对话）上，不在「历史配单」上 -->
+          <text wx:if="{{aiThinking}}" class="ai-toptab-live">思考中</text>
+        </view>
+        <view class="ai-toptab {{histView ? 'ai-toptab-on' : ''}} tap-scale" bindtap="openHistory" hover-stay-time="80" hover-class="tap-scale-pressed" role="tab" aria-label="历史配单列表">
+          <text class="ai-toptab-t">历史配单</text>
+          <text wx:if="{{histCount}}" class="ai-toptab-n">{{histCount}}</text>
+        </view>
+      </view>
+      <!-- v1.6.37：模型标签（来源 + 模型名），点击弹出「个人 / 公司 / 公用」；v1.6.49 缩小为小胶囊 -->
+      <!-- v1.8.54：技能入口不再因为技能库为空而整体消失 —— 永远保留胶囊，空时显示「技能」并可点开看说明，
+           避免用户「看不到AI配单对话框上面的技能」而以为功能没了 -->
+      <view class="ai-chip ai-skill-chip tap-scale {{activeSkill ? 'ai-skill-chip-on' : ''}}" bindtap="openSkillSheet" hover-stay-time="80" hover-class="tap-scale-pressed" aria-label="选择技能">
+        <text class="ai-chip-t">{{activeSkill ? activeSkill.name : '技能'}}</text>
+        <text wx:if="{{activeSkill && activeSkill.isDefault}}" class="ai-chip-def">默认</text>
+        <text class="ai-chip-a">▾</text>
+      </view>
+      <view class="ai-chip tap-scale" bindtap="openModelSheet" hover-stay-time="80" hover-class="tap-scale-pressed" aria-label="选择模型">
+        <text class="ai-chip-t">{{modelShort}}</text>
+        <text class="ai-chip-a">▾</text>
+      </view>
+    </view>
+
+    <!-- 对话流 -->
+    <!-- v1.6.107：对话区滚动 —— 贴底时（stickBottom）流式/思考块每次变长都重新滚到底，回答永远贴在输入框上方 -->
+    <scroll-view class="ai-chat" scroll-y="true" scroll-top="{{histView ? histScrollTop : (chatScrollTop || 0)}}" scroll-into-view="{{histView ? scrollInto : ''}}" scroll-with-animation="{{false}}" bindscroll="onChatScroll">
+      <!-- v1.6.49：历史配单列表（点顶部「历史配单」切换；点一条会话即打开继续对话）
+           v1.6.61：思考中也能打开历史看别的会话；顶部搜索框支持关键词模糊搜索 + 联想 -->
+      <block wx:if="{{histView}}">
+        <view class="ai-hist-searchwrap">
+          <view class="ai-hist-search">
+            <text class="ai-hist-search-ic">🔍</text>
+            <input class="ai-hist-search-in" value="{{histKw}}" bindinput="onHistKwInput" bindconfirm="onHistKwInput"
+                   placeholder-class="input-ph" placeholder="搜索历史配单（标题 / 内容关键词）" confirm-type="search" />
+            <text wx:if="{{histKw}}" class="ai-hist-search-x tap-bg" catchtap="clearHistKw" hover-stay-time="80" hover-class="tap-bg-pressed" aria-label="清空搜索">✕</text>
+          </view>
+          <view wx:if="{{histSuggest.length}}" class="ai-hist-suggest">
+            <text class="ai-hist-suggest-h">联想</text>
+            <view class="ai-hist-suggest-list">
+              <text wx:for="{{histSuggest}}" wx:key="*this" class="ai-hist-suggest-i tap-bg" data-kw="{{item}}" bindtap="pickHistSuggest" hover-stay-time="80" hover-class="tap-bg-pressed">{{item}}</text>
+            </view>
+          </view>
+        </view>
+        <view wx:if="{{!histConvs.length}}" class="ai-hist-empty">
+          <text class="ai-hist-empty-t">还没有历史配单</text>
+          <text class="ai-hist-empty-d">点顶部「AI配单」开始一次新对话，发过的配单会自动保存在这里</text>
+        </view>
+        <view wx:elif="{{!histShown.length}}" class="ai-hist-empty">
+          <text class="ai-hist-empty-t">没有找到相关历史配单</text>
+          <text class="ai-hist-empty-d">试试别的关键词，或点搜索框右侧 ✕ 清空</text>
+        </view>
+        <!-- v1.8.39：长按一条历史可删除（本地 + 云端同步移除）；提示在列表上方一行 -->
+        <view wx:if="{{histConvs.length}}" class="ai-hist-tip">长按一条历史可删除</view>
+        <view wx:for="{{histShown}}" wx:key="id" class="ai-hist-item tap-scale {{item.id === curConvId ? 'ai-hist-on' : ''}}" data-id="{{item.id}}" bindtap="openHistoryConv" bindlongpress="onHistLongPress" hover-stay-time="80" hover-class="tap-scale-pressed">
+          <view class="ai-hist-l">
+            <text class="ai-hist-title">{{item.title}}</text>
+            <text class="ai-hist-meta">{{item.timeText}} · {{item.count}} 条消息{{item.hasItems ? ' · 含配单清单' : ''}}</text>
+          </view>
+          <text wx:if="{{item.pending}}" class="ai-hist-live">思考中</text>
+          <text class="ai-hist-arrow">›</text>
+        </view>
+      </block>
+      <block wx:else>
+      <!-- 欢迎 -->
+      <view class="ai-row">
+        <view class="ai-avatar">AI</view>
+        <view class="ai-bubble">
+          <text class="ai-b-text">你好，我是 AI 配单助手。
+发我文字、图片、表格或 PDF，我可以：</text>
+          <text class="ai-b-text ai-b-list">· 按知识库解答技术问题
+· 按需推荐型号
+· 生成可编辑的配单清单</text>
+          <view class="ai-src"><text class="ai-src-t">已接入知识库</text></view>
+        </view>
+      </view>
+
+      <!-- 快捷问题 -->
+      <view class="ai-quick">
+        <text class="ai-quick-h">试试这样问</text>
+        <!-- v1.6.96：4 个引导问题排成 2 行（每行 2 个，等宽），第 4 个改为「锐捷家用路由器支持ipv6吗」 -->
+        <view class="ai-qrow">
+          <view class="ai-q ai-q2 tap-bg" bindtap="askQuick" data-q="200路监控用什么核心交换机" hover-stay-time="80" hover-class="tap-bg-pressed">200路监控用什么核心交换机</view>
+          <view class="ai-q ai-q2 tap-bg" bindtap="askQuick" data-q="最便宜的六类水晶头推荐一款" hover-stay-time="80" hover-class="tap-bg-pressed">最便宜的六类水晶头推荐一款</view>
+          <view class="ai-q ai-q2 tap-bg" bindtap="askQuick" data-q="超五类线能跑千兆吗" hover-stay-time="80" hover-class="tap-bg-pressed">超五类线能跑千兆吗</view>
+          <view class="ai-q ai-q2 tap-bg" bindtap="askQuick" data-q="锐捷家用路由器支持ipv6吗" hover-stay-time="80" hover-class="tap-bg-pressed">锐捷家用路由器支持ipv6吗</view>
+        </view>
+      </view>
+
+      <!-- 历史消息 -->
+      <block wx:for="{{messages}}" wx:key="id">
+        <!-- 用户 -->
+        <view wx:if="{{item.role === 'user'}}" class="ai-row ai-row-user" id="m{{item.id}}">
+          <view class="ai-bubble ai-bubble-user">
+            <text class="ai-b-text ai-b-text-user" wx:if="{{item.text}}">{{item.text}}</text>
+            <!-- v1.6.91：用户消息可编辑重发（点一下 → 把原文放回输入框，改写后重发） -->
+            <view class="ai-user-ops" wx:if="{{!thinking}}">
+              <text class="ai-user-op tap-bg" data-id="{{item.id}}" catchtap="editAndResend" hover-stay-time="80" hover-class="tap-bg-pressed">编辑问题</text>
+            </view>
+            <view wx:if="{{item.files && item.files.length}}" class="ai-files">
+              <view class="ai-file" wx:for="{{item.files}}" wx:for-item="f" wx:key="name">
+                <!-- v1.6.90：用户发的图片在气泡里显示缩略图 -->
+                <image wx:if="{{f.thumb}}" class="ai-file-thumb" src="{{f.thumb}}" mode="aspectFill"></image>
+                <text wx:else class="ai-file-ic">{{f.kind === 'image' ? '🖼' : '📄'}}</text><text class="ai-file-n">{{f.name}}</text>
+              </view>
+            </view>
+          </view>
+        </view>
+        <!-- AI -->
+        <view wx:else class="ai-row" id="m{{item.id}}">
+          <view class="ai-avatar">AI</view>
+          <view class="ai-bubble">
+            <!-- v1.6.157：最上面的「说明」（模型 reply 正文）不展示 —— 只保留清单/文件/思考；用户要看的是配单结果不是寒暄 -->
+            <!-- v1.6.160：但「⚠️/❌ 提示」（notice：图片没读到 / 只有思考没结论）必须置顶显示，不能当成说明藏掉 -->
+            <view wx:if="{{item.notice}}" class="ai-notice">
+              <text class="ai-notice-t">{{item.notice}}</text>
+            </view>
+            <!-- v1.8.7：从替换中提炼的知识候选必须人工确认后才写入知识库，避免误写 -->
+            <view wx:if="{{item.kbPending && item.kbPending.status === 'pending'}}" class="ai-kb-pending">
+              <view class="ai-kb-pending-h">
+                <text class="ai-kb-pending-tag">待确认 · 知识沉淀</text>
+                <text wx:if="{{item.kbPending.scopeName}}" class="ai-kb-pending-scope">{{item.kbPending.scopeName}}</text>
+              </view>
+              <text wx:if="{{item.kbPending.title}}" class="ai-kb-pending-t">{{item.kbPending.title}}</text>
+              <text wx:if="{{item.kbPending.principle}}" class="ai-kb-pending-p">{{item.kbPending.principle}}</text>
+              <view wx:if="{{item.kbPending.canReview !== false}}" class="ai-kb-pending-ops">
+                <view class="ai-kb-pending-yes tap-bg" data-id="{{item.kbPending.id}}" data-msg-id="{{item.id}}" data-approve="true" catchtap="handleKbPending" hover-stay-time="80" hover-class="tap-bg-pressed">采用写入</view>
+                <view class="ai-kb-pending-no tap-bg" data-id="{{item.kbPending.id}}" data-msg-id="{{item.id}}" data-approve="false" catchtap="handleKbPending" hover-stay-time="80" hover-class="tap-bg-pressed">丢弃</view>
+              </view>
+              <text wx:else class="ai-kb-pending-pushed">已推送{{item.kbPending.pushedToLabel || '管理员'}}审核，确认后才会入库</text>
+            </view>
+            <!-- v1.8.14：管理员审完后回写结果（已采用写入 / 已丢弃） -->
+            <view wx:elif="{{item.kbPending && item.kbPending.status === 'approved'}}" class="ai-kb-pending ai-kb-pending-done">
+              <view class="ai-kb-pending-h">
+                <text class="ai-kb-pending-tag">已采用写入</text>
+                <text wx:if="{{item.kbPending.scopeName}}" class="ai-kb-pending-scope">{{item.kbPending.scopeName}}</text>
+              </view>
+              <text wx:if="{{item.kbPending.title}}" class="ai-kb-pending-t">{{item.kbPending.title}}</text>
+            </view>
+            <view wx:elif="{{item.kbPending && item.kbPending.status === 'ignored'}}" class="ai-kb-pending ai-kb-pending-done">
+              <view class="ai-kb-pending-h">
+                <text class="ai-kb-pending-tag">已丢弃</text>
+                <text wx:if="{{item.kbPending.scopeName}}" class="ai-kb-pending-scope">{{item.kbPending.scopeName}}</text>
+              </view>
+              <text wx:if="{{item.kbPending.title}}" class="ai-kb-pending-t">{{item.kbPending.title}}</text>
+            </view>
+            <!-- v1.8.2：★ 纯问答（没有配单清单）时，reply 正文就是答案本身，必须显示；
+                 有清单时仍保持 v1.6.157 口径：隐藏寒暄，只展示清单/文件/思考/产物 -->
+            <view wx:if="{{(!item.items || !item.items.length) && item.text}}" class="ai-reply">
+              <!-- v1.8.4：结论单独成卡（高亮底色 + 左侧主色条 + 结论标签），与下方分析说明分层 -->
+              <view wx:if="{{item.conclusion}}" class="ai-conclusion">
+                <text class="ai-conclusion-tag">结论</text>
+                <rich-text wx:if="{{item.conclusionNodes && item.conclusionNodes.length}}" class="ai-conclusion-t" nodes="{{item.conclusionNodes}}" />
+                <text wx:else class="ai-conclusion-t">{{item.conclusion}}</text>
+              </view>
+              <text wx:if="{{item.conclusion}}" class="ai-reply-sub">分析说明</text>
+              <!-- v1.8.59：技能交付物里的 Markdown 表格 → 可横向滑动的表格（列多时能看全） -->
+              <view wx:if="{{item.richNodes && item.richNodes.length}}" class="ai-rt-wrap">
+                <rich-text class="ai-rt-rich" nodes="{{item.richNodes}}" />
+              </view>
+              <text wx:else class="ai-reply-t">{{item.text}}</text>
+            </view>
+            <!-- 配单卡片 -->
+            <view wx:if="{{item.items && item.items.length}}" class="ai-bom">
+              <!-- v1.6.133：列顺序 品牌 / 类别 / 型号 / 参数 / 数量 / 单价 / 小计（与编辑清单、导出 Excel 同口径）；
+                   整张表放在横向 scroll-view 里，空间不够可左右滑动查看全部列；点参数列看完整参数。 -->
+              <text class="ai-bom-swipe">← 左右滑动查看全部列 →</text>
+              <scroll-view class="ai-bom-scroll" scroll-x="true" show-scrollbar="{{false}}">
+                <view class="ai-bom-table">
+                  <view class="ai-bom-row ai-bom-head">
+                    <text class="ai-bom-cb">品牌</text><text class="ai-bom-cc">类别</text><text class="ai-bom-c1">型号</text><text class="ai-bom-cp">参数</text><text class="ai-bom-c2">数量</text><text class="ai-bom-c3">单价</text><text class="ai-bom-c4">小计</text><text class="ai-bom-cn">备注</text>
+                  </view>
+                  <view wx:for="{{item.items}}" wx:for-item="it" wx:for-index="idx" wx:key="model" class="ai-bom-row ai-bom-data">
+                    <text class="ai-bom-cb ai-bom-brand">{{it.brand || '—'}}</text>
+                    <text class="ai-bom-cc ai-bom-cat">{{it.category || '—'}}</text>
+                    <view class="ai-bom-c1">
+                      <text class="ai-bom-model">{{it.model}}</text>
+                      <text wx:if="{{it.matched && it.name}}" class="ai-bom-sub">{{it.name}}</text>
+                      <text wx:if="{{!it.matched}}" class="ai-bom-sub ai-bom-warn">未匹配，需人工确认</text>
+                    </view>
+                    <!-- 参数独立成列（型号之后）：v1.8.18 最多 3 行（clamp），点开「详情 ›」看完整参数 -->
+                    <view class="ai-bom-cp ai-bom-param tap-bg {{it.paramsText || it.params || it.summary ? 'ai-bom-param-on' : ''}}"
+                          data-id="{{item.id}}" data-idx="{{idx}}" catchtap="openParamDetail" hover-stay-time="80" hover-class="tap-bg-pressed" aria-label="查看完整参数">
+                      <text class="ai-bom-param-t">{{it.paramsText || it.params || it.summary || '—'}}</text>
+                      <text wx:if="{{it.paramsText || it.params || it.summary}}" class="ai-bom-param-more">详情 ›</text>
+                    </view>
+                    <text class="ai-bom-c2">{{it.qty}}</text>
+                    <text class="ai-bom-c3">{{it.price ? '¥' + it.price.unitPrice : '—'}}</text>
+                    <text class="ai-bom-c4">{{it.price ? '¥' + (it.price.unitPrice * (it.qty || 1)) : '—'}}</text>
+                    <text class="ai-bom-cn">{{it.note || it.reason || '—'}}</text>
+                  </view>
+                </view>
+              </scroll-view>
+              <!-- v1.6.90：操作入口只保留这一组（编辑清单 / 复制清单 / 加入购物车），不再在下方重复 -->
+              <!-- v1.6.156：★ 直接给表格文件（不是「导出」入口）—— 点了就生成 .xlsx 并打开；包含 配单思路/参数/备注/备选 -->
+              <!-- v1.6.157：★ 配单思路 / 备选型号 —— 默认折叠成一行（点标题展开），不占屏；表格文件里也都有 -->
+              <view wx:if="{{item.strategy}}" class="ai-fold tap-bg {{item.showStrategy ? 'ai-fold-on' : ''}}" data-id="{{item.id}}" catchtap="toggleStrategy" hover-stay-time="80" hover-class="tap-bg-pressed">
+                <view class="ai-fold-h">
+                  <text class="ai-fold-t">🧭 配单思路</text>
+                  <text class="ai-fold-a">{{item.showStrategy ? '收起 ▴' : '展开 ▾'}}</text>
+                </view>
+                <view wx:if="{{item.showStrategy}}" class="ai-strategy-t">{{item.strategy}}</view>
+              </view>
+              <view wx:if="{{item.alternatives && item.alternatives.length}}" class="ai-fold tap-bg {{item.showAlts ? 'ai-fold-on' : ''}}" data-id="{{item.id}}" catchtap="toggleAlts" hover-stay-time="80" hover-class="tap-bg-pressed">
+                <view class="ai-fold-h">
+                  <text class="ai-fold-t">🔀 备选型号（{{item.alternatives.length}} 个可替换）</text>
+                  <text class="ai-fold-a">{{item.showAlts ? '收起 ▴' : '展开 ▾'}}</text>
+                </view>
+                <view wx:if="{{item.showAlts}}" class="ai-alts-in">
+                  <!-- v1.8.0：备选型号可直接点「替换」把清单对应行换掉（不再只是静态文字） -->
+                  <view wx:for="{{item.alternatives}}" wx:for-item="alt" wx:for-index="ai" wx:key="model"
+                        class="ai-alt tap-bg" data-id="{{item.id}}" data-ai="{{ai}}" catchtap="applyAlternative"
+                        hover-stay-time="80" hover-class="tap-bg-pressed">
+                    <view class="ai-alt-l">
+                      <text class="ai-alt-m">{{alt.model}}</text>
+                      <text class="ai-alt-q">×{{alt.qty || 1}}</text>
+                      <text wx:if="{{alt.brand || alt.category}}" class="ai-alt-q">{{alt.brand}} {{alt.category}}</text>
+                      <text wx:if="{{alt.refPrice != null}}" class="ai-alt-q">¥{{alt.refPrice}}</text>
+                      <text wx:if="{{alt.forModel}}" class="ai-alt-f">换 {{alt.forModel}}</text>
+                      <text class="ai-alt-r">{{alt.reason || ''}}</text>
+                    </view>
+                    <text class="ai-alt-go">点此替换 ›</text>
+                  </view>
+                </view>
+              </view>
+              <!-- v1.6.157：直接给文件 —— 不再有「生成/重新生成」按钮；回答落地已自动生成，这里只显示文件名可点开 -->
+              <view wx:if="{{item.exported}}" class="ai-xls-file tap-bg" data-id="{{item.id}}" catchtap="openExported" hover-stay-time="80" hover-class="tap-bg-pressed">
+                <text class="ai-xls-ic">📄</text>
+                <text class="ai-xls-f">{{item.exported.name}}</text>
+                <text class="ai-xls-open">打开 ›</text>
+              </view>
+              <view class="ai-bom-ops">
+                <view class="ai-op tap-bg" catchtap="editResult" data-id="{{item.id}}" hover-stay-time="80" hover-class="tap-bg-pressed">编辑清单</view>
+                <view class="ai-op tap-bg" catchtap="copyItems" data-id="{{item.id}}" hover-stay-time="80" hover-class="tap-bg-pressed">复制清单</view>
+                <view class="ai-op ai-op-primary tap-bg" catchtap="addToCart" data-id="{{item.id}}" hover-stay-time="80" hover-class="tap-bg-pressed">加入购物车</view>
+              </view>
+            </view>
+            <!-- v1.6.153：★ 思考流水（分批）—— 像 WorkBuddy：一行「💭 思考过程 · N 批 · x 秒」总开关，
+                 点开可见每一批（标题 + 一句概括，点某批展开该批思考原文与查库概括）；
+                 工具调用的完整参数不再展示。默认收起，展开后先看到每批的概括。 -->
+            <view wx:if="{{item.batches && item.batches.length}}" class="ai-steps-box">
+              <view class="ai-steps-h tap-bg" data-id="{{item.id}}" bindtap="toggleThink" hover-stay-time="80" hover-class="tap-bg-pressed">
+                <text class="ai-steps-t">💭 思考过程（{{item.batches.length}} 批{{item.costText ? ' · ' + item.costText + ' 秒' : ''}}）</text>
+                <text class="ai-steps-a">{{item.showThink === false ? '展开 ▾' : '收起 ▴'}}</text>
+              </view>
+              <view wx:if="{{item.showThink !== false}}" class="ai-steps-body">
+                <view wx:for="{{item.batches}}" wx:for-item="b" wx:for-index="bi" wx:key="id" class="ai-batch ai-batch-done tap-bg" data-id="{{item.id}}" data-bi="{{bi}}" bindtap="toggleItemBatch" hover-stay-time="80" hover-class="tap-bg-pressed">
+                  <view class="ai-batch-h">
+                    <text class="ai-batch-t">{{b.title}}</text>
+                    <text class="ai-batch-a">{{b.open ? '收起 ▴' : '展开 ▾'}}</text>
+                  </view>
+                  <text wx:if="{{b.summary}}" class="ai-batch-s">{{b.summary}}</text>
+                  <view wx:if="{{b.open}}" class="ai-batch-body">
+                    <text wx:if="{{b.text}}" class="ai-batch-think">{{b.text}}</text>
+                    <view wx:if="{{b.tools && b.tools.length}}" class="ai-batch-tools">
+                      <text wx:for="{{b.tools}}" wx:for-item="tl" wx:key="*this" class="ai-batch-tool">· {{tl}}</text>
+                    </view>
+                  </view>
+                </view>
+              </view>
+            </view>
+            <!-- 兼容老消息：没有分批数据时退回「模型思考 + 处理过程」 -->
+            <view wx:elif="{{item.thinking || (item.steps && item.steps.length)}}" class="ai-steps-box">
+              <view class="ai-steps-h tap-bg" data-id="{{item.id}}" bindtap="toggleThink" hover-stay-time="80" hover-class="tap-bg-pressed">
+                <text class="ai-steps-t">💭 思考过程{{item.costText ? ' · ' + item.costText + ' 秒' : ''}}</text>
+                <text class="ai-steps-a">{{item.showThink === false ? '展开 ▾' : '收起 ▴'}}</text>
+              </view>
+              <view wx:if="{{item.showThink !== false}}" class="ai-steps-body">
+                <view wx:if="{{item.thinking}}" class="ai-think">
+                  <text class="ai-think-label">模型思考</text>
+                  <text class="ai-think-t">{{item.thinking}}</text>
+                </view>
+                <view wx:if="{{item.steps && item.steps.length}}" class="ai-steps-flow-h tap-bg" data-id="{{item.id}}" bindtap="toggleSteps" hover-stay-time="80" hover-class="tap-bg-pressed">
+                  <text class="ai-steps-t ai-steps-t-flow">⚙ 处理过程（{{item.steps.length}} 步）</text>
+                  <text class="ai-steps-a">{{item.showSteps ? '收起 ▴' : '展开 ▾'}}</text>
+                </view>
+                <view wx:if="{{item.showSteps}}" class="ai-steps-body ai-steps-sub">
+                  <view wx:for="{{item.steps}}" wx:for-item="st" wx:for-index="si" wx:key="id" class="ai-step ai-step-{{st.status}}">
+                    <text class="ai-step-n">{{si + 1}}</text>
+                    <view class="ai-step-m">
+                      <text class="ai-step-title">{{st.title}}</text>
+                      <text wx:if="{{st.detail}}" class="ai-step-d">{{st.detail}}</text>
+                    </view>
+                  </view>
+                </view>
+              </view>
+            </view>
+            <!-- v1.6.91：追问建议（点击直接发送） -->
+            <view wx:if="{{item.followUps && item.followUps.length}}" class="ai-follow">
+              <text class="ai-follow-h">继续 · 点一下放入输入框</text>
+              <view class="ai-follow-list">
+                <view wx:for="{{item.followUps}}" wx:for-item="fq" wx:for-index="fi" wx:key="*this" class="ai-follow-i tap-bg" data-q="{{fq}}" catchtap="askFollow" hover-stay-time="80" hover-class="tap-bg-pressed">{{fq}}</view>
+              </view>
+            </view>
+            <!-- 来源标注 -->
+            <view wx:if="{{item.kbSources && item.kbSources.length}}" class="ai-src">
+              <text class="ai-src-t">来源：{{item.kbSources[0].title}}{{item.kbSources.length > 1 ? ' 等 ' + item.kbSources.length + ' 条' : ''}}</text>
+            </view>
+            <!-- v1.8.42：技能调用留痕 —— 这条回答是否真的调用了技能（selected=已注入技能内容；available=只给了清单） -->
+            <view wx:if="{{item.skillsUsed && item.skillsUsed.length}}" class="ai-src ai-skill-src">
+              <text class="ai-src-t">🧩 技能：{{item.skillsUsed[0].mode === 'selected' ? (item.skillsUsed[0].name || item.skillsUsed[0].id || '已选技能') : ((item.skillsUsed[0].name || '') + '（可用）')}}{{item.skillsUsed.length > 1 ? ' 等 ' + item.skillsUsed.length + ' 个' : ''}}</text>
+            </view>
+            <!-- v1.8.46：技能阶段（按技能工作流执行时，显示本轮阶段 / 是否等确认） -->
+            <view wx:if="{{item.skillMode && item.skillStage}}" class="ai-src ai-route-src">
+              <text class="ai-src-t">🗂 技能阶段：{{item.skillStage}}{{item.skillAtGate ? '（等待你确认）' : ''}}</text>
+            </view>
+            <!-- v1.8.45：AI 意图路由标签 —— 这句话被识别成什么、送到了哪个板块 -->
+            <view wx:if="{{item.routeKind && item.routeKind !== 'quote'}}" class="ai-src ai-route-src">
+              <text class="ai-src-t">{{item.routeKind === 'rule' ? '🧠 已识别为「配单规则」→ 写入配单规则库' : (item.routeKind === 'relation' ? '🔗 已识别为「产品关联」→ 写入产品关联库' : (item.routeKind === 'kb' ? '📚 已识别为「知识问答」→ 参考知识库' : ''))}}</text>
+            </view>
+            <!-- v1.6.89：★「全部产物」只放「可交付的产物」（导出表格/下载文件/图片这类）；
+                 编辑清单 / 加购物车 / 复制清单是操作入口，不算产物 → 挪到下方普通操作行（不挂在「全部产物」里）。
+                 v1.6.40：复制按钮在「全部产物」前面；产物后带箭头。
+                 v1.6.42：★ 去掉整行的 tap-bg/hover-class（整行闪一下的根因：整行按下会给整行背景加深）；
+                 「复制」和「全部产物 ›」各自是独立按钮、各有自己的按压反馈，中间留大间距分开。 -->
+            <!-- v1.6.148：轻量模式改为后端自动流水线（先拆板块 → 后台逐块出清单 → 合并成完整清单），
+                 不再显示「点一块继续」的板块卡片；此处保留一段进度提示文案（生成中在实时思考块里显示）。 -->
+            <view wx:if="{{item.skeleton && item.blocks && item.blocks.length}}" class="ai-blocks">
+              <view class="ai-blocks-h">已自动按 {{item.blocks.length}} 个板块拆好并生成，下面是完整清单</view>
+            </view>
+            <!-- v1.6.132：底部操作单行横排：复制 · 全部产物 › · 分享 · 重答；v1.6.141 恢复「赞 / 踩」 -->
+            <!-- v1.8.0：底部操作分「复制 / 全部产物」与「赞踩 / 分享 / 重新问」两段，板块之间拉开间距 -->
+            <view class="ai-prod-bar">
+              <view class="ai-prod-left">
+                <view class="ai-art ai-copy-btn tap-bg" data-id="{{item.id}}" catchtap="copyReply" hover-stay-time="80" hover-class="tap-bg-pressed">复制</view>
+                <!-- 只在这条回答「实际有产物」时才显示入口（artifacts 由 artifactsOf 按消息内容生成） -->
+                <view wx:if="{{item.artifacts && item.artifacts.length}}" class="ai-prod-more tap-scale" data-id="{{item.id}}" bindtap="toggleArtifacts" hover-stay-time="80" hover-class="tap-scale-pressed">
+                  <text class="ai-prod-label">全部产物</text>
+                  <text class="ai-prod-arrow {{item.showArtifacts ? 'ai-prod-arrow-on' : ''}}">›</text>
+                </view>
+              </view>
+              <view class="ai-more-ops">
+                <view class="ai-mini tap-bg {{item.fb === 'up' ? 'ai-mini-on' : ''}}" data-id="{{item.id}}" data-val="up" catchtap="rateMsg" hover-stay-time="80" hover-class="tap-bg-pressed" aria-label="有用">👍</view>
+                <view class="ai-mini tap-bg {{item.fb === 'down' ? 'ai-mini-on' : ''}}" data-id="{{item.id}}" data-val="down" catchtap="rateMsg" hover-stay-time="80" hover-class="tap-bg-pressed" aria-label="没用">👎</view>
+                <view class="ai-mini tap-bg" data-id="{{item.id}}" catchtap="shareReply" hover-stay-time="80" hover-class="tap-bg-pressed">分享</view>
+                <view class="ai-mini tap-bg" data-id="{{item.id}}" catchtap="regenReply" hover-stay-time="80" hover-class="tap-bg-pressed">↻ 重新问</view>
+              </view>
+            </view>
+            <!-- v1.6.132：有什么就列什么 —— 按 item.artifacts 动态渲染，不强行塞 4 种格式 -->
+            <view wx:if="{{item.showArtifacts && item.artifacts && item.artifacts.length}}" class="ai-artifacts">
+              <view class="ai-art-row">
+                <view wx:for="{{item.artifacts}}" wx:for-item="art" wx:key="act" class="ai-art tap-bg" data-id="{{item.id}}" data-act="{{art.act}}" bindtap="onArtifactTap" hover-stay-time="80" hover-class="tap-bg-pressed">
+                  <text class="ai-art-ic">📄</text>
+                  <text class="ai-art-n">{{art.name}}</text>
+                  <text class="ai-art-f">{{art.ext}}</text>
+                </view>
+              </view>
+            </view>
+          </view>
+        </view>
+      </block>
+      </block>
+      <view wx:if="{{thinking}}" class="ai-row">
+        <view class="ai-avatar ai-live-av">AI</view>
+        <view class="ai-bubble ai-live">
+          <view class="ai-live-head">
+            <view class="ai-live-ttl">
+              <view class="ai-spin" aria-label="思考中"></view>
+              <text class="ai-live-title">正在思考<span class="ai-dots">…</span></text>
+            </view>
+            <text class="ai-live-phase">{{livePhaseText}}</text>
+          </view>
+          <!-- v1.6.153：★ 思考流水「分批」—— 像 WorkBuddy：当前批展开、上一批自动折叠。
+               每批一行：状态点 + 这件事（分析需求 / 查商品库…）+ 一句概括；点开看本批的思考原文与查了哪些，
+               工具调用的完整参数不展示（只显示「检索商品库：OLT」这种概括，最多 3 条）。 -->
+          <view wx:if="{{liveBatches.length}}" class="ai-batches">
+            <block wx:for="{{liveBatches}}" wx:for-item="b" wx:for-index="bi" wx:key="id">
+              <view class="ai-batch ai-batch-{{b.status}} tap-bg" data-bi="{{bi}}" bindtap="toggleBatch" hover-stay-time="80" hover-class="tap-bg-pressed">
+                <view class="ai-batch-h">
+                  <view class="ai-batch-ic">
+                    <view wx:if="{{b.status === 'running'}}" class="ai-spin ai-spin-sm"></view>
+                    <text wx:else>{{b.status === 'done' ? '✓' : '…'}}</text>
+                  </view>
+                  <text class="ai-batch-t">{{b.title}}</text>
+                  <text class="ai-batch-a">{{b.open ? '收起 ▴' : '展开 ▾'}}</text>
+                </view>
+                <text wx:if="{{b.summary}}" class="ai-batch-s">{{b.summary}}</text>
+                <view wx:if="{{b.open}}" class="ai-batch-body">
+                  <text wx:if="{{b.text}}" class="ai-batch-think">{{b.text}}</text>
+                  <view wx:if="{{b.tools && b.tools.length}}" class="ai-batch-tools">
+                    <text wx:for="{{b.tools}}" wx:for-item="tl" wx:key="*this" class="ai-batch-tool">· {{tl}}</text>
+                  </view>
+                </view>
+              </view>
+            </block>
+          </view>
+          <!-- 流式正文（准备输出） -->
+          <view wx:if="{{liveReply}}" class="ai-live-reply">
+            <text class="ai-b-text">{{liveReply}}</text>
+            <view class="ai-caret"></view>
+          </view>
+          <text wx:if="{{!liveBatches.length && !liveReply && !liveDraft}}" class="ai-b-text">正在分析你的需求…</text>
+          <!-- v1.8.40：★ 即时反馈 —— 发送后不等云端步骤（提交 + 首轮检索要十几秒），
+               先把「正在做的事」逐条显示出来（每 ~1.2s 自动推进一条，云端真实步骤一到就以云端为准）。
+               用户不再只看到一句「正在分析你的需求」以为卡住。 -->
+          <view wx:if="{{liveHints && liveHints.length}}" class="ai-hints">
+            <view wx:for="{{liveHints}}" wx:key="t" class="ai-hint-row">
+              <text class="ai-hint-ic">•</text>
+              <text class="ai-hint-t">{{item.t}}</text>
+            </view>
+          </view>
+          <view wx:if="{{!liveBatches.length && !liveReply && liveDraft}}" class="ai-think"><text class="ai-think-t">{{liveDraft}}</text></view>
+          <!-- v1.6.152：待确认的写操作 → 用户点「确认继续」才执行（高危工具 5 分钟有效、一次性） -->
+          <view wx:if="{{liveConfirms && liveConfirms.length}}" class="ai-confirm-bar">
+            <text class="ai-confirm-t">待确认：{{liveConfirms[0].label}}（写操作需要你确认）</text>
+            <view class="ai-confirm-btn tap-bg" bindtap="confirmRun" hover-stay-time="80" hover-class="tap-bg-pressed">确认继续</view>
+          </view>
+          <!-- v1.6.91：停止生成 -->
+          <view class="ai-stop tap-bg" bindtap="stopGen" hover-stay-time="80" hover-class="tap-bg-pressed">停止生成</view>
+        </view>
+      </view>
+      <!-- v1.6.130：历史配单视图底部让位给微信原生 dock（104rpx + 20rpx + 安全区），
+           否则最后一条卡片被 dock 压住、且已到滚动极限「拉起就回弹」 -->
+      <view wx:if="{{histView}}" class="ai-hist-spacer"></view>
+      <view id="ai-bottom" class="ai-bottom-anchor"></view>
+    </scroll-view>
+
+    <!-- 错误提示 -->
+    <view wx:if="{{errorTip}}" class="ai-error"><text class="ai-error-t">{{errorTip}}</text></view>
+
+    <!-- v1.6.38：待发送附件浮在输入栏上方（选完文件立即在输入框上方弹出，可多选，每个可点 ✕ 移除） -->
+    <view wx:if="{{pendingFiles.length && !histView}}" class="ai-pending">
+      <view class="ai-pending-h">
+        <text class="ai-pending-t">已选 {{pendingFiles.length}} 个文件</text>
+        <text class="ai-pending-clear tap-bg" bindtap="clearFiles" hover-stay-time="80" hover-class="tap-bg-pressed">清空</text>
+      </view>
+      <view class="ai-pending-item" wx:for="{{pendingFiles}}" wx:key="name">
+        <image wx:if="{{item.thumb}}" class="ai-pending-thumb" src="{{item.thumb}}" mode="aspectFill"></image>
+        <text wx:else class="ai-pending-ic">{{item.kind === 'image' ? '🖼' : (item.kind === 'xlsx' ? '📊' : (item.kind === 'pdf' ? '📄' : (item.kind === 'docx' ? '📝' : '📄')))}}</text>
+        <text class="ai-pending-n">{{item.name}}</text>
+        <text class="ai-pending-x tap-bg" data-idx="{{index}}" bindtap="removeFile" hover-stay-time="80" hover-class="tap-bg-pressed" aria-label="移除附件">✕</text>
+      </view>
+    </view>
+
+    <!-- 输入栏（历史配单视图下隐藏，点一条会话或顶部「AI配单」回到对话） -->
+    <!-- v1.6.103：键盘弹起时输入栏整体贴在键盘上方（padding-bottom = 键盘高度；不再靠 adjust-position 把整页顶上去） -->
+    <view wx:if="{{!histView}}" class="ai-inputbar" style="{{kbHeight > 0 ? 'padding-bottom:' + kbHeight + 'px;' : ''}}">
+      <!-- v1.6.104：图片入口合并进「＋」—— 点一下弹两个选项：🖼 本地图片（相册/拍照） / 📁 微信聊天文件 -->
+      <view class="ai-file-btn tap-bg" bindtap="openAttachSheet" hover-stay-time="80" hover-class="tap-bg-pressed" aria-label="添加附件">＋</view>
+      <!-- v1.6.101：换行输入 —— input 无法换行，改用 textarea：auto-height 随内容增高（最多 4 行）、回车即换行、发送走右侧按钮 -->
+      <view class="ai-input-wrap {{inputRows > 1 ? 'ai-input-wrap-multi' : ''}}">
+        <textarea class="ai-input ai-input-multi {{inputRows > 1 ? 'ai-input-scroll' : ''}}" value="{{input}}" bindinput="onInput" bindlinechange="onInputLine"
+                  bindkeyboardheightchange="onKeyboardHeight"
+                  placeholder-class="input-ph" placeholder="描述需求，或上传文件…" maxlength="-1"
+                  auto-height="{{true}}" show-confirm-bar="{{false}}" confirm-hold="{{true}}" adjust-position="{{false}}" cursor-spacing="{{20}}" />
+      </view>
+      <view class="ai-send tap-bg {{input || pendingFiles.length ? 'ai-send-on' : ''}}" bindtap="send" hover-stay-time="80" hover-class="tap-bg-pressed" aria-label="发送">↑</view>
+    </view>
+  </view>
+
+  <!-- v1.6.104：附件选择弹层（点输入栏「＋」弹出：本地图片 / 微信聊天文件） -->
+  <view wx:if="{{attachSheet}}" class="ai-sheet-mask" bindtap="closeAttachSheet" catchtouchmove="noop">
+    <view class="ai-sheet" catchtap="noop">
+      <view class="ai-sheet-h">
+        <text class="ai-sheet-t">添加附件</text>
+        <text class="ai-sheet-x tap-bg" bindtap="closeAttachSheet" hover-stay-time="80" hover-class="tap-bg-pressed" aria-label="关闭添加附件">✕</text>
+      </view>
+      <text class="ai-sheet-tip">选好的文件/图片会先放在输入框上方，点「↑」发送</text>
+      <view class="ai-att-row">
+        <view class="ai-att-i tap-bg" bindtap="pickAttachImage" hover-stay-time="80" hover-class="tap-bg-pressed">
+          <text class="ai-att-ic">🖼</text>
+          <text class="ai-att-t">本地图片</text>
+          <text class="ai-att-s">相册 / 拍照</text>
+        </view>
+        <view class="ai-att-i tap-bg" bindtap="pickAttachFile" hover-stay-time="80" hover-class="tap-bg-pressed">
+          <text class="ai-att-ic">📁</text>
+          <text class="ai-att-t">微信聊天文件</text>
+          <text class="ai-att-s">表格 / PDF / 文档</text>
+        </view>
+      </view>
+    </view>
+  </view>
+
+  <!-- v1.6.37：模型选择弹层（点右上角模型标签弹出；个人 / 公司 / 公用，带模型名） -->
+  <view wx:if="{{modelSheet}}" class="ai-sheet-mask" bindtap="closeModelSheet" catchtouchmove="noop">
+    <view class="ai-sheet" catchtap="noop">
+      <view class="ai-sheet-h">
+        <text class="ai-sheet-t">选择模型</text>
+        <text class="ai-sheet-x tap-bg" bindtap="closeModelSheet" hover-stay-time="80" hover-class="tap-bg-pressed" aria-label="关闭模型选择">✕</text>
+      </view>
+      <text class="ai-sheet-tip">选择后本次配单立即使用该模型；配置在「通用设置 → AI 设置」</text>
+      <view wx:for="{{modelOptions}}" wx:key="mode" class="ai-opt {{item.usable ? '' : 'ai-opt-off'}} {{item.mode === useMode ? 'ai-opt-on' : ''}} tap-bg"
+            data-m="{{item.mode}}" bindtap="pickModel" hover-stay-time="80" hover-class="tap-bg-pressed">
+        <view class="ai-opt-l">
+          <text class="ai-opt-name">{{item.label}}</text>
+          <text class="ai-opt-model">{{item.modelText}}</text>
+        </view>
+        <view class="ai-opt-r">
+          <text wx:if="{{!item.usable}}" class="ai-opt-why">{{item.reason}}</text>
+          <text wx:elif="{{item.mode === useMode}}" class="ai-opt-check">✓ 使用中</text>
+          <text wx:else class="ai-opt-go">选择</text>
+        </view>
+      </view>
+    </view>
+  </view>
+
+  <!-- v1.8.15：技能选择弹层（按当前身份可调用的技能；选中后本次对话带 skillId 调用） -->
+  <view wx:if="{{skillSheet}}" class="ai-sheet-mask" bindtap="closeSkillSheet" catchtouchmove="noop">
+    <view class="ai-sheet" catchtap="noop">
+      <view class="ai-sheet-h">
+        <text class="ai-sheet-t">选择技能</text>
+        <text class="ai-sheet-x tap-bg" bindtap="closeSkillSheet" hover-stay-time="80" hover-class="tap-bg-pressed" aria-label="关闭技能选择">✕</text>
+      </view>
+      <text class="ai-sheet-tip">按当前身份开放的可调用技能；选中后本次对话由 AI 按技能调用</text>
+      <!-- v1.8.54：技能库为空 / 当前身份没有可调用技能时给出明确空态（此前弹层一片空白，用户以为坏了） -->
+      <view wx:if="{{!skills.length}}" class="ai-opt">
+        <view class="ai-opt-l">
+          <text class="ai-opt-name">当前没有可调用的技能</text>
+          <text class="ai-opt-model">技能由管理员在「通用设置 → AI 成长中心 → 知识治理 → 技能库」维护；没有技能时 AI 仍会按配单规则、产品关联与知识库工作</text>
+        </view>
+      </view>
+      <view wx:for="{{skills}}" wx:key="id" class="ai-opt {{activeSkill && activeSkill.id === item.id ? 'ai-opt-on' : ''}} tap-bg"
+            data-id="{{item.id}}" bindtap="pickSkill" hover-stay-time="80" hover-class="tap-bg-pressed">
+        <view class="ai-opt-l">
+          <text class="ai-opt-name">{{item.name}}</text>
+          <text wx:if="{{item.desc}}" class="ai-opt-model">{{item.desc}}</text>
+        </view>
+        <view class="ai-opt-r">
+          <text wx:if="{{activeSkill && activeSkill.id === item.id}}" class="ai-opt-check">✓ 使用中</text>
+        </view>
+      </view>
+      <view class="ai-opt tap-bg" bindtap="clearSkill" hover-stay-time="80" hover-class="tap-bg-pressed">
+        <view class="ai-opt-l"><text class="ai-opt-name">不使用技能</text></view>
+      </view>
+    </view>
+  </view>
+
+  <!-- v1.6.133：参数列点开 → 完整参数弹层（复用现有底部弹层样式） -->
+  <view wx:if="{{paramDetail.show}}" class="ai-sheet-mask" bindtap="closeParamDetail" catchtouchmove="noop">
+    <view class="ai-sheet" catchtap="noop">
+      <view class="ai-sheet-h">
+        <text class="ai-sheet-t">完整参数</text>
+        <text class="ai-sheet-x tap-bg" bindtap="closeParamDetail" hover-stay-time="80" hover-class="tap-bg-pressed" aria-label="关闭参数详情">✕</text>
+      </view>
+      <text class="ai-sheet-tip">{{paramDetail.brand}}{{paramDetail.category ? ' · ' + paramDetail.category : ''}} · {{paramDetail.model}}</text>
+      <scroll-view class="ai-param-body" scroll-y="true">
+        <text class="ai-param-text" user-select="{{true}}" selectable="{{true}}">{{paramDetail.text}}</text>
+      </scroll-view>
+    </view>
+  </view>
+</view>

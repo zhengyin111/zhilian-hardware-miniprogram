@@ -1,7 +1,7 @@
 // components/tab-mine/tab-mine.js —— 「我的」视图（v1.5.136 单页面三栏：原 pages/mine/mine.js 逻辑原样迁入，由 utils/tab-component 适配成组件）
 const tabComponent = require('../../utils/tab-component');
 // pages/mine/mine.js
-const { getRole, isB2BAuthorized, isAdmin, isRealAdmin, isDealerPriceHidden, setHideDealerLocal, getViewAs, setViewAs, waitReady, isRegistered } = require('../../utils/auth');
+const { getRole, isB2BAuthorized, isAdmin, isRealAdmin, isSuper, isPlatformManager, isDealerView, isCompanyPlatformAdmin, isDealerPriceHidden, setHideDealerLocal, getViewAs, setViewAs, waitReady, isRegistered } = require('../../utils/auth');
 const { saveProfile, bindPhone } = require('../../services/user');
 const { confirm } = require('../../utils/modal');
 // 三栏左右切换的水滴过渡（custom-tab-bar 记方向，目标页 onShow 消费）
@@ -62,6 +62,10 @@ const __pageCfg = ({
     saving: false,
     // 身份切换（仅真实管理员可见）：viewAs='dealer' 表示当前以经销商身份使用
     realIsAdmin: false,
+    isSuperAdmin: false,
+    isStrictSuper: false,            // v1.6.59：真实超管（通知设置唯一入口门禁）
+    isCompanyPlatformAdmin: false,   // v1.6.14：公司持有平台管理员权限（员工共享）
+    showAdminEntries: false,         // v1.6.14：我的页管理入口 = 超管 或 公司平台管理员
     viewAs: '',
     identityLabel: '',
     identityBtn: '',
@@ -89,6 +93,7 @@ const __pageCfg = ({
     badgeQuotes: 0,      // 「我的报价单」：待提交草稿数
     badgeAdminOrders: 0, // 「订单管理」：全站待办订单（待开单 ∪ 待发货）—— 管理员视角
     badgeAdminCert: 0,   // 「客户与授权」：待审核工程商认证数 —— 管理员视角
+    badgeInvites: 0,     // v1.6.147：待接受的「公司邀请」数（我的公司入口 + 内部入口角标）
     // 三栏切换进场动画类（tab-enter-left / tab-enter-right），当前暂关，链路保留
     tabEnter: ''
   },
@@ -96,7 +101,7 @@ const __pageCfg = ({
   onShow() {
     // 液态玻璃底部 Tab Bar（custom-tab-bar）：同步当前选中项（2=我的）+ 水滴滑动 + 实时角标
     if (typeof this.getTabBar === 'function' && this.getTabBar()) {
-      this.getTabBar().selectTab(2);
+      this.getTabBar().selectTab(3);  // v1.6.2：四栏后我的索引 2→3
     }
     // 页面进场动画按当前开关决定是否播放（v1.5.87 起暂关，只保留链路）
     tabTransition.applyEnter(this);
@@ -109,14 +114,24 @@ const __pageCfg = ({
     // 先用当前 globalData 铺一版（不闪白），再等登录态落地后重铺一次。
     this.renderProfile();
 
-    // 🚨 「每次重进小程序都要重新注册登录」的根因就在这个时序里：
-    //    app.js 的 bootstrap()（initData → login）是异步的，而页面 onShow 往往**早于** login 回包执行。
-    //    此刻 globalData.registered 还是初值 false，页面就按「未注册」铺出了登录卡，
-    //    之后再也没有任何地方重算它 —— 用户看到的就是「明明登录过，一进来又要登录」。
-    //    正解：等 app.ready（bootstrap 的 Promise）落地后再渲染一次，让登录态一定覆盖到界面。
+    // v1.6.60：每次打开「我的」都向服务端刷新一次登录态（角色 / 公司身份）。
+    // 超管取消员工的平台管理员后，员工热启动（进程未杀）只有重新拉 login 才能立刻
+    // 收起管理入口 / 换回顾客角标；顺带强制刷新 pendingCounts 角标，避免残留 99+。
     const app = getApp();
+    if (app && typeof app.refreshProfile === 'function') {
+      if (!this._refreshing) {
+        this._refreshing = true;
+        Promise.resolve(app.refreshProfile()).then(() => {
+          this.applyTodos();
+          this.renderProfile();
+          try { todos.sync(true); } catch (e) {}
+        }).catch(() => {}).then(() => { this._refreshing = false; });
+      }
+    }
+    // 等启动链路（bootstrap 的 login）落地后再铺一次，避免 onShow 早于登录回包时
+    // 用未就绪的 globalData 渲染（「明明登录过却显示未注册」的历史问题）。
     if (app && app.ready && typeof app.ready.then === 'function') {
-      Promise.resolve(app.ready).then(() => this.renderProfile()).catch(() => {});
+      Promise.resolve(app.ready).then(() => { this.applyTodos(); this.renderProfile(); }).catch(() => {});
     }
 
     // 从「工程商认证」页被引导来注册（未注册用户点认证 → 确认去注册）：
@@ -142,7 +157,8 @@ const __pageCfg = ({
       badgeOrders: Number(b.myOrders) || 0,
       badgeQuotes: Number(b.quotes) || 0,
       badgeAdminOrders: Number(b.adminOrders) || 0,
-      badgeAdminCert: Number(b.adminCert) || 0
+      badgeAdminCert: Number(b.adminCert) || 0,
+      badgeInvites: Number(b.companyInvites) || 0
     });
   },
 
@@ -155,7 +171,7 @@ const __pageCfg = ({
       visitor: '访客 · 仅零售价',
       wholesaler: '工程商 · 已认证',
       dealer: '经销商 · 已认证',
-      admin: '管理员'
+      admin: '超级管理员'   // v1.6.11：role='admin' 且非超管时在下方按实际价目档改写
     };
     const app = getApp();
     const g = app.globalData || {};
@@ -171,6 +187,21 @@ const __pageCfg = ({
     if (role === 'visitor' && registered) roleText = '注册用户 · 已注册';
     // 身份切换：只有真实管理员能看到这张卡；切到经销商后本卡仍在，随时切回
     const realAdmin = isRealAdmin();
+    // v1.6.11 补：无超管时（superExists=false）admin 走老口径兜底 —— 用 isPlatformManager 让入口恢复
+    const superAdmin = isPlatformManager();
+    // v1.6.14：公司持有「平台管理员权限」→ 公司内全体员工共享管理后台入口（与超管身份无关）
+    const companyPlatformAdmin = isCompanyPlatformAdmin();
+    // v1.6.20：切到「经销商视角」时必须隐藏管理入口（与 v1.6.11 的切换说明一致）
+    // —— 之前超管/公司平台管理员用 getViewAs() 切换后入口没隐藏，员工共享的管理入口也不受切换影响。
+    const dealerView = isDealerView();
+    const showAdminEntries = !dealerView && (superAdmin || companyPlatformAdmin);
+    // v1.6.11：平台管理员档（admin）但非超管 —— 他不享有「管理员」称呼，按实际价目档展示
+    if (role === 'admin' && !superAdmin) {
+      const paNow = g.pricesAuthorized || {};
+      if (paNow.dealer && (paNow.dealerBrands || []).length) roleText = '经销商 · 已认证';
+      else if (paNow.wholesale || paNow.dealer) roleText = '工程商 · 已认证';
+      else roleText = registered ? '注册用户 · 已注册' : '访客 · 仅零售价';
+    }
     const viewAs = getViewAs() === 'dealer' ? 'dealer' : '';
     // 占位头像里显示的字：真实昵称首字（默认昵称「微信用户」/「新用户」不算）。
     // 用 Array.from 取首字符，避免 emoji 昵称被 slice 切出半个代理对变成乱码。
@@ -187,8 +218,13 @@ const __pageCfg = ({
       //    只有「开通管理员」「绑定手机号」这类包了 try 的动作才把错误弹出来。
       hideDealerPrice: !!readHideDealerPref(),
       realIsAdmin: realAdmin,
+      isSuperAdmin: superAdmin,
+      // v1.6.59：通知设置只给「真实超管」——isSuper() 不含老口径兜底，平台管理员公司员工一律不给
+      isStrictSuper: isSuper(),
+      isCompanyPlatformAdmin: companyPlatformAdmin,
+      showAdminEntries: showAdminEntries,
       viewAs: viewAs,
-      identityLabel: viewAs === 'dealer' ? '经销商（切换视角）' : '管理员（完整权限）',
+      identityLabel: viewAs === 'dealer' ? '经销商（切换视角）' : (superAdmin ? '超管（完整权限）' : '管理员'),
       identityBtn: viewAs === 'dealer' ? '切回管理员' : '切换为经销商',
       authorized: isB2BAuthorized(),
       isAdmin: isAdmin(),
@@ -476,12 +512,14 @@ const __pageCfg = ({
      服务端角色不变，价目权限也不缩水；随时可在本卡切回管理员。
      点了一定留痕：取消也明确回一句「已取消，什么都没做」。 */
   async switchIdentity() {
+    // v1.6.11：身份切换只给超管（模板 isSuperAdmin 已隐藏按钮，这里再兜一层）
+    if (!isPlatformManager()) { wx.showToast({ title: '仅超级管理员可切换视角', icon: 'none' }); return; }
     const toDealer = this.data.viewAs !== 'dealer';
     const r = await confirm({
       title: toDealer ? '切换为经销商' : '切回管理员',
       content: toDealer
-        ? '将以「经销商」身份使用小程序：管理入口（订单 / 商品 / 客户 / ERP / 通知）会隐藏，价格仍按你的管理员权限显示。\n\n随时可在「我的」这一张卡切回管理员。'
-        : '切回「管理员」身份，全部管理入口恢复显示。',
+        ? '将以「经销商」身份使用小程序：管理入口（订单 / 商品 / 客户 / ERP / 通知）会隐藏，价格仍按你的超管权限显示。\n\n随时可在「我的」这一张卡切回超管。'
+        : '切回「超管」身份，全部管理入口恢复显示。',
       confirmText: toDealer ? '切换' : '切回'
     });
     if (!r.ok) {
@@ -571,7 +609,6 @@ const __pageCfg = ({
 
   goOrders() { wx.navigateTo({ url: '/pages/order/list' }); },
   goQuotes() { wx.navigateTo({ url: '/pages/quote/list' }); },
-  goAddresses() { wx.navigateTo({ url: '/pages/mine/addresses' }); },
   goCompany() { wx.navigateTo({ url: '/pages/company/company' }); },
   goSettings() { wx.navigateTo({ url: '/pages/settings/settings' }); },
   // 工程商认证入口。
@@ -603,10 +640,19 @@ const __pageCfg = ({
   },
   goEdit() { wx.navigateTo({ url: '/pages/mine/edit' }); },
   goAdminOrders() { wx.navigateTo({ url: '/pages/order/list?admin=1' }); },
+  // v1.6.147：内部入口「收到公司邀请」→ 进「我的公司」看邀请并接受/拒绝
+  goAdminInvites() { wx.navigateTo({ url: '/pages/company/company' }); },
   goAdminProducts() { wx.navigateTo({ url: '/pages/admin/products/products' }); },
   goAdminCustomers() { wx.navigateTo({ url: '/pages/admin/customers' }); },
-  goAdminNotify() { wx.navigateTo({ url: '/pages/admin/notify' }); },
-  goAdminErp() { wx.navigateTo({ url: '/pages/admin/erp' }); }
+  // v1.6.59：通知设置只开放给超级管理员（含直接输入路径/旧缓存的二次拦截）
+  goAdminNotify() {
+    if (!isSuper() || isDealerView()) {
+      wx.showToast({ title: '仅超级管理员可访问通知设置', icon: 'none' });
+      return;
+    }
+    wx.navigateTo({ url: '/pages/admin/notify' });
+  },
+  goAdminErp() { wx.navigateTo({ url: '/pages/admin/erp' }); },
 });
 
 Component(tabComponent.makeTabComponent(__pageCfg));

@@ -30,7 +30,8 @@
 
       <!-- 右：身份切换按钮 + 隐藏价格开关（仅管理员视角显示，条件原样保留） -->
       <view class="profile-actions">
-        <view wx:if="{{realIsAdmin}}" class="pa-switch-btn tap-bg tap-scale" bindtap="switchIdentity" hover-stay-time="80" hover-class="tap-scale-pressed">{{identityBtn}}</view>
+        <!-- v1.6.11：身份切换只给超管（平台所有者）；普通平台管理员档员工与普通员工同口径 -->
+        <view wx:if="{{isSuperAdmin}}" class="pa-switch-btn tap-bg tap-scale" bindtap="switchIdentity" hover-stay-time="80" hover-class="tap-scale-pressed">{{identityBtn}}</view>
         <view wx:if="{{showDealerToggle}}" class="pa-price-row">
           <text class="pa-price-label">隐藏成本价格</text>
           <switch class="pa-switch" checked="{{hideDealerPrice}}" bindchange="onToggleHideDealer" color="#2563EB" aria-label="隐藏成本价格" />
@@ -38,7 +39,7 @@
       </view>
     </view>
     <!-- 经销商视角提示：只在切成经销商时出现，正常态不渲染，避免撑高卡片 -->
-    <text wx:if="{{realIsAdmin && viewAs === 'dealer'}}" class="pa-warn">经销商视角：不显示管理入口，价格仍按管理员权限</text>
+    <text wx:if="{{isSuperAdmin && viewAs === 'dealer'}}" class="pa-warn">经销商视角：不显示管理入口，价格仍按超管权限</text>
   </view>
 
   <!-- 🚨 2026-11-03：登录后不再自动展开「用微信头像和昵称」那张卡（用户明确要求去掉红框）。
@@ -108,7 +109,7 @@
              所以输入框**故意不绑 value**：一旦有值，微信就不再弹建议面板。 -->
         <view class="pp-row pp-nick-row">
           <text class="pp-label">昵称</text>
-          <input class="fill-input pp-input" type="nickname" placeholder="点这里输入昵称"
+          <input class="fill-input pp-input" type="nickname" placeholder-class="input-ph" placeholder="点这里输入昵称"
                  bindinput="onPopupNickInput" bindtap="onPopupNickTap" bindblur="onPopupNickBlur" />
         </view>
       </view>
@@ -169,14 +170,15 @@
         <text class="arrow">›</text>
       </view>
     </view>
-    <view class="menu-item tap-bg card-tap" bindtap="goAddresses" hover-class="card-tap-pressed" hover-start-time="0" hover-stay-time="80">
-      <view class="mi-ic">📍</view><text class="mi-label">地址管理（收货地址）</text>
-      <view class="mi-r"><text class="arrow">›</text></view>
-    </view>
     <view class="menu-item tap-bg card-tap" bindtap="goCompany" hover-class="card-tap-pressed" hover-start-time="0" hover-stay-time="80">
       <view class="mi-ic">🏢</view><text class="mi-label">我的公司</text>
-      <view class="mi-r"><text class="arrow">›</text></view>
+      <view class="mi-r">
+        <text wx:if="{{badgeInvites > 0}}" class="menu-badge">{{badgeInvites > 99 ? '99+' : badgeInvites}}</text>
+        <text class="arrow">›</text>
+      </view>
     </view>
+    <!-- v1.8.60：撤销「我的位置」入口 —— 按用户决定地址管理只在「我的公司」内（守门 R2 口径 v1.6.59）；
+         角标改挂到「我的公司」入口（合并邀请数 + 地址条数？不合并：只保留邀请角标，地址条数角标放到公司页地址管理行） -->
     <!-- 通用设置：紧跟「我的公司」，与功能菜单同一行高、同一图标槽 -->
     <view class="menu-item settings-entry tap-bg card-tap" bindtap="goSettings" aria-label="通用设置" hover-class="card-tap-pressed" hover-start-time="0" hover-stay-time="80">
       <view class="mi-ic">⚙️</view><text class="mi-label">通用设置</text>
@@ -186,29 +188,40 @@
       <view class="mi-ic">🛡️</view><text class="mi-label">工程商认证</text>
       <view class="mi-r"><text class="arrow">›</text></view>
     </view>
-    <view wx:if="{{isAdmin}}" class="menu-item admin tap-bg card-tap" bindtap="goAdminOrders" hover-class="card-tap-pressed" hover-start-time="0" hover-stay-time="80">
+    <!-- v1.6.11：管理后台入口只给超管；普通平台管理员档员工（非超管）与普通员工一样，走「我的公司」的公司管理 -->
+    <!-- v1.6.147：内部入口区 —— 有待接受的「公司邀请」时，在入口组最前面加一行提示（角标数字=待处理邀请数） -->
+    <!-- v1.6.147：公司邀请入口不依赖管理权限（被邀请的是普通同事，也能看到角标并点进去接受/拒绝） -->
+    <view wx:if="{{badgeInvites > 0}}" class="menu-item tap-bg card-tap" bindtap="goAdminInvites" hover-class="card-tap-pressed" hover-start-time="0" hover-stay-time="80">
+      <view class="mi-ic">📨</view><text class="mi-label">公司邀请</text>
+      <view class="mi-r">
+        <text class="menu-badge">{{badgeInvites > 99 ? '99+' : badgeInvites}}</text>
+        <text class="arrow">›</text>
+      </view>
+    </view>
+    <view wx:if="{{showAdminEntries}}" class="menu-item admin tap-bg card-tap" bindtap="goAdminOrders" hover-class="card-tap-pressed" hover-start-time="0" hover-stay-time="80">
       <view class="mi-ic">📦</view><text class="mi-label">订单管理（改价 / 开单 / 发货）</text>
       <view class="mi-r">
         <text wx:if="{{badgeAdminOrders > 0}}" class="menu-badge">{{badgeAdminOrders > 99 ? '99+' : badgeAdminOrders}}</text>
         <text class="arrow">›</text>
       </view>
     </view>
-    <view wx:if="{{isAdmin}}" class="menu-item admin tap-bg card-tap" bindtap="goAdminProducts" hover-class="card-tap-pressed" hover-start-time="0" hover-stay-time="80">
+    <view wx:if="{{showAdminEntries}}" class="menu-item admin tap-bg card-tap" bindtap="goAdminProducts" hover-class="card-tap-pressed" hover-start-time="0" hover-stay-time="80">
       <view class="mi-ic">🏷️</view><text class="mi-label">商品管理</text>
       <view class="mi-r"><text class="arrow">›</text></view>
     </view>
-    <view wx:if="{{isAdmin}}" class="menu-item admin tap-bg card-tap" bindtap="goAdminCustomers" hover-class="card-tap-pressed" hover-start-time="0" hover-stay-time="80">
+    <view wx:if="{{showAdminEntries}}" class="menu-item admin tap-bg card-tap" bindtap="goAdminCustomers" hover-class="card-tap-pressed" hover-start-time="0" hover-stay-time="80">
       <view class="mi-ic">👥</view><text class="mi-label">客户与授权</text>
       <view class="mi-r">
         <text wx:if="{{badgeAdminCert > 0}}" class="menu-badge">{{badgeAdminCert > 99 ? '99+' : badgeAdminCert}}</text>
         <text class="arrow">›</text>
       </view>
     </view>
-    <view wx:if="{{isAdmin}}" class="menu-item admin tap-bg card-tap" bindtap="goAdminNotify" hover-class="card-tap-pressed" hover-start-time="0" hover-stay-time="80">
+    <!-- v1.6.59：通知设置入口只开放给超级管理员（平台管理员公司员工不可见） -->
+    <view wx:if="{{isStrictSuper && !dealerView}}" class="menu-item admin tap-bg card-tap" bindtap="goAdminNotify" hover-class="card-tap-pressed" hover-start-time="0" hover-stay-time="80">
       <view class="mi-ic">🔔</view><text class="mi-label">通知设置</text>
       <view class="mi-r"><text class="arrow">›</text></view>
     </view>
-    <view wx:if="{{isAdmin}}" class="menu-item admin tap-bg card-tap" bindtap="goAdminErp" hover-class="card-tap-pressed" hover-start-time="0" hover-stay-time="80">
+    <view wx:if="{{showAdminEntries}}" class="menu-item admin tap-bg card-tap" bindtap="goAdminErp" hover-class="card-tap-pressed" hover-start-time="0" hover-stay-time="80">
       <view class="mi-ic">🔌</view><text class="mi-label">ERP对接设置</text>
       <view class="mi-r"><text class="arrow">›</text></view>
     </view>

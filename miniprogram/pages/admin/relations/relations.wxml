@@ -1,0 +1,119 @@
+<page-meta page-style="{{themePageStyle}}"
+            root-background-color="{{themeRootBg}}"
+            background-color="{{themeWinBg}}"
+            background-color-top="{{themeWinBg}}"
+            background-color-bottom="{{themeWinBg}}"
+            background-text-style="{{themeBgText}}" />
+<!-- pages/admin/relations/relations.wxml —— 产品关联 / 必配关系（v1.6.158） -->
+<view class="page">
+  <view class="glass-bg"></view>
+  <view class="ru-page">
+    <view class="ru-head">
+      <text class="ru-back tap-bg" bindtap="goBack" hover-stay-time="80" hover-class="tap-bg-pressed" aria-label="返回">‹</text>
+      <text class="ru-title">产品关联</text>
+      <view class="ru-chip"><text class="ru-chip-t">{{items.length}} 条</text></view>
+    </view>
+
+    <view class="ru-tip">
+      <text class="ru-tip-t">🔗 必配关系（结构化）</text>
+      <text class="ru-tip-s">写清「哪个产品必须配哪些东西、最少几件」。例：7006 框式交换机 ≥ 机框×1、引擎×1、电源×1、板卡×1；分光器 ≥ OLT侧分光模块×1。角色填品类名（机框/引擎/电源/板卡/OLT侧分光模块），具体型号由系统在角色候选里挑。</text>
+      <text class="ru-tip-s">⚖️ 数量联动（按数量联动）：口径选「按数量联动」并填「每个父配几个」。例：分光模块 必配 分光口（按数量联动 ×1，即 1:1 同数）→ 4 个分光模块就必须 ≥4 个分光口；分光器 1:8 就填 8。配单时系统会按父项数量自动把必配项数量抬到下限。</text>
+    </view>
+
+    <view wx:if="{{noAuth}}" class="ru-noauth"><text class="ru-noauth-t">仅超级管理员可查看产品关联</text></view>
+
+    <block wx:else>
+    <view class="ru-ops">
+      <view class="ru-btn ru-btn-primary tap-bg" bindtap="openAdd" hover-stay-time="80" hover-class="tap-bg-pressed">＋ 新增关联</view>
+    </view>
+
+    <!-- 关联卡片 -->
+    <!-- v1.8.54：来源标识 —— AI 自动识别写入的（chatAutoRelation）会标「AI 自动」；
+         同时显示「范围」（平台 / 公司 / 个人），避免用户以为「AI 说写进去了，但我这里看不到」 -->
+    <view wx:for="{{items}}" wx:key="id" class="ru-card {{item.enabled ? '' : 'ru-card-off'}}">
+      <view class="ru-card-h">
+        <text class="ru-card-t">{{item.name}}</text>
+        <text class="ru-card-tag">{{item.typeLabel}}</text>
+        <text wx:if="{{item.sourceLabel}}" class="ru-card-tag ru-card-src">{{item.sourceLabel}}</text>
+      </view>
+      <text class="rl-card-c">父：{{item.parent}}{{item.enabled ? '' : ' · 已停用'}}{{item.scopeLabel ? ' · 范围：' + item.scopeLabel : ''}}</text>
+      <view class="rl-rows">
+        <view wx:for="{{item.required}}" wx:for-item="rr" wx:key="role" class="rl-row">
+          <text class="rl-row-role">{{rr.role}}</text>
+          <text class="rl-row-min">≥{{rr.min}}</text>
+          <text class="rl-row-by">{{rr.qtyByLabel}}</text>
+        </view>
+      </view>
+      <view class="ru-card-f">
+        <text class="ru-card-meta">必配：{{item.reqText}}</text>
+        <view class="ru-card-acts">
+          <text class="ru-act tap-bg" data-id="{{item.id}}" bindtap="toggleRel" hover-stay-time="80" hover-class="tap-bg-pressed">{{item.enabled ? '停用' : '启用'}}</text>
+          <text class="ru-act tap-bg" data-id="{{item.id}}" bindtap="openEdit" hover-stay-time="80" hover-class="tap-bg-pressed">编辑</text>
+          <text class="ru-act ru-act-del tap-bg" data-id="{{item.id}}" bindtap="removeRel" hover-stay-time="80" hover-class="tap-bg-pressed">删除</text>
+        </view>
+      </view>
+    </view>
+
+    <view wx:if="{{!loading && !items.length}}" class="ru-empty">
+      <text class="ru-empty-t">还没有产品关联</text>
+      <text class="ru-empty-s">点「＋ 新增关联」写第一条：选父类型（型号/系列/类别）、填父、再点「＋ 加一条必配」</text>
+    </view>
+    <view wx:if="{{loading}}" class="ru-loading"><text class="ru-loading-t">加载中…</text></view>
+    </block>
+  </view>
+
+  <!-- 新增 / 编辑关联弹层 -->
+  <view wx:if="{{form.show}}" class="ru-mask" bindtap="closeForm" catchtouchmove="noop">
+    <view class="ru-sheet" catchtap="noop">
+      <view class="ru-sheet-handle"></view>
+      <view class="ru-sheet-h">
+        <text class="ru-sheet-title">{{form.id ? '编辑产品关联' : '新增产品关联'}}</text>
+        <text class="ru-sheet-x tap-bg" bindtap="closeForm" hover-stay-time="80" hover-class="tap-bg-pressed" aria-label="关闭">✕</text>
+      </view>
+      <scroll-view class="ru-sheet-body" scroll-y="true">
+        <view class="ru-field">
+          <text class="ru-field-h">名称（给人看的，例：7006 框式交换机）</text>
+          <input class="ru-input" value="{{form.name}}" bindinput="onName" placeholder="例：7006 框式交换机" maxlength="60" placeholder-class="input-ph" />
+        </view>
+        <view class="ru-field">
+          <text class="ru-field-h">父类型（按什么匹配）</text>
+          <view class="rl-picker-type">
+            <text wx:for="{{typeLabels}}" wx:key="*this" wx:for-item="lab" wx:for-index="tk" class="rl-type-i tap-bg {{form.parentType === tk ? 'rl-type-on' : ''}}" data-t="{{tk}}" bindtap="pickType">{{lab}}</text>
+          </view>
+          <text class="ru-tip-s">按型号：如 RG-NBF7006M；按系列：如 RG-NBF7（7xxx 共用）；按类别：如 分光器</text>
+        </view>
+        <view class="ru-field">
+          <text class="ru-field-h">父（型号 / 系列前缀 / 类别名）</text>
+          <input class="ru-input" value="{{form.parent}}" bindinput="onParent" placeholder="例：RG-NBF7006M 或 分光器" maxlength="60" placeholder-class="input-ph" />
+        </view>
+        <view class="ru-field">
+          <text class="ru-field-h">必配项（角色 + 最少数量 + 口径）</text>
+          <view class="rl-req-list">
+            <view wx:for="{{reqList}}" wx:for-item="rq" wx:for-index="ri" wx:key="ri" class="rl-req-row">
+              <input class="ru-input" value="{{rq.role}}" data-i="{{ri}}" bindinput="onReqRole" placeholder="角色，如 引擎" maxlength="20" placeholder-class="input-ph" />
+              <input class="ru-input rl-req-min" type="number" value="{{rq.min}}" data-i="{{ri}}" bindinput="onReqMin" placeholder="1" placeholder-class="input-ph" />
+              <view class="rl-req-by">
+                <text class="rl-type-i tap-bg {{rq.qtyBy === 'fixed' ? 'rl-type-on' : ''}}" data-i="{{ri}}" data-u="fixed" bindtap="pickQtyBy">固定</text>
+                <text class="rl-type-i tap-bg {{rq.qtyBy === 'slot' ? 'rl-type-on' : ''}}" data-i="{{ri}}" data-u="slot" bindtap="pickQtyBy">按槽位</text>
+                <text class="rl-type-i tap-bg {{rq.qtyBy === 'port' ? 'rl-type-on' : ''}}" data-i="{{ri}}" data-u="port" bindtap="pickQtyBy">按端口</text>
+                <text class="rl-type-i tap-bg {{rq.qtyBy === 'perItem' ? 'rl-type-on' : ''}}" data-i="{{ri}}" data-u="perItem" bindtap="pickQtyBy">按数量联动</text>
+              </view>
+              <!-- v1.8.54：数量联动时填「每个父配几个」（1 = 1:1 同数；如分光比 1:8 填 8） -->
+              <view wx:if="{{rq.qtyBy === 'perItem'}}" class="rl-req-factor">
+                <text class="rl-req-factor-h">每个父配</text>
+                <input class="ru-input rl-req-min" type="number" value="{{rq.factor || 1}}" data-i="{{ri}}" bindinput="onReqFactor" placeholder="1" placeholder-class="input-ph" />
+                <text class="rl-req-factor-h">个（1 = 数量 1:1 同数）</text>
+              </view>
+              <text class="rl-row-del tap-bg" data-i="{{ri}}" bindtap="removeReq" hover-stay-time="80" hover-class="tap-bg-pressed" aria-label="删除这条必配项">✕</text>
+            </view>
+          </view>
+          <view class="ru-btn ru-btn-ghost ru-btn-sm rl-add-req tap-bg" bindtap="addReq" hover-stay-time="80" hover-class="tap-bg-pressed">＋ 加一条必配</view>
+        </view>
+      </scroll-view>
+      <view class="ru-sheet-btns">
+        <view class="ru-btn ru-btn-ghost tap-bg" bindtap="closeForm" hover-stay-time="80" hover-class="tap-bg-pressed">取消</view>
+        <view class="ru-btn ru-btn-primary tap-bg" bindtap="saveRelation" hover-stay-time="80" hover-class="tap-bg-pressed">保存</view>
+      </view>
+    </view>
+  </view>
+</view>

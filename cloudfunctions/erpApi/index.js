@@ -421,16 +421,30 @@ async function queryArchive(cfg, basetype, keyword, opts) {
     try { items.rawKeys = items.length ? Object.keys(items[0]) : []; } catch (e) { items.rawKeys = []; }
     return items;
   }
-  const out = items.map((i) => isGoods ? {
-    ptypeid: i.ptypeid || '', code: i.pusercode || '', name: i.pfullname || '', unit: i.punitname || i.baseunit || '',
-    price: i.recprice || 0,
-    // 库存：GetPagerData 在 havqty:true 时会带回 qty（当前可用库存数量）。
-    // 原字段名一并带出，字段名若变能立刻从诊断里看出来，不用瞎猜。
-    stock: Number(i.qty),
-    stockRaw: (i.qty === undefined || i.qty === null) ? '' : String(i.qty)
-  } : Object.assign({
-    btypeid: i.btypeid || '', code: i.busercode || '', name: i.bfullname || ''
-  }, pickHandler(i)));
+  const out = items.map((i) => {
+    if (isGoods) {
+      return {
+        ptypeid: i.ptypeid || '', code: i.pusercode || '', name: i.pfullname || '', unit: i.punitname || i.baseunit || '',
+        price: i.recprice || 0,
+        // 库存：GetPagerData 在 havqty:true 时会带回 qty（当前可用库存数量）。
+        // 原字段名一并带出，字段名若变能立刻从诊断里看出来，不用瞎猜。
+        stock: Number(i.qty),
+        stockRaw: (i.qty === undefined || i.qty === null) ? '' : String(i.qty)
+      };
+    }
+    const crow = Object.assign({
+      btypeid: i.btypeid || '', code: i.busercode || '', name: i.bfullname || ''
+    }, pickHandler(i));
+    // v1.8.53：客户档案同步 —— 宽列查询时把联系人 / 电话 / 地址一并带出（字段名见单位信息列清单）。
+    // 没返回这些列（默认列集）时不写空字段，避免覆盖已有资料。
+    const ct = String(i.btypeid_person || i.btypeholder || '').trim();
+    const ph = String(i.btypeid_mophone || i.btypeid_landlineno || i.btypetel || '').trim();
+    const ad = String(i.btypeid_detaileaddr || i.btypeaddr || '').trim();
+    if (ct) crow.contact = ct;
+    if (ph) crow.phone = ph;
+    if (ad) crow.address = ad;
+    return crow;
+  });
   // 🚨 itemCount = ERP 里的**档案总数**（与本次 count 无关），是分页「取完了没」的唯一可靠依据。
   //   实测两个坑：
   //     ① ERP 商品档案 1867 条，而代码原来按「最多 20 页 × 50」截到 1000 条 → 第 1001 条之后
@@ -2377,6 +2391,41 @@ async function queryVchcodeByBillNo(billNo, cookie, cfg) {
   } catch (e) { return ''; }
 }
 
+// v1.8.55：开单成功后回读单据，核对「订单备注」到底落到了 ERP 的哪些字段。
+//   背景：用户反馈「订单备注应该写到 ERP 的附加说明和摘要里」，但代码里 summary/comment/custom15
+//   早就带上了；到底是 ERP 没保存、还是落在别的字段，只有回读一次才知道。
+//   只读、失败不影响开单结果（返回 { ok:false, err } 即可）。
+//   返回：{ ok:true, summary, comment, custom15 } —— 取不到的字段为 ''。
+async function readBillRemarkFields(billNo, cookie, cfg) {
+  const num = String(billNo || '').trim();
+  if (!num || !cookie) return { ok: false, err: 'no cookie' };
+  try {
+    const j = await apiPost('hHGrasp/areas/scheme/bill/billWeb/GetNextOrLastVchCode', {
+      vchtype: Number(VCHTYPE_ORDER), vchcode: 99999999, lastornext: 2, right: 0, number: num
+    }, cookie, 2000);
+    const vc = unwrapErpValue(j);
+    if (!isFinite(vc) || vc <= 0) return { ok: false, err: 'vchcode not found' };
+    const j2 = await apiPost('hHGrasp/areas/scheme/bill/billWeb/LoadBill', {
+      pageParams: {
+        vchcode: 0, vchtype: Number(VCHTYPE_ORDER), ReadOnly: true, isnextlast: true,
+        billopenstate: 1, newvchcode: vc, number: num
+      },
+      objectType: {
+        details: 'BakDlyOrder', account: 'OrderBankCash', preferential: 'BakPref',
+        lastOrNext: 2, right: 0
+      }
+    }, cookie, 2000);
+    const res = j2 && j2.Result;
+    if (!res) return { ok: false, err: 'loadbill empty' };
+    const pick = function (k) {
+      const v = res[k];
+      if (Array.isArray(v)) return v.length ? String(v[0] == null ? '' : v[0]) : '';
+      return (v == null) ? '' : String(v);
+    };
+    return { ok: true, summary: pick('summary'), comment: pick('comment'), custom15: pick('custom15') };
+  } catch (e) { return { ok: false, err: String((e && e.message) || e).slice(0, 120) }; }
+}
+
 // 撤销一张已开单的订单：删ERP 单据 + 清掉订单上的开单标记。
 // 库存快照：把 ERP 全量档案落到数据库，让列表页读库而不是等ERP。
 // 这是绕开「同步调用 3 秒上限」的关键——慢的是 ERP，快的是数据库。
@@ -3005,6 +3054,261 @@ async function custSyncTargets(limit) {
 //
 // 🚨 原来 syncCustomers 是一个同步 action 里循环查 20 个客户 —— 20 次 ERP 往返，
 //    必撞 3 秒上限（同一类 -504003）。改成每步只处理 1 个客户后，界面还能实时看到进度。
+/* ================= 从 ERP 抓取客户档案 → customers（v1.8.53） =================
+ * 用户口径：客户管理里的「手动新增客户」本来就是照着 ERP 客户档案录入的。
+ * 改成直接从 ERP 分页拉客户档案写进 customers（source:'erp'）：
+ *   · 映射成功的档案直接带 erpBtypeid/erpName/erpCode/经手人 → 卡片「代客开单」立即可用；
+ *   · 以后 ERP 新建客户，小程序同步一次就自动出现，不再人工建档。
+ * 防错配红线（与「一键匹配」同口径）：
+ *   · 只认 btypeid 完全一致 或 归一化公司名完全一致，绝不模糊对应；
+ *   · 已有档案绑着别的 ERP 客户 → 不动、记冲突，绝不覆盖；
+ *   · 只新建 / 补齐 / 绑定档案，绝不删除或解绑已有档案。
+ * 分页接力：每步只取一页（20 条）+ 写这一页，单步远小于 3 秒客户端上限。
+ */
+const CUST_IMPORT_PAGE = 20;
+
+async function readCustSyncMeta() {
+  try {
+    const r = await db.collection('erpMeta').doc('custSync').get();
+    return (r && r.data) || null;
+  } catch (e) { return null; }
+}
+async function writeCustSyncMeta(patch) {
+  try { await ensureColl('erpMeta'); } catch (e) {}
+  try {
+    const cur = (await readCustSyncMeta()) || {};
+    const next = Object.assign({}, cur, patch || {}, { at: Date.now() });
+    delete next._id;
+    await db.collection('erpMeta').doc('custSync').set({ data: next });
+  } catch (e) { /* 记录失败不阻断同步 */ }
+}
+
+// 现有 customers 的紧凑索引：判断「是不是同一家」（btypeid / 归一化公司名）
+async function buildCustImportIndex() {
+  let list = [];
+  try {
+    list = await fetchAll(db.collection('customers'), {
+      company: true, erpBtypeid: true, erpName: true, erpCode: true,
+      erpEtypeid: true, erpEtypeName: true, linkedOpenid: true, ownerOpenid: true
+    });
+  } catch (e) { list = []; }
+  const out = [];
+  const seen = {};
+  list.forEach(function (c) {
+    if (!c || !c._id || seen[c._id]) return;
+    seen[c._id] = 1;
+    out.push({
+      id: c._id,
+      k: normCustKey(c.company),
+      b: String(c.erpBtypeid || '').trim(),
+      n: String(c.erpName || '').trim(),
+      c: String(c.erpCode || '').trim(),
+      e: String(c.erpEtypeid || '').trim(),
+      en: String(c.erpEtypeName || '').trim(),
+      u: String(c.linkedOpenid || c.ownerOpenid || '').trim()
+    });
+  });
+  return out;
+}
+
+// 给已关联的注册用户补一条 erpCustomers 映射（他自己下单时读的是映射表）
+async function upsertErpMapForOpenid(openid, hit) {
+  if (!openid) return;
+  try { await ensureColl('erpCustomers'); } catch (e) {}
+  try {
+    const data = {
+      erpName: hit.erpName || '', erpCode: hit.erpCode || '', btypeid: hit.btypeid || '',
+      erpEtypeid: hit.erpEtypeid || '', erpEtypeName: hit.erpEtypeName || '',
+      updatedAt: db.serverDate()
+    };
+    const r = await db.collection('erpCustomers').where({ _openid: openid }).get();
+    if (r.data && r.data.length) await db.collection('erpCustomers').doc(r.data[0]._id).update({ data: data });
+    else await db.collection('erpCustomers').add({ data: Object.assign({ _openid: openid }, data, { createdAt: db.serverDate() }) });
+  } catch (e) { /* 映射表失败不阻断档案同步 */ }
+}
+
+// 把一页 ERP 客户落库：已有同 btypeid → 同步名称/编号/经手人；同名未绑档案 → 绑定；全新 → 建档案
+async function applyCustImportPage(rows, idx, acc) {
+  const norm = normCustKey;
+  for (let i = 0; i < rows.length; i++) {
+    const r = rows[i] || {};
+    const bt = String(r.btypeid || '').trim();
+    const nm = String(r.name || '').trim();
+    if (!bt || !nm) { acc.skipped++; continue; }
+    const k = norm(nm);
+    const hit = {
+      btypeid: bt, erpName: nm, erpCode: String(r.code || '').trim(),
+      erpEtypeid: String(r.etypeid || '').trim(), erpEtypeName: String(r.etypeName || '').trim()
+    };
+    const erpPatch = { erpBtypeid: hit.btypeid, erpName: hit.erpName, erpCode: hit.erpCode };
+    const hasHandler = !!(hit.erpEtypeid || hit.erpEtypeName);
+    // 找已绑同一 ERP 客户的档案
+    const sameB = idx.filter(function (x) { return x.b === bt; });
+    // 同公司名但没绑 ERP 的档案 / 绑了别的 ERP 客户的冲突档案
+    const sameK = sameB.length ? [] : idx.filter(function (x) { return x.k && x.k === k; });
+    const free = sameK.filter(function (x) { return !x.b; });
+    const clash = sameK.filter(function (x) { return x.b && x.b !== bt; });
+
+    if (sameB.length) {
+      // 已绑同一客户：同步名称/编号/经手人（ERP 侧改名/换经手人跟着更新）
+      for (let j = 0; j < sameB.length; j++) {
+        const x = sameB[j];
+        const patch = Object.assign({ updatedAt: db.serverDate() }, erpPatch);
+        // 经手人：ERP 有值才覆盖，空值保留档案现有（人工补的经手人不能被一次空读抹掉）
+        if (hasHandler) {
+          patch.erpEtypeid = hit.erpEtypeid; patch.erpEtypeName = hit.erpEtypeName;
+        }
+        const changed = x.n !== hit.erpName || x.c !== hit.erpCode ||
+          (hasHandler && (x.e !== hit.erpEtypeid || x.en !== hit.erpEtypeName));
+        if (!changed) { continue; }
+        try {
+          await db.collection('customers').doc(x.id).update({ data: patch });
+          acc.updated++;
+          x.n = hit.erpName; x.c = hit.erpCode;
+          if (hasHandler) { x.e = hit.erpEtypeid; x.en = hit.erpEtypeName; }
+          if (x.u) await upsertErpMapForOpenid(x.u, hit);
+        } catch (e) { acc.failed++; if (acc.fails.length < 10) acc.fails.push(nm + '：更新失败'); }
+      }
+      continue;
+    }
+    if (free.length) {
+      // 已有同名档案（还没绑 ERP）：完全一致才绑定
+      for (let j = 0; j < free.length; j++) {
+        const x = free[j];
+        const patch = Object.assign({}, erpPatch, { updatedAt: db.serverDate() });
+        if (hasHandler) {
+          patch.erpEtypeid = hit.erpEtypeid; patch.erpEtypeName = hit.erpEtypeName;
+        }
+        try {
+          await db.collection('customers').doc(x.id).update({ data: patch });
+          x.b = bt; x.n = hit.erpName; x.c = hit.erpCode;
+          if (hasHandler) { x.e = hit.erpEtypeid; x.en = hit.erpEtypeName; }
+          acc.bound++;
+          if (x.u) await upsertErpMapForOpenid(x.u, hit);
+        } catch (e) { acc.failed++; if (acc.fails.length < 10) acc.fails.push(nm + '：绑定失败'); }
+      }
+      if (clash.length) {
+        acc.conflict += clash.length;
+        if (acc.clashes.length < 10) acc.clashes.push(nm + ' 已绑其他 ERP 客户');
+      }
+      continue;
+    }
+    if (clash.length) {
+      acc.conflict++;
+      if (acc.clashes.length < 10) acc.clashes.push(nm + '（档案已绑其他 ERP 客户）');
+      continue;
+    }
+    // 全新客户：建一份直接带 ERP 绑定与联系资料的档案（可直接代客开单）
+    try {
+      const data = Object.assign({}, erpPatch, {
+        company: nm,
+        name: String(r.contact || '').trim().slice(0, 30),
+        alias: '', phone: String(r.phone || '').trim().slice(0, 20),
+        address: String(r.address || '').trim().slice(0, 200), note: '',
+        linkedOpenid: '', linkedAt: null, members: [], ownerOpenid: '',
+        source: 'erp',
+        createdAt: db.serverDate(), updatedAt: db.serverDate()
+      });
+      if (hasHandler) {
+        data.erpEtypeid = hit.erpEtypeid; data.erpEtypeName = hit.erpEtypeName;
+      }
+      const res = await db.collection('customers').add({ data: data });
+      idx.push({ id: res._id, k: k, b: bt, n: hit.erpName, c: hit.erpCode, e: data.erpEtypeid || '', en: data.erpEtypeName || '', u: '' });
+      acc.added++;
+      if (acc.addedNames.length < 10) acc.addedNames.push(nm);
+    } catch (e) {
+      acc.failed++;
+      if (acc.fails.length < 10) acc.fails.push(nm + '：新建失败');
+    }
+  }
+}
+
+async function jobStepCustImport(id, job, cfg) {
+  const p = job.payload || {};
+  const phase = p.phase || 'login';
+  const log = (job.log || []).slice();
+  const tail = function (arr) { return arr.slice(-30); };
+  if (!cfg.enabled) {
+    const r = { errMsg: 'ERP 直连未启用' };
+    const l = tail(log.concat([r.errMsg]));
+    await stepJob(id, { state: 'failed', log: l, result: r });
+    return { success: false, state: 'failed', log: l, result: r };
+  }
+  const acc = {
+    added: Number(p.added) || 0, bound: Number(p.bound) || 0,
+    updated: Number(p.updated) || 0, skipped: Number(p.skipped) || 0,
+    conflict: Number(p.conflict) || 0, failed: Number(p.failed) || 0,
+    fails: p.fails || [], clashes: p.clashes || [], addedNames: p.addedNames || []
+  };
+  if (phase === 'login') {
+    try {
+      const s = await ensureSession(cfg, log);
+      await newPageGuid(s.cookie);
+    } catch (e) {
+      const msg = (e && e.message) || String(e);
+      const l = tail(log.concat(['连接 ERP 失败：' + msg]));
+      const r = { errMsg: msg, locked: !!(e && e.locked) };
+      await stepJob(id, { state: 'failed', log: l, progress: '连接 ERP 失败', result: r });
+      return { success: false, state: 'failed', log: l, progress: '连接 ERP 失败', result: r };
+    }
+    const idx = await buildCustImportIndex();
+    const patch = {
+      log: tail(log.concat(['会话已建立，现有客户档案 ' + idx.length + ' 条，开始从 ERP 抓取客户档案…'])),
+      progress: '正在读取 ERP 客户档案…',
+      payload: Object.assign({}, acc, { phase: 'work', skip: 0, total: 0, idx: idx })
+    };
+    const u = await stepJob(id, patch);
+    return { success: true, done: false, state: u ? u.state : 'running', progress: patch.progress, log: patch.log };
+  }
+
+  const skip = Number(p.skip) || 0;
+  const idx = p.idx || [];
+  let page = null;
+  try {
+    page = await queryArchive(cfg, 'b', '', { skip: skip, count: CUST_IMPORT_PAGE, units: CUST_PROBE_UNITS });
+  } catch (e) {
+    const msg = '读取 ERP 客户档案失败：' + ((e && e.message) || String(e));
+    const l = tail(log.concat([msg]));
+    const r = Object.assign({ errMsg: msg }, acc);
+    await stepJob(id, { state: 'failed', log: l, progress: '读取失败', result: r });
+    await writeCustSyncMeta({ ok: false, errMsg: msg, total: Number(p.total) || 0 });
+    return { success: false, state: 'failed', log: l, progress: '读取失败', result: r };
+  }
+  const rows = page || [];
+  const total = Math.max(Number(p.total) || 0, Number(page.itemCount) || 0);
+  await applyCustImportPage(rows, idx, acc);
+  const nextSkip = skip + rows.length;
+  const ended = rows.length === 0 || (total > 0 ? nextSkip >= total : rows.length < CUST_IMPORT_PAGE);
+  if (!ended) {
+    const patch = {
+      log: tail(log.concat(['已读取 ' + nextSkip + ' / ' + (total || '?') + ' 个 ERP 客户（新增 ' + acc.added + ' · 绑定 ' + acc.bound + ' · 更新 ' + acc.updated + '）'])),
+      progress: '同步中 ' + nextSkip + (total ? ' / ' + total : '') + '…',
+      payload: Object.assign({}, acc, { phase: 'work', skip: nextSkip, total: total, idx: idx })
+    };
+    const u = await stepJob(id, patch);
+    return { success: true, done: false, state: u ? u.state : 'running', progress: patch.progress, log: patch.log };
+  }
+  const result = Object.assign({}, acc, { total: total, scanned: nextSkip });
+  const fin = {
+    log: tail(log.concat(['同步完成：ERP 客户 ' + nextSkip + ' 个 → 新增档案 ' + acc.added + ' · 绑定已有档案 ' + acc.bound + ' · 更新 ' + acc.updated + ' · 冲突 ' + acc.conflict + ' · 失败 ' + acc.failed])),
+    progress: '✅ 完成：新增 ' + acc.added + ' · 绑定 ' + acc.bound + ' · 更新 ' + acc.updated,
+    state: 'done', result: result, payload: {}
+  };
+  await stepJob(id, fin);
+  // 🚩 2026-12-25：整轮一个都没落住（ERP 0 条 / 全部写失败）不更新「最近同步时间」，
+  //   否则自动同步会自以为刚同步过、安静 30 分钟 —— 用户看到的就是「ERP 明明新建了客户却不出现」。
+  //   只要这轮真的写过（新增/绑定/更新任一 > 0）或扫描到 0 条（ERP 端确实空），才记账。
+  const wrote = acc.added + acc.bound + acc.updated;
+  if (wrote > 0 || nextSkip === 0) {
+    await writeCustSyncMeta({
+      ok: true, total: total || nextSkip, scanned: nextSkip,
+      added: acc.added, bound: acc.bound, updated: acc.updated,
+      conflict: acc.conflict, failed: acc.failed
+    });
+  }
+  return { success: true, done: true, state: 'done', progress: fin.progress, log: fin.log, result: result };
+}
+
 async function jobStepCustSync(id, job, cfg) {
   const p = job.payload || {};
   const phase = p.phase || 'login';
@@ -5374,6 +5678,9 @@ async function actionPushOrderCore(orderId, cfg, ev, o) {
       + '；macaddress=' + JSON.stringify(bill.macaddress)
       + '；defdiscount=' + JSON.stringify(bill.defdiscount)
       + '；vsfdata键数=' + Object.keys(bill.vsfdata || {}).length
+      + '；summary=' + (bill.summary ? '已带' : '空')
+      + '；comment=' + (bill.comment ? '已带' : '空')
+      + '；custom15=' + (bill.custom15 ? '已带' : '空')
       + '；etypeid=' + (bill.etypeid ? ('已带 ' + bill.etypeid + '（来源 ' + etypeFrom + '）') : '已带（空值，来源 none）');
     console.error('[pushOrder] ' + fp);
 
@@ -5414,6 +5721,12 @@ async function actionPushOrderCore(orderId, cfg, ev, o) {
       if (looked) vchcode = looked;
     } catch (e) { console.warn('[pushOrder] 反查 vchcode 失败（不影响开单）：' + ((e && e.message) || e)); }
   }
+  // v1.8.55：备注落点回读 —— 是摘要(summary)/附加说明(comment)/单据备注(custom15) 哪几个真存进去了。
+  //   只读、失败不影响开单；订单 erpRemarkCheck 记下回读结果，下次就能确认是否写到了「附加说明」。
+  let remarkCheck = null;
+  if (orderRemark) {
+    try { remarkCheck = await readBillRemarkFields(billNo, s.cookie, cfg); } catch (eRc) { remarkCheck = { ok: false, err: 'exception' }; }
+  }
   await db.collection('orders').doc(orderId).update({
     data: {
       erpStatus: 'synced',
@@ -5429,7 +5742,10 @@ async function actionPushOrderCore(orderId, cfg, ev, o) {
       erpTotal: total,
       // 分段耗时留档：以后「开单慢/超时」直接看这里，不用再猜卡在哪一步
       erpTrace: (T && T.rows) ? T.rows.slice(-16) : [],
-      erpTraceMs: (T && T.total) ? T.total() : 0
+      erpTraceMs: (T && T.total) ? T.total() : 0,
+      // v1.8.55：备注落点回读（summary/comment/custom15）+ 期望值，下次一眼核对备注写没写进「附加说明」
+      erpRemarkCheck: remarkCheck ? JSON.stringify(remarkCheck).slice(0, 900) : '',
+      erpRemarkSent: orderRemark || ''
       // ⚠️ erpReopenSeq 自「单号恒定 = 订单号」改版后**不再写入**。
       //    旧订单里可能还留着历史值，读取端也已不再使用，留着纯为兼容，别当有效字段。
     }
@@ -5709,6 +6025,12 @@ exports.main = async (event) => {
         const list = await queryArchive(cfg, 'b', ev.keyword || '');
         return { success: true, list };
       }
+      case 'custImportMeta': {
+        // v1.8.57：保留为只读查询（看「上次同步是什么时候/结果如何」用）；
+        //   自动同步已取消 —— 前端不再用它决定要不要拉，只能手动点「从 ERP 同步客户」。
+        const meta = await readCustSyncMeta();
+        return { success: true, at: (meta && Number(meta.at)) || 0, meta: meta || null };
+      }
       case 'ensureStock': {
         // 【按需自愈】定时触发器一旦失效，这里是唯一的后台刷新来源。
         // 调用方只发一次、不等结果（服务端要跑 10~50 秒，客户端 3 秒必然 -504003，
@@ -5940,6 +6262,14 @@ exports.main = async (event) => {
           });
           return { success: true, jobId: j.id, progress: j.progress };
         }
+        if (ev.type === 'custImport') {
+          // 从 ERP 抓取客户档案 → customers（每页 20 条一步；固定 id 覆盖上一次）
+          const j = await putJob({
+            id: 'custImport', type: 'custImport', progress: '准备连接 ERP…',
+            payload: { phase: 'login', skip: 0, total: 0, added: 0, bound: 0, updated: 0, skipped: 0, conflict: 0, failed: 0, fails: [], clashes: [], addedNames: [], idx: [] }
+          });
+          return { success: true, jobId: j.id, progress: j.progress };
+        }
         return { success: false, errMsg: '未知任务类型：' + ev.type };
       }
       case 'jobStep': {
@@ -5960,6 +6290,7 @@ exports.main = async (event) => {
         if (job.type === 'custQuery') return await jobStepCustQuery(id, job, cfg);
         if (job.type === 'goodsSync') return await jobStepGoodsSync(id, job, cfg);
         if (job.type === 'custSync') return await jobStepCustSync(id, job, cfg);
+        if (job.type === 'custImport') return await jobStepCustImport(id, job, cfg);
         if (job.type === 'handlerSync') return await jobStepHandlerSync(id, job, cfg);
         await stepJob(id, { state: 'failed', result: { errMsg: '未知任务类型 ' + job.type } });
         return { success: false, errMsg: '未知任务类型 ' + job.type };

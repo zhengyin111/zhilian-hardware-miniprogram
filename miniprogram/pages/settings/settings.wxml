@@ -45,6 +45,345 @@
     </view>
   </view>
 
+  <!-- v1.6.76：AI 模型设置 与 AI 知识库 拆成两张独立折叠卡（原来合在一张卡里，展开内容太长） -->
+  <view class="card set-card ai-entry fold-card card-tap" hover-class="card-tap-pressed" hover-start-time="0" hover-stay-time="80">
+    <view class="set-fold-head" bindtap="toggleAi" aria-label="展开或收起 AI 模型设置">
+      <view class="sf-left">
+        <view class="sf-ic">🤖</view>
+        <text class="set-h">AI 模型设置</text>
+      </view>
+      <view class="sf-right">
+        <text class="sf-sum">{{aiSum}}</text>
+        <view class="sf-chev {{aiOpen ? 'sf-chev-open' : ''}}"></view>
+      </view>
+    </view>
+    <view wx:if="{{aiOpen}}" class="set-fold-body">
+      <!-- 模型配置：我的 / 公司 / 公用 三段 -->
+      <view class="ai-seg">
+        <view class="ai-seg-i tap-bg {{aiTab === 'my' ? 'ai-seg-on' : ''}}" data-t="my" bindtap="setAiTab" hover-stay-time="80" hover-class="tap-bg-pressed">我的模型</view>
+        <view class="ai-seg-i tap-bg {{aiTab === 'company' ? 'ai-seg-on' : ''}}" data-t="company" bindtap="setAiTab" hover-stay-time="80" hover-class="tap-bg-pressed">公司模型</view>
+        <view wx:if="{{isAdmin}}" class="ai-seg-i tap-bg {{aiTab === 'admin' ? 'ai-seg-on' : ''}}" data-t="admin" bindtap="setAiTab" hover-stay-time="80" hover-class="tap-bg-pressed">平台模型</view>
+      </view>
+
+      <!-- v1.6.92：AI 回答反馈统计（超管可见）—— 展示点赞/差评计数，点一下刷新 -->
+      <view wx:if="{{isAdmin}}" class="ai-fb-stat tap-bg" bindtap="loadFeedbackStats" hover-stay-time="80" hover-class="tap-bg-pressed">
+        <text class="ai-fb-stat-t">👍 有用 {{fbStats.up || 0}} · 👎 差评 {{fbStats.down || 0}}</text>
+        <text class="ai-fb-stat-h">{{fbLoaded ? '点此刷新' : '查看统计'}}</text>
+      </view>
+
+      <!-- ── 我的模型 ── -->
+      <view wx:if="{{aiTab === 'my'}}" class="ai-body">
+        <text class="ai-hint">用自己的 API Key，仅本人可见；Key 只存云端，前端只显示星号</text>
+        <view class="ai-field">
+          <text class="ai-label">供应商</text>
+          <picker mode="selector" range="{{providers}}" value="{{myIdx}}" bindchange="onMyProvider">
+            <view class="ai-input ai-picker"><text class="ai-input-t">{{providers[myIdx]}}</text><text class="ai-arrow">▾</text></view>
+          </picker>
+        </view>
+        <view class="ai-field">
+          <text class="ai-label">API Key</text>
+          <input class="ai-input" password="{{!myMasked}}" value="{{myKey}}" bindinput="onMyKey" placeholder-class="input-ph" placeholder="{{myHasKey ? (myMask || '已保存，留空表示不修改') : '粘贴你的 API Key'}}" />
+        </view>
+        <!-- v1.6.52：接口地址（baseUrl）—— 千问 Token Plan 套餐（sk-sp- 开头）必须换专属地址 -->
+        <view class="ai-field">
+          <text class="ai-label">接口地址（baseUrl）</text>
+          <input class="ai-input" value="{{myBaseUrl}}" bindinput="onMyBaseUrl" placeholder-class="input-ph" placeholder="留空用供应商默认地址" />
+          <view wx:if="{{providers[myIdx] === '通义千问'}}" class="ai-base-ops">
+            <text class="ai-base-btn tap-bg" data-t="my" bindtap="useTokenPlanUrl" hover-stay-time="80" hover-class="tap-bg-pressed">Token Plan 专属地址</text>
+            <text class="ai-base-btn ai-base-btn-g tap-bg" data-t="my" bindtap="useQwenDefaultUrl" hover-stay-time="80" hover-class="tap-bg-pressed">按量付费地址</text>
+          </view>
+          <view wx:if="{{providers[myIdx] === '通义千问'}}" class="ai-model-hint"><text class="ai-model-hint-t">订阅套餐 Key 以 sk-sp- 开头 → 用 Token Plan 地址；普通 sk- 开头 → 用按量付费地址</text></view>
+        </view>
+        <view class="ai-field">
+          <text class="ai-label">模型名（可手输 / 下拉选）</text>
+          <view class="ai-row2">
+            <input class="ai-input ai-input-grow" value="{{myModel}}" bindinput="onMyModelInput" placeholder-class="input-ph" placeholder="可直接输入模型名" />
+            <picker mode="selector" range="{{myModelOpts}}" value="{{myModelIdx}}" bindchange="onMyModel">
+              <view class="ai-pick-btn tap-bg"><text class="ai-arrow">▾ 选择</text></view>
+            </picker>
+          </view>
+          <view wx:if="{{myHint || myCost}}" class="ai-model-hint"><text class="ai-model-hint-t">{{myHint}}{{myCost ? (' · 每轮问答约 ' + myCost) : ''}}</text></view>
+        </view>
+        <view class="ai-field">
+          <text class="ai-label">模型名（识图，可选）</text>
+          <picker mode="selector" range="{{myVisionOpts}}" value="{{myVisionIdx}}" bindchange="onMyVision">
+            <view class="ai-input ai-picker"><text class="ai-input-t">{{myVision || '不使用（留空）'}}</text><text class="ai-arrow">▾</text></view>
+          </picker>
+        </view>
+        <view class="ai-actions">
+          <view class="ai-btn ai-btn-primary tap-bg" bindtap="saveMine" hover-stay-time="80" hover-class="tap-bg-pressed">保存我的模型</view>
+          <view class="ai-btn ai-btn-ghost tap-bg {{test.my.loading ? 'ai-btn-busy' : ''}}" bindtap="testMine" hover-stay-time="80" hover-class="tap-bg-pressed">{{test.my.loading ? '测试中…' : '测试连接'}}</view>
+          <view wx:if="{{myHasKey}}" class="ai-btn ai-btn-ghost tap-bg" bindtap="removeMine" hover-stay-time="80" hover-class="tap-bg-pressed">删除我的模型</view>
+        </view>
+        <view wx:if="{{test.my.msg}}" class="ai-test-r {{test.my.ok ? 'ai-test-ok' : 'ai-test-err'}}">{{test.my.msg}}</view>
+        <view class="ai-bal-row">
+          <text class="ai-bal-t">余额：{{bal.my.text || (bal.my.loading ? '查询中…' : (bal.my.msg || '—'))}}</text>
+          <text wx:if="{{myHasKey}}" class="ai-bal-btn tap-bg" bindtap="refreshBalance" data-t="my" hover-stay-time="80" hover-class="tap-bg-pressed">{{bal.my.loading ? '查询中…' : '刷新余额'}}</text>
+        </view>
+        <view wx:if="{{mySavedModel}}" class="ai-saved"><text class="ai-saved-t">已保存模型：{{mySavedModel}}</text></view>
+        <view class="ai-tip"><text class="ai-tip-t">当前使用：{{useModeLabel}}</text></view>
+      </view>
+
+      <!-- ── 公司模型 ── -->
+      <view wx:if="{{aiTab === 'company'}}" class="ai-body">
+        <block wx:if="{{company}}">
+          <view class="ai-row"><text class="ai-row-k">公司</text><text class="ai-row-v">{{company.companyName}}</text></view>
+          <text class="ai-hint">{{company.canEdit ? '员工在 AI 配单时自动共用，无需各自配置 Key' : '由公司管理员配置，员工自动共用'}}</text>
+          <block wx:if="{{company.canEdit}}">
+            <view class="ai-field">
+              <text class="ai-label">供应商</text>
+              <picker mode="selector" range="{{providers}}" value="{{coIdx}}" bindchange="onCoProvider">
+                <view class="ai-input ai-picker"><text class="ai-input-t">{{providers[coIdx]}}</text><text class="ai-arrow">▾</text></view>
+              </picker>
+            </view>
+            <view class="ai-field">
+              <text class="ai-label">API Key</text>
+              <input class="ai-input" password="{{!coMasked}}" value="{{coKey}}" bindinput="onCoKey" placeholder-class="input-ph" placeholder="{{company.hasKey ? (coMask || '已保存，留空表示不修改') : '粘贴公司模型的 API Key'}}" />
+            </view>
+            <view class="ai-field">
+              <text class="ai-label">接口地址（baseUrl）</text>
+              <input class="ai-input" value="{{coBaseUrl}}" bindinput="onCoBaseUrl" placeholder-class="input-ph" placeholder="留空用供应商默认地址" />
+              <view wx:if="{{providers[coIdx] === '通义千问'}}" class="ai-base-ops">
+                <text class="ai-base-btn tap-bg" data-t="company" bindtap="useTokenPlanUrl" hover-stay-time="80" hover-class="tap-bg-pressed">Token Plan 专属地址</text>
+                <text class="ai-base-btn ai-base-btn-g tap-bg" data-t="company" bindtap="useQwenDefaultUrl" hover-stay-time="80" hover-class="tap-bg-pressed">按量付费地址</text>
+              </view>
+              <view wx:if="{{providers[coIdx] === '通义千问'}}" class="ai-model-hint"><text class="ai-model-hint-t">订阅套餐 Key 以 sk-sp- 开头 → 用 Token Plan 地址；普通 sk- 开头 → 用按量付费地址</text></view>
+            </view>
+            <view class="ai-field">
+              <text class="ai-label">模型名（可手输 / 下拉选）</text>
+              <view class="ai-row2">
+                <input class="ai-input ai-input-grow" value="{{coModel}}" bindinput="onCoModelInput" placeholder-class="input-ph" placeholder="可直接输入模型名" />
+                <picker mode="selector" range="{{coModelOpts}}" value="{{coModelIdx}}" bindchange="onCoModel">
+                  <view class="ai-pick-btn tap-bg"><text class="ai-arrow">▾ 选择</text></view>
+                </picker>
+              </view>
+              <view wx:if="{{coHint || coCost}}" class="ai-model-hint"><text class="ai-model-hint-t">{{coHint}}{{coCost ? (' · 每轮问答约 ' + coCost) : ''}}</text></view>
+            </view>
+            <view class="ai-field">
+              <text class="ai-label">模型名（识图，可选）</text>
+              <picker mode="selector" range="{{coVisionOpts}}" value="{{coVisionIdx}}" bindchange="onCoVision">
+                <view class="ai-input ai-picker"><text class="ai-input-t">{{coVision || '不使用（留空）'}}</text><text class="ai-arrow">▾</text></view>
+              </picker>
+            </view>
+            <view class="ai-actions">
+              <view class="ai-btn ai-btn-primary tap-bg" bindtap="saveCompany" hover-stay-time="80" hover-class="tap-bg-pressed">保存公司模型</view>
+              <view class="ai-btn ai-btn-ghost tap-bg {{test.company.loading ? 'ai-btn-busy' : ''}}" bindtap="testCompany" hover-stay-time="80" hover-class="tap-bg-pressed">{{test.company.loading ? '测试中…' : '测试连接'}}</view>
+              <view wx:if="{{company.hasKey}}" class="ai-btn ai-btn-ghost tap-bg" bindtap="removeCompany" hover-stay-time="80" hover-class="tap-bg-pressed">删除公司模型</view>
+            </view>
+            <view wx:if="{{test.company.msg}}" class="ai-test-r {{test.company.ok ? 'ai-test-ok' : 'ai-test-err'}}">{{test.company.msg}}</view>
+            <view wx:if="{{coSavedModel}}" class="ai-saved"><text class="ai-saved-t">已保存模型：{{coSavedModel}}</text></view>
+            <view class="ai-bal-row">
+              <text class="ai-bal-t">余额：{{bal.company.text || (bal.company.loading ? '查询中…' : (bal.company.msg || '—'))}}</text>
+              <text wx:if="{{company.hasKey}}" class="ai-bal-btn tap-bg" bindtap="refreshBalance" data-t="company" hover-stay-time="80" hover-class="tap-bg-pressed">{{bal.company.loading ? '查询中…' : '刷新余额'}}</text>
+            </view>
+          </block>
+          <block wx:else>
+            <view class="ai-readonly"><text class="ai-readonly-t">{{company.hasModel ? (company.provider + ' · ' + company.model + '（' + (company.hasKey ? '已配置' : '未配置 Key') + '）') : '公司管理员尚未配置公司模型'}}</text></view>
+            <view wx:if="{{company.hasKey}}" class="ai-bal-row">
+              <text class="ai-bal-t">余额：{{bal.company.text || (bal.company.loading ? '查询中…' : (bal.company.msg || '—'))}}</text>
+              <text class="ai-bal-btn tap-bg" bindtap="refreshBalance" data-t="company" hover-stay-time="80" hover-class="tap-bg-pressed">{{bal.company.loading ? '查询中…' : '刷新余额'}}</text>
+            </view>
+          </block>
+        </block>
+        <view wx:else class="ai-empty"><text class="ai-empty-t">你还没有加入公司，无法使用公司模型</text></view>
+        <view class="ai-tip"><text class="ai-tip-t">当前使用：{{useModeLabel}}</text></view>
+      </view>
+
+      <!-- ── 平台模型（仅超管可编辑；普通员工看不到该分段） ── -->
+      <view wx:if="{{aiTab === 'admin' && isAdmin}}" class="ai-body">
+        <text class="ai-hint">平台模型，按身份开放使用（可多选）；超管始终可用</text>
+        <view class="ai-field">
+          <text class="ai-label">供应商</text>
+          <picker mode="selector" range="{{providers}}" value="{{adIdx}}" bindchange="onAdProvider">
+            <view class="ai-input ai-picker"><text class="ai-input-t">{{providers[adIdx]}}</text><text class="ai-arrow">▾</text></view>
+          </picker>
+        </view>
+        <view class="ai-field">
+          <text class="ai-label">API Key</text>
+          <input class="ai-input" password="{{!adMasked}}" value="{{adKey}}" bindinput="onAdKey" placeholder-class="input-ph" placeholder="{{adHasKey ? (adMask || '已保存，留空表示不修改') : '粘贴平台模型的 API Key'}}" />
+        </view>
+        <view class="ai-field">
+          <text class="ai-label">接口地址（baseUrl）</text>
+          <input class="ai-input" value="{{adBaseUrl}}" bindinput="onAdBaseUrl" placeholder-class="input-ph" placeholder="留空用供应商默认地址" />
+          <view wx:if="{{providers[adIdx] === '通义千问'}}" class="ai-base-ops">
+            <text class="ai-base-btn tap-bg" data-t="admin" bindtap="useTokenPlanUrl" hover-stay-time="80" hover-class="tap-bg-pressed">Token Plan 专属地址</text>
+            <text class="ai-base-btn ai-base-btn-g tap-bg" data-t="admin" bindtap="useQwenDefaultUrl" hover-stay-time="80" hover-class="tap-bg-pressed">按量付费地址</text>
+          </view>
+          <view wx:if="{{providers[adIdx] === '通义千问'}}" class="ai-model-hint"><text class="ai-model-hint-t">订阅套餐 Key 以 sk-sp- 开头 → 用 Token Plan 地址；普通 sk- 开头 → 用按量付费地址</text></view>
+        </view>
+        <view class="ai-field">
+          <text class="ai-label">模型名（可手输 / 下拉选）</text>
+          <view class="ai-row2">
+            <input class="ai-input ai-input-grow" value="{{adModel}}" bindinput="onAdModelInput" placeholder-class="input-ph" placeholder="可直接输入模型名" />
+            <picker mode="selector" range="{{adModelOpts}}" value="{{adModelIdx}}" bindchange="onAdModel">
+              <view class="ai-pick-btn tap-bg"><text class="ai-arrow">▾ 选择</text></view>
+            </picker>
+          </view>
+          <view wx:if="{{adHint || adCost}}" class="ai-model-hint"><text class="ai-model-hint-t">{{adHint}}{{adCost ? (' · 每轮问答约 ' + adCost) : ''}}</text></view>
+        </view>
+        <view class="ai-field">
+          <text class="ai-label">模型名（识图，可选）</text>
+          <picker mode="selector" range="{{adVisionOpts}}" value="{{adVisionIdx}}" bindchange="onAdVision">
+            <view class="ai-input ai-picker"><text class="ai-input-t">{{adVision || '不使用（留空）'}}</text><text class="ai-arrow">▾</text></view>
+          </picker>
+        </view>
+        <!-- v1.6.146：平台模型按身份开放（访客 / 工程商 / 经销商，可多选；不勾 = 都不开放，超管仍可用自己的平台模型） -->
+        <view class="ai-open-block">
+          <view class="ai-switch-l">
+            <text class="ai-switch-t">开放给哪些身份使用</text>
+            <text class="ai-switch-s">可多选；不勾选=仅超管可用（其他人用自己 / 公司的模型）</text>
+          </view>
+          <view class="ai-open-chips">
+            <view wx:for="{{adOpenRoleOpts}}" wx:key="key" class="ai-open-chip {{adOpenRoleSel[item.key] ? 'ai-open-chip-on' : ''}} tap-scale" data-k="{{item.key}}" bindtap="toggleAdOpenRole" hover-class="tap-scale-pressed" hover-stay-time="80">{{item.name}}</view>
+          </view>
+        </view>
+        <view class="ai-actions">
+          <view class="ai-btn ai-btn-primary tap-bg" bindtap="saveAdmin" hover-stay-time="80" hover-class="tap-bg-pressed">保存平台模型</view>
+          <view class="ai-btn ai-btn-ghost tap-bg {{test.admin.loading ? 'ai-btn-busy' : ''}}" bindtap="testAdmin" hover-stay-time="80" hover-class="tap-bg-pressed">{{test.admin.loading ? '测试中…' : '测试连接'}}</view>
+        </view>
+        <view wx:if="{{test.admin.msg}}" class="ai-test-r {{test.admin.ok ? 'ai-test-ok' : 'ai-test-err'}}">{{test.admin.msg}}</view>
+        <view wx:if="{{adSavedModel}}" class="ai-saved"><text class="ai-saved-t">已保存模型：{{adSavedModel}}</text></view>
+        <view class="ai-bal-row">
+          <text class="ai-bal-t">余额：{{bal.admin.text || (bal.admin.loading ? '查询中…' : (bal.admin.msg || '—'))}}</text>
+          <text wx:if="{{adHasKey}}" class="ai-bal-btn tap-bg" bindtap="refreshBalance" data-t="admin" hover-stay-time="80" hover-class="tap-bg-pressed">{{bal.admin.loading ? '查询中…' : '刷新余额'}}</text>
+        </view>
+        <view class="ai-tip"><text class="ai-tip-t">当前使用：{{useModeLabel}}</text></view>
+      </view>
+
+      <!-- v1.6.43：语义检索（embedding）配置 —— 仅超管；配了之后知识库检索走语义相似度 -->
+      <view wx:if="{{isAdmin}}" class="ai-emb">
+        <view class="ai-emb-h">
+          <text class="ai-kb-t">语义检索（embedding）</text>
+          <text class="ai-kb-s">{{embFallbackFrom ? '未单独配置（回退平台模型的 Key，不保证支持 embedding）' : (embHasKey ? (embEnabled ? '已配置 · 检索更准' : '已配置未启用') : '未配置（退化为关键词检索）')}}</text>
+        </view>
+        <text class="ai-hint">DeepSeek 不提供 embedding；请配通义/智谱的 Key。配置后新上传的知识会带向量，检索按语义相似度排序；不配置也能用（关键词检索）。⚠️ 只有「新上传/重新学习」的知识条目才会带向量；之前已经学过的老条目没有向量，只能靠关键词命中——所以配置好后请重新学一遍已有知识，并点「测试连通」确认能用。注意：Token Plan 套餐 Key（sk-sp- 开头）不支持 Embedding，请用百炼「按量付费」的 sk- Key（新用户有免费额度），地址保持 dashscope 默认即可。</text>
+        <view class="ai-field">
+          <text class="ai-label">供应商</text>
+          <picker mode="selector" range="{{embProviders}}" value="{{embIdx}}" bindchange="onEmbProvider">
+            <view class="ai-input ai-picker"><text class="ai-input-t">{{embProviders[embIdx]}}</text><text class="ai-arrow">▾</text></view>
+          </picker>
+        </view>
+        <view class="ai-field">
+          <text class="ai-label">embedding 模型</text>
+          <picker mode="selector" range="{{embModelOpts}}" value="{{embModelIdx}}" bindchange="onEmbModel">
+            <view class="ai-input ai-picker"><text class="ai-input-t">{{embModel || '请选择'}}</text><text class="ai-arrow">▾</text></view>
+          </picker>
+        </view>
+        <view class="ai-field">
+          <text class="ai-label">接口地址（baseUrl）</text>
+          <input class="ai-input" value="{{embBaseUrl}}" bindinput="onEmbBaseUrl" placeholder-class="input-ph" placeholder="留空用供应商默认" />
+        </view>
+        <view class="ai-field">
+          <text class="ai-label">API Key</text>
+          <input class="ai-input" password="{{!embMasked}}" value="{{embKey}}" bindinput="onEmbKey" placeholder-class="input-ph" placeholder="{{embHasKey ? '已保存，留空表示不修改' : '粘贴 embedding 的 API Key'}}" />
+        </view>
+        <view class="ai-actions">
+          <view class="ai-btn ai-btn-primary tap-bg" bindtap="saveEmbed" hover-stay-time="80" hover-class="tap-bg-pressed">保存语义检索配置</view>
+          <view class="ai-btn ai-btn-ghost tap-bg {{embTest.loading ? 'ai-btn-busy' : ''}}" bindtap="testEmbed" hover-stay-time="80" hover-class="tap-bg-pressed">{{embTest.loading ? '测试中…' : '测试连通'}}</view>
+        </view>
+        <view wx:if="{{embTest.msg}}" class="ai-test-r {{embTest.ok ? 'ai-test-ok' : 'ai-test-err'}}">{{embTest.msg}}</view>
+        <!-- v1.6.75：语义检索现状诊断（知识条目总数 / 已有向量数 / 上次检索是否真的走了语义） -->
+        <view wx:if="{{embDiag.checked}}" class="ai-test-r {{embDiag.ok ? 'ai-test-ok' : 'ai-test-err'}}">{{embDiag.text}}</view>
+        <view class="ai-actions">
+          <view class="ai-btn ai-btn-ghost tap-bg" bindtap="checkEmbedDiag" hover-stay-time="80" hover-class="tap-bg-pressed">检查语义检索状态</view>
+          <view class="ai-btn ai-btn-ghost tap-bg {{embBackfill.loading ? 'ai-btn-busy' : ''}}" bindtap="backfillEmb" hover-stay-time="80" hover-class="tap-bg-pressed">{{embBackfill.loading ? '补向量中…' : '为老知识补向量'}}</view>
+        </view>
+        <view wx:if="{{embBackfill.msg}}" class="ai-test-r {{embBackfill.ok ? 'ai-test-ok' : 'ai-test-err'}}">{{embBackfill.msg}}</view>
+      </view>
+
+      <!-- 当前使用切换 -->
+      <view class="ai-use">
+        <text class="ai-use-h">当前使用</text>
+        <view class="ai-use-row">
+          <view class="ai-use-i tap-bg {{useMode === 'my' ? 'ai-use-on' : ''}}" data-m="my" bindtap="setUse" hover-stay-time="80" hover-class="tap-bg-pressed">我的模型</view>
+          <view class="ai-use-i tap-bg {{useMode === 'company' ? 'ai-use-on' : ''}}" data-m="company" bindtap="setUse" hover-stay-time="80" hover-class="tap-bg-pressed">公司模型</view>
+          <!-- v1.6.136：平台模型开放给所有人后，普通用户也能在这里主动勾选 -->
+          <view wx:if="{{isAdmin || (platform && platform.available)}}" class="ai-use-i tap-bg {{useMode === 'admin' ? 'ai-use-on' : ''}}" data-m="admin" bindtap="setUse" hover-stay-time="80" hover-class="tap-bg-pressed">平台模型</view>
+        </view>
+      </view>
+
+    </view>
+  </view>
+
+  <!-- v1.6.76 / v1.8.49：AI 知识库（仅超管与公司管理员可见）—— 只保留上传维护与条目查看，其余治理入口收进成长中心 -->
+  <view wx:if="{{isAdmin || isCompanyAdminUser}}" class="card set-card ai-kb-entry fold-card card-tap" hover-class="card-tap-pressed" hover-start-time="0" hover-stay-time="80">
+    <view class="set-fold-head" bindtap="toggleKb" aria-label="展开或收起 AI 知识库">
+      <view class="sf-left">
+        <view class="sf-ic">📚</view>
+        <text class="set-h">AI 知识库</text>
+        <text wx:if="{{kbPendingTotal > 0}}" class="kb-num-badge">{{kbPendingTotal > 99 ? '99+' : kbPendingTotal}}</text>
+      </view>
+      <view class="sf-right">
+        <text class="sf-sum">{{kbSum}}</text>
+        <view class="sf-chev {{kbOpen ? 'sf-chev-open' : ''}}"></view>
+      </view>
+    </view>
+    <view wx:if="{{kbOpen}}" class="set-fold-body">
+      <!-- v1.6.83 / v1.8.49：上传维护与知识条目，仅超管 / 公司管理员可见 -->
+      <view wx:if="{{isAdmin || isCompanyAdminUser}}" class="kb-entry-row tap-bg" bindtap="openKbUpload" hover-stay-time="80" hover-class="tap-bg-pressed">
+        <view class="kb-entry-l">
+          <text class="kb-entry-t">📤 上传与维护</text>
+          <text class="kb-entry-s">上传文件 / AI 学习 / 批量导入 / 学习任务进度</text>
+        </view>
+        <text class="kb-entry-a">进入 ›</text>
+      </view>
+      <view wx:if="{{isAdmin || isCompanyAdminUser}}" class="kb-entry-row tap-bg" bindtap="openKbManager" hover-stay-time="80" hover-class="tap-bg-pressed">
+        <view class="kb-entry-l">
+          <text class="kb-entry-t">📋 查看知识库条目</text>
+        </view>
+        <text class="kb-entry-a">进入 ›</text>
+      </view>
+    </view>
+  </view>
+
+  <!-- v1.8.49：AI 成长中心 —— 仅超管可见；沉淀审阅 / 冲突复审 / 反馈归因 / 评测回归 / 技能工具 / 知识治理跳转 -->
+  <view wx:if="{{isAdmin}}" class="card set-card kb-entry-card tap-bg" bindtap="openGrowth" hover-stay-time="80" hover-class="card-tap-pressed">
+    <view class="kb-entry-l">
+      <text class="kb-entry-t">🌱 AI 成长中心</text>
+      <text class="kb-entry-s">沉淀审阅 · 冲突复审 · 反馈归因 · 评测回归 · 技能工具 · 知识治理</text>
+    </view>
+    <view class="kb-entry-r">
+      <text wx:if="{{kbPendingTotal > 0}}" class="kb-num-badge">{{kbPendingTotal > 99 ? '99+' : kbPendingTotal}}</text>
+      <text class="kb-entry-a">进入 ›</text>
+    </view>
+  </view>
+
+  <!-- v1.8.49：普通用户自查自改长期记忆（不进入成长中心） -->
+  <view wx:if="{{!isAdmin}}" class="card set-card kb-entry-card tap-bg" bindtap="openMyMemory" hover-stay-time="80" hover-class="card-tap-pressed">
+    <view class="kb-entry-l">
+      <text class="kb-entry-t">🧠 我的 AI 长期记忆</text>
+      <text class="kb-entry-s">查看 / 采用 / 丢弃 AI 自动记住的偏好</text>
+    </view>
+    <text class="kb-entry-a">进入 ›</text>
+  </view>
+
+  <!-- v1.8.39：历史配单 —— 本地长期留存；可按时间清理（10/30/60/90/180/365 天以前）；多端只同步最近 30 条 -->
+  <view class="card set-card hist-entry fold-card card-tap" hover-class="card-tap-pressed" hover-start-time="0" hover-stay-time="80">
+    <view class="set-fold-head" bindtap="toggleHist" aria-label="展开或收起历史配单">
+      <view class="sf-left">
+        <view class="sf-ic">🗂</view>
+        <text class="set-h">历史配单</text>
+      </view>
+      <view class="sf-right">
+        <text class="sf-sum">{{histSum}}</text>
+        <view class="sf-chev {{histOpen ? 'sf-chev-open' : ''}}"></view>
+      </view>
+    </view>
+    <view wx:if="{{histOpen}}" class="set-fold-body">
+      <text class="set-note">本机历史会一直留存，不会自动删除；多端只同步最近 30 条。想精简可按时间清理，清理后本机和云端一起删除（不可恢复）。</text>
+      <view class="hist-clean-list">
+        <view wx:for="{{histOpts}}" wx:key="days" class="hist-clean-row">
+          <view class="hist-clean-l">
+            <text class="hist-clean-t">清理{{item.label}}</text>
+            <text class="hist-clean-s">{{item.count > 0 ? ('可清理 ' + item.count + ' 条') : '没有更早的历史'}}</text>
+          </view>
+          <view class="hist-clean-btn {{item.count > 0 ? '' : 'hist-clean-btn-dis'}} tap-bg" data-days="{{item.days}}" data-label="{{item.label}}" bindtap="doCleanHist" hover-stay-time="80" hover-class="tap-bg-pressed">清理</view>
+        </view>
+      </view>
+      <text class="set-note">当前正在查看的那条会话即使超期也会保留，不会被清理。</text>
+    </view>
+  </view>
+
   <!-- 提交运行日志（v1.5.114）：原来的「发给开发者」合并进来；v1.5.118 默认折叠。
        最近日志 + 问题说明 + 最多 4 张截图，一次提交，后台同一条记录里能对照着查。 -->
   <view class="card set-card log-entry fold-card card-tap" hover-class="card-tap-pressed" hover-start-time="0" hover-stay-time="80">
@@ -61,7 +400,7 @@
     <view wx:if="{{logOpen}}" class="set-fold-body">
       <text class="set-note">自动附带最近{{logCount}}条运行日志；可补充问题说明和截图，一起发给开发者。</text>
       <textarea class="fb-ta" value="{{fbText}}" bindinput="onFbText"
-                placeholder="哪一页、做了什么出的问题？（不写也能提交日志）"
+                placeholder-class="input-ph" placeholder="哪一页、做了什么出的问题？（不写也能提交日志）"
                 maxlength="800" show-confirm-bar="{{false}}" />
       <view class="fb-imgs">
         <view wx:for="{{fbImages}}" wx:key="*this" class="fb-img-wrap">

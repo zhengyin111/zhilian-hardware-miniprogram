@@ -27,7 +27,7 @@
       <!-- 徽标上的数字是**全量口径**，所以点它必须清掉搜索词再进分栏，否则会「显示 1 条却空空如也」 -->
       <text wx:if="{{pendingCertCount > 0}}" class="badge-red" catchtap="gotoPending">待认证 {{pendingCertCount}}</text>
     </view>
-    <view class="tab {{tab === 'archive' ? 'on' : ''}} tap-bg" data-tab="archive" bindtap="switchTab" hover-stay-time="80" hover-class="tap-bg-pressed">手动新增 {{counts.archive.all}}</view>
+    <view class="tab {{tab === 'archive' ? 'on' : ''}} tap-bg" data-tab="archive" bindtap="switchTab" hover-stay-time="80" hover-class="tap-bg-pressed">客户档案 {{counts.archive.all}}</view>
   </view>
 
   <!-- 账号数对不上时说明「少的那几个是谁、为什么不在列表里」，点一下可看完整名单 -->
@@ -35,8 +35,9 @@
 
   <!-- ERP 客户映射：从「ERP 对接」页合并而来。按公司名精确匹配管家婆客户档案 -->
   <view class="erp-bar">
-    <view class="erp-bar-t">ERP 客户映射：只有映射成功的客户才能在 ERP 开单</view>
-    <view class="erp-bar-b {{custImporting ? 'off' : ''}} tap-bg" bindtap="syncErpCust" hover-stay-time="80" hover-class="tap-bg-pressed">{{custImporting ? '匹配中…' : '一键匹配 ERP 客户'}}</view>
+    <view class="erp-bar-t">ERP 客户：从管家婆同步客户档案（手动触发），映射成功即可直接代客开单</view>
+    <view class="erp-bar-b {{custImporting ? 'off' : ''}} tap-bg" bindtap="tapSyncErpImport" hover-stay-time="80" hover-class="tap-bg-pressed">{{custImporting ? '同步中…' : '从 ERP 同步客户'}}</view>
+    <view class="erp-bar-b erp-bar-b2 {{custImporting ? 'off' : ''}} tap-bg" bindtap="syncErpCust" hover-stay-time="80" hover-class="tap-bg-pressed">{{custImporting ? '匹配中…' : '一键匹配 ERP 客户'}}</view>
     <!-- 经手人（业绩归属）：帮同事代开单时，业绩要算在这位经手人头上、不算在开单人头上。
          它跟着客户走，所以要先把每家客户在 ERP 里指定的经手人读回来存下。 -->
     <view class="erp-bar-b erp-bar-b2 {{custImporting ? 'off' : ''}} tap-bg" bindtap="syncHandlers" hover-stay-time="80" hover-class="tap-bg-pressed">{{custImporting ? '处理中…' : '同步经手人（业绩归属）'}}</view>
@@ -45,10 +46,10 @@
          单位信息列表页明明有「默认经手人」列，我们却读不到 ⇒ 问列的姿势不对，
          让 ERP 自己把列交出来，按真实列名补代码，不再瞎猜。 -->
     <view class="erp-bar-b erp-bar-b2 {{custImporting ? 'off' : ''}} tap-bg" bindtap="probeCustQuery" hover-stay-time="80" hover-class="tap-bg-pressed">{{custImporting ? '处理中…' : '诊断客户档案列名（只读）'}}</view>
-    <view class="erp-bar-n">给客户开单时自动带上该客户在 ERP 里指定的经手人，业绩不会被算到代开单的人头上。</view>
+    <view class="erp-bar-n">点上面「从 ERP 同步客户」按钮才会同步（不再自动跑）；同步后同一 ERP 客户名的档案自动绑定、全新客户自动建档。给客户开单时自动带上该客户在 ERP 里指定的经手人，业绩不会被算到代开单的人头上。</view>
   </view>
   <view wx:if="{{custImportLog}}" class="card importlog snow-top">
-    <text class="il-t">匹配结果</text>
+    <text class="il-t">{{custImporting ? '同步进度' : '同步 / 匹配结果'}}</text>
     <text class="il-b" user-select="true">{{custImportLog}}</text>
     <text class="il-copy tap-scale" bindtap="copyCustLog" hover-stay-time="80" hover-class="tap-scale-pressed">复制</text>
   </view>
@@ -74,6 +75,7 @@
       <block wx:else>该分栏下还没有注册客户</block>
     </view>
 
+    <!-- v1.6.60：管理员已全部移除，取消「管理员」分栏（不再渲染管理员卡片区）。 -->
     <!-- v1.5.111 公司卡片聚合：列表只显示「公司 + 映射的 ERP 客户名」，员工折叠进公司卡片。
          认证状态 / 身份 / ERP 映射跟随公司展示；员工行只保留 删除 / 备注（+ 待认证的通过/驳回）。 -->
     <view wx:for="{{companyGroups}}" wx:for-index="gi" wx:key="key" class="c card">
@@ -130,7 +132,7 @@
 
   <!-- ============ 手动新增客户（管理员建档，未合并的；「全部」栏与手动栏共用此块） ============ -->
   <block wx:if="{{tab === 'archive' || tab === 'all'}}">
-    <view wx:if="{{tab === 'all'}}" class="src-head">手动新增（{{counts.archive.all}}）</view>
+    <view wx:if="{{tab === 'all'}}" class="src-head">客户档案（{{counts.archive.all}}）</view>
     <scroll-view scroll-x class="filters" wx:if="{{!loading}}">
       <view wx:for="{{archFilters}}" wx:key="key"
             class="filter-chip {{archSegment === item.key ? 'on' : ''}} tap-bg"
@@ -146,13 +148,13 @@
         <view>本分栏还有 {{archKwHidden}} 条被搜索挡住</view>
         <text class="empty-act tap-scale" catchtap="clearKeyword" hover-stay-time="80" hover-class="tap-scale-pressed" aria-label="清空搜索">清除搜索看这 {{archKwHidden}} 条</text>
       </block>
-      <block wx:else>该分栏下还没有手动新增客户</block>
+      <block wx:else>该分栏下还没有客户档案</block>
     </view>
 
     <view wx:for="{{archiveFiltered}}" wx:for-index="idx" wx:key="_id" class="c card">
       <view class="c-top">
         <view class="c-id">
-          <text wx:if="{{tab === 'all'}}" class="c-tag tag-src-arch">手动</text>
+          <text wx:if="{{tab === 'all'}}" class="c-tag tag-src-arch">{{item.source === 'erp' ? 'ERP同步' : '手动'}}</text>
           <text class="c-company">{{item.alias || item.company}}</text>
           <text wx:if="{{item.name}}" class="c-name">{{item.name}}</text>
           <text wx:if="{{item.erpBound}}" class="c-tag tag-ok">ERP✓</text>
@@ -200,7 +202,7 @@
       <view class="imp-tip">列头：公司名称 · 姓名 · 备注名 · 电话 · 地址 · 经手人 · 备注（公司名称必填，其余选填；经手人填姓名即可，自动配编号）。上传前删掉模板里的示例行。</view>
 
       <view wx:if="{{impPaste}}" class="imp-paste">
-        <textarea class="imp-ta" value="{{impText}}" bindinput="onImpText" placeholder="从 Excel 复制（连表头一起），粘贴到这里" auto-height />
+        <textarea class="imp-ta" value="{{impText}}" bindinput="onImpText" placeholder-class="input-ph" placeholder="从 Excel 复制（连表头一起），粘贴到这里" auto-height />
         <view class="sheet-btns">
           <button class="s-btn" bindtap="closeCustPaste">取消</button>
           <button class="s-btn s-main" bindtap="confirmCustPaste">解析</button>
@@ -252,12 +254,12 @@
     <view class="sheet" catchtap="noop">
       <view class="sheet-t">{{form.id ? '编辑手动客户' : (form.linkOpenid ? '新建手动客户并合并' : '新增手动客户')}}</view>
       <view wx:if="{{form.linkOpenid}}" class="form-hint">保存后会立刻合并到该注册客户：这条档案从「手动新增」列表消失，下面填的信息转成他的客户备注，并自动为他开通价目授权。</view>
-      <view class="f-row"><text class="f-label">公司名称</text><input class="f-input" value="{{form.company}}"  data-field="company" bindinput="onField" placeholder="必填，与 ERP 客户名对应" /></view>
-      <view class="f-row"><text class="f-label">姓名</text><input class="f-input" value="{{form.name}}"  data-field="name" bindinput="onField" placeholder="联系人姓名（选填）" /></view>
-      <view class="f-row"><text class="f-label">备注名</text><input class="f-input" value="{{form.alias}}" data-field="alias" bindinput="onField" placeholder="选填，订单列表优先显示" /></view>
-      <view class="f-row"><text class="f-label">电话</text><input class="f-input" type="number" value="{{form.phone}}"  data-field="phone" bindinput="onField" placeholder="选填" /></view>
-      <view class="f-row"><text class="f-label">地址</text><input class="f-input" value="{{form.address}}" data-field="address" bindinput="onField" placeholder="代客开单时默认使用" /></view>
-      <view class="f-row"><text class="f-label">备注</text><input class="f-input" value="{{form.note}}" data-field="note" bindinput="onField" placeholder="选填" /></view>
+      <view class="f-row"><text class="f-label">公司名称</text><input class="f-input" value="{{form.company}}"  data-field="company" bindinput="onField" placeholder-class="input-ph" placeholder="必填，与 ERP 客户名对应" /></view>
+      <view class="f-row"><text class="f-label">姓名</text><input class="f-input" value="{{form.name}}"  data-field="name" bindinput="onField" placeholder-class="input-ph" placeholder="联系人姓名（选填）" /></view>
+      <view class="f-row"><text class="f-label">备注名</text><input class="f-input" value="{{form.alias}}" data-field="alias" bindinput="onField" placeholder-class="input-ph" placeholder="选填，订单列表优先显示" /></view>
+      <view class="f-row"><text class="f-label">电话</text><input class="f-input" type="number" value="{{form.phone}}"  data-field="phone" bindinput="onField" placeholder-class="input-ph" placeholder="选填" /></view>
+      <view class="f-row"><text class="f-label">地址</text><input class="f-input" value="{{form.address}}" data-field="address" bindinput="onField" placeholder-class="input-ph" placeholder="代客开单时默认使用" /></view>
+      <view class="f-row"><text class="f-label">备注</text><input class="f-input" value="{{form.note}}" data-field="note" bindinput="onField" placeholder-class="input-ph" placeholder="选填" /></view>
       <view class="f-row erp-row tap-bg" bindtap="pickErp" hover-stay-time="80" hover-class="tap-bg-pressed">
         <text class="f-label">ERP客户</text>
         <view class="f-erp {{form.erpBtypeid ? 'f-erp-ok' : ''}}">{{form.erpBtypeid ? (form.erpName || form.erpBtypeid) : '点击搜索管家婆客户并绑定'}}</view>
@@ -285,7 +287,7 @@
   <view wx:if="{{showUsers}}" class="mask" bindtap="closeLink">
     <view class="sheet" catchtap="noop">
       <view class="sheet-t">合并到哪个注册客户</view>
-      <view class="f-row"><input class="f-input f-full" value="{{userKeyword}}" bindinput="onUserKeyword" placeholder="输入公司 / 姓名过滤" /></view>
+      <view class="f-row"><input class="f-input f-full" value="{{userKeyword}}" bindinput="onUserKeyword" placeholder-class="input-ph" placeholder="输入公司 / 姓名过滤" /></view>
       <view wx:if="{{loadingUsers}}" class="u-empty">加载用户中…</view>
       <scroll-view scroll-y class="u-list" wx:else>
         <view wx:for="{{shownUsers}}" wx:key="openid" class="u-item tap-bg" bindtap="doLink" data-openid="{{item.openid}}" hover-stay-time="80" hover-class="tap-bg-pressed">{{item.label}}</view>
@@ -299,7 +301,7 @@
   <view wx:if="{{showArchives}}" class="mask" bindtap="closeArchivePick">
     <view class="sheet" catchtap="noop">
       <view class="sheet-t">合并到哪个手动客户</view>
-      <view class="f-row"><input class="f-input f-full" value="{{archPickKeyword}}" bindinput="onArchPickKeyword" placeholder="输入公司 / 姓名过滤" /></view>
+      <view class="f-row"><input class="f-input f-full" value="{{archPickKeyword}}" bindinput="onArchPickKeyword" placeholder-class="input-ph" placeholder="输入公司 / 姓名过滤" /></view>
       <view wx:if="{{loadingArchives}}" class="u-empty">加载中…</view>
       <scroll-view scroll-y class="u-list" wx:else>
         <view wx:for="{{archPickShown}}" wx:key="_id" class="u-item tap-bg" bindtap="doArchiveLink" data-id="{{item._id}}" hover-stay-time="80" hover-class="tap-bg-pressed">
@@ -374,7 +376,7 @@
               <view class="cm-opt {{certMergeMode === 'archive' ? 'on' : ''}} tap-bg" data-m="archive" bindtap="onCertMergeMode" hover-stay-time="80" hover-class="tap-bg-pressed">合并到已有档案</view>
             </view>
             <view wx:if="{{certMergeMode === 'archive'}}" class="cm-pick">
-              <input class="cm-search" value="{{certMergeKeyword}}" bindinput="onCertMergeKeyword" placeholder="搜公司 / 姓名 / 电话" />
+              <input class="cm-search" value="{{certMergeKeyword}}" bindinput="onCertMergeKeyword" placeholder-class="input-ph" placeholder="搜公司 / 姓名 / 电话" />
               <view wx:if="{{certArchHint}}" class="f-tip">{{certArchHint}}</view>
               <scroll-view scroll-y class="cm-list">
                 <view wx:for="{{certArchList}}" wx:key="_id" class="cm-item {{item.on ? 'on' : ''}} tap-bg"
@@ -458,7 +460,7 @@
     <view class="sheet sheet-tall" catchtap="noop">
       <view class="sheet-t">选择经手人（管家婆在职职员）</view>
       <view class="etype-bar">
-        <input class="etype-search" value="{{etypeKeyword}}" bindinput="onEtypeKeyword" placeholder="搜姓名或编号" />
+        <input class="etype-search" value="{{etypeKeyword}}" bindinput="onEtypeKeyword" placeholder-class="input-ph" placeholder="搜姓名或编号" />
         <button class="s-btn" size="mini" loading="{{etypeLoading}}" bindtap="onEtypeRefresh">刷新</button>
       </view>
       <!-- 内层 text selectable：失败时会摊出 ERP 真实列名，要能长按复制发回来 -->
@@ -518,7 +520,7 @@
       <view class="sheet-t">员工备注 · {{staffNoteName}}</view>
       <view class="f-tip">只记录这位员工本人的信息（如岗位、对接事项），与公司档案无关，取消合并也不会丢。</view>
       <textarea class="staff-note-ta" value="{{staffNoteText}}" bindinput="onStaffNoteInput"
-                placeholder="写点关于这位员工的备注（选填，最多 200 字）"
+                placeholder-class="input-ph" placeholder="写点关于这位员工的备注（选填，最多 200 字）"
                 maxlength="200" auto-height show-confirm-bar="{{false}}" />
       <view class="sheet-btns">
         <button class="s-btn" bindtap="closeStaffNote">取消</button>

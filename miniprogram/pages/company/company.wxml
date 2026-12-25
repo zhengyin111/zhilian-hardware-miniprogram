@@ -23,33 +23,32 @@
         <view class="sub">创建后你成为公司管理员，可邀请同事加入、共同下单与查看单据。</view>
         <view class="field">
           <text class="label">公司名称<text class="req">*</text></text>
-          <input class="input" placeholder="如：郑州某某科技有限公司" value="{{form.company}}" data-field="company" bindinput="onFormInput" />
+          <input class="input" placeholder-class="input-ph" placeholder="如：郑州某某科技有限公司" value="{{form.company}}" data-field="company" bindinput="onFormInput" />
         </view>
         <view class="field">
           <text class="label">联系人</text>
-          <input class="input" placeholder="选填" value="{{form.name}}" data-field="name" bindinput="onFormInput" />
+          <input class="input" placeholder-class="input-ph" placeholder="选填" value="{{form.name}}" data-field="name" bindinput="onFormInput" />
         </view>
         <view class="field">
           <text class="label">联系电话</text>
-          <input class="input" type="number" placeholder="选填" value="{{form.phone}}" data-field="phone" bindinput="onFormInput" />
+          <input class="input" type="number" placeholder-class="input-ph" placeholder="选填" value="{{form.phone}}" data-field="phone" bindinput="onFormInput" />
         </view>
         <view class="field">
           <text class="label">地址</text>
-          <input class="input" placeholder="选填" value="{{form.address}}" data-field="address" bindinput="onFormInput" />
+          <input class="input" placeholder-class="input-ph" placeholder="选填" value="{{form.address}}" data-field="address" bindinput="onFormInput" />
         </view>
         <button class="btn-primary" loading="{{busy}}" bindtap="doCreate">创建公司</button>
       </view>
     </block>
 
-    <!-- 待接受的邀请 → 接受/拒绝（v1.5.155：自行注册公司的主账号即使已有公司也能看到，
-         接受后原自建公司自动解散、本人以员工身份加入对方公司） -->
+    <!-- 待接受的邀请 → 接受/拒绝（v1.6.147：任何已有公司的人也能收到邀请；接受后原公司自动注销） -->
     <block wx:if="{{!loading && receivedInvites.length > 0}}">
       <view class="card {{!company ? 'snow-top' : ''}}">
         <view class="title">待接受的邀请</view>
         <view class="invite" wx:for="{{receivedInvites}}" wx:key="id">
           <view class="invite-main">
             <text class="invite-name">{{item.companyName}}</text>
-            <text class="invite-sub">{{company ? '邀请你加入该公司 · 接受后「' + company.company + '」自动解散，你以员工身份加入' : '邀请你加入该公司'}}</text>
+            <text class="invite-sub">{{company ? '邀请你加入该公司 · 接受后「' + (item.oldCompanyName || company.company) + '」自动注销，你以员工身份加入' : '邀请你加入该公司'}}</text>
           </view>
           <view class="row">
             <button class="btn-sm btn-ok" data-id="{{item.id}}" bindtap="doAccept">接受</button>
@@ -83,19 +82,19 @@
         <view wx:if="{{editingCompany}}" class="co-edit">
           <view class="field">
             <text class="label">公司名称<text class="req">*</text></text>
-            <input class="input" placeholder="公司名称" value="{{editForm.company}}" data-field="company" bindinput="onEditInput" />
+            <input class="input" placeholder-class="input-ph" placeholder="公司名称" value="{{editForm.company}}" data-field="company" bindinput="onEditInput" />
           </view>
           <view class="field">
             <text class="label">联系人</text>
-            <input class="input" placeholder="选填" value="{{editForm.name}}" data-field="name" bindinput="onEditInput" />
+            <input class="input" placeholder-class="input-ph" placeholder="选填" value="{{editForm.name}}" data-field="name" bindinput="onEditInput" />
           </view>
           <view class="field">
             <text class="label">联系电话</text>
-            <input class="input" type="number" placeholder="选填" value="{{editForm.phone}}" data-field="phone" bindinput="onEditInput" />
+            <input class="input" type="number" placeholder-class="input-ph" placeholder="选填" value="{{editForm.phone}}" data-field="phone" bindinput="onEditInput" />
           </view>
           <view class="field">
             <text class="label">地址</text>
-            <input class="input" placeholder="选填" value="{{editForm.address}}" data-field="address" bindinput="onEditInput" />
+            <input class="input" placeholder-class="input-ph" placeholder="选填" value="{{editForm.address}}" data-field="address" bindinput="onEditInput" />
           </view>
           <view class="row co-ops">
             <button class="btn-sm btn-ok" loading="{{busy}}" bindtap="doSaveCompany">保存</button>
@@ -104,15 +103,17 @@
         </view>
       </view>
 
-      <!-- 员工管理：点开折叠成员区 -->
+      <!-- 成员管理：点开折叠成员区（v1.5.165：「员工管理」改名「成员管理」） -->
       <view class="card menu-card card-tap" bindtap="toggleMembers" hover-class="card-tap-pressed" hover-start-time="0" hover-stay-time="80">
         <view class="menu-row">
-          <text class="menu-label">员工管理（{{company.members.length}}）</text>
+          <text class="menu-label">成员管理（{{company.members.length}}）</text>
           <text class="co-arrow {{showMembers ? 'open' : ''}}">›</text>
         </view>
       </view>
 
-      <!-- 成员列表：展开在「员工管理」正下方（v1.5.107 顺序修正） -->
+      <!-- 成员列表：展开在「成员管理」正下方（v1.5.107 顺序修正）
+           v1.5.165：身份只分「公司管理员 / 员工」，价目档位挪到副标题；
+           操作按钮独占一行靠右（原来与姓名同一行，三个按钮把姓名挤成竖排）。 -->
       <block wx:if="{{showMembers}}">
         <view class="card">
           <view class="title">成员（{{company.members.length}}）</view>
@@ -120,69 +121,84 @@
             <view class="member-main">
               <view class="member-name-row">
                 <text class="member-name">{{item.name}}</text>
-                <!-- 公司管理员只显示公司管理员徽标（v1.5.100：不再叠显平台管理员） -->
-                <text wx:if="{{item.isCompanyAdmin}}" class="tier-badge tb-owner">公司管理员</text>
-                <text wx:else class="tier-badge tb-{{item.tierKey || 'visitor'}}">{{item.tierText || '访客'}}</text>
+                <text wx:if="{{item.isCompanyAdmin}}" class="tier-badge tb-owner">{{item.roleText || '公司管理员'}}</text>
+                <text wx:else class="tier-badge tb-staff">{{item.roleText || '员工'}}</text>
+                <text wx:if="{{item.isSuper}}" class="tier-badge tb-super">超管</text>
+                <text wx:if="{{item.isPlatformAdmin}}" class="tier-badge tb-owner">平台管理员</text>
               </view>
-              <text class="member-sub">{{item.phoneMask || '未绑定手机'}}</text>
+              <text class="member-sub">{{item.phoneMask || '未绑定手机'}}<text wx:if="{{item.tierText}}"> · {{item.tierText}}</text></text>
             </view>
-            <view class="member-ops" wx:if="{{company.companyAdmin && item.openid !== company.ownerOpenid}}">
+            <!-- v1.6.11：超管（平台所有者）不归公司管，不显示管理按钮；普通平台管理员档员工与普通员工一样受公司管理 -->
+            <view class="member-ops" wx:if="{{company.companyAdmin && item.openid !== company.ownerOpenid && !item.isSuper}}">
               <button wx:if="{{company.isOwner}}" class="btn-sm {{item.isCompanyAdmin ? 'btn-ok' : 'btn-ghost'}}" data-openid="{{item.openid}}" data-on="{{item.isCompanyAdmin ? 0 : 1}}" bindtap="doSetCompanyAdmin">{{item.isCompanyAdmin ? '取消管理' : '提为管理'}}</button>
+              <!-- v1.6.58：平台管理员是身份，只有超管本人在自己公司里能授予 / 取消 -->
+              <button wx:if="{{company.platformAdminBySuper}}" class="btn-sm {{item.isPlatformAdmin ? 'btn-ok' : 'btn-ghost'}}" data-openid="{{item.openid}}" data-on="{{item.isPlatformAdmin ? 0 : 1}}" bindtap="toggleMemberPlatformAdmin">{{item.isPlatformAdmin ? '取消平台管理员' : '设为平台管理员'}}</button>
               <button class="btn-sm btn-ghost" data-openid="{{item.openid}}" bindtap="openMemberPerm">权限</button>
               <button class="btn-sm btn-del" data-openid="{{item.openid}}" bindtap="doRemove">移除</button>
             </view>
           </view>
         </view>
+
+        <!-- v1.6.60：邀请员工收进「成员管理」内（与成员管理不再重复占两个入口） -->
+        <view class="card menu-card card-tap" wx:if="{{company.companyAdmin}}" bindtap="toggleInvite" hover-class="card-tap-pressed" hover-start-time="0" hover-stay-time="80">
+          <view class="menu-row">
+            <text class="menu-label">邀请员工</text>
+            <text class="co-arrow {{showInvite ? 'open' : ''}}">›</text>
+          </view>
+        </view>
+        <block wx:if="{{showInvite && company.companyAdmin}}">
+          <view class="card">
+            <view class="title">添加成员</view>
+            <view class="sub">方式一：输入同事已注册的手机号直接邀请（对方在小程序里确认）。</view>
+            <view class="invite-row">
+              <input class="input grow" type="number" placeholder-class="input-ph" placeholder="同事手机号" value="{{invitePhone}}" bindinput="onInvitePhoneInput" />
+              <button class="btn-sm btn-ok" loading="{{busy}}" bindtap="doInvite">邀请</button>
+            </view>
+            <view class="sub">方式二：生成邀请码，通过微信转发给同事，对方打开即申请加入。</view>
+            <view class="invite-row" wx:if="{{!inviteCode}}">
+              <button class="btn-sm btn-ghost" loading="{{busy}}" bindtap="doGenCode">生成邀请码</button>
+            </view>
+            <view class="invite-row" wx:else>
+              <text class="code">{{inviteCode}}</text>
+              <button class="btn-sm btn-ghost" bindtap="copyCode">复制</button>
+              <button class="btn-sm btn-ok" open-type="share">微信转发</button>
+            </view>
+          </view>
+
+          <!-- 待处理：加入申请 / 邀请码使用状态（v1.5.109：上下两行，按钮永远贴底右对齐，openid 截断显示） -->
+          <view class="card" wx:if="{{company.invites.length > 0}}">
+            <view class="title">待处理</view>
+            <view class="invite" wx:for="{{company.invites}}" wx:key="id">
+              <view class="invite-main">
+                <text class="invite-name" wx:if="{{item.type === 'code' && item.toOpenid}}">加入申请（{{item.toOpenidShort}}）</text>
+                <text class="invite-name" wx:elif="{{item.type === 'code'}}">邀请码 {{item.code}}（待使用）</text>
+                <text class="invite-name" wx:else>手机号邀请 {{item.phone}}</text>
+                <text class="invite-sub" wx:if="{{item.type === 'code' && item.toOpenid}}">等待你批准</text>
+                <text class="invite-sub" wx:elif="{{item.type === 'code'}}">待对方打开使用，可随时撤回</text>
+                <text class="invite-sub" wx:else>等待对方确认，对方点「接受」后自动加入</text>
+              </view>
+              <view class="invite-ops">
+                <!-- v1.5.165：批准 / 拒绝只给「邀请码 → 对方主动申请加入」；手机号邀请只能撤回，不能代批 -->
+                <block wx:if="{{item.type === 'code' && item.toOpenid}}">
+                  <button class="btn-sm btn-ok" data-id="{{item.id}}" bindtap="doApprove">批准</button>
+                  <button class="btn-sm btn-ghost" data-id="{{item.id}}" bindtap="doReject">拒绝</button>
+                </block>
+                <button wx:else class="btn-sm btn-ghost" data-id="{{item.id}}" bindtap="doDeleteInvite">撤回</button>
+              </view>
+            </view>
+          </view>
+        </block>
       </block>
 
-      <!-- 邀请员工：独立菜单行（v1.5.107：公司管理员可见，不再只限创建者） -->
-      <view class="card menu-card card-tap" wx:if="{{company.companyAdmin}}" bindtap="toggleInvite" hover-class="card-tap-pressed" hover-start-time="0" hover-stay-time="80">
+      <!-- v1.6.59：地址管理收归「我的公司」——公司管理员维护共享地址簿，普通员工只读选用 -->
+      <!-- v1.8.60：「我的位置」入口从「我的」页撤回，地址条数角标改挂到这一行（0 不渲染） -->
+      <view class="card menu-card card-tap" bindtap="goAddresses" hover-class="card-tap-pressed" hover-start-time="0" hover-stay-time="80">
         <view class="menu-row">
-          <text class="menu-label">邀请员工</text>
-          <text class="co-arrow {{showInvite ? 'open' : ''}}">›</text>
+          <text class="menu-label">📍 地址管理（公司共享）</text>
+          <text wx:if="{{addrCount > 0}}" class="addr-badge">{{addrCount > 99 ? '99+' : addrCount}}</text>
+          <text class="co-arrow">›</text>
         </view>
       </view>
-      <block wx:if="{{showInvite && company.companyAdmin}}">
-        <view class="card">
-          <view class="title">添加成员</view>
-          <view class="sub">方式一：输入同事已注册的手机号直接邀请（对方在小程序里确认）。</view>
-          <view class="invite-row">
-            <input class="input grow" type="number" placeholder="同事手机号" value="{{invitePhone}}" bindinput="onInvitePhoneInput" />
-            <button class="btn-sm btn-ok" loading="{{busy}}" bindtap="doInvite">邀请</button>
-          </view>
-          <view class="sub">方式二：生成邀请码，通过微信转发给同事，对方打开即申请加入。</view>
-          <view class="invite-row" wx:if="{{!inviteCode}}">
-            <button class="btn-sm btn-ghost" loading="{{busy}}" bindtap="doGenCode">生成邀请码</button>
-          </view>
-          <view class="invite-row" wx:else>
-            <text class="code">{{inviteCode}}</text>
-            <button class="btn-sm btn-ghost" bindtap="copyCode">复制</button>
-            <button class="btn-sm btn-ok" open-type="share">微信转发</button>
-          </view>
-        </view>
-
-        <!-- 待处理：加入申请 / 邀请码使用状态（v1.5.109：上下两行，按钮永远贴底右对齐，openid 截断显示） -->
-        <view class="card" wx:if="{{company.invites.length > 0}}">
-          <view class="title">待处理</view>
-          <view class="invite" wx:for="{{company.invites}}" wx:key="id">
-            <view class="invite-main">
-              <text class="invite-name" wx:if="{{item.type === 'code' && item.toOpenid}}">加入申请（{{item.toOpenidShort}}）</text>
-              <text class="invite-name" wx:elif="{{item.type === 'code'}}">邀请码 {{item.code}}（待使用）</text>
-              <text class="invite-name" wx:else>手机号邀请 {{item.phone}}</text>
-              <text class="invite-sub" wx:if="{{item.type === 'code' && item.toOpenid}}">等待你批准</text>
-              <text class="invite-sub" wx:elif="{{item.type === 'code'}}">待对方打开使用，可随时撤回</text>
-              <text class="invite-sub" wx:else>已发送，等待对方确认，可随时撤回</text>
-            </view>
-            <view class="invite-ops">
-              <block wx:if="{{item.toOpenid}}">
-                <button class="btn-sm btn-ok" data-id="{{item.id}}" bindtap="doApprove">批准</button>
-                <button class="btn-sm btn-ghost" data-id="{{item.id}}" bindtap="doReject">拒绝</button>
-              </block>
-              <button wx:else class="btn-sm btn-ghost" data-id="{{item.id}}" bindtap="doDeleteInvite">撤回</button>
-            </view>
-          </view>
-        </view>
-      </block>
 
       <!-- 创建者：移交公司 / 注销公司（v1.5.100，与截图设计一致） -->
       <view class="card menu-card card-tap" wx:if="{{company.isOwner}}" hover-class="card-tap-pressed" hover-start-time="0" hover-stay-time="80">

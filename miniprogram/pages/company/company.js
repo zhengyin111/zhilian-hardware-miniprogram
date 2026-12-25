@@ -3,6 +3,7 @@ const { themed } = require('../../utils/theme');
 // 「我的公司」：用户端公司管理。任何人可建公司，主账号管理成员（手机号邀请 / 邀请码），一人仅一家。
 const { callFunction } = require('../../utils/cloud');
 const { confirm } = require('../../utils/modal');
+const { isSuper } = require('../../utils/auth');
 
 // 邀请转发专用封面（避免转发时暴露小程序实时画面）
 const INVITE_COVER = '/images/invite-cover.png';
@@ -17,6 +18,7 @@ Page(themed({
   data: {
     loading: true,
     company: null,           // 我已加入的公司（含成员 / 邀请列表）
+    addrCount: 0,             // v1.8.60：地址条数角标（0 不渲染）
     receivedInvites: [],      // 发给本人的待接受邀请（手机号邀请）
     pendingCode: '',          // 通过分享码申请后的状态文案
     form: { company: '', name: '', phone: '', address: '' },
@@ -53,7 +55,17 @@ Page(themed({
       if (res && res.success) {
         const c = res.company;
         if (c && c.members) {
-          c.members = c.members.map((m) => Object.assign({}, m, { phoneMask: maskPhone(m.phone) }));
+          c.members = c.members.map((m) => {
+          const isCompanyAdmin = !!m.isCompanyAdmin;
+          return Object.assign({}, m, {
+            phoneMask: maskPhone(m.phone),
+            // v1.5.165：身份只分公司管理员 / 员工（云端 roleText 为准；老版本云函数未下发时本机兜底同口径）
+            roleText: m.roleText || (isCompanyAdmin ? '公司管理员' : '员工'),
+            tierKey: m.tierKey || 'visitor',
+            // v1.6.11：平台管理员档成员照常归公司管；只有超管（平台所有者）不归公司管
+            isSuper: !!m.isSuper
+          });
+        });
         }
         // 加入申请的 openid 是 28 位连续英文数字，整串塞进卡片会挤爆布局；
         // 展示只留头尾各 4-6 位，审批动作走的是邀请 id，不依赖完整 openid。
@@ -67,6 +79,12 @@ Page(themed({
           // v1.5.100：公司管理员（创建者 / 被提名人）才能编辑公司信息
           canEditCompany: !!(c && (c.isOwner || c.companyAdmin))
         });
+        // v1.8.60：拉一次地址条数 → 「📍 地址管理（公司共享）」行角标（不阻塞页面；失败静默为 0）
+        try {
+          callFunction('addresses', { action: 'list' }).then((ar) => {
+            if (ar && ar.success) this.setData({ addrCount: (ar.list || []).length });
+          }).catch(function () {});
+        } catch (eA) {}
       } else {
         this.setData({ loading: false });
         wx.showToast({ title: (res && res.errMsg) || '加载失败', icon: 'none' });
@@ -216,10 +234,13 @@ Page(themed({
     }
   },
 
-  // ===== 员工管理折叠（v1.5.100，按截图设计收进菜单行）=====
+  // ===== 成员管理折叠（v1.5.100 按截图设计收进菜单行；v1.5.165 改名「成员管理」）=====
   toggleMembers() { this.setData({ showMembers: !this.data.showMembers }); },
+  // v1.6.59：地址管理收归「我的公司」，公司管理员可编辑，普通员工只读选用
+  goAddresses() { wx.navigateTo({ url: '/pages/mine/addresses' }); },
   toggleInvite() {
-    // v1.5.111：只有创建公司（已加入公司）后才能邀请员工；云端 inviteByPhone/genCode 同样有门禁
+    // v1.6.60：邀请员工入口收进「成员管理」内（不再单独占一行菜单）
+    if (!this.data.showMembers) { wx.showToast({ title: '请先展开成员管理', icon: 'none' }); return; }
     if (!this.data.company) { wx.showToast({ title: '请先创建或加入公司', icon: 'none' }); return; }
     this.setData({ showInvite: !this.data.showInvite });
   },
@@ -296,6 +317,41 @@ Page(themed({
     } catch (err) { wx.showToast({ title: err.message || '网络异常', icon: 'none' }); }
   },
 
+  // ===== 平台管理员档（v1.6.58）：仅超管在自己公司里可授予 / 取消 =====
+  // 与「价目档」正交：这里是后台身份，权限按钮只改价目。云端还会校验「目标是超管本人公司的成员」。
+  async toggleMemberPlatformAdmin(e) {
+    if (!isSuper()) { wx.showToast({ title: '仅超管可设置平台管理员', icon: 'none' }); return; }
+    const openid = e.currentTarget.dataset.openid;
+    const on = String(e.currentTarget.dataset.on) === '1';
+    const members = (this.data.company && this.data.company.members) || [];
+    const m = members.find((x) => x.openid === openid);
+    if (!m) return;
+    const r = await confirm({
+      title: on ? '设为平台管理员' : '取消平台管理员',
+      content: on
+        ? '「' + (m.name || openid) + '」将获得平台管理员身份：可进管理后台、看全站订单。价目档仍由公司「权限」单独设置。确定吗？'
+        : '取消后「' + (m.name || openid) + '」将失去平台管理员身份，回到普通员工（价目档保留）。确定吗？',
+      // 🚨 confirmText 不能与系统默认取消按钮同字（例如 '取消'），也不能超过 4 个字；
+      //    否则会同时出现两个「取消」按钮 / 弹窗静默失败。
+      confirmText: on ? '设为管理' : '取消管理'
+    });
+    if (!r.ok) return;
+    try {
+      wx.showLoading({ title: '处理中…' });
+      const res = await callFunction('adminSetPerm', { action: 'setPlatformAdmin', openid: openid, on: on });
+      wx.hideLoading();
+      if (res && res.success !== false) {
+        wx.showToast({ title: on ? '已设为平台管理员' : '已取消', icon: 'success' });
+        await this.load();
+      } else {
+        wx.showModal({ title: '设置失败', content: (res && res.errMsg) || '请稍后重试', showCancel: false });
+      }
+    } catch (err) {
+      wx.hideLoading();
+      wx.showToast({ title: err.message || '网络异常', icon: 'none' });
+    }
+  },
+
   // ===== 成员权限设置（v1.5.97：公司创建者 = 公司管理员，统一管理成员权限档）=====
   // 档位与云端 setMemberPerm 对齐：访客（收回内部价）/ 工程商（可见成本价）/ 经销商（全品牌经销商价）。
   async openMemberPerm(e) {
@@ -303,7 +359,11 @@ Page(themed({
     const members = (this.data.company && this.data.company.members) || [];
     const m = members.find((x) => x.openid === openid);
     if (!m) return;
-    if (m.tierKey === 'admin') { wx.showToast({ title: '平台管理员的权限不由公司管理', icon: 'none' }); return; }
+    // v1.6.11：平台管理员档（admin）成员和普通员工一样受公司管理（价目档可设、可降级、可提公司管理员）；
+    // 不再有「转为普通档」这种取消后台身份的出口 —— 只是改档为访客/工程商/经销商，
+    // 他的平台管理后台身份保留，价目授权按公司选的那一档写（云端 setMemberPerm 已按 admin 保留 role）。
+    // 只有超管（平台所有者）不归公司管，超管本人也看不到「权限」按钮（模板已按 isSuper 隐藏）。
+    if (m.isSuper) { wx.showToast({ title: '超级管理员不归公司管理', icon: 'none' }); return; }
     try {
       const res = await new Promise((resolve) => {
         wx.showActionSheet({
@@ -355,11 +415,13 @@ Page(themed({
   async doAccept(e) {
     const id = e.currentTarget.dataset.id;
     const cur = this.data.company;
-    // v1.5.155：自行注册公司的主账号接受别家邀请 → 后端自动解散原自建公司，以员工身份加入
-    if (cur && cur.isOwner) {
+    // v1.6.147：任何已有公司的人接受邀请 → 原公司自动注销，以员工身份加入对方公司
+    if (cur) {
+      const invite = (this.data.receivedInvites || []).find(function (x) { return x.id === id; }) || {};
+      const oldName = invite.oldCompanyName || cur.company || '当前公司';
       const r = await confirm({
         title: '加入新公司',
-        content: '接受后，你自行注册的「' + (cur.company || '当前公司') + '」将自动解散，你以员工身份加入对方公司。',
+        content: '接受后，你当前的「' + oldName + '」将自动注销，你以员工身份加入对方公司。',
         confirmText: '接受并加入'
       });
       if (!r.ok) return;
@@ -367,7 +429,7 @@ Page(themed({
     try {
       const res = await callFunction('customers', { action: 'acceptInvite', id: id });
       if (res && res.success) {
-        wx.showToast({ title: res.dissolved ? '原公司已解散，已加入新公司' : '已加入', icon: 'none' });
+        wx.showToast({ title: res.dissolved ? '原公司已自动注销，已加入新公司' : '已加入', icon: 'none' });
         await this.load();
       } else wx.showModal({ title: '加入失败', content: (res && res.errMsg) || '请稍后重试', showCancel: false });
     } catch (err) { wx.showToast({ title: err.message || '网络异常', icon: 'none' }); }

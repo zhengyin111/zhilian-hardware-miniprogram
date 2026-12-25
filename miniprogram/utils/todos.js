@@ -10,7 +10,7 @@
 //   顾客 / 经销商视角：「我的订单」显示本人未完成订单数，管理入口角标归 0。
 // 节流：sync() 默认 2 秒内合并重复调用（三个 tab 页 onShow 都会触发，避免来回切页刷接口读数）。
 const { callFunction } = require('./cloud');
-const { isAdmin, isRealAdmin } = require('./auth');
+const { isDealerView } = require('./auth');
 
 let raw = null;      // 云端原始计数（最近一次成功结果）
 let at = 0;          // 最近一次成功时间戳
@@ -29,26 +29,33 @@ function derive() {
   let app = null;
   try { app = getApp(); } catch (e) { /* App 未注册时 getApp 抛错，按未就绪处理 */ }
   const loginDone = !!(app && app.globalData && app.globalData.loginDone);
-  const adminView = loginDone && isAdmin();
+  // v1.6.60：管理员身份以 pendingCounts 服务端返回的 raw.isAdmin 为准（超管 / users.role==='admin'），
+  // 不再用前端 globalData.isAdmin() —— 超管取消员工平台管理员后，员工热启动（进程未杀）时
+  // globalData 可能还停在旧 admin 身份，会把全站待办角标（99+）继续挂在「我的 / 我的订单」上。
+  const serverAdmin = !!(raw && raw.isAdmin);
+  const dealerView = loginDone && serverAdmin && isDealerView();
+  const adminView = loginDone && serverAdmin && !dealerView;
   if (!raw || !loginDone || (at && Date.now() - at > STALE_MS)) {
-    return { isAdmin: adminView, myOrders: 0, quotes: 0, adminOrders: 0, adminCert: 0, tabTotal: 0 };
+    return { isAdmin: adminView, myOrders: 0, quotes: 0, adminOrders: 0, adminCert: 0, companyInvites: 0, tabTotal: 0 };
   }
   let myOrders = Number(raw.myOrders) || 0;
   // v1.5.137：真实管理员切到「经销商/工程商视角」——「我的订单」排除管理员代客开的单
   // （云端 myOrdersSelf；代客单 _openid 记的是开单管理员，不排除会把 65 张客户单挂成他的待办）。
-  const dealerView = !adminView && isRealAdmin();
   if (dealerView) myOrders = Number(raw.myOrdersSelf) || 0;
   const quotes = Number(raw.quoteDraft) || 0;
   const adminOrders = Number(raw.adminOrders) || 0;
   const adminCert = Number(raw.adminCert) || 0;
+  // v1.6.147：待接受的「公司邀请」数（对方已有公司也允许邀请 → 接受即自动注销原公司）
+  const companyInvites = Number(raw.companyInvites) || 0;
   const b = {
     isAdmin: adminView,
     myOrders: adminView ? 0 : myOrders,
     quotes: quotes,
     adminOrders: adminView ? adminOrders : 0,
-    adminCert: adminView ? adminCert : 0
+    adminCert: adminView ? adminCert : 0,
+    companyInvites: companyInvites
   };
-  b.tabTotal = b.myOrders + b.quotes + b.adminOrders + b.adminCert;
+  b.tabTotal = b.myOrders + b.quotes + b.adminOrders + b.adminCert + b.companyInvites;
   return b;
 }
 

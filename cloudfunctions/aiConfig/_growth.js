@@ -1,0 +1,213 @@
+// cloudfunctions/aiConfig/_growth.js —— v1.8.48 AI 成长闭环纯函数（无 db / wx 依赖，可单测）
+//
+// 汇总「反馈归因 / 知识冲突检测 / 记忆相关性与矛盾 / 评测校验」四类纯逻辑。
+// aiChat 与 aiConfig 两个云函数目录各放一份（云函数不能跨目录 require）。
+
+// ── 稳定短哈希 ───────────────────────────────────────────────
+function simpleHash(s) {
+  const str = String(s == null ? '' : s);
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return (h >>> 0).toString(36);
+}
+
+function normText(s) {
+  return String(s || '').replace(/[\s,，。；;:：、（）()【】\[\]"'`~!！?？\-_/\\]/g, '').toLowerCase();
+}
+function bigrams(s) {
+  const t = normText(s);
+  const out = [];
+  for (let i = 0; i + 1 < t.length; i++) out.push(t.slice(i, i + 2));
+  return out;
+}
+function textSim(a, b) {
+  const x = bigrams(a), y = bigrams(b);
+  if (!x.length || !y.length) return 0;
+  const setY = {};
+  y.forEach(function (g) { setY[g] = 1; });
+  let hit = 0;
+  x.forEach(function (g) { if (setY[g]) hit++; });
+  return (2 * hit) / (x.length + y.length);
+}
+
+// ── 1) 负反馈自动归因 ──────────────────────────────────────────
+// 从「任务快照 + 用户评语」定位最可能的责任对象，产出待超管确认的归因候选（不自动改库）
+function attributeFailure(c) {
+  const d = c || {};
+  const out = [];
+  const comment = String(d.comment || '');
+  const question = String(d.question || '');
+  const blob = comment + ' ' + question;
+  const skills = Array.isArray(d.skillsUsed) ? d.skillsUsed : [];
+  const kb = Array.isArray(d.kbSources) ? d.kbSources : [];
+  const items = Array.isArray(d.items) ? d.items : [];
+  const sel = skills.filter(function (x) { return x && x.mode === 'selected'; });
+  if (sel.length && /技能|表格|阶段|报告|偏离表|不符合|格式|确认门|页数/.test(blob)) {
+    sel.slice(0, 2).forEach(function (s) {
+      out.push({ type: 'skill', target: String(s.name || s.id || ''), why: '本次已注入该技能，反馈指向技能产物或执行阶段', suggest: '核对技能阶段契约、必产表格与确认门设置' });
+    });
+  }
+  if (kb.length && /参数|知识|不对|错了|不符|编造|过时|错误/.test(blob)) {
+    kb.slice(0, 2).forEach(function (k) {
+      out.push({ type: 'kb', target: String(k.title || k.id || ''), why: '本次回答引用了该知识条目', suggest: '核对该条目时效、适用范围与冲突项' });
+    });
+  }
+  if (/数量|配套|同数量|品牌|品类|顶替|换成|不该|重复|漏|少配|多配/.test(blob)) {
+    out.push({ type: 'rule', target: '配单规则库 / 已采用沉淀', why: '反馈指向选型、品牌或数量口径', suggest: '核对本次命中的规则与训练沉淀是否互相冲突' });
+  }
+  if (!out.length && (d.routeKind === 'quote' || items.length)) {
+    out.push({ type: 'model', target: String(d.model || '当前模型'), why: '未能定位到具体知识/技能条目，可能为推理或提示词问题', suggest: '纳入评测集回放定位具体环节' });
+  }
+  return out.slice(0, 3);
+}
+
+// ── 2) 知识 / 规则冲突与重复检测 ────────────────────────────────
+const OPPOSITES = [
+  ['必须', '不要'], ['必须', '禁止'], ['只用', '禁止'], ['只能', '不能'],
+  ['同一数量', '不同数量'], ['数量一致', '数量不一致'], ['优先', '不优先'],
+  ['面板ap', '吸顶ap'], ['面板ap', '壁挂ap'], ['吸顶ap', '壁挂ap'],
+  ['面板AP', '吸顶AP'], ['报价', '不报价']
+];
+// newDoc: { title, content, intentKey?, priority? }; list: 既有条目数组
+function detectConflicts(newDoc, list, kind) {
+  const out = [];
+  const n = newDoc || {};
+  const a = String(n.title || '') + '\n' + String(n.content || '');
+  const an = normText(a);
+  (Array.isArray(list) ? list : []).forEach(function (r) {
+    if (!r) return;
+    const b = String(r.title || '') + '\n' + String(r.content || r.principle || '');
+    const bn = normText(b);
+    if (!bn) return;
+    if (n.intentKey && r.intentKey && String(n.intentKey) === String(r.intentKey)) {
+      out.push({ type: 'duplicate', id: r._id || r.id || '', title: r.title || '', detail: '去重键 intentKey 相同' });
+      return;
+    }
+    if (an === bn) {
+      out.push({ type: 'duplicate', id: r._id || r.id || '', title: r.title || '', detail: '正文与既有条目完全一致' });
+      return;
+    }
+    const sim = textSim(a, b);
+    for (let i = 0; i < OPPOSITES.length; i++) {
+      const p = OPPOSITES[i];
+      const left = normText(p[0]), right = normText(p[1]);
+      if (!left || !right) continue;
+      const selfContra = an.indexOf(left) >= 0 && an.indexOf(right) >= 0;
+      const crossContra = (an.indexOf(left) >= 0 && bn.indexOf(right) >= 0) || (an.indexOf(right) >= 0 && bn.indexOf(left) >= 0);
+      if (selfContra || (crossContra && sim >= 0.22)) {
+        out.push({ type: 'contradiction', id: r._id || r.id || '', title: r.title || '', detail: '与既有条目「' + left + ' / ' + right + '」口径相反' });
+        return;
+      }
+    }
+    if (sim >= 0.72) {
+      out.push({ type: 'duplicate', id: r._id || r.id || '', title: r.title || '', detail: '文本相似度 ' + Math.round(sim * 100) + '%' });
+    }
+  });
+  return out.slice(0, 5);
+}
+
+// ── 3) 记忆：矛盾撤回、时间衰减、相关性召回 ─────────────────────
+const NEG_MEM_RE = /(以后不|不再|不用|别再|取消|改回|作废|不要按|不再按|撤掉|移除|停止按|推翻)/;
+function isNegation(text) { return NEG_MEM_RE.test(String(text || '')); }
+function decayScore(ts, now, halfLifeDays) {
+  const dt = Math.max(0, (Number(now) || Date.now()) - (Number(ts) || 0));
+  const days = dt / 86400000;
+  const hl = Math.max(1, Number(halfLifeDays) || 30);
+  return Math.pow(0.5, days / hl);
+}
+function relevanceScore(query, row, now) {
+  const q = String(query || '');
+  const t = String((row && row.text) || '');
+  const qB = bigrams(q), tB = bigrams(t);
+  const setT = {};
+  tB.forEach(function (g) { setT[g] = 1; });
+  let hit = 0;
+  qB.forEach(function (g) { if (setT[g]) hit++; });
+  const overlap = qB.length ? hit / qB.length : 0;
+  const sim = textSim(q, t);
+  const recency = decayScore((row && row.updatedAt) || (row && row.createdAt), now, 60);
+  return Math.round((overlap * 0.55 + sim * 0.25 + recency * 0.2) * 1000) / 1000;
+}
+// 从长期记忆列表中挑与本次问题最相关的若干条（替代全量注入）
+function pickRelevantMemory(query, list, max) {
+  const now = Date.now();
+  const rows = (Array.isArray(list) ? list : []).filter(function (r) { return r && r.text; });
+  if (!rows.length) return [];
+  return rows.map(function (r) { return { row: r, score: relevanceScore(query, r, now) }; })
+    .sort(function (a, b) { return b.score - a.score; })
+    .slice(0, Math.max(1, Number(max) || 8))
+    .map(function (x) { return x.row; });
+}
+
+// ── 4) 确定性评测校验器 ────────────────────────────────────────
+// result: aiTasks.result；expected: aiEvalCases.expected
+function evalCheck(result, expected, ctx) {
+  const r = result || {};
+  const e = expected || {};
+  const items = Array.isArray(r.items) ? r.items : [];
+  const reply = String(r.reply || '');
+  const checks = [];
+  const add = function (name, pass, detail) { checks.push({ name: name, pass: !!pass, detail: String(detail || '') }); };
+  add('有回复正文', reply.length > 0 || items.length > 0, '正文 ' + reply.length + ' 字 / 清单 ' + items.length + ' 行');
+  if (e.expectQuote === true) {
+    add('产出配单清单', items.length >= (Number(e.minItems) || 1), '清单 ' + items.length + ' 行');
+    if (e.skillMode === false) add('非技能模式', !r.skillMode, 'skillMode=' + !!r.skillMode);
+  } else if (e.expectQuote === false) {
+    add('不产出配单清单', items.length === 0, '清单 ' + items.length + ' 行');
+  }
+  const blob = reply + '\n' + items.map(function (x) { return (x && (x.model || x.name || x.categoryName || '')); }).join('\n');
+  (Array.isArray(e.mustModels) ? e.mustModels : []).forEach(function (m) {
+    if (m) add('必含型号 ' + m, blob.toUpperCase().indexOf(String(m).toUpperCase()) >= 0, '');
+  });
+  (Array.isArray(e.forbidModels) ? e.forbidModels : []).forEach(function (m) {
+    if (m) add('禁含型号 ' + m, blob.toUpperCase().indexOf(String(m).toUpperCase()) < 0, '');
+  });
+  (Array.isArray(e.mustKeywords) ? e.mustKeywords : []).forEach(function (k) {
+    if (k) add('必含关键词 ' + k, blob.indexOf(String(k)) >= 0, '');
+  });
+  // 数量联动硬校验：A 与 B 在清单里同时出现时数量必须一致
+  (Array.isArray(e.qtyLinks) ? e.qtyLinks : []).forEach(function (lk) {
+    if (!lk || !lk.a || !lk.b) return;
+    const hitA = items.filter(function (x) { return x && String(x.name || x.categoryName || x.model || '').indexOf(lk.a) >= 0; });
+    const hitB = items.filter(function (x) { return x && String(x.name || x.categoryName || x.model || '').indexOf(lk.b) >= 0; });
+    if (!hitA.length || !hitB.length) return;
+    const qa = Number(hitA[0].qty) || 0, qb = Number(hitB[0].qty) || 0;
+    add('数量联动 ' + lk.a + '=' + lk.b, qa === qb, lk.a + ':' + qa + ' / ' + lk.b + ':' + qb);
+  });
+  // 品牌约束：清单每行必须属于指定品牌
+  if (Array.isArray(e.brands) && e.brands.length && items.length) {
+    const bad = items.filter(function (x) {
+      const br = String((x && x.brand) || '');
+      return br && !e.brands.some(function (b) { return br.indexOf(String(b)) >= 0 || String(b).indexOf(br) >= 0; });
+    });
+    add('品牌约束 ' + e.brands.join('/'), bad.length === 0, bad.length ? ('越界：' + bad.map(function (x) { return x.model; }).join('、')) : '全部符合');
+  }
+  // 技能执行合规
+  if (e.skillMode === true) {
+    add('进入技能执行模式', !!r.skillMode, 'skillMode=' + !!r.skillMode);
+    if (e.skillStage) add('阶段命中 ' + e.skillStage, String(r.skillStage || '').indexOf(String(e.skillStage)) >= 0, '实际：' + String(r.skillStage || '空'));
+    if (e.requireMarkdownTable) add('技能产物含表格', /\|[^\n|]+\|/.test(reply), '');
+    if (e.noQuoteJson) add('不输出配单 JSON', items.length === 0, '清单 ' + items.length + ' 行');
+  }
+  if (e.noInternalError) add('无内部错误', !/内部错误|Cannot read propert|is not defined|TDZ|before initialization/i.test(reply), '');
+  const passed = checks.filter(function (c) { return c.pass; }).length;
+  return {
+    pass: checks.length > 0 && passed === checks.length,
+    score: checks.length ? Math.round((passed / checks.length) * 100) : 0,
+    passed: passed, total: checks.length, checks: checks,
+    caseId: (ctx && ctx.caseId) || ''
+  };
+}
+
+module.exports = {
+  simpleHash: simpleHash,
+  normText: normText,
+  textSim: textSim,
+  attributeFailure: attributeFailure,
+  detectConflicts: detectConflicts,
+  isNegation: isNegation,
+  decayScore: decayScore,
+  relevanceScore: relevanceScore,
+  pickRelevantMemory: pickRelevantMemory,
+  evalCheck: evalCheck
+};

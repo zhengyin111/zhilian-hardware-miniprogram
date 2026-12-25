@@ -12,7 +12,7 @@ const { copySimple } = require('../../utils/clipboard');
 //  两类客户都能做品牌授权、ERP 对应、互相合并、由管理员代客开单。合并（建档↔注册关联）
 //  走 linkUser，后端会把建档客户的公司名写入注册用户的 remarks（需求：手动新增客户公司名 → 注册用户备注）。
 const { callFunction } = require('../../utils/cloud');
-const { isAdmin } = require('../../utils/auth');
+const { isAdmin, isSuper } = require('../../utils/auth');
 // 搜索关键词匹配（纯函数）：认证申请里的公司/姓名/电话也参与匹配。
 // 🚨 待认证的人 company 常为空、资料只写在 certApply 里，只用注册资料匹配会出现
 //    「待认证 1，点进去空的，怎么都找不到他」（2026-11-26 实际事故）。
@@ -88,11 +88,12 @@ function custLocateTable(rowsList) {
 //    绑定/换绑/解绑时留着旧经手人 =「客户已换绑、开单却把业绩算给上一个业务员」，比没有更糟。
 const EMPTY_FORM = { id: '', company: '', name: '', alias: '', phone: '', address: '', note: '', erpBtypeid: '', erpName: '', erpCode: '', erpEtypeid: '', erpEtypeName: '', linkOpenid: '' };
 
+// v1.6.58：客户与授权只发价目档（工程商 / 经销商），访客=未授权的默认态。
+// 平台管理员属于「身份」不是价目档，只允许超管在自己公司的成员管理里设置。
 const ROLE_OPTIONS = [
-  { value: 'visitor', label: '访客' },
+  { value: 'visitor', label: '访客（未授权）' },
   { value: 'wholesaler', label: '工程商' },
-  { value: 'dealer', label: '经销商' },
-  { value: 'admin', label: '管理员' }
+  { value: 'dealer', label: '经销商' }
 ];
 const ROLE_LABEL = { visitor: '访客', wholesaler: '工程商', dealer: '经销商', admin: '管理员' };
 
@@ -269,9 +270,10 @@ function adminRowOf(x) {
     erpBtypeid: '', erpName: '', erpCode: '', erpBound: false, erpShowName: '',
     erpEtypeid: '', erpEtypeName: '', erpHandlerShow: '',
     remarks: '', authorized: true,
-    perm: { text: '管理员', cls: 'perm-admin' },
+    isSuper: !!x.isSuper,
+    perm: { text: x.isSuper ? '超级管理员' : '平台管理员', cls: 'perm-admin' },
     displayName: x.name || '（未填资料）',
-    meta: '手机 ' + (x.phone || '未填') + ' · 管理员账号不列入客户',
+    meta: '手机 ' + (x.phone || '未填') + (x.isSuper ? ' · 超出公司、不归公司管' : ' · 平台管理后台身份，仍归公司管理'),
     _open: false
   };
 }
@@ -414,7 +416,9 @@ Page(themed({
     isAdmin: false,
 
     /* ===== Tab ===== */
-    tab: 'reg', // 'reg' = 注册客户（自己注册的）；'archive' = 手动新增客户（管理员建档）
+    // v1.6.59：默认「全部」——一张列表同看注册客户 + 手动新增客户；
+    // 'reg' = 注册客户（自己注册的）；'archive' = 手动新增客户（管理员建档）
+    tab: 'all',
 
     /* ===== ERP 客户映射（一键匹配） ===== */
     custImporting: false,
@@ -425,6 +429,7 @@ Page(themed({
     keyword: '',
     archiveRows: [],   // 建档客户（全部）
     regRows: [],       // 注册登录客户（全部，含已关联 / 未建档）
+    myOpenid: '',      // v1.6.12：本人 openid（管理员分栏里不能改自己的超管身份）
     archiveFiltered: [],
     regFiltered: [],
     companyGroups: [], // v1.5.111 公司卡片聚合（reg 视图）
@@ -538,8 +543,11 @@ Page(themed({
   },
 
   onShow() {
-    this.setData({ isAdmin: isAdmin() });
+    const app = getApp();
+    this.setData({ isAdmin: isAdmin(), myOpenid: (app && app.globalData && app.globalData.openid) || '' });
     this.refresh();
+    // v1.8.57：取消进页面自动同步 —— ERP 客户抓取改为「只能手动点按钮触发」（
+    //   用户要求：不要后台自动跑，免得每次都拉全量 ERP 档案；同步按钮 + 确认弹窗照旧）
   },
 
   /* ================= 数据加载 ================= */
@@ -869,6 +877,7 @@ Page(themed({
           _id: c._id,
           // linkedMissing：账号已被删除，档案替他保留着关联（重新注册后自动接回）
           linkedOpenid: c.linkedOpenid || '', linkedMissing: !!c.linkedMissing,
+          source: c.source || '',
           company: c.company || '', name: c.name || '', alias: c.alias || '',
           phone: c.phone || '', address: c.address || '', note: c.note || '',
           erpBtypeid: c.erpBtypeid || '', erpName: c.erpName || '', erpCode: c.erpCode || '',
@@ -891,21 +900,20 @@ Page(themed({
       const users = res.users || res.orphanUsers || [];
       const regRows = users.map(function (u) { return regRowOf(u); });
 
-      // 被排除的账号（绝大多数是 role=admin）：并入列表但打标记，
-      // 「管理员」分栏单独看，其余分栏与 Tab 计数都不含它们（管理员不是客户）。
+      // 被排除的账号（绝大多数是 role=admin）：仅用于诊断文案，不再并入注册客户列表。
+      // v1.6.60：管理员已全部移除，取消「管理员」分栏（不再追加 admin 筛选项 / 分栏卡片）。
       const diag = res.diag || null;
       const excluded = (diag && diag.excluded) || [];
       const adminRows = excluded.filter(function (x) { return x.reason === 'admin' && x.openid; })
         .map(function (x) { return adminRowOf(x); });
-      const allRegRows = regRows.concat(adminRows);
+      const allRegRows = regRows;
 
       // 「待认证」红点：仍有 pending 状态的认证申请数（管理员进页面一眼可见要审核几单）
       const pendingCertCount = allRegRows.filter(function (r) { return r.certPending; }).length;
 
       const archCounts = {};
       ARCH_FILTERS.forEach(function (f) { archCounts[f.key] = that.countArch(archives, f.key); });
-      // 有管理员账号才显示「管理员」分栏，避免每次都多一个空筛选项
-      const regFilters = adminRows.length ? REG_FILTERS.concat([{ key: 'admin', label: '管理员' }]) : REG_FILTERS;
+      const regFilters = REG_FILTERS;
       const regCounts = {};
       regFilters.forEach(function (f) { regCounts[f.key] = that.countReg(allRegRows, f.key); });
 
@@ -937,7 +945,6 @@ Page(themed({
     return 0;
   },
   countReg(rows, key) {
-    if (key === 'admin') return rows.filter(r => r.isAdminRow).length;
     // 管理员不是客户：其余分栏一律不含管理员行，否则 Tab 上的客户数会被算多
     const base = rows.filter(r => !r.isAdminRow);
     if (key === 'all') return base.length;
@@ -955,17 +962,17 @@ Page(themed({
   buildDiagText(diag, adminCount, warnOnly) {
     if (!diag || !diag.usersTotal) return '';
     const total = diag.usersTotal, shown = diag.usersShown;
-    const names = ((diag.excluded) || []).filter(function (x) { return x.reason === 'admin'; })
+    const adminNames = ((diag.excluded) || []).filter(function (x) { return x.reason === 'admin'; })
       .map(function (x) { return x.name; }).join('、');
     const gap = total - shown - adminCount;
     if (gap > 0) {
       return '注册账号共 ' + total + ' 个：客户 ' + shown + ' 个' +
-        (adminCount ? '，管理员 ' + adminCount + ' 个（' + (names || '未填资料') + '）' : '') +
+        (adminCount ? '，管理员账号 ' + adminCount + ' 个（' + (adminNames || '未填资料') + '）' : '') +
         '，还有 ' + gap + ' 个查不到来源。在上方搜索框输入姓名 / 手机，可从云端补查出来。';
     }
     if (warnOnly) return '';
-    return '注册账号共 ' + total + ' 个：客户 ' + shown + ' 个，管理员 ' + adminCount +
-      ' 个（' + (names || '未填资料') + '）—— 管理员是操作员不是客户，默认不列入客户列表，可在「管理员」分栏查看。';
+    return '注册账号共 ' + total + ' 个：客户 ' + shown + ' 个' +
+      (adminCount ? '，另有管理员账号 ' + adminCount + ' 个（' + (adminNames || '未填资料') + '）不列入客户列表' : '') + '。';
   },
   // 点诊断条：把未列入的账号名单完整列出来，可一键复制
   showExcluded() {
@@ -1080,7 +1087,7 @@ Page(themed({
       const { confirm } = require('../../utils/modal');
       const cr = await confirm({
         title: '取消合并',
-        content: '只解除「' + g.company + '」下 ' + mergedMembers.length + ' 名员工与管理员手动客户档案的合并关系及对应 ERP 映射；\n手动档案退回「手动新增客户」列表，员工自己的公司档案与个人备注不受影响。确定取消合并？',
+        content: '只解除「' + g.company + '」下 ' + mergedMembers.length + ' 名员工与管理员客户档案的合并关系及对应 ERP 映射；\n档案退回「客户档案」列表，员工自己的公司档案与个人备注不受影响。确定取消合并？',
         confirmText: '取消合并'
       });
       if (!cr.ok) { if (cr.raw) wx.showToast({ title: '弹窗失败：' + cr.raw, icon: 'none' }); return; }
@@ -1294,7 +1301,6 @@ Page(themed({
           case 'unauth': return !r.authorized;
           case 'hashandler': return hasHandler(r);
           case 'nohandler': return !hasHandler(r);
-          case 'admin': return !!r.isAdminRow;
           default: return !r.isAdminRow;
         }
       };
@@ -1878,7 +1884,7 @@ Page(themed({
     const { confirm } = require('../../utils/modal');
     const cr = await confirm({
       title: '取消合并',
-      content: '只解除「' + (op.displayName || op.company || op.name || '该客户') + '」与管理员手动客户档案的合并关系及对应 ERP 映射；\n手动档案退回「手动新增客户」列表，员工自己的公司档案和个人备注不受影响。确定？',
+      content: '只解除「' + (op.displayName || op.company || op.name || '该客户') + '」与管理员客户档案的合并关系及对应 ERP 映射；\n档案退回「客户档案」列表，员工自己的公司档案和个人备注不受影响。确定？',
       confirmText: '取消合并'
     });
     if (!cr.ok) { if (cr.raw) wx.showToast({ title: '弹窗失败：' + cr.raw, icon: 'none' }); return; }
@@ -1888,6 +1894,74 @@ Page(themed({
       wx.showToast({ title: '已取消合并', icon: 'success' });
       this.refresh();
     } catch (err) { wx.showToast({ title: String((err && err.message) || err), icon: 'none' }); }
+  },
+
+  /* ================= 从 ERP 抓取客户档案（v1.8.53 起；v1.8.57 起只允许手动触发） ================= */
+  // 手动新增客户本来就是照着 ERP 客户档案录入的 → 改成直接拉 ERP 客户档案写进 customers：
+  //   · 已有同名档案自动绑定；全新客户自动建档（source:'erp'），映射成功即可直接代客开单
+  //   · v1.8.57：取消后台自动同步 —— 只能点「从 ERP 同步客户」手动触发（进页面不再自动跑）
+  tapSyncErpImport() { this.syncErpImport(false); },
+
+  async syncErpImport(fromAuto) {
+    if (this.data.custImporting) return;
+    // v1.8.57：只保留手动触发（fromAuto 恒为 false）—— 不再有自动路径，确认弹窗必弹
+    if (fromAuto !== true) {
+      const ok = await new Promise((resolve) => {
+        wx.showModal({
+          title: '从 ERP 同步客户',
+          content: '将读取管家婆「客户档案」全量名单：\n· 同名且未绑 ERP 的现有档案 → 自动绑定；\n· 全新客户 → 自动新建档案（带 ERP 映射，可直接代客开单）；\n· 已绑其他 ERP 客户的档案 → 不动并列出冲突。\n\n只新增/绑定，不删除、不覆盖已有资料。开始同步？',
+          success: (r) => resolve(!!r.confirm),
+          fail: () => resolve(false)
+        });
+      });
+      if (!ok) return;
+    }
+    const that = this;
+    this.setData({ custImporting: true, custImportLog: fromAuto === true ? '正在自动同步 ERP 客户…' : '正在从 ERP 读取客户档案…' });
+    try {
+      const out = await driveJob({
+        type: 'custImport',
+        payload: {},
+        pollId: 'custImport',
+        maxSteps: 140,
+        stepDelay: 120,
+        onProgress(p) { that.setData({ custImportLog: String(p.progress || '正在同步 ERP 客户…') }); }
+      });
+      if (!out || out.ok === false) {
+        throw new Error((out && out.errMsg) || (((out && out.log) || []).join('\n')) || '同步失败');
+      }
+      if (out.soft) {
+        this.setData({ custImportLog: '同步较慢，后台仍在继续；稍后刷新页面查看结果' });
+        return;
+      }
+      const r = out.result || {};
+      const lines = [];
+      lines.push('ERP 客户 ' + (r.scanned || r.total || 0) + ' 个：新增档案 ' + (r.added || 0)
+        + ' · 绑定已有档案 ' + (r.bound || 0) + ' · 更新 ' + (r.updated || 0)
+        + ((r.conflict || 0) ? ' · 冲突跳过 ' + r.conflict : '')
+        + ((r.failed || 0) ? ' · 失败 ' + r.failed : ''));
+      if (r.addedNames && r.addedNames.length) {
+        lines.push('新增客户：' + r.addedNames.slice(0, 10).join('、') + ((r.added || 0) > 10 ? ' …' : ''));
+      }
+      if (r.clashes && r.clashes.length) lines.push('未覆盖（已有档案绑了其他 ERP 客户）：' + r.clashes.slice(0, 10).join('；'));
+      if (r.fails && r.fails.length) lines.push('失败：' + r.fails.slice(0, 5).join('；'));
+      lines.push('新增/绑定的客户已带 ERP 映射，可直接「代客开单」。');
+      this.setData({ custImportLog: lines.join('\n') });
+      this.refresh();
+      if (fromAuto === true) {
+        if (r.added || r.bound || r.updated) {
+          wx.showToast({ title: '已同步 ERP 客户' + (r.added ? ' +' + r.added : ''), icon: 'none' });
+        }
+      } else {
+        wx.showModal({ title: '同步完成', content: lines.join('\n'), showCancel: false });
+      }
+    } catch (e) {
+      const msg = String((e && e.message) || e);
+      this.setData({ custImportLog: (fromAuto === true ? '自动同步 ERP 客户失败：' : '同步失败：') + msg });
+      if (fromAuto !== true) wx.showModal({ title: '同步失败', content: msg, showCancel: false });
+    } finally {
+      this.setData({ custImporting: false });
+    }
   },
 
   /* ================= ERP 客户映射（一键匹配） ================= */
@@ -2100,10 +2174,13 @@ Page(themed({
   startPerm(e) {
     const c = this.data.archiveRows.find(x => x._id === e.currentTarget.dataset.id);
     if (!c) return;
-    const roleIndex = this.data.roles.indexOf(c.permRole || 'visitor');
+    // v1.6.58：平台管理员身份不在这里发。历史档案若留着 admin 档，先按未授权展示，
+    // 保存时也只能落价目档，避免从授权面板再造一个管理员。
+    const initialRole = c.permRole === 'admin' ? 'visitor' : (c.permRole || 'visitor');
+    const roleIndex = this.data.roles.indexOf(initialRole);
     this.setData({
       editing: { kind: 'archive', id: c._id, company: c.company, name: c.name },
-      editRole: c.permRole || 'visitor',
+      editRole: initialRole,
       roleIndex: roleIndex < 0 ? 0 : roleIndex,
       editWholesale: !!c.permWholesale,
       editBrands: (c.permBrands || []).slice(),
@@ -2111,14 +2188,95 @@ Page(themed({
       editHint: '这是手动客户的**预设价目**：客户还没注册小程序，权限先存在档案上；等他注册后由你合并，这套权限会自动落到他的账号。'
     }, () => this.loadBrands());
   },
+  // v1.6.58：管理员分栏现在提供真正的「移除管理员」——把 role 从 admin 降为访客，
+  // 回收管理后台入口。此前只有「设为工程商档」且保留 role='admin'，所以管理员删不掉。
+  // 仅超管可操作；本人与超管账号不可在这里改。
+  async removeAdmin(e) {
+    if (!isSuper()) { wx.showToast({ title: '仅超管可移除管理员', icon: 'none' }); return; }
+    const openid = e.currentTarget.dataset.openid;
+    if (!openid) return;
+    const myOpenid = (getApp() && getApp().globalData && getApp().globalData.openid) || '';
+    if (myOpenid && openid === myOpenid) { wx.showToast({ title: '不能移除自己', icon: 'none' }); return; }
+    const row = (this.data.regFiltered || []).find(function (x) { return x.openid === openid; }) || {};
+    if (row.isSuper) { wx.showToast({ title: '超管只能由另一位超管取消', icon: 'none' }); return; }
+    const nm = row.displayName || row.company || openid;
+    wx.showModal({
+      title: '移除管理员',
+      content: '「' + nm + '」将失去平台管理员身份，回到普通注册用户（无内部价）。其公司内身份不受影响。确定吗？',
+      confirmText: '移除',
+      confirmColor: '#DC2626',
+      success: async (r) => {
+        if (!r.confirm) return;
+        wx.showLoading({ title: '处理中…' });
+        try {
+          const res = await adminSetPerm({ openid: openid, role: 'visitor', wholesale: false, dealerBrands: [], showStock: false });
+          wx.hideLoading();
+          if (res && res.success !== false) {
+            wx.showToast({ title: '已移除管理员', icon: 'success' });
+            this.refresh();
+          } else {
+            wx.showModal({ title: '移除失败', content: (res && res.errMsg) || '请稍后重试', showCancel: false });
+          }
+        } catch (e2) {
+          wx.hideLoading();
+          wx.showModal({ title: '移除失败', content: (e2 && e2.message) || '网络异常', showCancel: false });
+        }
+      }
+    });
+  },
+
+  // v1.6.11：超管开关（只有超管看得见 / 调得动；不能对自己操作）。用于把某平台管理员设为超管（平台所有者）
+  async toggleSuper(e) {
+    const openid = e.currentTarget.dataset.openid;
+    const on = String(e.currentTarget.dataset.on) === '1';
+    const row = (this.data.regFiltered || []).find(function (x) { return x.openid === openid; }) || {};
+    const nm = row.displayName || row.company || openid;
+    // v1.6.12 补：不能改自己的超管身份（前端先拦，云端 adminSetPerm 同样会拒；避免误点把自己锁在外面）
+    const myOpenid = (getApp() && getApp().globalData && getApp().globalData.openid) || '';
+    if (myOpenid && openid === myOpenid) {
+      wx.showToast({ title: '不能修改自己的超管身份', icon: 'none' });
+      return;
+    }
+    wx.showModal({
+      title: on ? '设为超级管理员' : '取消超级管理员',
+      content: on
+        ? '「' + nm + '」将成为超级管理员：不受公司管理、保留全品牌底价直通、可管平台模型与全局知识库。确定吗？'
+        : '取消后「' + nm + '」不再享有超管权限（全品牌底价直通 / 平台模型 / 全局知识库），回到普通平台管理员档（受公司管理）。确定吗？',
+      confirmText: on ? '设为超管' : '取消超管',
+      success: async (r) => {
+        if (!r.confirm) return;
+        wx.showLoading({ title: '处理中…' });
+        try {
+          const res = await adminSetPerm({ openid: openid, isSuper: on });
+          wx.hideLoading();
+          if (res && res.success !== false) {
+            wx.showToast({ title: on ? '已设为超管' : '已取消超管', icon: 'success' });
+            this.refresh();
+          } else {
+            wx.showModal({ title: '操作失败', content: (res && res.errMsg) || '请稍后重试', showCancel: false });
+          }
+        } catch (e2) {
+          wx.hideLoading();
+          wx.showModal({ title: '操作失败', content: (e2 && e2.message) || '网络异常', showCancel: false });
+        }
+      }
+    });
+  },
+
   // 注册登录客户 → 编辑其权限（按 openid 授权，注册用户无需建档）
   startRegPerm(e) {
     const op = this.data.regRows.find(x => x.openid === e.currentTarget.dataset.openid);
     if (!op) return;
-    const roleIndex = this.data.roles.indexOf(op.role);
+    // v1.6.58：管理员档不从这里改价目档了；在「管理员」分栏用「移除管理员」处理。
+    if (op.role === 'admin' || op.isAdminRow) {
+      wx.showToast({ title: '平台管理员请在管理员分栏处理', icon: 'none' });
+      return;
+    }
+    const initialRole = op.role || 'visitor';
+    const roleIndex = this.data.roles.indexOf(initialRole);
     this.setData({
       editing: { kind: 'user', openid: op.openid, company: op.company, name: op.name },
-      editRole: op.role || 'visitor',
+      editRole: initialRole,
       roleIndex: roleIndex < 0 ? 0 : roleIndex,
       editWholesale: !!op.wholesale,
       editBrands: (op.dealerBrands || []).slice(),
@@ -2415,6 +2573,12 @@ Page(themed({
   async saveEdit() {
     if (!this.data.editing) return;
     const { editing, editRole, editWholesale, editBrands, editShowStock } = this.data;
+
+    // v1.6.58：身份与价目档彻底分开 —— 本面板只能发工程商 / 经销商 / 访客。
+    if (editRole === 'admin') {
+      wx.showToast({ title: '请到公司管理里设置平台管理员', icon: 'none' });
+      return;
+    }
 
     if (editRole === 'dealer' && (!editBrands || editBrands.length === 0)) {
       wx.showModal({

@@ -1,0 +1,215 @@
+<page-meta page-style="{{themePageStyle}}"
+            root-background-color="{{themeRootBg}}"
+            background-color="{{themeWinBg}}"
+            background-color-top="{{themeWinBg}}"
+            background-color-bottom="{{themeWinBg}}"
+            background-text-style="{{themeBgText}}" />
+<!-- pages/admin/growth/growth.wxml —— AI 成长中心（v1.8.48 / v1.8.49） -->
+<view class="page">
+  <view class="glass-bg"></view>
+  <view class="gr-page">
+    <view class="gr-head">
+      <text class="gr-back tap-bg" bindtap="goBack" hover-stay-time="80" hover-class="tap-bg-pressed" aria-label="返回">‹</text>
+      <text class="gr-title">{{canReview ? 'AI 成长中心' : '我的 AI 长期记忆'}}</text>
+      <view class="gr-chip"><text class="gr-chip-t">{{tabLabel}}</text></view>
+    </view>
+
+    <view class="gr-tabs">
+      <view wx:if="{{canReview}}" wx:for="{{tabs}}" wx:for-item="t" wx:key="k"
+            class="gr-tab {{tab === t.k ? 'gr-tab-on' : ''}} tap-bg" data-k="{{t.k}}" bindtap="switchTab" hover-stay-time="80" hover-class="tap-bg-pressed">
+        <text class="gr-tab-t">{{t.label}}</text>
+      </view>
+      <view wx:if="{{!canReview}}" class="gr-tab gr-tab-on"><text class="gr-tab-t">我的长期记忆</text></view>
+    </view>
+
+    <!-- v1.8.51：全局搜索框 —— 对当前 tab 的条目做即时过滤 -->
+    <view class="gr-search">
+      <text class="gr-search-ic" aria-label="搜索">🔍</text>
+      <input class="gr-search-in" placeholder-class="input-ph" placeholder="搜索{{tabLabel}}…" value="{{kw}}" bindinput="onKw" />
+      <text wx:if="{{kw}}" class="gr-search-clr tap-bg" hover-stay-time="80" hover-class="tap-bg-pressed" aria-label="清除搜索" bindtap="clearKw">✕</text>
+    </view>
+
+    <!-- v1.8.49：知识治理跳转区（仅超管，原设置页平铺入口收敛至此） -->
+    <view wx:if="{{canReview}}" class="gr-card">
+      <text class="gr-card-t">知识治理 · 原页面与数据保持不变</text>
+      <view class="gr-gov">
+        <view wx:for="{{govLinks}}" wx:for-item="g" wx:key="url" class="gr-gov-i tap-bg" data-url="{{g.url}}" bindtap="goManage" hover-stay-time="80" hover-class="tap-bg-pressed">
+          <text class="gr-gov-t">{{g.label}}</text>
+          <text class="gr-gov-s">{{g.sub}}</text>
+        </view>
+      </view>
+    </view>
+
+    <view wx:if="{{loading}}" class="gr-empty"><text class="gr-empty-t">正在加载…</text></view>
+
+    <!-- ① 知识沉淀审阅（v1.8.49：由知识库页弹层提升为一级 tab） -->
+    <block wx:elif="{{tab === 'review' && canReview}}">
+      <view class="gr-bar">
+        <view class="gr-scopes">
+          <text class="gr-scope {{reviewScope === 'global' ? 'gr-scope-on' : ''}} tap-bg" data-s="global" bindtap="switchReviewScope" hover-stay-time="80" hover-class="tap-bg-pressed">平台知识库（{{globalPendingCount}}）</text>
+          <text class="gr-scope {{reviewScope === 'company' ? 'gr-scope-on' : ''}} tap-bg" data-s="company" bindtap="switchReviewScope" hover-stay-time="80" hover-class="tap-bg-pressed">公司知识库（{{companyPendingCount}}）</text>
+        </view>
+        <text class="gr-btn tap-bg" hover-stay-time="80" hover-class="tap-bg-pressed" bindtap="loadReview">刷新</text>
+      </view>
+      <view wx:if="{{reviewLoading}}" class="gr-empty"><text class="gr-empty-t">正在读取待审沉淀…</text></view>
+      <view wx:elif="{{kw && !reviewCardsV.length}}" class="gr-empty gr-kw-empty"><text class="gr-empty-t">没有匹配「{{kw}}」的待审沉淀</text><text class="gr-btn tap-bg" hover-stay-time="80" hover-class="tap-bg-pressed" bindtap="clearKw">清除搜索</text></view>
+      <view wx:elif="{{!reviewCardsV.length}}" class="gr-empty"><text class="gr-empty-t">暂无待审沉淀</text><text class="gr-empty-s">AI 自动生效的规则、数量联动与偏好修正会留档到这里，由超管审阅采用归档或丢弃。</text></view>
+      <view wx:for="{{reviewCardsV}}" wx:for-item="c" wx:key="id" class="gr-card">
+        <view class="gr-card-h"><text class="gr-tag">⏳ {{c.scopeName}} · {{c.sourceLabel}}</text><text class="gr-time">{{c.timeText}}</text></view>
+        <view class="gr-q">{{c.title}}</view>
+        <view wx:if="{{c.principle}}" class="gr-attr-s">{{c.principle}}</view>
+        <view wx:if="{{c.question}}" class="gr-meta">来源对话：{{c.question}}</view>
+        <view class="gr-card-f">
+          <text class="gr-meta">待审 {{reviewCount}} 条</text>
+          <view class="gr-acts">
+            <text class="gr-btn tap-bg" hover-stay-time="80" hover-class="tap-bg-pressed" data-id="{{c.id}}" data-approve="0" bindtap="decidePending">丢弃</text>
+            <text class="gr-btn gr-btn-ok tap-bg" hover-stay-time="80" hover-class="tap-bg-pressed" data-id="{{c.id}}" data-approve="1" bindtap="decidePending">采用写入</text>
+          </view>
+        </view>
+      </view>
+      <view wx:if="{{reviewHistory.length}}" class="gr-card">
+        <text class="gr-card-t">历史审阅记录（全部留存）</text>
+        <view wx:for="{{reviewHistoryV}}" wx:for-item="h" wx:key="id" class="gr-row">
+          <text class="gr-row-l">{{h.title}}</text>
+          <text class="gr-row-r">{{h.statusLabel}} · {{h.timeText}}</text>
+        </view>
+      </view>
+    </block>
+
+    <!-- ③ 反馈归因 -->
+    <block wx:elif="{{tab === 'feedback' && canReview}}">
+      <view class="gr-sum">
+        <view class="gr-sum-i"><text class="gr-sum-n">{{fbStat.up}}</text><text class="gr-sum-l">👍 有用</text></view>
+        <view class="gr-sum-i"><text class="gr-sum-n">{{fbStat.down}}</text><text class="gr-sum-l">👎 没用</text></view>
+        <view class="gr-sum-i"><text class="gr-sum-n">{{fbStat.pending}}</text><text class="gr-sum-l">待归因</text></view>
+      </view>
+      <view wx:if="{{kw && !fbCasesV.length}}" class="gr-empty gr-kw-empty"><text class="gr-empty-t">没有匹配「{{kw}}」的反馈案例</text><text class="gr-btn tap-bg" hover-stay-time="80" hover-class="tap-bg-pressed" bindtap="clearKw">清除搜索</text></view>
+      <view wx:elif="{{!fbCasesV.length}}" class="gr-empty"><text class="gr-empty-t">还没有反馈归因案例</text><text class="gr-empty-s">在对话里点赞/点踩或改写配单后，这里会自动记录任务快照与归因候选。</text></view>
+      <view wx:for="{{fbCasesV}}" wx:for-item="c" wx:key="_id" class="gr-card">
+        <view class="gr-card-h"><text class="gr-tag">{{c.value === 'down' ? '👎 负反馈' : (c.value === 'regen' ? '✏️ 改写' : '👍 正反馈')}}</text><text class="gr-time">{{c.timeText}}</text></view>
+        <view class="gr-q">{{c.comment || c.question || '（无问题原文）'}}</view>
+        <view wx:if="{{c.attribution.length}}" class="gr-attr">
+          <view wx:for="{{c.attribution}}" wx:for-item="a" wx:for-index="ai" wx:key="target" class="gr-attr-row">
+            <text class="gr-attr-t">{{a.type}} · {{a.target}}</text>
+            <text class="gr-attr-s">{{a.why}}</text>
+            <text wx:if="{{c.status === 'pending'}}" class="gr-btn tap-bg" hover-stay-time="80" hover-class="tap-bg-pressed" data-id="{{c._id}}" data-idx="{{ai}}" bindtap="adoptAttribution">转为待审</text>
+          </view>
+        </view>
+        <view class="gr-card-f">
+          <text class="gr-meta">{{c.statusLabel}} · {{c.model || '未记录模型'}}</text>
+          <text wx:if="{{c.status === 'pending' || c.status === 'resolved'}}" class="gr-btn tap-bg" hover-stay-time="80" hover-class="tap-bg-pressed" data-id="{{c._id}}" data-decision="ignore" bindtap="decideCase">忽略</text>
+        </view>
+      </view>
+    </block>
+
+    <!-- ④ 评测回归 -->
+    <block wx:elif="{{tab === 'eval' && canReview}}">
+      <view class="gr-bar">
+        <text class="gr-bar-t">评测集 {{evalCases.length}} 条 · 最近通过率 {{evalStats.passRate}}%</text>
+        <text class="gr-btn tap-bg" hover-stay-time="80" hover-class="tap-bg-pressed" bindtap="runOfflineEval">离线回归</text>
+      </view>
+      <view wx:if="{{evalStats.topFails.length}}" class="gr-card">
+        <text class="gr-card-t">高频失败项</text>
+        <view wx:for="{{evalStats.topFails}}" wx:for-item="f" wx:key="name" class="gr-row"><text class="gr-row-l">{{f.name}}</text><text class="gr-row-r">{{f.count}} 次</text></view>
+      </view>
+      <view class="gr-card">
+        <text class="gr-card-t">新增评测用例</text>
+        <!-- v1.8.56：三条输入框原来用 .gr-input 只有 padding 没有 min-height/height →
+             在 flex 列容器里 input 默认高度被压到 30rpx 左右，文字被裁掉；补高度 + 明确 line-height -->
+        <input class="gr-input gr-field" placeholder-class="input-ph" placeholder="测试问题（如：150间酒店5层，配面板AP）" value="{{newCase.question}}" data-f="question" bindinput="onCaseInput" confirm-type="done" />
+        <input class="gr-input gr-field" placeholder-class="input-ph" placeholder="必含型号（逗号隔开，可空）" value="{{newCase.mustModels}}" data-f="mustModels" bindinput="onCaseInput" confirm-type="done" />
+        <input class="gr-input gr-field" placeholder-class="input-ph" placeholder="必含关键词（逗号隔开，可空）" value="{{newCase.mustKeywords}}" data-f="mustKeywords" bindinput="onCaseInput" confirm-type="done" />
+        <view class="gr-bar"><text class="gr-bar-t">数量联动 / 技能合规可在云端用例里配置 expected</text><text class="gr-btn tap-bg" hover-stay-time="80" hover-class="tap-bg-pressed" bindtap="addEvalCase">保存用例</text></view>
+      </view>
+      <view wx:if="{{kw && !evalCasesV.length}}" class="gr-empty gr-kw-empty"><text class="gr-empty-t">没有匹配「{{kw}}」的评测用例</text><text class="gr-btn tap-bg" hover-stay-time="80" hover-class="tap-bg-pressed" bindtap="clearKw">清除搜索</text></view>
+      <view wx:for="{{evalCasesV}}" wx:for-item="c" wx:key="_id" class="gr-card">
+        <view class="gr-card-h"><text class="gr-card-t">{{c.title}}</text><text class="gr-btn tap-bg" hover-stay-time="80" hover-class="tap-bg-pressed" data-id="{{c._id}}" bindtap="removeEvalCase">删除</text></view>
+        <view class="gr-q">{{c.question}}</view>
+        <view class="gr-card-f"><text class="gr-meta">{{c.enabled ? '已启用' : '已停用'}}</text></view>
+      </view>
+    </block>
+
+    <!-- ⑤ 冲突复审（v1.8.56：支持「停用哪条 / 保留哪条」） -->
+    <block wx:elif="{{tab === 'conflict' && canReview}}">
+      <view class="gr-bar"><text class="gr-bar-t">疑似冲突 {{conflicts.length}} 组 · 超期未复审 {{stale.length}} 条</text><text class="gr-btn tap-bg" hover-stay-time="80" hover-class="tap-bg-pressed" bindtap="loadConflict">刷新</text></view>
+      <view wx:if="{{kw && !conflictsV.length && !staleV.length}}" class="gr-empty gr-kw-empty"><text class="gr-empty-t">没有匹配「{{kw}}」的冲突或超期条目</text><text class="gr-btn tap-bg" hover-stay-time="80" hover-class="tap-bg-pressed" bindtap="clearKw">清除搜索</text></view>
+      <!-- v1.8.56：冲突卡片改成「a / b 两条并排，各自选 停用 / 保留」——原来只能「停用其一」，分不清哪条该留 -->
+      <view wx:for="{{conflictsV}}" wx:for-item="c" wx:key="key" class="gr-card">
+        <view class="gr-card-h"><text class="gr-tag">{{c.type === 'contradiction' ? '⚠️ 口径冲突' : '🔁 疑似重复'}}</text><text class="gr-meta">{{c.kind === 'rule' ? '配单规则' : '知识库'}}</text></view>
+        <view class="gr-attr-s">{{c.detail}}</view>
+        <view class="gr-pick">
+          <view class="gr-pick-row">
+            <view class="gr-pick-main"><text class="gr-pick-t">{{c.a.title}}</text><text wx:if="{{c.a.content}}" class="gr-pick-s">{{c.a.content}}</text></view>
+            <view class="gr-pick-btns">
+              <text class="gr-pick-btn off tap-bg" hover-stay-time="80" hover-class="tap-bg-pressed" data-kind="{{c.kind}}" data-id="{{c.a.id}}" data-op="disable" bindtap="resolveConflict">停用</text>
+              <text class="gr-pick-btn on tap-bg" hover-stay-time="80" hover-class="tap-bg-pressed" data-kind="{{c.kind}}" data-id="{{c.a.id}}" data-op="keep" bindtap="resolveConflict">保留</text>
+            </view>
+          </view>
+          <view class="gr-pick-row">
+            <view class="gr-pick-main"><text class="gr-pick-t">{{c.b.title}}</text><text wx:if="{{c.b.content}}" class="gr-pick-s">{{c.b.content}}</text></view>
+            <view class="gr-pick-btns">
+              <text class="gr-pick-btn off tap-bg" hover-stay-time="80" hover-class="tap-bg-pressed" data-kind="{{c.kind}}" data-id="{{c.b.id}}" data-op="disable" bindtap="resolveConflict">停用</text>
+              <text class="gr-pick-btn on tap-bg" hover-stay-time="80" hover-class="tap-bg-pressed" data-kind="{{c.kind}}" data-id="{{c.b.id}}" data-op="keep" bindtap="resolveConflict">保留</text>
+            </view>
+          </view>
+        </view>
+        <view class="gr-card-f"><text class="gr-meta">选「保留」= 确认以它为准；选「停用」= 该条不再参与配单</text></view>
+      </view>
+      <view wx:for="{{staleV}}" wx:for-item="s" wx:key="id" class="gr-card">
+        <view class="gr-card-h"><text class="gr-tag">🕒 {{s.days}} 天未更新</text></view>
+        <view class="gr-q">{{s.title}}</view>
+        <view class="gr-card-f"><text class="gr-btn tap-bg" hover-stay-time="80" hover-class="tap-bg-pressed" data-kind="kb" data-id="{{s.id}}" data-op="touch" bindtap="resolveConflict">标记已复审</text></view>
+      </view>
+    </block>
+
+    <!-- ⑥ 技能与工具 -->
+    <block wx:elif="{{tab === 'skill' && canReview}}">
+      <view class="gr-card">
+        <text class="gr-card-t">工具策略（仅启停白名单内工具）</text>
+        <!-- v1.8.56：一行一个中文名 + 白话说明 + 括号英文名，用户能看懂每个工具是干嘛的 -->
+        <view wx:for="{{toolListV}}" wx:for-item="t" wx:key="name" class="gr-row tap-bg" data-name="{{t.name}}" bindtap="toggleTool" hover-stay-time="80" hover-class="tap-bg-pressed">
+          <view class="gr-tool-main">
+            <text class="gr-row-l">{{t.label || t.name}}</text>
+            <text wx:if="{{t.desc}}" class="gr-tool-desc">{{t.desc}}</text>
+            <text class="gr-tool-code">{{t.name}}</text>
+          </view>
+          <text class="gr-row-r {{t.enabled ? 'gr-on' : ''}}">{{t.enabled ? '✅ 启用' : '⬜ 停用'}}</text>
+        </view>
+      </view>
+      <view class="gr-card">
+        <text class="gr-card-t">技能执行表现</text>
+        <view wx:if="{{!skillByV.length}}" class="gr-empty-s">还没有技能执行记录</view>
+        <view wx:for="{{skillByV}}" wx:for-item="s" wx:key="name" class="gr-row">
+          <text class="gr-row-l">{{s.name}}</text>
+          <text class="gr-row-r">共 {{s.total}} 次 · 表格 {{s.withTable}} · 阶段命中 {{s.stageOk}}</text>
+        </view>
+      </view>
+      <view wx:if="{{kw && !toolListV.length && !skillByV.length && !skillCandidatesV.length}}" class="gr-empty gr-kw-empty"><text class="gr-empty-t">没有匹配「{{kw}}」的技能或工具</text><text class="gr-btn tap-bg" hover-stay-time="80" hover-class="tap-bg-pressed" bindtap="clearKw">清除搜索</text></view>
+      <view wx:if="{{skillCandidatesV.length}}" class="gr-card">
+        <text class="gr-card-t">从成功轨迹提炼的技能候选</text>
+        <view wx:for="{{skillCandidatesV}}" wx:for-item="c" wx:key="_id" class="gr-row">
+          <text class="gr-row-l">{{c.name}}</text>
+          <text wx:if="{{c.status !== 'adopted'}}" class="gr-btn tap-bg" hover-stay-time="80" hover-class="tap-bg-pressed" data-id="{{c._id}}" bindtap="adoptSkillCandidate">采用</text>
+          <text wx:else class="gr-meta">已采用</text>
+        </view>
+      </view>
+    </block>
+
+    <!-- ⑦ 我的长期记忆（所有用户可用） -->
+    <block wx:elif="{{tab === 'memory' || !canReview}}">
+      <view class="gr-bar"><text class="gr-bar-t">长期记忆 {{myMems.length}} 条 · 已生效 {{myMemsV.length}} 条</text><text class="gr-btn tap-bg" hover-stay-time="80" hover-class="tap-bg-pressed" bindtap="loadMemory">刷新</text></view>
+      <view class="gr-empty-s">AI 判断需要长期记住的会直接生效；点「丢弃」或说「以后不用…」即可自动撤回。</view>
+      <view wx:if="{{kw && !myMemsV.length}}" class="gr-empty gr-kw-empty"><text class="gr-empty-t">没有匹配「{{kw}}」的长期记忆</text><text class="gr-btn tap-bg" hover-stay-time="80" hover-class="tap-bg-pressed" bindtap="clearKw">清除搜索</text></view>
+      <view wx:elif="{{!myMemsV.length}}" class="gr-empty"><text class="gr-empty-t">还没有长期记忆</text><text class="gr-empty-s">当你说「以后都用锐捷 / 每次按酒店预算」时，AI 会自动记住并生效。</text></view>
+      <view wx:for="{{myMemsV}}" wx:for-item="m" wx:key="id" class="gr-card">
+        <view class="gr-card-h"><text class="gr-tag">{{m.status === 'approved' ? '✅ 已生效' : (m.status === 'ignored' ? '🚫 已丢弃' : (m.status === 'superseded' ? '🔄 已撤回' : '⏳ 待确认'))}}</text><text class="gr-time">{{m.timeText}}</text></view>
+        <view class="gr-q">{{m.text}}</view>
+        <view class="gr-attr-s">{{m.why}}</view>
+        <view wx:if="{{m.status === 'pending' || m.status === 'approved'}}" class="gr-card-f">
+          <text wx:if="{{m.status === 'pending'}}" class="gr-btn tap-bg" hover-stay-time="80" hover-class="tap-bg-pressed" data-id="{{m.id}}" data-approve="1" bindtap="decideMemory">采用</text>
+          <text class="gr-btn tap-bg" hover-stay-time="80" hover-class="tap-bg-pressed" data-id="{{m.id}}" data-approve="0" bindtap="decideMemory">{{m.status === 'approved' ? '丢弃撤回' : '丢弃'}}</text>
+        </view>
+      </view>
+    </block>
+  </view>
+</view>
