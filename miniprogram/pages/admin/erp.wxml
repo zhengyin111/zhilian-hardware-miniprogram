@@ -19,24 +19,24 @@
     <view class="card cfg-body" wx:if="{{isPlatform}}">
       <view class="field">
         <text class="f-k">公司名称</text>
-        <input class="f-v" placeholder="管家婆登录框第①项" value="{{company}}" bindinput="onCompany" />
+        <input class="f-v" placeholder-class="input-ph" placeholder="管家婆登录框第①项" value="{{company}}" bindinput="onCompany" />
       </view>
       <view class="field">
         <text class="f-k">用户名</text>
-        <input class="f-v" placeholder="管家婆登录框第②项" value="{{user}}" bindinput="onUser" />
+        <input class="f-v" placeholder-class="input-ph" placeholder="管家婆登录框第②项" value="{{user}}" bindinput="onUser" />
       </view>
       <view class="field">
         <text class="f-k">密码</text>
-        <input class="f-v" password="{{true}}" placeholder="{{hasPassword ? '已保存，留空表示不修改' : '管家婆登录框第③项'}}" value="{{password}}" bindinput="onPwd" />
+        <input class="f-v" password="{{true}}" placeholder-class="input-ph" placeholder="{{hasPassword ? '已保存，留空表示不修改' : '管家婆登录框第③项'}}" value="{{password}}" bindinput="onPwd" />
       </view>
       <view class="field">
         <text class="f-k">账套</text>
-        <input class="f-v" placeholder="登录框第④项那个下拉框" value="{{dbName}}" bindinput="onDbName" />
+        <input class="f-v" placeholder-class="input-ph" placeholder="登录框第④项那个下拉框" value="{{dbName}}" bindinput="onDbName" />
       </view>
       <button class="btn-ghost sm" loading="{{testing}}" bindtap="loadAccounts">自动获取账套编号</button>
       <view class="field">
         <text class="f-k">仓库编号</text>
-        <input class="f-v" placeholder="默认 00001" value="{{apiKtypeid}}" bindinput="onApiKtype" />
+        <input class="f-v" placeholder-class="input-ph" placeholder="默认 00001" value="{{apiKtypeid}}" bindinput="onApiKtype" />
       </view>
       <view class="switch-row">
         <view class="sw-l">
@@ -56,18 +56,22 @@
     </view>
 
     <!-- 公司管理员：只填自己的 ERP 操作员账号密码（同账套，账套信息只读） -->
+    <!-- v1.6.59：账套信息拆成两行独立展示，不再把「公司名 / 账套号」挤进同一行窄框里折行错位 -->
     <view class="card cfg-body" wx:else>
-      <view class="field">
+      <view class="field field-stack">
         <text class="f-k">账套（统一配置）</text>
-        <view class="f-v f-ro">{{company || '未配置'}} / {{dbName || '未配置'}}</view>
+        <view class="ro-box">
+          <view class="ro-line"><text class="ro-k">公司名称</text><text class="ro-v">{{company || '未配置'}}</text></view>
+          <view class="ro-line"><text class="ro-k">账套编号</text><text class="ro-v">{{dbName || '未配置'}}</text></view>
+        </view>
       </view>
       <view class="field">
         <text class="f-k">我的 ERP 用户名</text>
-        <input class="f-v" placeholder="管家婆登录框第②项" value="{{user}}" bindinput="onUser" />
+        <input class="f-v" placeholder-class="input-ph" placeholder="管家婆登录框第②项" value="{{user}}" bindinput="onUser" />
       </view>
       <view class="field">
         <text class="f-k">我的 ERP 密码</text>
-        <input class="f-v" password="{{true}}" placeholder="{{hasPassword ? '已保存，留空表示不修改' : '管家婆登录框第③项'}}" value="{{password}}" bindinput="onPwd" />
+        <input class="f-v" password="{{true}}" placeholder-class="input-ph" placeholder="{{hasPassword ? '已保存，留空表示不修改' : '管家婆登录框第③项'}}" value="{{password}}" bindinput="onPwd" />
       </view>
       <button class="btn-primary sm" bindtap="saveApiCfg">保存我的账号</button>
     </view>

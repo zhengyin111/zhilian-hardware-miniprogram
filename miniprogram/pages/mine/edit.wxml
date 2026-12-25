@@ -35,7 +35,7 @@
       <!-- 🚨 type="nickname" 的 input 一旦有 value，微信就判定为「手动编辑」不再弹默认昵称面板
            （用户表现为「点昵称抓不到默认昵称」）。所以这里 value 恒空：点一下即弹微信昵称面板，
            抓完自动回填；原昵称在下方提示，不修改时保存仍用原值 -->
-      <input class="input" type="nickname" placeholder="点此填入昵称" value="{{nickInput}}" bindinput="onNickInput" bindtap="onNickTap" bindblur="onNickBlur" bindconfirm="onNickBlur" />
+      <input class="input" type="nickname" placeholder-class="input-ph" placeholder="点此填入昵称" value="{{nickInput}}" bindinput="onNickInput" bindtap="onNickTap" bindblur="onNickBlur" bindconfirm="onNickBlur" />
       <text class="field-hint" wx:if="{{nickName && !nickInput}}">当前昵称：{{nickName}}（留空则不修改）</text>
       <text class="field-hint" wx:else>点一下可从弹出建议里选用昵称，也可以手动输入。</text>
     </view>

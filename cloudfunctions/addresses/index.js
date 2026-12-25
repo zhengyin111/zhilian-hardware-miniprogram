@@ -1,11 +1,16 @@
 // cloudfunctions/addresses/index.js
-// 用户收货地址 CRUD。仅本人可操作（按 _openid 隔离），最多 20 条。
-// 结构：{ _openid, name, phone, address, isDefault, createdAt, updatedAt }
+// v1.6.59 地址簿收归「我的公司」：公司共享一份地址簿（记录挂 companyId），
+//   公司管理员（owner / admins）可增删改设默认；普通员工只读、只能选用（调用），
+//   云端对所有写操作做硬门禁，不靠前端隐藏按钮。
+//   未加入公司的个人用户仍沿用个人地址簿（按 _openid 隔离），最多 20 条。
+// 结构：{ _openid, companyId?, name, phone, address, isDefault, useCount, createdAt, updatedAt }
 const cloud = require('wx-server-sdk');
 cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV });
 const db = cloud.database();
 const _ = db.command;
 const MAX_ADDR = 20;
+
+const NO_EDIT = '普通员工不能编辑公司地址，只能选用；请联系公司管理员维护';
 
 function clean(s, n) { return String(s == null ? '' : s).trim().slice(0, n || 60); }
 
@@ -35,9 +40,45 @@ function sortList(list) {
   });
 }
 
+// 本人所在公司上下文：{ id, isAdmin }；未加入公司返回 null。
+// 管理员 = ownerOpenid 命中或 admins 命中；普通员工 = members / linkedOpenid 命中。
+// 扫描本地判定，避免数组字段查询在历史脏数据下漏人（与 getOrders 同口径）。
+async function myCompanyCtx(openid) {
+  if (!openid) return null;
+  try {
+    const r = await db.collection('customers').limit(100).get();
+    const rows = r.data || [];
+    const hit = rows.filter(function (c) {
+      return !!c && (c.ownerOpenid === openid || c.linkedOpenid === openid
+        || (Array.isArray(c.admins) && c.admins.indexOf(openid) >= 0)
+        || (Array.isArray(c.members) && c.members.indexOf(openid) >= 0));
+    });
+    if (!hit.length) return null;
+    const admin = hit.find(function (c) {
+      return c.ownerOpenid === openid || (Array.isArray(c.admins) && c.admins.indexOf(openid) >= 0);
+    });
+    const c = admin || hit[0];
+    return { id: c._id, isAdmin: !!admin };
+  } catch (e) { return null; }
+}
+
+// 当前用户可操作的地址簿作用域：
+//   公司内 → { where: { companyId }, canEdit: isAdmin, isCompany: true }
+//   公司外 → { where: { _openid: OPENID }, canEdit: true, isCompany: false }
+async function myScope(openid) {
+  const ctx = await myCompanyCtx(openid);
+  if (ctx) {
+    return { where: { companyId: ctx.id }, canEdit: ctx.isAdmin, isCompany: true, companyId: ctx.id };
+  }
+  return { where: { _openid: openid }, canEdit: true, isCompany: false, companyId: '' };
+}
+
 // 新增一条地址到 owner 名下（add / addFor / remember 共用）
-async function addAddr(col, owner, name, phone, address, extra) {
-  const cnt = await col.where({ _openid: owner }).count();
+// scopeWhere 为空时按 { _openid: owner } 计数（个人簿 / 代客簿）；
+// 传 { companyId } 时按公司池计数（公司地址簿共享）。
+async function addAddr(col, owner, name, phone, address, extra, scopeWhere) {
+  const where = scopeWhere || { _openid: owner };
+  const cnt = await col.where(where).count();
   const total = cnt.total || 0;
   if (total >= MAX_ADDR) return { success: false, errMsg: '地址最多保存 ' + MAX_ADDR + ' 条，请先删除不用的' };
   // 第一条自动设默认；调用方显式传了 isDefault 就以调用方为准（但第一条仍强制默认，
@@ -82,10 +123,15 @@ exports.main = async (event) => {
 
   try {
     switch (ev.action) {
-      // 列表：默认 → 常用（useCount）→ 最近更新
+      // 列表：公司共享池（公司成员）/ 个人簿（未加入公司）
+      // 返回 canEdit 供前端隐藏编辑按钮；云端在写操作上再兜一层，前端改不动口径。
       case 'list': {
-        const r = await col.where({ _openid: OPENID }).limit(MAX_ADDR).get();
-        return { success: true, list: sortList(r.data || []) };
+        const sc = await myScope(OPENID);
+        const r = await col.where(sc.where).limit(MAX_ADDR).get();
+        return {
+          success: true, list: sortList(r.data || []),
+          canEdit: sc.canEdit, isCompany: sc.isCompany, scope: sc.isCompany ? 'company' : 'personal'
+        };
       }
       // 代客开单专用：管理员读**指定客户**的地址簿。
       // 🚨 越权红线：非管理员一律拒绝（地址含手机号，属于用户隐私数据）。
@@ -103,17 +149,20 @@ exports.main = async (event) => {
         const r = await col.where({ _openid: target }).limit(MAX_ADDR).get();
         return { success: true, list: sortList(r.data || []) };
       }
-      // 新增（本人）
+      // 新增（公司管理员 / 个人用户）：普通员工一律拒绝
       case 'add': {
+        const sc = await myScope(OPENID);
+        if (!sc.canEdit) return { success: false, errMsg: NO_EDIT };
         const name = clean(ev.name, 30);
         const phone = clean(ev.phone, 20);
         const address = clean(ev.address, 200);
         if (!name || !address) return { success: false, errMsg: '联系人和地址必填' };
         const wantDefault = !!ev.isDefault;
-        if (wantDefault) await col.where({ _openid: OPENID }).update({ data: { isDefault: false } });
+        if (wantDefault) await col.where(sc.where).update({ data: { isDefault: false } });
         const r = await addAddr(col, OPENID, name, phone, address, {
-          isDefault: wantDefault, useCount: 0
-        });
+          isDefault: wantDefault, useCount: 0,
+          companyId: sc.companyId || undefined
+        }, sc.where);
         if (!r.success) return r;
         return { success: true, id: r.id };
       }
@@ -136,21 +185,27 @@ exports.main = async (event) => {
         if (!r.success) return r;
         return { success: true, id: r.id };
       }
-      // 下单后自动留存：用过的地址自动进地址管理（去重按 联系人+地址 完全匹配）。
+      // 下单后自动留存：用过的地址自动进地址簿（去重按 联系人+地址 完全匹配）。
       // 命中已有 → useCount+1 并刷新 updatedAt（越用越靠前 = 「常用地址」）；
       // 没命中 → 新增一条。代客开单时 openid 传客户，写进客户的地址簿。
+      // 🚨 v1.6.59：公司内普通员工没有编辑权，自动留存也不得往公司池写新地址
+      //    （否则等于绕过「无编辑权限」），静默跳过，不影响下单结果。
       case 'remember': {
+        const target = String(ev.openid || '').trim();
+        const sc = await myScope(OPENID);
+        if (!target && sc.isCompany && !sc.canEdit) return { success: true, skipped: true };
         const address = clean(ev.address, 200);
         if (!address) return { success: false, errMsg: '地址为空，不留存' };
         const name = clean(ev.name, 30);
         const phone = clean(ev.phone, 20);
         let owner = OPENID;
-        const target = String(ev.openid || '').trim();
+        let where = sc.where;
         if (target && target !== OPENID) {
           if (!(await resolveIsAdmin(OPENID))) return { success: false, errMsg: '无权为他人留存地址' };
           owner = target;
+          where = { _openid: owner };
         }
-        const dup = await col.where({ _openid: owner, address: address, name: name }).limit(1).get();
+        const dup = await col.where(Object.assign({}, where, { address: address, name: name })).limit(1).get();
         if (dup.data && dup.data.length) {
           const it = dup.data[0];
           await col.doc(it._id).update({
@@ -162,9 +217,9 @@ exports.main = async (event) => {
           });
           return { success: true, dedup: true, id: it._id };
         }
-        const r = await addAddr(col, owner, name, phone, address, {
+        const r = await addAddr(col, owner, name, phone, address, Object.assign({
           isDefault: false, useCount: 1, lastUsedAt: db.serverDate(), from: 'order'
-        });
+        }, sc.companyId && where === sc.where ? { companyId: sc.companyId } : {}), where);
         if (!r.success) return r; // 满了就不硬塞，下单本身不受影响
         return { success: true, id: r.id };
       }
@@ -215,31 +270,36 @@ exports.main = async (event) => {
         return { success: true };
       }
       case 'update': {
+        const sc = await myScope(OPENID);
+        if (!sc.canEdit) return { success: false, errMsg: NO_EDIT };
         if (!ev.id) return { success: false, errMsg: '缺少地址 id' };
         const patch = { updatedAt: db.serverDate() };
         if (ev.name != null) patch.name = clean(ev.name, 30);
         if (ev.phone != null) patch.phone = clean(ev.phone, 20);
         if (ev.address != null) patch.address = clean(ev.address, 200);
         if (ev.isDefault != null) patch.isDefault = !!ev.isDefault;
-        // 改成默认时先清掉其他默认（一个账号只有一个默认地址）
-        if (patch.isDefault) await col.where({ _openid: OPENID }).update({ data: { isDefault: false } });
-        // 只允许改自己的：where 双条件
-        const st = await col.where({ _id: ev.id, _openid: OPENID }).update({ data: patch });
+        // 改成默认时先清掉同一本地址簿里的其他默认
+        if (patch.isDefault) await col.where(sc.where).update({ data: { isDefault: false } });
+        const st = await col.where(Object.assign({ _id: ev.id }, sc.where)).update({ data: patch });
         const updated = st.stats && st.stats.updated;
         if (!updated) return { success: false, errMsg: '地址不存在或无权修改' };
         return { success: true };
       }
       case 'remove': {
+        const sc = await myScope(OPENID);
+        if (!sc.canEdit) return { success: false, errMsg: NO_EDIT };
         if (!ev.id) return { success: false, errMsg: '缺少地址 id' };
-        const st = await col.where({ _id: ev.id, _openid: OPENID }).remove();
+        const st = await col.where(Object.assign({ _id: ev.id }, sc.where)).remove();
         const removed = st.stats && st.stats.removed;
         if (!removed) return { success: false, errMsg: '地址不存在或无权删除' };
         return { success: true };
       }
       case 'setDefault': {
+        const sc = await myScope(OPENID);
+        if (!sc.canEdit) return { success: false, errMsg: NO_EDIT };
         if (!ev.id) return { success: false, errMsg: '缺少地址 id' };
-        await col.where({ _openid: OPENID }).update({ data: { isDefault: false } });
-        const st = await col.where({ _id: ev.id, _openid: OPENID }).update({ data: { isDefault: true, updatedAt: db.serverDate() } });
+        await col.where(sc.where).update({ data: { isDefault: false } });
+        const st = await col.where(Object.assign({ _id: ev.id }, sc.where)).update({ data: { isDefault: true, updatedAt: db.serverDate() } });
         if (!(st.stats && st.stats.updated)) return { success: false, errMsg: '地址不存在或无权操作' };
         return { success: true };
       }

@@ -17,13 +17,17 @@ const stubs = {
     //    否则 C3「读失败」分支一调它就抛异常，load 中断 → readFailed 恒为 false（假红）。
     getLastErrorText: () => ''
   },
-  '../../../utils/cloud': { callFunction: async () => null },
+  '../../../utils/cloud': {
+    // 内置类别常量已移除，类别名走云端 categoryMeta（本用例造一条 cat_a）
+    callFunction: async (name) => (name === 'categoryMeta'
+      ? { items: [{ id: 'cat_a', name: '交换机' }], ver: 'v2' }
+      : null)
+  },
   '../../../utils/auth': {
     isAdmin: () => true, isRealAdmin: () => true, getRole: () => 'admin',
     getRealRole: () => 'admin', getViewAs: () => '', setViewAs: () => {}
   },
   '../../../utils/constants': {
-    CATEGORIES: [{ id: 'cat_a', name: '交换机', icon: '🔀' }],
     BRAND_META: { 锐捷: { color: '#1D4ED8' } },
     writeCatNameMap: () => {}   // v1.1.6：类别名缓存写入（本用例不关心，空实现即可）
   },
@@ -48,7 +52,9 @@ let page = null;
 global.Page = function (obj) { page = obj; };
 global.wx = {
   showModal: () => {}, showToast: () => {}, showLoading: () => {}, hideLoading: () => {},
-  stopPullDownRefresh: () => {}, navigateTo: () => {}
+  stopPullDownRefresh: () => {}, navigateTo: () => {},
+  // 内置类别常量已移除，类别名改走本地缓存 catNameMap（页面加载类别时写入）
+  getStorageSync: (k) => (k === 'catNameMap' ? { cat_a: '交换机' } : '')
 };
 
 require(path.join(ROOT, 'pages/admin/products/products.js'));

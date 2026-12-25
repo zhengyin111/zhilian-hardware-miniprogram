@@ -249,7 +249,7 @@ t('热度上报绝不带 openid / 昵称 / 手机号', () => {
     '构造上报数据时混进了用户身份字段或搜索词');
 });
 t('前端 search 埋点只上报商品 id，不上报搜索词', () => {
-  const seg = extractFn(idxSrc, 'reportSearchHit');
+  const seg = extractFn(idxSrc, '  reportSearchHit() {');
   assert.ok(seg, '未找到 reportSearchHit');
   assert.ok(/rank\.mark\(ids, 'search'\)/.test(seg), 'reportSearchHit 没有按 search 上报');
   assert.ok(!/rank\.mark\([^)]*keyword/i.test(seg), '把搜索词一起上报了 —— 搜索词不得出小程序');
@@ -272,6 +272,54 @@ t('加购埋点收口在 saveCart（一处埋点覆盖所有加购入口）', ()
 });
 t('getProducts / 排序不得越权写库（首页只读）', () => {
   assert.ok(!/\.update\(|\.set\(|\.remove\(/.test(idxSrc), '首页出现了写库调用');
+});
+
+// ══ v1.6.26：搜索命中后 型号命中优先、参数命中靠后 ══
+sec('v1.6.26 搜索命中优先级（型号 > 其他字段 > 参数）\n');
+t('search.js 提供 matchPriority / sortByMatchPriority', () => {
+  const s = require('fs').readFileSync(path.join(ROOT, 'miniprogram/utils/search.js'), 'utf8');
+  assert.ok(/function matchPriority/.test(s), '缺 matchPriority');
+  assert.ok(/function sortByMatchPriority/.test(s), '缺 sortByMatchPriority');
+  assert.ok(/matchPriority/.test(s.split('module.exports')[1] || ''), '未导出 matchPriority');
+  assert.ok(/sortByMatchPriority/.test(s.split('module.exports')[1] || ''), '未导出 sortByMatchPriority');
+});
+t('首页搜索按匹配度排序（v1.6.88 走 pageSorted/topFromMemo，同一评分口径）', () => {
+  assert.ok(/pageSorted\(/.test(idxSrc) && /topFromMemo\(/.test(idxSrc), '首页没有接入匹配度排序');
+  assert.ok(/require\('..\/..\/utils\/search'\)/.test(idxSrc) && /sortByMatchPriority/.test(idxSrc.split('\n')[8] || ''), '首页未从 utils/search 引入 search 模块');
+});
+t('v1.6.27 乱序/模糊匹配：中文、数字、英文词元顺序打乱也能命中', () => {
+  const { fuzzyMatch } = require(path.join(ROOT, 'miniprogram/utils/search.js'));
+  assert.ok(fuzzyMatch('家用无线路由器', '由路器'), '中文乱序未命中');
+  assert.ok(fuzzyMatch('8口千兆交换机', '千兆8口'), '数字+中文乱序未命中');
+  assert.ok(fuzzyMatch('SFP+ 10G 光模块', '10G SFP+'), '英文数字乱序未命中');
+  assert.ok(fuzzyMatch('家用无线路由器', '家用路由'), '子序列未命中');
+  assert.ok(!fuzzyMatch('超五类网线', '交换机'), '不相干词误命中');
+});
+t('v1.6.27 按匹配度排序（型号 > 名称 > 参数；同档越贴合越靠前）', () => {
+  const { sortByMatchPriority } = require(path.join(ROOT, 'miniprogram/utils/search.js'));
+  const ps = [
+    { id: 'a', model: 'X', name: 'n', brand: 'b', categoryId: '', summary: '', unit: '', params: [{ label: '兼容', value: 'RG-S2910' }] },
+    { id: 'b', model: 'RG-S2910', name: '交换机', brand: '锐捷', categoryId: '', summary: '千兆', unit: '', params: [] },
+    { id: 'c', model: 'RG-S2910-24', name: 'RG-S2910 交换机', brand: '锐捷', categoryId: '', summary: '', unit: '', params: [] }
+  ];
+  const out = sortByMatchPriority(ps, 'RG-S2910').map(function (p) { return p.id; });
+  assert.strictEqual(out.indexOf('a'), out.length - 1, '参数命中应排最后：' + out.join(','));
+  assert.strictEqual(out[0], 'b', '型号精确命中应排第一：' + out.join(','));
+});
+t('v1.6.27 首页 filterList 走 fuzzyMatch（乱序匹配生效）', () => {
+  assert.ok(/fuzzyMatch\(buildSearchText\(p\), kw\)/.test(idxSrc), '首页过滤未用 fuzzyMatch');
+});
+t('型号命中排最前、参数命中排最后（真行为）', () => {
+  const { sortByMatchPriority, matchPriority } = require(path.join(ROOT, 'miniprogram/utils/search.js'));
+  const ps = [
+    { id: 'x', model: 'AAA', name: '参数命中', brand: 'B', categoryId: '', summary: '', params: [{ label: '兼容', value: 'RG-ES205C-P 替换' }] },
+    { id: 'y', model: 'RG-ES205C-P', name: '交换机', brand: 'B', categoryId: '', summary: '', params: [] },
+    { id: 'z', model: 'ZZ', name: 'RG-ES205C-P 同名', brand: 'B', categoryId: '', summary: '', params: [] }
+  ];
+  const out = sortByMatchPriority(ps, 'RG-ES205C-P').map(function (p) { return p.id; });
+  assert.deepStrictEqual(out, ['y', 'z', 'x'], '排序不是 型号→名称→参数，实际 ' + out.join(','));
+  assert.strictEqual(matchPriority(ps[1], 'RG-ES205C-P'), 0, '型号命中应返回 0');
+  assert.strictEqual(matchPriority(ps[0], 'RG-ES205C-P'), 2, '参数命中应返回 2');
 });
 
 chain.then(function () {

@@ -1,16 +1,7 @@
 const { themed } = require('../../utils/theme');
 const { createOrder } = require('./services/order');
-const { decorateCartItem, syncCartBadge } = require('../../utils/cart');
+const { decorateCartItem, getCart, clearCart } = require('../../utils/cart');
 const { callFunction } = require('../../utils/cloud');
-
-// 本地演示订单号（云函数未部署时的兜底）：BJ + 年月日 + 4 位随机，沿用 BJ 年月日格式
-function pad2(n) { return String(n).padStart(2, '0'); }
-function genOrderNo() {
-  const now = new Date();
-  const dateStr = `${now.getFullYear()}${pad2(now.getMonth() + 1)}${pad2(now.getDate())}`;
-  const seq = String(Math.floor(Math.random() * 9000) + 1000);
-  return 'BJ' + dateStr + seq;
-}
 
 const { shareCard, timelineCard } = require('../../utils/share');
 // 统一交互反馈（v1.5.14）
@@ -39,6 +30,7 @@ Page(themed({
     editingAddrId: '',   // 正在编辑的客户簿地址 _id（空=新增）
     addrDraft: { name: '', phone: '', address: '' },
     addrSaving: false,
+    addrCanEdit: true,   // v1.6.59：公司共享地址簿由云端下发，普通员工只读选用
     shipTo: null,        // 本次下单使用的地址（快照随订单提交）
     // ── 管理员代客开单 ──
     forCustomer: null,   // { customerId, company, name, phone, address, erpBtypeid, openid, title }
@@ -58,7 +50,7 @@ Page(themed({
       const it = wx.getStorageSync('buyNow');
       raw = it ? [it] : [];
     } else {
-      raw = wx.getStorageSync('cart') || [];
+      raw = getCart();
     }
     // 管理员代客开单：从客户管理页发起时留下的上下文（快照），购物车/确认页都显示
     const adminFor = wx.getStorageSync('adminFor') || null;
@@ -108,7 +100,7 @@ Page(themed({
         // 已有选择就保持；否则默认地址优先，没有默认取第一条
         pick = this.data.shipTo || list.find(a => a.isDefault) || list[0];
       }
-      this.setData({ addrList: list, shipTo: pick });
+      this.setData({ addrList: list, shipTo: pick, addrCanEdit: res.canEdit !== false });
       this.rebuildAddrRows();
     } catch (e) { /* 地址云函数不可用时不阻塞下单，shipTo 为空由服务端兼容 */ }
   },
@@ -169,6 +161,10 @@ Page(themed({
   },
 
   openAddrForm() {
+    if (!this.data.forCustomer && !this.data.addrCanEdit) {
+      wx.showToast({ title: '公司地址由公司管理员维护，你只能选用', icon: 'none' });
+      return;
+    }
     const fc = this.data.forCustomer || {};
     const st = this.data.shipTo || {};
     this.setData({
@@ -188,6 +184,10 @@ Page(themed({
 
   // 保存进地址簿：代客 → 写客户名下（addFor，云函数校验管理员）；本人 → 写自己名下（add）
   async saveAddrToBook() {
+    if (!this.data.forCustomer && !this.data.addrCanEdit) {
+      wx.showToast({ title: '公司地址由公司管理员维护，你只能选用', icon: 'none' });
+      return;
+    }
     if (this.data.addrSaving) return;
     const d = this.data.addrDraft || {};
     const name = String(d.name || '').trim();
@@ -428,24 +428,14 @@ Page(themed({
       // 用过的地址自动进地址管理（去重 + 计次），下次下单排在常用位
       await this.rememberAddress(st);
     } catch (e) {
-      // 云函数未部署时，本地生成演示订单，保证下单链路可跑通。
-      // ⚠️ 只有「云函数本身不可用」才兜底 —— 业务失败（身份门禁 / 商品不存在 / 写库失败）
-      // 绝不能造一张本地假单，否则用户看到成功页、云端与订单管理里却查不到，且门禁被绕过。
+      // 🚨 v1.5.164：订单只来自云端，不再在云函数不可用时本地造演示单。
+      //    任何失败（云函数没通 / 身份门禁 / 商品不存在 / 写库失败）一律如实报错，不进成功页。
       const msg = (e && e.message) || String(e || '');
-      const notDeployed = !!e && (e.errCode === -501000 || /未部署|FUNCTION_NOT_FOUND|FunctionName/i.test(msg));
-      if (!notDeployed) {
-        this.setData({ submitting: false });
-        wx.showModal({ title: '下单失败', content: msg || '下单失败', showCancel: false });
-        return;
-      }
-      const no = genOrderNo();
-      orderId = no;
-      orderNo = no;
-      const local = wx.getStorageSync('localOrders') || [];
-      local.unshift({ orderId: no, orderNo: no, items: this.data.items, total: this.data.total, status: 'pending', createdAt: Date.now(), shipTo: payload.shipTo, forCustomer: payload.forCustomer || null, remark: payload.remark || '' });
-      wx.setStorageSync('localOrders', local);
+      this.setData({ submitting: false });
+      wx.showModal({ title: '下单失败', content: msg || '下单失败', showCancel: false });
+      return;
     }
-    if (this.data.mode === 'cart') { wx.removeStorageSync('cart'); syncCartBadge(); }
+    if (this.data.mode === 'cart') { clearCart(); }
     wx.removeStorageSync('buyNow');
     // 代客开单上下文用完即清：否则管理员之后自己买东西也会被记到客户头上
     wx.removeStorageSync('adminFor');

@@ -2,7 +2,8 @@ const { themed } = require('../../utils/theme');
 // pages/admin/notify.js
 // 管理员通知设置：企业微信群机器人（主力）+ 微信订阅消息（一次性兜底）。
 const { notifyGet, notifySave, notifySubscribe, notifyTest } = require('./services/notify');
-const { isAdmin } = require('../../utils/auth');
+// v1.6.59：通知设置只开放给超级管理员（平台管理员公司员工不再可进）
+const { isAdmin, isSuper } = require('../../utils/auth');
 
 function failMsg(e, fallback) {
   return String((e && e.message) || e || fallback);
@@ -48,8 +49,9 @@ Page(themed({
   },
 
   onShow() {
-    this.setData({ isAdmin: isAdmin() });
-    if (isAdmin()) this.load();
+    const ok = isSuper();
+    this.setData({ isAdmin: ok });
+    if (ok) this.load();
   },
 
   async load() {
@@ -222,7 +224,6 @@ Page(themed({
     }
   },
 
-  // 首页运营弹窗入口（v1.5.87：从「商品管理」移到通知设置，运营配置集中在一处）
   goHomePopup() {
     wx.navigateTo({ url: '/pages/admin/popup/popup' });
   }

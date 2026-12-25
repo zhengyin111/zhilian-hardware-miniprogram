@@ -179,6 +179,34 @@ function check(name, cond, extra) {
   check('真写不进(回读不符)时必须报错', r7.success === false && /授权未生效/.test(r7.errMsg || ''), JSON.stringify(r7));
   check('失败诊断带目标态与回读态', /回读\[/.test(r7.errMsg || '') && /目标\[/.test(r7.errMsg || ''), r7.errMsg || '');
 
+  // ⑧ v1.6.58：身份与价目档分离 —— 普通授权路径不再发管理员；平台管理员仅超管公司可设
+  await db.collection('users').add({ data: { _openid: 'superX', role: 'admin', isSuper: true } });
+  await db.collection('users').add({ data: { _openid: 'uZ', role: 'visitor' } });
+  await db.collection('customers').add({ data: { _id: 'coSuperX', ownerOpenid: 'superX', members: ['superX', 'uY'], platformAdmin: false } });
+
+  CURRENT_OPENID = 'adminX';
+  const r8a = await adminSetPerm.main({ openid: 'uZ', role: 'admin' });
+  check('普通授权路径拒绝 role=admin（不能从客户授权造管理员）', r8a.success === false && /平台管理员请到/.test(r8a.errMsg || ''), JSON.stringify(r8a));
+
+  CURRENT_OPENID = 'superX';
+  const r8b = await adminSetPerm.main({ action: 'setPlatformAdmin', openid: 'uY', on: true });
+  check('超管把自己公司员工设为平台管理员成功', r8b.success === true, JSON.stringify(r8b));
+  const uY2 = (await db.collection('users').where({ _openid: 'uY' }).get()).data[0];
+  check('目标 role 已写成 admin', uY2 && uY2.role === 'admin', 'role=' + (uY2 && uY2.role));
+
+  CURRENT_OPENID = 'adminX';
+  const r8c = await adminSetPerm.main({ action: 'setPlatformAdmin', openid: 'uZ', on: true });
+  check('非超管不能设置平台管理员', r8c.success === false && /仅平台超管/.test(r8c.errMsg || ''), JSON.stringify(r8c));
+
+  CURRENT_OPENID = 'superX';
+  const r8d = await adminSetPerm.main({ action: 'setPlatformAdmin', openid: 'uZ', on: true });
+  check('超管也不能设置非本公司成员', r8d.success === false && /超管自己公司/.test(r8d.errMsg || ''), JSON.stringify(r8d));
+
+  const r8e = await adminSetPerm.main({ action: 'setPlatformAdmin', openid: 'uY', on: false });
+  check('超管可取消本公司员工平台管理员', r8e.success === true, JSON.stringify(r8e));
+  const uY3 = (await db.collection('users').where({ _openid: 'uY' }).get()).data[0];
+  check('取消后 role 回到 visitor', uY3 && uY3.role === 'visitor', 'role=' + (uY3 && uY3.role));
+
   console.log('\n───────────────────────');
   console.log(fail === 0 ? `${pass} 断言：${pass} 通过 / 0 失败` : `${pass + fail} 断言：${pass} 通过 / ${fail} 失败`);
   process.exit(fail === 0 ? 0 : 1);

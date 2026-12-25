@@ -32,13 +32,16 @@ page {
   flex-direction: column;
 }
 .tab-pane tab-cart,
-.tab-pane tab-mine {
+.tab-pane tab-mine,
+.tab-pane tab-ai {
   flex: 1;
   min-height: 0;
   width: 100%;
   display: flex;
   flex-direction: column;
 }
+/* v1.6.2：AI 配单栏在 dock 新位置（购物车与产品之间）—— 对话流底部让位给悬浮 dock 胶囊 */
+.tab-pane tab-ai .ai-page { padding-bottom: 0; }
 /* 液态玻璃底 .glass-bg 已抽到 app.wxss（所有页面共用一份晕染底）。
    本页层级：顶层区块 z-index:1 压在晕染底上；品牌下拉容器 z-index:20 才能盖住下方列表。 */
 .admin-for, .home { position: relative; z-index: 1; }
@@ -877,3 +880,6 @@ page {
 .stock-filter.is-on { background: var(--color-cost-bg); border-color: #E8A312; }
 .stock-filter.is-on .stock-filter-t { color: #C07F00; }
 .search-bar .search-box { flex: 1; min-width: 0; }   /* 行内弹性占满，按钮在右 */
+
+/* v1.6.9：输入框占位文字颜色（placeholder-class="input-ph"），日间灰 / 夜间浅灰，跟随主题 */
+.input-ph { color: var(--t2, #4B5563); }

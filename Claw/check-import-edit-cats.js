@@ -77,7 +77,7 @@ let captured = null;
 global.Page = function (obj) { captured = obj; };
 global.getApp = () => ({ globalData: { role: 'admin', pricesAuthorized: {} } });
 
-const { CATEGORIES } = require(path.join(ROOT, 'utils/constants.js'));
+const constantsSrc = fs.readFileSync(path.join(ROOT, 'utils/constants.js'), 'utf8');
 require(path.join(ROOT, 'pages/admin/import.js'));
 const importProto = captured;
 require(path.join(ROOT, 'pages/admin/products/edit.js'));
@@ -125,7 +125,7 @@ const CLOUD3 = [BUILTIN, BUILTIN2, CUSTOM];
 (async () => {
   // ══ T0 内置类别常量已清空（v1.1.6）══
   console.log('T0 内置类别常量清空：类别体系完全云端化');
-  ok(CATEGORIES.length === 0, '🚨 constants.CATEGORIES 已清空（21 个内置类别彻底移除）');
+  ok(!/\bCATEGORIES\b/.test(constantsSrc) && !/\bMOCK_PRODUCTS\b/.test(constantsSrc), '🚨 constants 里内置类别/示例常量已移除');
 
   // ══ T1 导入类别映射：只认当前有效类别 ══
   console.log('T1 导入映射：类别名 → id（云端 ∪ 内置 − 已删；v1.1.6 起内置为空，全部走云端）');
@@ -216,16 +216,16 @@ const CLOUD3 = [BUILTIN, BUILTIN2, CUSTOM];
   const wxmlSrc = fs.readFileSync(path.join(ROOT, 'pages/admin/products/products.wxml'), 'utf8');
   ok(wxmlSrc.indexOf('图标（emoji）') < 0 && wxmlSrc.indexOf('onCatEditIcon') < 0, 'wxml 无图标输入框');
 
-  // ══ T6 dbClean 脏数据判定不误伤 + 彻底清除已删类别 ══
-  console.log('T6 dbClean：脏数据判定 = 云端 ∪ 未分类桶；purgeRemovedCats 存在');
+  // ══ T6 dbClean 脏数据判定不误伤 ══
+  console.log('T6 dbClean：脏数据判定 = 云端 ∪ 未分类桶；历史 purge 动作已移除');
   const cleanSrc = fs.readFileSync(path.join(PROJ, 'cloudfunctions/dbClean/index.js'), 'utf8');
   ok(cleanSrc.indexOf('loadValidCatIds') >= 0, 'dbClean 有 loadValidCatIds（动态有效类别）');
   ok(/validCatIds\s*=/.test(cleanSrc) && /_\.nin\(validArr\)/.test(cleanSrc),
     '判定走动态有效类别（v1.4.4：validCatIds → validArr → _.nin 定向查脏，不再写死白名单）');
   ok(!/const\s+VALID_CAT_IDS\s*=/.test(cleanSrc), '🚨 不再有写死的 21 类白名单（v1.1.6 随常量清空移除）');
   ok(/UNCAT_ID = '__uncat__'/.test(cleanSrc), '未分类桶 id 视为合法归属');
-  ok(cleanSrc.indexOf("action === 'purgeRemovedCats'") >= 0, 'dbClean 有 purgeRemovedCats 动作');
-  ok(/dryRun/.test(cleanSrc) && /afterDeleted/.test(cleanSrc), 'purgeRemovedCats 支持 dryRun 预览 + 回读校验（不假报成功）');
+  ok(cleanSrc.indexOf("action === 'purgeRemovedCats'") < 0, 'dbClean 不再有 purgeRemovedCats 动作');
+  ok(!/afterDeleted/.test(cleanSrc), 'purgeRemovedCats 回读逻辑已随动作移除');
 
   // ══ T7 清理入口已移除（v1.5.88）：清理脏数据 / 清测试数据 / 彻底清除已删类别日常不再需要 ══
   console.log('T7 商品管理三个清理入口已移除（脏数据/测试数据/已删类别）');

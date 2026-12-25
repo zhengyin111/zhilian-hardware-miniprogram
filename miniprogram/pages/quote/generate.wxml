@@ -9,7 +9,7 @@
   <!-- 项目名称（必填）：随报价单落库，预览 / 报价单列表 / 分享都显示 -->
   <view class="note-card">
     <text class="nc-label">项目名称</text>
-    <input class="nc-input" placeholder="必填，如：XX大厦综合布线" value="{{note}}" bindinput="onNote" maxlength="40" />
+    <input class="nc-input" placeholder-class="input-ph" placeholder="必填，如：XX大厦综合布线" value="{{note}}" bindinput="onNote" maxlength="40" />
   </view>
 
   <!-- 产品清单：可上下滑动检查；底部合计与「生成报价单」固定在底部不动 -->

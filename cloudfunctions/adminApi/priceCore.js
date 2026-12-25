@@ -11,6 +11,9 @@
 // 本模块只负责「算」，不负责鉴权、不认识 openid：
 //    调用方先自己判权限（小程序看 users.role，网页看会话 + 白名单），再传 ctx 进来做审计。
 const PRICE_KEYS = ['retailPrice', 'wholesalePrice', 'dealerPrice'];
+// v1.5.153：价格维护页同时维护「参数」（卡片显示的一行参数 = product.summary）。
+// 与三档价同口径：空 = 不改；只写白名单字段，不碰库存/类别/品牌/图片。
+const TEXT_KEYS = ['summary'];
 const MAX_PRICE = 10000000;  // 一千万：防手滑多按几个零把 1280 打成 12800000
 const WRITE_CONC = 15;       // 写并发：过高会撞数据库连接数限制
 const LOOKUP_BATCH = 50;     // where(model in [...]) 单批型号数
@@ -24,10 +27,10 @@ function normModel(v) {
 }
 
 /**
- * 批量写三档价。
+ * 批量写三档价 + 参数（summary）。
  * @param {object} db    cloud.database()
  * @param {object} _     db.command
- * @param {Array}  raw   [{ model, retailPrice?, wholesalePrice?, dealerPrice?, __row? }]
+ * @param {Array}  raw   [{ model, retailPrice?, wholesalePrice?, dealerPrice?, summary?, __row? }]
  *                       某一档传 '' / null / undefined = **这一档保持原价不变**
  * @param {object} ctx   { by: '操作人标识（审计用）', maxRows: 可选，覆盖上限 }
  * @returns {object} 与 v1.3.51 完全一致的返回结构
@@ -65,8 +68,15 @@ async function applyPricePatch(db, _, raw, ctx) {
       if (n > MAX_PRICE) { bad = '价格过大（' + k + '=' + v + '，上限 ' + MAX_PRICE + '）'; return; }
       patch[k] = Math.round(n * 100) / 100; // 保留两位小数，避免 0.1+0.2 之类的浮点尾巴
     });
+    // 参数列（summary）：空 = 不改；非空按原文写入（内部空格保留，尊重用户排版）
+    TEXT_KEYS.forEach(function (k) {
+      const v = it ? it[k] : undefined;
+      if (v === undefined || v === null) return;
+      const sv = String(v).trim();
+      if (sv) patch[k] = sv;
+    });
     if (bad) { invalid.push({ row: rowNo, model: model, reason: bad }); return; }
-    if (!Object.keys(patch).length) { invalid.push({ row: rowNo, model: model, reason: '三档价格全为空（没有要改的内容）' }); return; }
+    if (!Object.keys(patch).length) { invalid.push({ row: rowNo, model: model, reason: '三档价格与参数全为空（没有要改的内容）' }); return; }
 
     const key = normModel(model);
     // 同一个型号在表里出现两次：以最后一行为准（用户通常是把新价补在下面），但要告知
@@ -89,7 +99,7 @@ async function applyPricePatch(db, _, raw, ctx) {
     for (let i = 0; i < keys.length; i += LOOKUP_BATCH) {
       const slice = keys.slice(i, i + LOOKUP_BATCH).map(function (k) { return wanted[k].model; });
       const r = await col.where({ model: _.in(slice) })
-        .field({ _id: true, model: true, retailPrice: true, wholesalePrice: true, dealerPrice: true })
+        .field({ _id: true, model: true, retailPrice: true, wholesalePrice: true, dealerPrice: true, summary: true })
         .limit(100).get();
       (r.data || []).forEach(function (p) {
         const m = String(p.model || '');
@@ -120,13 +130,14 @@ async function applyPricePatch(db, _, raw, ctx) {
   // ---------- ③ 并发写入 ----------
   const failed = [];
   let updated = 0;
-  const byField = { retailPrice: 0, wholesalePrice: 0, dealerPrice: 0 };
+  const byField = { retailPrice: 0, wholesalePrice: 0, dealerPrice: 0, summary: 0 };
 
   for (let i = 0; i < tasks.length; i += WRITE_CONC) {
     const slice = tasks.slice(i, i + WRITE_CONC);
     const results = await Promise.all(slice.map(function (t) {
       const data = { updatedAt: db.serverDate(), deletedAt: _.remove() };   // 改价即复活：清掉软删除标记
       PRICE_KEYS.forEach(function (k) { if (t.patch[k] !== undefined) data[k] = t.patch[k]; });
+      TEXT_KEYS.forEach(function (k) { if (t.patch[k] !== undefined) data[k] = t.patch[k]; });
       return col.doc(t.doc._id).update({ data: data })
         .then(function (r) {
           // doc().update() 在 0 行命中时是「静默成功」的（本项目踩过这个坑），必须看 stats.updated
@@ -139,6 +150,7 @@ async function applyPricePatch(db, _, raw, ctx) {
       if (!r.ok) { failed.push({ row: r.t.row, model: r.t.model, reason: r.err || '未写入（0 行命中）' }); return; }
       updated++;
       PRICE_KEYS.forEach(function (k) { if (r.t.patch[k] !== undefined) byField[k]++; });
+      TEXT_KEYS.forEach(function (k) { if (r.t.patch[k] !== undefined) byField[k]++; });
     });
   }
 
@@ -152,7 +164,7 @@ async function applyPricePatch(db, _, raw, ctx) {
     let rows = [];
     try {
       const r = await col.where({ _id: _.in(slice.map(function (t) { return t.doc._id; })) })
-        .field({ _id: true, model: true, retailPrice: true, wholesalePrice: true, dealerPrice: true })
+        .field({ _id: true, model: true, retailPrice: true, wholesalePrice: true, dealerPrice: true, summary: true })
         .limit(100).get();
       rows = (r && r.data) || [];
     } catch (e) {
@@ -173,6 +185,14 @@ async function applyPricePatch(db, _, raw, ctx) {
         const bv = Number(back[k]);
         if (!isFinite(bv) || Math.abs(bv - t.patch[k]) > 0.001) {
           mismatched.push({ row: t.row, model: t.model, reason: k + ' 回读为 ' + back[k] + '，应为 ' + t.patch[k] });
+        }
+      });
+      // 参数是文本：按原样比对，不用数值转换（空字段回读为 '' 也要如实报错）
+      TEXT_KEYS.forEach(function (k) {
+        if (t.patch[k] === undefined) return;
+        const bv = String(back[k] == null ? '' : back[k]);
+        if (bv !== t.patch[k]) {
+          mismatched.push({ row: t.row, model: t.model, reason: k + ' 回读不符（' + bv + '）' });
         }
       });
     });
@@ -219,6 +239,7 @@ module.exports = {
   applyPricePatch: applyPricePatch,
   normModel: normModel,
   PRICE_KEYS: PRICE_KEYS,
+  TEXT_KEYS: TEXT_KEYS,
   MAX_ROWS: MAX_ROWS,
   MAX_PRICE: MAX_PRICE,
   WRITE_CONC: WRITE_CONC,

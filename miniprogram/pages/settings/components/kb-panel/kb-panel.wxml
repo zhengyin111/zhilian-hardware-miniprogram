@@ -1,0 +1,204 @@
+<view class="kb-page kb-embed">
+    <!-- v1.6.30：内嵌在「通用设置 → AI 设置」里时隐藏返回头（由父级折叠卡承载标题） -->
+    <view class="kb-head" wx:if="{{!embedded}}">
+      <text class="kb-back tap-bg" bindtap="goBack" hover-stay-time="80" hover-class="tap-bg-pressed" aria-label="返回">‹</text>
+      <text class="kb-title">{{scope === 'company' ? '公司 AI 知识库' : (scope === 'kbbase' ? '小程序 AI 知识库' : 'AI 知识库管理')}}</text>
+      <view class="kb-chip"><text class="kb-chip-t">{{scope === 'company' ? '公司' : '超管'}}</text></view>
+    </view>
+    <!-- v1.6.30：内嵌模式的分段（全局知识库 / 公司知识库） -->
+    <view class="kb-seg" wx:if="{{embedded}}">
+      <view wx:if="{{canGlobal}}" class="kb-seg-i tap-bg {{scope === 'global' ? 'kb-seg-on' : ''}}" data-s="global" bindtap="switchScope" hover-stay-time="80" hover-class="tap-bg-pressed">全局知识库</view>
+      <!-- v1.6.102：新增「小程序知识库」（与平台知识库平权：全员可见、同样参与 AI 检索参考） -->
+      <view wx:if="{{canGlobal}}" class="kb-seg-i tap-bg {{scope === 'kbbase' ? 'kb-seg-on' : ''}}" data-s="kbbase" bindtap="switchScope" hover-stay-time="80" hover-class="tap-bg-pressed">小程序知识库</view>
+      <view wx:if="{{canCompany}}" class="kb-seg-i tap-bg {{scope === 'company' ? 'kb-seg-on' : ''}}" data-s="company" bindtap="switchScope" hover-stay-time="80" hover-class="tap-bg-pressed">公司知识库</view>
+    </view>
+    <view wx:if="{{embedded && !canGlobal && !canCompany}}" class="kb-noauth"><text class="kb-noauth-t">当前身份没有知识库管理权限（全局库归超管，公司库归公司管理员）</text></view>
+
+    <!-- 统计 -->
+    <view class="kb-stats">
+      <view class="kb-stat"><text class="kb-stat-v">{{kbTotal || items.length}}</text><text class="kb-stat-l">{{scope === 'company' ? '本公司条目' : (scope === 'kbbase' ? '小程序条目' : '全局条目')}}</text></view>
+      <!-- v1.6.18：点「可见范围」弹出多选（访客 / 工程商 / 经销商）—— 之前点了没反应 -->
+      <!-- v1.6.123：★ 小程序知识库（kbbase）也要能点「可见范围」—— 之前只有 scope==='global' 才绑 openRoleSheet，kbbase 点了没反应 -->
+      <view class="kb-stat {{(scope === 'global' || scope === 'kbbase') ? 'kb-stat-tap tap-scale' : ''}}" data-scope="{{scope}}" bindtap="{{(scope === 'global' || scope === 'kbbase') ? 'openRoleSheet' : ''}}" hover-class="{{(scope === 'global' || scope === 'kbbase') ? 'tap-scale-pressed' : ''}}" hover-stay-time="80">
+        <text class="kb-stat-v">{{scope === 'company' ? (companyName || '—') : roleSummary}}</text>
+        <text class="kb-stat-l">可见范围{{(scope === 'global' || scope === 'kbbase') ? ' ✎' : ''}}</text>
+      </view>
+    </view>
+
+    <!-- v1.6.16：超管在全局知识库页顶部开关「允许公司上传自己的知识库」 -->
+    <view wx:if="{{scope === 'global'}}" class="kb-switch">
+      <view class="kb-switch-l">
+        <text class="kb-switch-t">允许公司上传自己的知识库</text>
+        <text class="kb-switch-s">关闭后，各公司管理员无法上传 / 编辑本公司知识库（已上传的仍可被读取）</text>
+      </view>
+      <switch checked="{{allowCompanyUpload}}" disabled="{{savingSwitch}}" bindchange="onToggleCompanyUpload" color="#2563EB" />
+    </view>
+
+    <!-- 上传入口（公司 scope：开关关闭时隐藏并提示） -->
+    <view wx:if="{{scope === 'global' || scope === 'kbbase' || canUpload}}" class="kb-up">
+      <text class="kb-up-t">上传知识库</text>
+      <text class="kb-up-s">支持粘贴文本 / PDF / 表格 / 图片</text>
+      <view class="kb-up-btn tap-bg" bindtap="openAdd" hover-stay-time="80" hover-class="tap-bg-pressed">＋ 增加一条新知识</view>
+      <!-- v1.6.23：批量导入旁边给一个「导出模板」 -->
+      <view class="kb-up-row">
+        <view class="kb-up-btn kb-up-btn2 tap-bg" bindtap="batchImport" data-mode="parse" hover-stay-time="80" hover-class="tap-bg-pressed">📚 批量导入（直接解析）</view>
+        <view class="kb-up-btn kb-up-btn-tpl tap-bg" bindtap="exportTemplate" hover-stay-time="80" hover-class="tap-bg-pressed">📄 导出模板</view>
+      </view>
+      <!-- v1.6.102：极速学习 —— 按行拆条直接写成知识条目，不调用模型，几秒~几十秒学完 -->
+      <view class="kb-up-btn kb-up-btn-quick tap-bg" bindtap="batchImport" data-mode="quick" hover-stay-time="80" hover-class="tap-bg-pressed">⚡ 极速学习（按行拆条，最快 · 推荐）</view>
+      <!-- v1.6.21：AI 学习 —— 把文件交给模型理解并拆成知识条目（任何格式都能懂） -->
+      <view class="kb-up-btn kb-up-btn-ai tap-bg" bindtap="batchImport" data-mode="ai" hover-stay-time="80" hover-class="tap-bg-pressed">🤖 AI 学习（模型理解，任意格式）</view>
+      <!-- v1.6.102：小程序知识库专属 —— 把「小程序商品库」的型号/参数一键同步成知识条目（增量，新品自动进、改参数自动更新） -->
+      <view wx:if="{{scope === 'kbbase'}}" class="kb-up-btn kb-up-btn-sync tap-bg" bindtap="syncProducts" hover-stay-time="80" hover-class="tap-bg-pressed" data-busy="{{syncing}}">{{syncing ? '⏳ 正在同步商品库…' : '🔄 同步小程序商品库（型号 + 参数）'}}</view>
+      <text wx:if="{{scope === 'kbbase'}}" class="kb-up-s">同步会把小程序里全部商品的型号/名称/品牌/参数写成知识条目；新品或改参数后点一次即可，已同步且没变的会跳过。</text>
+    </view>
+    <view wx:elif="{{scope === 'company'}}" class="kb-up kb-up-off">
+      <text class="kb-up-t">公司知识库上传暂未开放</text>
+    </view>
+
+    <!-- v1.6.25：后台导入任务列表（可同时多个，各自进度、互不覆盖） -->
+    <!-- v1.6.31：每个任务可暂停 / 继续 / 取消；paused 显示「已暂停」，pending 显示「云端排队中」 -->
+    <view wx:if="{{importJobs.length}}" class="kb-jobs">
+      <view class="kb-jobs-h"><text class="kb-jobs-t">📥 正在处理（{{importJobs.length}} 个）</text><text class="kb-jobs-tip">可离开本页，后台继续</text></view>
+      <view wx:for="{{importJobs}}" wx:key="taskId" class="kb-job {{item.state === 'paused' ? 'kb-job-paused' : ''}}">
+        <view class="kb-job-top">
+          <text class="kb-job-t">📄 {{item.name}}</text>
+          <text class="kb-job-pct">{{item.pct}}%</text>
+        </view>
+        <view class="kb-job-bar"><view class="kb-job-fill" style="width: {{item.pct}}%;"></view></view>
+        <text class="kb-job-s">
+          {{item.state === 'paused' ? '⏸ 已暂停' : (item.state === 'parsing' || item.state === 'learning' || item.state === 'writing' ? (item.mode === 'ai' ? (item.processing ? '🤖 AI 学习中…' : (item.state === 'learning' ? '🤖 AI 学习中…' : (item.state === 'parsing' ? '下载解析文件中…' : 'AI 学习中…'))) : (item.state === 'parsing' ? '解析拆条中…' : ('写入中 ' + item.written + '/' + item.total))) : (item.pending ? '⏳ 云端排队中…' : (item.processing ? (item.mode === 'ai' ? '🤖 AI 学习中…' : '处理中…') : '排队中…')))}}
+          <text wx:if="{{item.total > 0}}">（{{item.mode === 'ai' ? ('已处理 ' + ((item.done > item.nextIndex ? item.done : (item.nextIndex || 0))) + '/' + item.total + ' 行，' + (item.written || 0) + ' 条已写入知识库') : ('共 ' + item.total + ' 条，已写入 ' + item.written)}}{{item.skipped ? '，跳过 ' + item.skipped : ''}}{{item.failed ? '，失败 ' + item.failed : ''}}）</text>
+          <text wx:if="{{item.lastError}}" class="kb-job-err">（{{item.lastError}}）</text>
+        </text>
+        <!-- v1.6.44：诊断行（本地轮询次数 / 云端是否开工 / 最近心跳秒数），排查「0% 没红字」用 -->
+        <text class="kb-job-diag">轮询 #{{item.pollN || 0}} · {{item.diag || ('云端' + (item.initedAt ? '已开工' : '未开工') + ' · 心跳 ' + (item.lastBeat ? 'fresh' : '-'))}}</text>
+        <view class="kb-job-ops">
+          <!-- v1.6.124：卡住时（lastError 非空）给「继续」按钮 —— 原来只有 paused 才有「继续」，卡在 43s 无进展时只能取消重传 -->
+          <view wx:if="{{item.state === 'paused' || item.lastError}}" class="kb-job-btn kb-job-btn-go tap-bg" data-id="{{item.taskId}}" bindtap="resumeJob" hover-stay-time="80" hover-class="tap-bg-pressed">▶ 继续</view>
+          <view wx:elif="{{item.state !== 'done' && item.state !== 'error' && item.state !== 'cancelled'}}" class="kb-job-btn tap-bg" data-id="{{item.taskId}}" bindtap="pauseJob" hover-stay-time="80" hover-class="tap-bg-pressed">⏸ 暂停</view>
+          <view class="kb-job-btn kb-job-btn-del tap-bg" data-id="{{item.taskId}}" bindtap="cancelJob" hover-stay-time="80" hover-class="tap-bg-pressed">✕ 取消</view>
+        </view>
+      </view>
+    </view>
+
+    <!-- v1.6.79：已暂停的导入/学习任务（不参与轮询；点 ▶ 继续学习 从断点接着学） -->
+    <!-- v1.6.126：文件上传记录（哪些学完了 / 哪些没学完 / 失败） -->
+    <view wx:if="{{kbUploadList.length}}" class="kb-uploads">
+      <view class="kb-jobs-h">
+        <text class="kb-jobs-t">📄 文件上传记录（{{kbUploadList.length}} 个）</text>
+        <text class="kb-jobs-tip tap-bg" bindtap="loadKbUploadList" hover-stay-time="80" hover-class="tap-bg-pressed">刷新</text>
+      </view>
+      <view wx:for="{{kbUploadList}}" wx:key="taskId" class="kb-up-item {{item.complete ? 'kb-up-done' : (item.status === 'error' ? 'kb-up-err' : 'kb-up-part')}}">
+        <view class="kb-job-top">
+          <text class="kb-job-t">📄 {{item.name}}</text>
+          <text class="kb-up-tag">{{item.complete ? '✅ 已完成' : (item.status === 'error' ? '❌ 失败' : (item.status === 'cancelled' ? '⛔ 已取消' : (item.status === 'paused' ? '⏸ 已暂停' : '⚠️ 未学完')))}}</text>
+        </view>
+        <view class="kb-job-bar"><view class="kb-job-fill" style="width: {{item.pct}}%;"></view></view>
+        <text class="kb-job-s">{{item.complete ? ('共 ' + item.total + ' 条，已全部写入' + (item.skipped ? '（跳过 ' + item.skipped + ' 条已存在）' : '')) : (item.total > 0 ? ('共 ' + item.total + ' 条，已写入 ' + item.written + ' 条' + (item.skipped ? '，跳过 ' + item.skipped + ' 条' : '') + (item.miss ? '，还差 ' + item.miss + ' 条' : '')) : (item.status === 'error' ? ('失败：' + (item.error || '未知原因')) : '还没开始/已中断'))}}</text>
+        <view class="kb-job-ops">
+          <view wx:if="{{!item.complete && item.status !== 'cancelled'}}" class="kb-job-btn kb-job-btn-go tap-bg" data-id="{{item.taskId}}" bindtap="resumeUpload" hover-stay-time="80" hover-class="tap-bg-pressed">▶ 补学</view>
+        </view>
+      </view>
+    </view>
+
+    <view wx:if="{{pausedJobs.length}}" class="kb-jobs kb-jobs-paused">
+      <view class="kb-jobs-h"><text class="kb-jobs-t">⏸ 已暂停（{{pausedJobs.length}} 个）</text><text class="kb-jobs-tip">点「继续学习」从断点接着跑</text></view>
+      <view wx:for="{{pausedJobs}}" wx:key="taskId" class="kb-job kb-job-paused">
+        <view class="kb-job-top">
+          <text class="kb-job-t">📄 {{item.name}}</text>
+          <text class="kb-job-pct">{{item.pct}}%</text>
+        </view>
+        <text class="kb-job-s">{{item.memo || '已暂停'}}</text>
+        <view class="kb-job-ops">
+          <view class="kb-job-btn kb-job-btn-go tap-bg" data-id="{{item.taskId}}" bindtap="resumeJob" hover-stay-time="80" hover-class="tap-bg-pressed">▶ 继续学习</view>
+          <view class="kb-job-btn kb-job-btn-del tap-bg" data-id="{{item.taskId}}" bindtap="cancelJob" hover-stay-time="80" hover-class="tap-bg-pressed">✕ 取消</view>
+        </view>
+      </view>
+    </view>
+
+    <!-- 搜索 -->
+    <view class="kb-search">
+      <input class="kb-search-in" value="{{kw}}" bindinput="onKw" placeholder-class="input-ph" placeholder="搜索知识条目…" />
+    </view>
+
+    <!-- 列表（v1.6.19：支持多选批量删除） -->
+    <view class="kb-list">
+      <view class="kb-list-top">
+        <text class="kb-list-h">全部条目（{{kbTotal ? kbTotal : filtered.length}}）</text>
+        <view class="kb-list-ops">
+          <text wx:if="{{!selectMode && (scope === 'global' || scope === 'kbbase' || canUpload) && filtered.length}}" class="kb-op tap-bg" bindtap="openSelect" hover-stay-time="80" hover-class="tap-bg-pressed">多选</text>
+          <block wx:if="{{selectMode}}">
+            <text class="kb-op tap-bg" bindtap="toggleSelectAll" hover-stay-time="80" hover-class="tap-bg-pressed">{{selectedCount >= filtered.length && filtered.length ? '取消全选' : '全选'}}</text>
+            <text class="kb-op kb-op-cancel tap-bg" bindtap="cancelSelect" hover-stay-time="80" hover-class="tap-bg-pressed">完成</text>
+          </block>
+        </view>
+      </view>
+      <view class="kb-item {{selectMode && item.checked ? 'kb-item-sel' : ''}}" wx:for="{{filtered}}" wx:key="id" data-id="{{item.id}}" bindtap="{{selectMode ? 'toggleSelect' : ''}}">
+        <view class="kb-item-h">
+          <view wx:if="{{selectMode}}" class="kb-item-ck {{item.checked ? 'on' : ''}}"><text wx:if="{{item.checked}}">✓</text></view>
+          <text class="kb-item-t">{{item.title}}</text>
+          <view wx:if="{{!selectMode && (scope === 'global' || scope === 'kbbase' || canUpload)}}" class="kb-item-ops">
+            <text class="kb-op tap-bg" data-id="{{item.id}}" catchtap="openEdit" hover-stay-time="80" hover-class="tap-bg-pressed">编辑</text>
+            <text class="kb-op kb-op-del tap-bg" data-id="{{item.id}}" catchtap="doRemove" hover-stay-time="80" hover-class="tap-bg-pressed">删除</text>
+          </view>
+        </view>
+        <text class="kb-item-c">{{item.content}}</text>
+        <view class="kb-tags">
+          <text class="kb-tag kb-tag-vis {{item.isAll ? '' : 'kb-tag-vis-on'}}">{{item.visibleText || '全员可见'}}</text>
+          <text class="kb-tag" wx:for="{{item.tags}}" wx:for-item="t" wx:key="*this">{{t}}</text>
+        </view>
+      </view>
+      <view wx:if="{{!filtered.length}}" class="kb-empty"><text class="kb-empty-t">{{kbLoading ? '加载中…' : '还没有知识条目，点上方「＋ 增加一条新知识」添加第一条'}}</text></view>
+      <view wx:if="{{kbHasMore}}" class="kb-more tap-bg" bindtap="loadMore" hover-stay-time="80" hover-class="tap-bg-pressed"><text class="kb-more-t">{{kbLoading ? '加载中…' : ('加载更多（已显示 ' + filtered.length + ' / ' + (kbTotal || '…') + '）')}}</text></view>
+      <view wx:elif="{{filtered.length && kbTotal > filtered.length}}" class="kb-more"><text class="kb-more-t">已显示全部 {{filtered.length}} 条</text></view>
+    </view>
+
+    <!-- v1.6.19：多选模式底部操作条（批量删除） -->
+    <view wx:if="{{selectMode}}" class="kb-batchbar">
+      <text class="kb-batchbar-t">已选 {{selectedCount}} 条</text>
+      <view class="kb-btn kb-btn-del tap-bg {{selectedCount ? '' : 'kb-btn-dis'}}" bindtap="doBatchDelete" hover-stay-time="80" hover-class="tap-bg-pressed">删除所选（{{selectedCount}}）</view>
+    </view>
+
+    <!-- v1.6.18：可见范围多选弹层（点顶部「可见范围」卡片弹出） -->
+    <view wx:if="{{roleSheet}}" class="kb-mask" bindtap="closeRoleSheet">
+      <view class="kb-sheet" catchtap="noop">
+        <view class="kb-sheet-h">
+          <text class="kb-sheet-title">可见范围（可多选）</text>
+          <text class="kb-sheet-x tap-bg" bindtap="closeRoleSheet" hover-stay-time="80" hover-class="tap-bg-pressed" aria-label="关闭">✕</text>
+        </view>
+        <text class="kb-up-s">勾选哪些身份可以看到知识库内容；全选 = 全员可见</text>
+        <view class="kb-role-chips">
+          <view wx:for="{{roleOptions}}" wx:key="key" class="kb-role-chip {{roleSel[item.key] ? 'on' : ''}} tap-scale" data-k="{{item.key}}" bindtap="toggleRole" hover-class="tap-scale-pressed" hover-stay-time="80">{{item.name}}</view>
+        </view>
+        <view class="kb-sheet-btns">
+          <view class="kb-btn kb-btn-ghost tap-bg" bindtap="closeRoleSheet" hover-stay-time="80" hover-class="tap-bg-pressed">取消</view>
+          <view class="kb-btn kb-btn-primary tap-bg" bindtap="confirmRole" hover-stay-time="80" hover-class="tap-bg-pressed">确定</view>
+        </view>
+      </view>
+    </view>
+
+    <!-- 新增 / 编辑弹层 -->
+    <view wx:if="{{editing}}" class="kb-mask" bindtap="closeAdd">
+      <view class="kb-sheet" catchtap="noop">
+        <view class="kb-sheet-h">
+          <text class="kb-sheet-title">{{editId ? '编辑知识' : '添加知识'}}</text>
+          <text class="kb-sheet-x tap-bg" bindtap="closeAdd" hover-stay-time="80" hover-class="tap-bg-pressed" aria-label="关闭">✕</text>
+        </view>
+        <input class="kb-input" value="{{form.title}}" bindinput="onForm" data-f="title" placeholder-class="input-ph" placeholder="标题（如：超五类网线能跑千兆吗）" />
+        <textarea class="kb-ta" value="{{form.content}}" bindinput="onForm" data-f="content" placeholder-class="input-ph" placeholder="内容：技术支持或配单要点…" maxlength="20000" />
+        <input class="kb-input" value="{{form.tags}}" bindinput="onForm" data-f="tags" placeholder-class="input-ph" placeholder="标签，逗号分隔（如：技术,网线）" />
+        <!-- v1.6.18：可见范围（多选：访客 / 工程商 / 经销商） -->
+        <view class="kb-role-row">
+          <text class="kb-role-l">可见范围（可多选）</text>
+          <view class="kb-role-chips">
+            <view wx:for="{{roleOptions}}" wx:key="key" class="kb-role-chip {{roleSel[item.key] ? 'on' : ''}} tap-scale" data-k="{{item.key}}" bindtap="toggleRole" hover-class="tap-scale-pressed" hover-stay-time="80">{{item.name}}</view>
+          </view>
+        </view>
+        <view class="kb-sheet-btns">
+          <view class="kb-btn kb-btn-ghost tap-bg" bindtap="closeAdd" hover-stay-time="80" hover-class="tap-bg-pressed">取消</view>
+          <view class="kb-btn kb-btn-primary tap-bg" bindtap="saveItem" hover-stay-time="80" hover-class="tap-bg-pressed">保存</view>
+        </view>
+      </view>
+    </view>
+  </view>

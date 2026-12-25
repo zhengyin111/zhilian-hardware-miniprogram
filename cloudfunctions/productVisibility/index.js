@@ -33,8 +33,34 @@ async function isCompanyAdminOpenid(openid) {
 }
 async function isAdminOpenid(openid) {
   if (await isCompanyAdminOpenid(openid)) return true; // v1.5.99 公司管理员放通管理后台
-  const u = (await db.collection('users').where({ _openid: openid }).get()).data[0];
-  return !!(u && u.role === 'admin');
+  // v1.6.11：平台管理员档不再等于超管 —— 商品隐藏等全局操作只给超管
+  if (!openid) return false;
+  try {
+    const r = await db.collection('config').doc('platformSuper').get().catch(function () { return null; });
+    const d = r && r.data; const doc = Array.isArray(d) ? d[0] : d;
+    if (doc && Array.isArray(doc.openids) && doc.openids.indexOf(openid) >= 0) return true;
+  } catch (e) {}
+  try {
+    const rs = await db.collection('users').where({ _openid: openid }).field({ isSuper: true, role: true }).get();
+    if ((rs.data || []).some(function (u) { return u && u.isSuper === true; })) return true;
+  } catch (e) { /* 继续兜底 */ }
+  // v1.6.11 补：系统里一个超管都没登记 → 老口径兜底：role==='admin' 视为超管
+  try {
+    try {
+      const ps = await db.collection('config').doc('platformSuper').get().catch(function () { return null; });
+      const pd = ps && ps.data; const pdoc = Array.isArray(pd) ? pd[0] : pd;
+      if (pdoc && Array.isArray(pdoc.openids) && pdoc.openids.length > 0) return false;
+    } catch (e2) {}
+    const su = await db.collection('users').where({ isSuper: true }).limit(1).get().catch(function () { return null; });
+    if (su && (su.data || []).length > 0) return false;
+    // v1.6.19：只有整个系统唯一 admin 才兜底成超管
+    const allA = await db.collection('users').where({ role: 'admin' }).field({ _openid: true }).limit(50).get().catch(function () { return { data: [] }; });
+    const ids = (allA.data || []).map(function (u) { return u && u._openid; }).filter(Boolean);
+    if (ids.length === 1) return ids[0] === openid;
+    if (ids.indexOf(openid) < 0) return false;
+    // v1.6.60：公司级 platformAdmin 兜底已下线（平台管理员是个人身份，不再按公司认定超管）
+    return false;
+  } catch (e3) { return false; }
 }
 
 // 与 productPin 同一套 id 解析：前端下发的 id 可能是型号串，也可能是文档 _id。

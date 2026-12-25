@@ -173,8 +173,8 @@ function glassTabBarOk(wxml, wxss, js) {
   const icWrap = (wxml.match(/<view class="gt-ic-wrap">[\s\S]*?<\/view>/) || [''])[0];
   const afterIc = wxml.slice(wxml.indexOf('</view>', wxml.indexOf('gt-ic-wrap')) + 7);
   const badgeAtCorner = !!icWrap && !/gt-badge/.test(icWrap)
-    && /<text wx:if="\{\{index === 1 && cartBadge\}\}" class="gt-badge">/.test(afterIc)
-    && /<text wx:if="\{\{index === 2 && todoBadge\}\}" class="gt-badge">/.test(afterIc)
+    && /<text wx:if="\{\{index === 2 && cartBadge\}\}" class="gt-badge">/.test(afterIc)
+    && /<text wx:if="\{\{index === 3 && todoBadge\}\}" class="gt-badge">/.test(afterIc)
     && /\.gt-badge\s*\{[^}]*position:\s*absolute[^}]*top:\s*0;[^}]*right:\s*12rpx;/.test(wxss);
   return localTokens && barOk && dropOk && onNoBg && dropSlide && badgeAtCorner
     && /gt-bar/.test(wxml)
@@ -189,8 +189,8 @@ function glassTabBarOk(wxml, wxss, js) {
     && /selectTab\s*\(idx\)/.test(js) && /_slideFrom\s*\(/.test(js)
     && /tabTransition\.takeStart\(\)/.test(js) && /todos\.sync\(\)/.test(js)
     && /refreshTodoBadge/.test(js) && /todos\.onChange/.test(js)
-    && /wx:if="\{\{index === 1 && cartBadge\}\}"/.test(wxml)
-    && /wx:if="\{\{index === 2 && todoBadge\}\}"/.test(wxml)
+    && /wx:if="\{\{index === 2 && cartBadge\}\}"/.test(wxml)
+    && /wx:if="\{\{index === 3 && todoBadge\}\}"/.test(wxml)
     && !/border[^;]*\b1rpx\b/.test(wxss);
 }
 
@@ -473,7 +473,7 @@ function todoBadgesOk(cfSrc, todosSrc, tabJs, tabWxml, mineWxml, mineJs, mineWxs
     && /refreshTodoBadge\s*\(\)/.test(tabJs)
     && /todos\.sync\(\)/.test(tabJs)
     && /todos\.currentBadges\(\)/.test(tabJs)
-    && /wx:if="\{\{index === 2 && todoBadge\}\}"/.test(tabWxml);
+    && /wx:if="\{\{index === 3 && todoBadge\}\}"/.test(tabWxml);
   const mineOk = /badgeOrders:\s*0/.test(mineJs) && /badgeQuotes:\s*0/.test(mineJs)
     && /badgeAdminOrders:\s*0/.test(mineJs) && /badgeAdminCert:\s*0/.test(mineJs)
     && /applyTodos\s*\(\)/.test(mineJs)
@@ -519,13 +519,13 @@ t('G3 自定义 Tab Bar：玻璃胶囊 + 水滴滑块（拉伸/拖尾/spring/瞬
   ok(glassTabBarOk(tabWxml, tabWxss, tabJs), '玻璃 Tab Bar / 水滴滑块 / 角标结构不达标');
 });
 
-t('G4 三栏选中同步：单页面宿主按 _tabIdx 统一调 selectTab（0 产品 / 1 购物车 / 2 我的）', () => {
+t('G4 四栏选中同步：单页面宿主按 _tabIdx 统一调 selectTab（0 产品 / 1 AI配单 / 2 购物车 / 3 我的，v1.6.2）', () => {
   // v1.5.136：三个视图同处一页 —— 宿主 _showTab 统一调 tb.selectTab(_tabIdx(key))，
   // 组件内原 onShow 仍可调用 tb.selectTab(1/2)（幂等）兜底。
   ok(/tb\.selectTab\(this\._tabIdx\(key\)\)/.test(idxJs), '宿主 _showTab 未按栏位调 selectTab');
-  ok(/_tabIdx\(key\)\s*\{\s*return key === 'cart' \? 1 : \(key === 'mine' \? 2 : 0\);/.test(idxJs), '_tabIdx 栏位映射不是 0/1/2');
-  ok(selectedSynced(cartJs, 1), '购物车组件 onShow 未调 selectTab(1)');
-  ok(selectedSynced(mineJs, 2), '我的组件 onShow 未调 selectTab(2)');
+  ok(/_tabIdx\(key\)\s*\{\s*return key === 'ai' \? 1 : \(key === 'cart' \? 2 : \(key === 'mine' \? 3 : 0\)\);/.test(idxJs), '_tabIdx 栏位映射不是 0/1/2/3（v1.6.2 AI配单 1）');
+  ok(selectedSynced(cartJs, 2), '购物车组件 onShow 未调 selectTab(2)');
+  ok(selectedSynced(mineJs, 3), '我的组件 onShow 未调 selectTab(3)');
 });
 
 t('G5 角标实时化：cart 订阅 onCartBadgeChange + 触发事件 + 购物车页 syncTabBadge', () => {
@@ -1080,19 +1080,21 @@ t('G27 圣诞装饰内沿完整显示 + 商品管理夜间白块暗化（v1.5.14
   ok(!ribbonInsetOk(appCss4.replace(/(\.card::before,[\s\S]*?)left: 0;/, '$1left: calc(-1 * var(--xmas-edge, 6rpx));')), '判据失效：彩带外扩竟然通过');
   ok(!ribbonInsetOk(appCss4.replace(/z-index:\s*2;\s*\n  pointer-events: none;\s*\n\}\n\/\* 积雪/, 'z-index: -1;\n  pointer-events: none;\n}\n/* 积雪')), '判据失效：彩带 z-index:-1 竟然通过');
 
-  // ② 雪堆 ::after 容器（v1.5.150）：内联 SVG 恢复旧版波浪雪堆（上沿圆润雪丘 + 底部 5 条细长尖头雪泪），
-  //    容器 left/right 10rpx、top -27rpx、height 90rpx，不用翻转/渐变
+  // ② 雪堆 ::after 容器（v1.5.150 / v1.5.152）：内联 SVG 恢复旧版波浪雪堆（上沿圆润雪丘 + 底部 5 条细长尖头雪泪），
+  //    v1.5.152 起容器左右不再内收（与卡片彩带同宽），两端小雪泪落在卡片左右角上；
+  //    容器 left/right 0、top -27rpx、height 90rpx，不用翻转/渐变
   const snowInsetOk = (css) => {
     const m = css.match(/\.card\.snow-top::after,\s*\n\.brand-row\.snow-top::after\s*\{[^}]*\}/);
     if (!m) return false;
     const body = m[0].replace(/\/\*[\s\S]*?\*\//g, '');
-    return /left:\s*10rpx;\s*right:\s*10rpx;\s*top:\s*-27rpx;\s*height:\s*90rpx;/.test(body)
+    return /left:\s*0;\s*right:\s*0;\s*top:\s*-27rpx;\s*height:\s*90rpx;/.test(body)
       && /background:\s*var\(--snow-cap, none\);/.test(body)
       && /background-size:\s*100% 100%;/.test(body)
       && !/transform:/.test(body)
       && !/radial-gradient/.test(body);
   };
-  ok(snowInsetOk(appCss4), '雪堆容器不符（应 left/right 10rpx、top -27rpx、height 90rpx、var(--snow-cap) 铺满、无 transform/渐变）');
+  ok(snowInsetOk(appCss4), '雪堆容器不符（应 left/right 0 与彩带同宽、top -27rpx、height 90rpx、var(--snow-cap) 铺满、无 transform/渐变）');
+  ok(!snowInsetOk(appCss4.replace('left: 0;\n  right: 0;\n  top: -27rpx;', 'left: 10rpx;\n  right: 10rpx;\n  top: -27rpx;')), '判据失效：雪堆左右内收 10rpx 竟然通过（两端雪泪会被拉回内侧）');
   ok(!snowInsetOk(appCss4.replace('top: -27rpx;\n  height: 90rpx;', 'top: -60rpx;\n  height: 120rpx;')), '判据失效：雪堆伸出过深竟然通过');
   ok(!snowInsetOk(appCss4.replace('background: var(--snow-cap, none);', 'background: none;')), '判据失效：雪堆无背景图竟然通过');
   ok(!snowInsetOk(appCss4.replace('z-index: 3;\n  pointer-events: none;\n}', 'z-index: 3;\n  transform: scaleY(-1);\n  pointer-events: none;\n}')), '判据失效：雪堆又加翻转竟然通过');
@@ -1161,38 +1163,43 @@ t('G29 圣诞雪堆内联 SVG 仅圣诞注入 --snow-cap + 夜间下拉刷新不
 });
 
 
-t('G30 商品管理顶部操作区随列表下滑自动收起（v1.5.143）：锁高后不再被顶部固定块吃掉半屏，列表可滑区回到约八成屏', () => {
+t('G30 商品管理顶部工具只受手动折叠面板控制（v1.5.162）/ 面板必须抬到玻璃底之上（v1.5.163）：移除旧 toolsHidden 滚动自动收起，且 maint-head/maint-body 要有 z-index:1（否则点得到但看不见、展开也空白）', () => {
   const prodWxml4 = read('pages/admin/products/products.wxml');
   const prodCss3 = read('pages/admin/products/products.wxss');
   const prodJs3 = read('pages/admin/products/products.js');
 
-  // ① 四个顶部固定块（库存条 / 大按钮 / 同步日志 / 可见性条）都要挂折叠类，列表 scroll-view 监听滚动
-  const foldBindOk = (w) => /class="stock-bar \{\{toolsHidden \? 'tools-off' : ''\}\}"/.test(w)
-    && /class="actions \{\{toolsHidden \? 'tools-off' : ''\}\}"/.test(w)
-    && /class="sync-log \{\{toolsHidden \? 'tools-off' : ''\}\}"/.test(w)
-    && /class="vis-bar \{\{toolsHidden \? 'tools-off' : ''\}\}"/.test(w)
-    && /<scroll-view class="list[^"]*"[^>]*scroll-y="true"[^>]*bindscroll="onListScroll"/.test(w);
-  ok(foldBindOk(prodWxml4), '顶部操作区未挂折叠类或列表未监听 bindscroll：滑动时收不起工具条，半屏被固定块占住');
-  ok(!foldBindOk(prodWxml4.replace('bindscroll="onListScroll"', '')), '判据失效：列表无 bindscroll 竟然通过');
-  ok(!foldBindOk(prodWxml4.replace('class="actions {{toolsHidden ? \'tools-off\' : \'\'}}"', 'class="actions"')), '判据失效：大按钮未挂折叠类竟然通过');
+  // ① 四个块都不再挂 tools-off 折叠类（否则展开的面板会被滚动隐藏成空白）；列表不再监听 onListScroll
+  const noToolsOff = (w) => !/tools-off/.test(w)
+    && /class="stock-bar"/.test(w)
+    && /class="actions"/.test(w)
+    && /class="sync-log"/.test(w)
+    && /class="vis-bar"/.test(w)
+    && !/bindscroll="onListScroll"/.test(w)
+    && /class="maint-body"/.test(w)
+    && /wx:if="\{\{maintExpanded\}\}"/.test(w);
+  ok(noToolsOff(prodWxml4), '面板内容仍挂 tools-off 或列表仍监听 onListScroll：滑动会把展开的面板隐藏成空白');
+  ok(!noToolsOff(prodWxml4.replace('class="actions"', 'class="actions tools-off"')), '判据失效：大按钮重新挂上 tools-off 竟然通过');
+  ok(!noToolsOff(prodWxml4.replace('bindscrolltolower="onReachBottom"', 'bindscroll="onListScroll" bindscrolltolower="onReachBottom"')), '判据失效：列表重新监听滚动竟然通过');
 
-  // ② 折叠样式：四个块 tools-off 时必须 display:none 且优先级压过各自 display:flex
-  const foldCssOk = (css) => /\.stock-bar\.tools-off,\s*\.actions\.tools-off,\s*\.sync-log\.tools-off,\s*\.vis-bar\.tools-off\s*\{\s*display:\s*none\s*!important;\s*\}/.test(css);
-  ok(foldCssOk(prodCss3), '缺少 tools-off 折叠样式：工具条收起后仍占位，列表拿不到腾出的高度');
-  ok(!foldCssOk(prodCss3.replace('display: none !important;', 'display: flex;')), '判据失效：tools-off 仍 display:flex 竟然通过');
+  // ② 样式：不再有 tools-off 的 display:none 规则
+  ok(!/\.tools-off/.test(prodCss3), 'tools-off 隐藏样式残留：面板内容仍可能被滚动藏掉');
 
-  // ③ JS：滚动方向累计 + 阈值收起（top>140 且下滑累计>36），上滑累计>48 或回顶(<28)展开；筛选重载后强制复位
-  const foldJsOk = (js) => /toolsHidden:\s*false/.test(js)
-    && /onListScroll\(e\)\s*\{[\s\S]*?this\._downRun\s*=\s*\(this\._downRun \|\| 0\) \+ dy[\s\S]*?this\._upRun\s*=\s*\(this\._upRun \|\| 0\) - dy[\s\S]*?top > 140 && this\._downRun > 36[\s\S]*?this\.setData\(\{\s*toolsHidden:\s*true\s*\}\)[\s\S]*?top < 28 \|\| this\._upRun > 48[\s\S]*?this\.setData\(\{\s*toolsHidden:\s*false\s*\}\)/.test(js)
-    && /this\.setData\(\{\s*list:\s*sorted\.slice\(0, PAGE\),\s*selectAll:\s*sorted\.length > 0 && selCount === sorted\.length,\s*toolsHidden:\s*false\s*\}\)/.test(js);
-  ok(foldJsOk(prodJs3), 'onListScroll 收起/展开逻辑缺失或 applyFilter 未复位 toolsHidden（短列表会卡在收起态）');
-  ok(!foldJsOk(prodJs3.replace('list: sorted.slice(0, PAGE), selectAll: sorted.length > 0 && selCount === sorted.length, toolsHidden: false', 'list: sorted.slice(0, PAGE), selectAll: sorted.length > 0 && selCount === sorted.length')), '判据失效：applyFilter 不复位 toolsHidden 竟然通过');
+  // ②b v1.5.163：面板头和展开体必须和其它固定块一样 position:relative; z-index:1。
+  //     .glass-bg 是 pointer-events:none 的 fixed 层（z-index:0）：不抬层就会「点得到、看不见」。
+  const maintLayerOk = (css) => /\.page\s*>\s*\.maint-head\s*,\s*\.page\s*>\s*\.maint-body\s*\{[^}]*position:\s*relative[^}]*z-index:\s*1/.test(css);
+  ok(maintLayerOk(prodCss3), '商品维护面板头/体没有压在玻璃底之上（z-index:1）：入口和展开内容会显示空白');
+  ok(!maintLayerOk(prodCss3.replace('.page > .maint-head, .page > .maint-body { position: relative; z-index: 1; }', '.page > .maint-head, .page > .maint-body { position: relative; }')), '判据失效：面板又沉回玻璃底之下竟然通过');
+
+  // ③ JS：不再有 toolsHidden / onListScroll / 滚动方向累计状态；toggleMaint 只切 maintExpanded
+  const cleanJs = (js) => !/toolsHidden/.test(js)
+    && !/onListScroll\s*\(/.test(js)
+    && !/_downRun|_upRun|_listTop/.test(js)
+    && /toggleMaint\(\)\s*\{\s*this\.setData\(\{\s*maintExpanded:\s*!this\.data\.maintExpanded\s*\}\);\s*\}/.test(js);
+  ok(cleanJs(prodJs3), 'JS 仍残留 toolsHidden/onListScroll 自动收起逻辑，或 toggleMaint 未只切 maintExpanded');
+  ok(!cleanJs(prodJs3.replace('this.setData({ maintExpanded: !this.data.maintExpanded });', 'this.setData({ maintExpanded: !this.data.maintExpanded, toolsHidden: false });')), '判据失效：toggleMaint 重新写 toolsHidden 竟然通过');
 });
 
-
-
-
-t('G31 雪堆恢复旧版好看波浪 + 细长尖头雪泪（v1.5.150）：上沿圆润起伏雪丘（不规则波浪）、底部 5 条窄长尖头雪泪（不是椭圆）、平底 y=44 映射卡内 6rpx 与彩带齐平、雪泪垂入卡内 30~51rpx', () => {
+t('G31 雪堆恢复旧版好看波浪 + 细长尖头雪泪 + 两端下垂小雪泪再向两侧收（v1.5.152）：上沿圆润起伏雪丘（不规则波浪）、底部 5 条窄长尖头雪泪（不是椭圆）、左右两端各 1 条小雪泪贴住两端（左 cx≤5 / 右 cx≥396，v1.5.152 由 7.5 / 394.5 外移）、平底 y=44 映射卡内 6rpx 与彩带齐平、主雪泪垂入卡内 30~51rpx', () => {
   const themeSrc3 = read('utils/theme.js');
   const appCss5 = read('app.wxss');
   const prodCss5 = read('pages/admin/products/products.wxss');
@@ -1243,11 +1250,13 @@ t('G31 雪堆恢复旧版好看波浪 + 细长尖头雪泪（v1.5.150）：上�
     if (cur.length) groups.push(cur);
     const top = groups[0] || [];
     const drips = [];
+    const endDrips = [];
     for (let gi = 1; gi < groups.length; gi++) {
       const g = groups[gi];
       const ys = g.flatMap(s => [s.y0, s.y1, s.y2, s.y]);
       const maxY = Math.max(...ys);
-      if (maxY <= 60 || g.length < 3) continue;
+      // 阈值 52：端部小雪泪较浅（垂到 y≈57），也要收进来单独识别
+      if (maxY <= 52 || g.length < 3) continue;
       // 取垂得最深的一段 C（雪泪尖端），统计它的横向跨度判断是否细长（椭圆雪泪会很宽）
       let tip = g[0];
       let tipY = -1;
@@ -1257,8 +1266,12 @@ t('G31 雪堆恢复旧版好看波浪 + 细长尖头雪泪（v1.5.150）：上�
       }
       const xs = [tip.x0, tip.x1, tip.x2, tip.x];
       const width = Math.max(...xs) - Math.min(...xs);
+      const cx = (Math.max(...xs) + Math.min(...xs)) / 2;
       const baseY = g[0].y0;
-      drips.push({ maxY, width, baseY, length: maxY - baseY });
+      const rec = { maxY, width, baseY, length: maxY - baseY, cx };
+      // v1.5.151：左右两端（尖端中心在 x<30 / x>370）且较短（<30）的是端部小雪泪；其余算主雪泪
+      if (rec.length < 30 && (cx < 30 || cx > 370) && rec.length >= 12) endDrips.push(rec);
+      else drips.push(rec);
     }
     const Ls = sg.filter(s => s.cmd === 'L');
     const baseYs = Ls.filter(s => s.x > 0 && s.x < 400 && s.y >= 30 && s.y <= 50).map(s => s.y);
@@ -1266,11 +1279,12 @@ t('G31 雪堆恢复旧版好看波浪 + 细长尖头雪泪（v1.5.150）：上�
     const topXs = top.map(s => s.x);
     const gaps = new Set();
     for (let k = 1; k < topXs.length; k++) gaps.add(Math.round(topXs[k] - topXs[k - 1]));
-    return { sg, top, drips, baseYs, topYs, gaps };
+    return { sg, top, drips, endDrips, baseYs, topYs, gaps };
   };
   const pathOk = (path) => {
     if (!/^M0 30\s/.test(path.replace(/\s+/g, ' ')) && !/^M0 30\n/.test(path)) return false;
-    if (!/L0 44 Z$/.test(path)) return false;
+    // v1.5.151：左端收口沿雪泪弧线回到顶部起点（L0 30 Z），不再是 L0 44 的垂直平切
+    if (!/L\s?0 30 Z$/.test(path)) return false;
     const a = analyze(path);
     // ① 上沿波浪：≥4 段 C 组成，波峰波谷起伏明显且高低/横向间距不规则
     if (a.top.length < 4) return false;
@@ -1287,9 +1301,13 @@ t('G31 雪堆恢复旧版好看波浪 + 细长尖头雪泪（v1.5.150）：上�
     if (!a.drips.every(x => x.length >= 30)) return false;
     if (!a.drips.every(x => x.baseY >= 33 && x.baseY <= 45)) return false;
     if (new Set(a.drips.map(x => x.maxY)).size < 4) return false;
+    // ④ v1.5.152：左右两端各有一条下垂小雪泪，且必须贴住雪层两端（左 cx≤5 / 右 cx≥396），
+    //    端部既不再垂直平切（防垂直隔断），也不再缩在内侧
+    if (!a.endDrips.some(x => x.cx <= 5 && x.width <= 12)) return false;
+    if (!a.endDrips.some(x => x.cx >= 396 && x.width <= 12)) return false;
     return true;
   };
-  ok(pathOk(d), '雪堆轮廓不符：需旧版圆润波浪（≥4 峰且高低/间距不规则）+ 底部 5 条细长尖头雪泪（尖宽≤12 单位、长≥30 单位、长短不一）');
+  ok(pathOk(d), '雪堆轮廓不符：需旧版圆润波浪（≥4 峰且高低/间距不规则）+ 底部 5 条细长尖头雪泪（尖宽≤12 单位、长≥30 单位、长短不一）+ 左右两端各 1 条下垂小雪泪');
   ok(pathOk(d), '原路径应通过（自检）');
 
   // 几何换算（viewBox 120 → cssH/120 rpx 每单位）：y=44 底边 → 卡内 6rpx 与彩带下沿齐平；
@@ -1301,18 +1319,34 @@ t('G31 雪堆恢复旧版好看波浪 + 细长尖头雪泪（v1.5.150）：上�
   ok(Math.abs(baselineCard - ribbonEdge) < 0.6, '雪堆平底与彩带不齐平（底边在卡内 ' + baselineCard + 'rpx，彩带 ' + ribbonEdge + 'rpx）');
   const peakCard = 4 * scale + cssTop;
   ok(peakCard <= -10, '雪丘没有向上高出卡顶（峰 ' + peakCard + 'rpx）');
-  const deepestDrip = Math.max(...analyze(d).drips.map(x => x.maxY)) * scale + cssTop;
-  const shortestDrip = Math.min(...analyze(d).drips.map(x => x.maxY)) * scale + cssTop;
+  const mainDrips = analyze(d).drips;
+  const deepestDrip = Math.max(...mainDrips.map(x => x.maxY)) * scale + cssTop;
+  const shortestDrip = Math.min(...mainDrips.map(x => x.maxY)) * scale + cssTop;
   ok(deepestDrip >= 28 && shortestDrip >= 20, '雪泪没有垂进卡内（最深 ' + deepestDrip + 'rpx / 最短 ' + shortestDrip + 'rpx）');
+  // 端部小雪泪也必须垂到卡内（y≈57 → 约 15.7rpx），否则只是平切缺口的假雪泪
+  const endMinDrop = Math.min(...analyze(d).endDrips.map(x => x.maxY)) * scale + cssTop;
+  ok(endMinDrop >= 12, '两端小雪泪不够长，没垂进卡内（最短 ' + endMinDrop + 'rpx）');
 
   // 反向注入
-  const flatTop = d.replace(/M0 30[\s\S]*?L400 34/, 'M0 30 L400 30 L400 34');
+  const flatTop = d.replace(/M0 30[\s\S]*?L\s?400 34/, 'M0 30 L400 30 L400 34');
   ok(!pathOk(flatTop), '判据失效：抹平上沿波浪竟然通过');
-  const regularWave = d.replace(/M0 30[\s\S]*?L400 34/,
+  const regularWave = d.replace(/M0 30[\s\S]*?L\s?400 34/,
     'M0 22 C 80 6, 40 38, 80 22 C 160 6, 120 38, 160 22 C 240 6, 200 38, 240 22 C 320 6, 280 38, 320 22 C 360 6, 340 38, 400 24 L400 34');
   ok(!pathOk(regularWave), '判据失效：等高等距规律波浪竟然通过');
-  const noDrip = d.replace(/L400 34[\s\S]*?L0 44 Z/, 'L400 44 L0 44 Z');
+  const noDrip = d.replace(/L\s?400 34[\s\S]*L\s?0 30 Z/, 'L400 44 L0 44 L0 30 Z');
   ok(!pathOk(noDrip), '判据失效：去掉雪泪竟然通过');
+  // v1.5.151：端部小雪泪必须左右各一，少任一端都应判失败（否则两端垂直平切隔断回潮）
+  const noRightEnd = d.replace(/L399\.4 34[\s\S]*?L388 34/, 'L388 34');
+  ok(!pathOk(noRightEnd), '判据失效：去掉右端小雪泪竟然通过');
+  const noLeftEnd = d.replace(/L9 44[\s\S]*?L0 30 Z/, 'L0 44 L0 30 Z');
+  ok(!pathOk(noLeftEnd), '判据失效：去掉左端小雪泪竟然通过');
+  // v1.5.152：两端小雪泪缩回内侧（旧位置 cx≈7.5 / cx≈394.5）必须判失败
+  const inLeftEnd = d.replace(/L9 44[\s\S]*?L0 30 Z/, 'L16 44 C 14 44 13 49 12 58 C 11 68 5 68 4 58 C 3 49 1 44 0 44 L0 30 Z');
+  ok(!pathOk(inLeftEnd), '判据失效：左端小雪泪缩回内侧竟然通过');
+  const inRightEnd = d.replace(/L399\.4 34[\s\S]*?L388 34/, 'L399 34 C 398 34 397.5 38 397 47 C 396.5 57 393 57 392.5 47 C 392 38 391 34 389 34 L388 34');
+  ok(!pathOk(inRightEnd), '判据失效：右端小雪泪缩回内侧竟然通过');
+  const cutEnds = d.replace(/L400 34[\s\S]*?L\s?0 30 Z/, 'L400 44 L0 44 Z');
+  ok(!pathOk(cutEnds), '判据失效：两端直角平切（垂直隔断）竟然通过');
   const ovalDrip = d.replace('C 384 92 376 92 375 78', 'C 393 92 367 92 366 78');
   ok(!pathOk(ovalDrip), '判据失效：椭圆宽雪泪竟然通过');
   const equalDrip = d
@@ -1362,6 +1396,38 @@ t('G32 客户管理卡片不再整卡缩放（v1.5.149）：点「代客开单�
   ok(/button\.button-hover\s*\{\s*transform:\s*scale\(var\(--press-scale\)\)/.test(appCss2), '按钮按下缩放规则缺失：button.button-hover 应缩 0.97');
   ok(!/\.card-tap-pressed\s*\{[^}]*scale\(0\.95\)/.test(custCss), '客户页样式仍残留卡级缩放');
   ok(/\.c\s*\{\s*padding: 16rpx 20rpx;\s*margin-bottom: 16rpx;\s*\}/.test(custCss), '客户卡基础样式被意外改动');
+});
+
+t('G33 商品详情彩带/雪堆只挂在图片卡片（v1.6.28）：主图卡 .gallery-card.snow-top 有彩带+雪堆，型号参数卡不再挂 snow-top 也不再当首卡承载雪堆', () => {
+  const stripC = (src) => src.replace(/\/\*[\s\S]*?\*\//g, '');
+  const w = stripC(detailWxml);
+  const css = stripC(detailWxss);
+  // ① 图片卡片挂 snow-top，且 .gallery 在其内部；型号参数卡/详细参数卡都不挂 snow-top、也不再垫首卡留白
+  ok(/<view class="gallery-card snow-top">[\s\S]*?<view class="gallery" ?[^>]*>/.test(w), '商品详情：图片卡片缺少 .gallery-card.snow-top 包裹 .gallery（雪堆/彩带应落在图片卡上）');
+  ok(/<view class="info card">/.test(w) && !/snow-top/.test((w.match(/<view class="info card[^"]*">[\s\S]*?<\/view>\s*<!--[\s\S]*?-->/) || [''])[0] || ''), '商品详情：型号参数卡仍挂 snow-top（雪堆应在图片卡片，不在型号参数卡）');
+  ok(!/<view class="info card[^"]*snow-top/.test(w) && !/<view class="params card[^"]*snow-top/.test(w), '商品详情：型号参数/详细参数卡不应挂 snow-top（雪堆只在图片卡片）');
+  ok(/<view class="params card">/.test(w), '商品详情：详细参数卡结构被改动');
+  // ② 彩带 ::before 挂在 .gallery-card 上，四条边各取一次 --card-ring
+  const galRibbon = (src) => {
+    const m = src.match(/\.gallery-card::before\s*\{[^}]*\}/);
+    if (!m) return false;
+    return (m[0].match(/var\(--card-ring, none\)/g) || []).length === 4
+      && /background-size:\s*100% var\(--xmas-edge/.test(m[0]) && /z-index:\s*[1-9]/.test(m[0]);
+  };
+  ok(galRibbon(css), '商品详情：图片卡片 .gallery-card::before 未缠绕彩带（图片周围没有彩带）');
+  ok(!galRibbon(css.replace('.gallery-card::before', '.gallery-card-before')), '判据失效：图片卡片无彩带竟然通过');
+  // ③ 雪堆 ::after 挂在 .gallery-card.snow-top 上，几何与全局首卡一致（top -27rpx / height 90rpx / --snow-cap）
+  const galSnow = (src) => {
+    const m = src.match(/\.gallery-card\.snow-top::after\s*\{[^}]*\}/);
+    if (!m) return false;
+    return /top:\s*-27rpx;\s*height:\s*90rpx;/.test(m[0]) && /background:\s*var\(--snow-cap, none\);/.test(m[0]) && /z-index:\s*3;/.test(m[0]);
+  };
+  ok(galSnow(css), '商品详情：图片卡片 .gallery-card.snow-top::after 未铺雪堆');
+  ok(!galSnow(css.replace('top: -27rpx;', 'top: -10rpx;')), '判据失效：图片卡片雪堆几何不对竟然通过');
+  // ④ .gallery 自身 overflow:hidden 会裁掉高出卡顶的雪丘 → 装饰挂在 .gallery-card；间距已移到 .gallery-card，.gallery 不再留 margin-bottom
+  ok(!/\.gallery\s*\{[^}]*margin-bottom:\s*20rpx/.test(css), '.gallery 仍有 margin-bottom 20rpx（间距已移到 .gallery-card，双重留白）');
+  ok(/\.gallery-card\s*\{[^}]*margin-top:\s*32rpx/.test(css), '.gallery-card 缺少顶部留白 margin-top: 32rpx（雪堆高出卡顶会贴住顶部）');
+  ok(/\.detail-scroll \.card\s*\{[^}]*var\(--glass-card\)/.test(css), '详情页 .card 玻璃底被改坏');
 });
 
 (async function run() {

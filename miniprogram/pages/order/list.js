@@ -206,9 +206,7 @@ Page(themed({
     this._page = 0;
     this._hasMore = hasMore;
     this._loadingMore = false;
-    // 本地演示单只在「全部」且云端确实没返回任何单时兜底；筛选状态下的空结果就是空，
-    // 绝不能把演示单塞进「待发货」结果里制造假订单。
-    if (!orders.length && this.data.statusFilter === 'all') orders = wx.getStorageSync('localOrders') || [];
+    // v1.5.164：订单只认云端，不再在云端无单时回落本地演示单（localOrders 已删除）。
     // 角色分流（v1.3.22 老板定）：ERP 客户名是管理侧核对字段，**仅管理员**可见——
     // 顾客端（我的订单）的客户名只显示「本人注册身份」（公司·姓名 → 微信昵称），
     // 绝不把管理侧匹配到的 ERP 名摆到顾客眼前。云端已按角色解析，这里再挡一道
@@ -217,9 +215,7 @@ Page(themed({
     orders = decorateOrders(orders, adminView);
     // admin 一并写回 data：wxml 里的管理侧列（下单人 / ERP 客户名 / 开单入口）都读它
     this.setData({ allOrders: orders, hasMore: hasMore, admin: adminView });
-    // 标题只随入口走（onLoad 已设过一次），不再随身份翻转 ——
-    // 管理员从「我的订单」进来标题仍是「我的订单」，只是列表数据是管理口径。
-    // （v1.5.56 及之前曾按身份翻转标题，管理员从我的订单进来会被改成「订单管理」，已废弃。）
+    // 标题只随入口走（onLoad 已设过一次），不再随身份翻转。
     // ⚠️ 这里必须传 resetCollapse（渲染完自动展开最近一天）。
     // 曾经误写成 applyFilter(this.load)：渲染完又整体 load 一次 → 无限重载，
     // 且 expandedDates 永远为空 = 所有日期都是折叠的，「最近一天默认展开」从来没生效过。
@@ -433,17 +429,11 @@ Page(themed({
     try {
       await deleteOrder({ orderId: id });
     } catch (err) {
-      // 本地演示订单（云函数里没有这条记录）→ 从本地存储删掉，也算成功，
-      // 否则用户删自己的演示单永远失败，看着像功能坏了。
+      // v1.5.164：不再有本地演示订单，删除失败就是失败，如实提示。
       const msg = (err && err.message) || '删除失败';
-      const local = wx.getStorageSync('localOrders') || [];
-      const hit = local.filter(function (x) { return x.orderId === id; })[0];
-      if (!hit) {
-        this.setData({ deletingId: '' });
-        wx.showToast({ title: msg, icon: 'none', duration: 2500 });
-        return;
-      }
-      wx.setStorageSync('localOrders', local.filter(function (x) { return x.orderId !== id; }));
+      this.setData({ deletingId: '' });
+      wx.showToast({ title: msg, icon: 'none', duration: 2500 });
+      return;
     }
     // 删完：本地全量里摘掉它再重算，不再整页 load —— 整页 load 会把用户手动展开的日期全收起来。
     const rest = (this.data.allOrders || []).filter(function (x) { return x.orderId !== id; });
@@ -454,8 +444,6 @@ Page(themed({
   },
 
   // 点击整张订单卡 = 进入订单详情（管理员与顾客同一口径）。
-  // ⚠️ 旧版「点卡片直接把商品退回购物车」已下线：管理员点单是要开单/发货，
-  //    被塞进购物车会打断动线；顾客也只是想先看一眼。要改数量走详情页的「退回购物车编辑」。
   goDetail(e) {
     const id = e.currentTarget.dataset.id;
     const no = e.currentTarget.dataset.no;

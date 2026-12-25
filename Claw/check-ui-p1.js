@@ -59,8 +59,13 @@ function radiusOk(src) {
       rest = rest.replace(/^\s+/, '');
       let t = rest.match(/^calc\(var\(--radius-(?:sm|card|pill)\)\s*[+-]\s*\d+rpx\)/); // 嵌套同心圆角：内=外令牌±内边距
       if (t) { rest = rest.slice(t[0].length); continue; }
-      t = rest.match(/^var\(--radius-(?:sm|card|pill)\)/);
-      if (t) { rest = rest.slice(t[0].length); continue; }
+      // v1.6.48：令牌允许带兜底值 var(--radius-pill, 999rpx)；兜底值须与令牌数值一致，否则仍判散落
+      t = rest.match(/^var\(--radius-(sm|card|pill)(?:\s*,\s*(\d+rpx))?\)/);
+      if (t) {
+        const LEGIT = { sm: '8rpx', card: '16rpx', pill: '999rpx' };
+        if (t[2] && t[2] !== LEGIT[t[1]]) { okAll = false; break; }
+        rest = rest.slice(t[0].length); continue;
+      }
       t = rest.match(/^0(?![\d\w.-])/);
       if (t) { rest = rest.slice(t[0].length); continue; }
       okAll = false;
@@ -210,6 +215,30 @@ t('反向注入：旧值必须被判据拒绝（防假绿）', () => {
   ok(iconLabelMissing('<view catchtap="close" aria-label="关闭">✕</view>').length === 0, '无障碍判据失效：有名称图标竟然不通过');
 });
 
+/* ── ⑧ v1.6.5：原生 input / textarea 必须有主题兜底文字色 ───────── */
+t('P1-11 输入框文字色由页面类提供（不用全局元素选择器 + 不用 ::placeholder 伪元素）', () => {
+  const appCss = require('fs').readFileSync(require('path').join(__dirname, '..', 'miniprogram', 'app.wxss'), 'utf8');
+  // v1.6.7：不用全局 input/textarea 元素选择器写颜色（曾导致全站输入框看不清）
+  ok(!/^input\s*,\s*textarea\s*\{[^}]*color\s*:/m.test(appCss), 'app.wxss 又出现全局 input 文字色规则');
+  // WXSS 不支持 ::placeholder 伪元素，禁止在 wxss 写出（用 placeholder-class 代替）
+  ok(!/::placeholder/.test(appCss.replace(/\/\*[\s\S]*?\*\//g, '')), 'app.wxss 又出现 ::placeholder 伪元素（WXSS 不支持）');
+  // 主题输入框类必须带 color（抽查核心页）
+  const must = [
+    ['miniprogram/pages/index/index.wxss', /\.search-input\s*\{[^}]*color\s*:/],
+    ['miniprogram/pages/admin/kb/kb.wxss', /\.kb-input\s*\{[^}]*color\s*:/],
+    ['miniprogram/pages/admin/products/products.wxss', /\.field-i\s*\{[^}]*color\s*:/],
+    ['miniprogram/components/tab-ai/tab-ai.wxss', /\.ai-input\s*\{[^}]*color\s*:/]
+  ];
+  must.forEach(function (m) {
+    const css = require('fs').readFileSync(require('path').join(__dirname, '..', m[0]), 'utf8');
+    ok(m[1].test(css), m[0] + ' 的输入框类缺 color');
+  });
+  // 反向：把某页的输入框类颜色删掉，判据必须变红
+  const kb = require('fs').readFileSync(require('path').join(__dirname, '..', 'miniprogram/pages/admin/kb/kb.wxss'), 'utf8');
+  const kbNoColor = kb.replace(/(\.kb-input\s*\{[^}]*?)color\s*:[^;]*;/, '$1');
+  ok(!/\.kb-input\s*\{[^}]*color\s*:/.test(kbNoColor), '判据失效：输入框缺 color 竟然通过');
+});
+
 (async function run() {
   for (const [name, fn] of queue) {
     try { await fn(); pass++; console.log('  ✓ ' + name); }
@@ -219,3 +248,25 @@ t('反向注入：旧值必须被判据拒绝（防假绿）', () => {
   console.log('通过 ' + pass + ' / 失败 ' + fail);
   process.exit(fail ? 1 : 0);
 })();
+
+
+// v1.6.9：所有带 placeholder 的 input/textarea 必须有 placeholder-class（默认 placeholder 太浅看不见）
+t('P1-12 输入框 placeholder 全部指定 placeholder-class（默认浅灰在浅玻璃底上看不见）', () => {
+  const fs = require('fs'), path = require('path');
+  const root = path.join(__dirname, '..', 'miniprogram');
+  function walk(d) { let r = []; for (const f of fs.readdirSync(d)) { const p = path.join(d, f); const st = fs.statSync(p); if (st.isDirectory()) r = r.concat(walk(p)); else if (/\.wxml$/.test(f)) r.push(p); } return r; }
+  const bad = [];
+  walk(root).forEach(function (f) {
+    const s = fs.readFileSync(f, 'utf8');
+    const re = /<(input|textarea)\b[^>]*>/g; let m;
+    while ((m = re.exec(s))) {
+      if (/placeholder=/.test(m[0]) && !/placeholder-class=/.test(m[0]) && !/placeholder-style=/.test(m[0])) {
+        bad.push(path.relative(root, f));
+      }
+    }
+  });
+  ok(bad.length === 0, '仍有输入框未指定 placeholder-class', bad.slice(0, 5).join(' | '));
+  // 反向：去掉一个 placeholder-class 必须被判据抓到
+  const sample = '<input class="x" placeholder="a" />';
+  ok(!/placeholder-class=/.test(sample), '判据失效：无 placeholder-class 竟然通过');
+});

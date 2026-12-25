@@ -47,7 +47,9 @@ const zipImagesJs = read('cloudfunctions/zipImages/index.js');
 const gateFiles = ['addresses','cancelShipOrder','customers','deleteOrder','getOrders','getOrder',
   'pendingCounts','brandMeta','categoryMeta','popupMeta','productPin','productVisibility','deleteProduct']
   .map((d) => read('cloudfunctions/' + d + '/index.js'));
-const meRoleFiles = ['adminGetUsers','importProducts','notifyAdmin','updatePrices','genThumbs',
+// v1.6.59：notifyAdmin 从公司管理员放通名单移除 —— 通知设置只开放给超级管理员，
+// 由 Claw/check-role-matrix.js R7 独立守门（isVerifiedSuperOwner）。
+const meRoleFiles = ['adminGetUsers','importProducts','updatePrices','genThumbs',
   'reviewCert','saveProduct','updateProduct','createOrder','updateOrderItems','quotation']
   .map((d) => read('cloudfunctions/' + d + '/index.js'));
 
@@ -61,16 +63,19 @@ t('A2 setCompanyAdmin 门禁完整（仅创建者 / 不能改自己 / 平台管�
   const block = (cust.match(/case 'setCompanyAdmin': \{[\s\S]*?\n      \}/) || [''])[0];
   assert.ok(/ownerOpenid !== OPENID\) return/.test(block), '没有「仅创建者可设」校验');
   assert.ok(/不能修改自己的管理员身份/.test(block), '没有「不能改自己」校验');
-  assert.ok(/平台管理员不属于公司管/.test(block), '没有平台管理员拦截');
+  // v1.6.11：平台管理员档不再豁免公司管理 —— 改为只拦截超管（isSuperOpenid）
+  assert.ok(/isSuperOpenid\(target\)\) return \{ success: false, errMsg: '超级管理员不归公司管理'/.test(block), '没有超管拦截');
 });
 
 t('A3 myCompany 回显 companyAdmin 与成员徽标', () => {
   assert.ok(/companyAdmin: isOwner \|\| \(c\.admins \|\| \[\]\)\.indexOf\(OPENID\) >= 0/.test(cust), 'companyAdmin 未回显');
-  assert.ok(/isCompanyAdmin: \(c\.admins \|\| \[\]\)\.indexOf\(u\._openid\) >= 0/.test(cust), '成员 isCompanyAdmin 未回显');
+  assert.ok(/const isCompanyAdmin = \(c\.admins \|\| \[\]\)\.indexOf\(u\._openid\) >= 0;/.test(cust), '成员 isCompanyAdmin 未回显');
+  assert.ok(/isCompanyAdmin: isCompanyAdmin,/.test(cust), '成员对象未带 isCompanyAdmin');
 });
 
 t('B1 login 下发 companyAdmin（含 visitorPayload 兜底）', () => {
-  assert.ok(/companyAdmin = \(ca\.data \|\| \[\]\)\.length > 0;/.test(login), 'login 没查公司管理员');
+  assert.ok(/if \(doc\.ownerOpenid === OPENID \|\| isAdmin\) companyAdmin = true;/.test(login), 'login 没查公司管理员');
+  assert.ok(/companyAdmin: companyAdmin,/.test(login), 'login 未下发 companyAdmin');
   assert.ok(/\{ ownerOpenid: OPENID \}, \{ admins: OPENID \}/.test(login), '判定条件不对（要 ownerOpenid ∪ admins）');
   assert.ok(/companyAdmin: companyAdmin,/.test(login), 'payload 未下发 companyAdmin');
   assert.ok(/companyAdmin: false,/.test(login), 'visitorPayload 兜底缺 companyAdmin');
@@ -78,11 +83,18 @@ t('B1 login 下发 companyAdmin（含 visitorPayload 兜底）', () => {
 
 t('B2 前端 isCompanyAdmin + isAdmin 放通', () => {
   assert.ok(/function isCompanyAdmin\(\)/.test(authJs), 'isCompanyAdmin 未定义');
-  assert.ok(/return getRole\(\) === 'admin' \|\| isCompanyAdmin\(\);/.test(authJs), 'isAdmin 未放通公司管理员');
+  // v1.6.11：isAdmin() = (getRole()==='admin' && isSuper()) || isCompanyAdmin()
+  // —— 普通平台管理员档（admin 非超管）与普通员工同口径，不凭 role 直通整站后台，只能走公司管理员
+  // v1.6.11 补：isAdmin() = (getRole()==='admin' && isPlatformManager()) || isCompanyAdmin()；
+  // isPlatformManager = isSuper() 或（系统没登记超管时的 admin 兜底）
+  assert.ok(/function isPlatformManager\(\)/.test(authJs), 'isPlatformManager 未定义');
+  // v1.6.60：平台管理员恢复个人身份 —— isAdmin = 生效角色 admin（经销商视角下为 false）或公司管理员
+  assert.ok(/if \(isDealerView\(\)\) return false;[\s\S]{0,80}if \(getRole\(\) === 'admin'\) return true;[\s\S]{0,40}return isCompanyAdmin\(\);/.test(authJs), 'isAdmin 未按生效角色 admin / 公司管理员放通');
   assert.ok(/\n  isCompanyAdmin,/.test(authJs), 'isCompanyAdmin 未导出');
+  assert.ok(/\n  isSuper,/.test(authJs), 'isSuper 未导出');
   // 反向注入：isAdmin 去掉公司管理员后判据必须失效
-  const injected = authJs.replace('return getRole() === \'admin\' || isCompanyAdmin();', "return getRole() === 'admin';");
-  assert.ok(!/return getRole\(\) === 'admin' \|\| isCompanyAdmin\(\);/.test(injected), '反向注入未生效');
+  const injected = authJs.replace("if (getRole() === 'admin') return true;\n  return isCompanyAdmin();", "if (getRole() === 'admin') return true;\n  return false;");
+  assert.ok(injected !== authJs && !/return isCompanyAdmin\(\);/.test(injected), '反向注入未生效');
 });
 
 t('C1 erpApi 门禁组合与全局账套平台专属', () => {
@@ -128,7 +140,14 @@ t('E1 _guard.js 四份一致 + 开关只在业务函数启用', () => {
 });
 
 t('C2 业务云函数门禁均已扩展公司管理员', () => {
+  // v1.6.60：pendingCounts 改为全站角标只给超管 / 个人平台管理员（resolveIsAdmin → isPlatformAdminOpenid），
+  // 不再放通公司管理员（否则取消平台管理员后员工仍挂着 99+ 角标）。
   for (let i = 0; i < gateFiles.length; i++) {
+    if (i === 6) {
+      assert.ok(/async function isPlatformAdminOpenid\(openid\)/.test(gateFiles[i]), 'gateFiles[6] 缺 isPlatformAdminOpenid');
+      assert.ok(/async function resolveIsAdmin\(openid\)/.test(gateFiles[i]), 'gateFiles[6] 缺 resolveIsAdmin');
+      continue;
+    }
     assert.ok(/async function isCompanyAdminOpenid\(openid\)/.test(gateFiles[i]), 'gateFiles[' + i + '] 缺 isCompanyAdminOpenid');
     assert.ok(/if \(await isCompanyAdminOpenid\(openid\)\) return true;/.test(gateFiles[i]), 'gateFiles[' + i + '] 判定未插进门禁函数');
   }
@@ -149,7 +168,31 @@ t('G1 ERP 设置页双形态', () => {
   assert.ok(/isPlatform/.test(erpPageWxml) && /wx:else/.test(erpPageWxml), '双形态卡片缺失');
   assert.ok(/我的 ERP 用户名/.test(erpPageWxml) && /保存我的账号/.test(erpPageWxml), '个人账号表单缺失');
   assert.ok(/personal: true,/.test(erpPageJs), 'js 没走 personal 分支');
-  assert.ok(/isPlatform: isRealAdmin\(\)/.test(erpPageJs), '没有按平台身份分流');
+  // v1.6.11：全局账套形态只给超管（isSuper），普通平台管理员档员工一律员工形态
+  assert.ok(/isPlatform: isSuper\(\) && !isCompanyStaff\(\)/.test(erpPageJs), '没有按超管身份分流（公司普通成员一律员工形态）');
+  assert.ok(/companyStaff: companyStaff,/.test(login), 'login 未下发 companyStaff');
+  assert.ok(/members: OPENID/.test(login), 'login 未把 members 纳入公司身份查询');
+});
+
+// ── v1.5.165 成员管理：邀请须对方同意 / 身份按公司内角色 ──
+const approveBlock = () => (cust.match(/case 'approveJoin': \{[\s\S]*?\n      \}\n      case 'rejectJoin'/) || [''])[0];
+t('H1 手机号邀请不能代批：approveJoin 只接受 type=code 的加入申请', () => {
+  const block = approveBlock();
+  assert.ok(block, '找不到 approveJoin');
+  assert.ok(/if \(iv\.type !== 'code'\) \{[\s\S]*?无需批准/.test(block), 'approveJoin 未拦截手机号邀请');
+  assert.ok(/acceptInvite: 1/.test(cust), 'acceptInvite 未注册（员工同意即自动加入的通道）');
+});
+t('H2 成员身份按公司内角色下发（公司管理员 / 员工），档位只作副标题', () => {
+  assert.ok(/roleText: isCompanyAdmin \? '公司管理员' : '员工'/.test(cust), '云端未下发 roleText');
+  assert.ok(/成员管理/.test(companyWxml) && !/员工管理（/.test(companyWxml), '菜单未改名「成员管理」');
+  assert.ok(/item\.roleText/.test(companyWxml), '成员徽标未用 roleText');
+  assert.ok(/item\.type === 'code' && item\.toOpenid/.test(companyWxml), '批准按钮未限定为邀请码加入申请');
+  assert.ok(!/<block wx:if="\{\{item\.toOpenid\}\}">/.test(companyWxml), '批准/拒绝按钮仍对手机号邀请开放');
+});
+t('反向注入：approveJoin 去掉 type 校验必须失败', () => {
+  const injected = cust.replace(/if \(iv\.type !== 'code'\) \{[\s\S]*?\n        \}/, '');
+  const block = (injected.match(/case 'approveJoin': \{[\s\S]*?\n      \}\n      case 'rejectJoin'/) || [''])[0];
+  assert.ok(!/iv\.type !== 'code'/.test(block), '反向注入未生效');
 });
 
 // ── 反向注入自我校验 ──

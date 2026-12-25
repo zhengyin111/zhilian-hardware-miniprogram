@@ -106,7 +106,8 @@ function loadGetOrder(src, db, isAdmin) {
   const body = src.slice(start);
   // ⚠️ `exports` 不是全局对象，必须注入 —— 否则 new Function 里直接 ReferenceError。
   //    把它换成本地的 ex，再 return ex.main。
-  const fn = new Function('db', 'cloud', 'resolveIsAdmin', 'resolveCustomer', 'exports',
+  // v1.6.11：getOrder 的管理口径改走 resolveIsAdminSuper（超管 / 公司管理员），测试同步注入同名替身
+  const fn = new Function('db', 'cloud', 'resolveIsAdminSuper', 'resolveCustomer', 'exports',
     body + '\n return exports.main;');
   const ex = {};
   fn(db, { getWXContext: function () { return { OPENID: 'OPENID_TEST' }; } },

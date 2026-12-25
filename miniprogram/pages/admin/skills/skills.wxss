@@ -1,0 +1,81 @@
+/* pages/admin/skills/skills.wxss —— 技能库（v1.8.15） */
+.page { position: relative; min-height: 100vh; box-sizing: border-box; }
+.sk-page { position: relative; z-index: 1; min-height: 100vh; box-sizing: border-box; padding: 16rpx 24rpx 48rpx; }
+.sk-head { display: flex; align-items: center; gap: 8rpx; padding: 8rpx 8rpx 16rpx; }
+.sk-back { font-size: 48rpx; color: var(--t1, #18191C); padding: 0 8rpx; }
+.sk-title { flex: 1; font-size: 36rpx; font-weight: 700; color: var(--t1, #18191C); }
+.sk-chip { padding: 6rpx 16rpx; border-radius: var(--radius-pill); background: var(--color-primary-bg); }
+.sk-chip-t { font-size: 22rpx; font-weight: 600; color: var(--color-primary); }
+
+.sk-tip { margin: 0 8rpx 16rpx; background: var(--color-primary-bg); border-radius: var(--radius-card); padding: 20rpx 24rpx; display: flex; flex-direction: column; gap: 6rpx; }
+.sk-tip-t { font-size: 28rpx; font-weight: 700; color: var(--t1, #18191C); }
+.sk-tip-s { font-size: 22rpx; color: var(--t2, #6B7280); line-height: 1.55; }
+
+.sk-ops { display: flex; flex-wrap: wrap; gap: 12rpx; margin: 0 8rpx 16rpx; }
+.sk-btn { height: 76rpx; padding: 0 28rpx; border-radius: var(--radius-sm); display: flex; align-items: center; justify-content: center; font-size: 26rpx; font-weight: 600; }
+.sk-btn-primary { background: var(--color-primary); color: #fff; flex: 1; }
+.sk-btn-ghost { background: var(--glass-card, #fff); color: var(--t2, #4B5563); border: 2rpx solid var(--color-border, #E5E7EB); }
+.sk-noauth { margin: 0 8rpx 16rpx; font-size: 22rpx; color: var(--t3, #9CA3AF); line-height: 1.5; }
+
+.sk-card { margin: 0 8rpx 14rpx; background: var(--glass-card, #fff); border: 2rpx solid var(--glass-border, rgba(0,0,0,.06)); border-radius: var(--radius-card); padding: 20rpx 24rpx; display: flex; flex-direction: column; gap: 10rpx; }
+.sk-card-off { opacity: .55; }
+.sk-card-h { display: flex; align-items: center; gap: 12rpx; }
+.sk-card-t { flex: 1; font-size: 28rpx; font-weight: 700; color: var(--t1, #18191C); }
+.sk-card-offtag { font-size: 22rpx; color: var(--t3, #9CA3AF); }
+.sk-card-d { font-size: 24rpx; color: var(--t2, #6B7280); line-height: 1.5; }
+.sk-card-c { font-size: 24rpx; line-height: 1.6; color: var(--t2, #4B5563); word-break: break-all; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.sk-card-f { display: flex; align-items: flex-end; justify-content: space-between; gap: 12rpx; padding-top: 6rpx; border-top: 2rpx solid var(--color-border, #EEF0F4); }
+.sk-card-meta-wrap { display: flex; flex-direction: column; gap: 4rpx; }
+.sk-card-meta { font-size: 22rpx; color: var(--t3, #9CA3AF); }
+.sk-card-acts { display: flex; align-items: center; gap: 20rpx; }
+.sk-act { font-size: 22rpx; color: var(--color-primary); }
+.sk-act-del { color: #EF4444; }
+
+.sk-empty, .sk-loading { padding: 80rpx 32rpx; display: flex; flex-direction: column; align-items: center; gap: 12rpx; text-align: center; }
+.sk-empty-t, .sk-loading-t { font-size: 28rpx; color: var(--t2, #6B7280); }
+.sk-empty-s { font-size: 22rpx; color: var(--t3, #9CA3AF); line-height: 1.5; }
+
+/* 弹层 */
+.sk-mask { position: fixed; left: 0; right: 0; top: 0; bottom: 0; z-index: 100; background: rgba(15,23,42,.55); display: flex; align-items: flex-end; }
+.sk-sheet { width: 100%; max-height: 86vh; background: var(--color-card, #FFFFFF); border-radius: var(--radius-card) var(--radius-card) 0 0; padding: 16rpx 28rpx calc(24rpx + env(safe-area-inset-bottom, 0rpx)); box-sizing: border-box; display: flex; flex-direction: column; box-shadow: 0 -8rpx 40rpx rgba(0,0,0,.18); border-top: 2rpx solid var(--color-border, #EEF0F4); }
+.sk-sheet-h { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16rpx; }
+.sk-sheet-title { font-size: 32rpx; font-weight: 700; color: var(--t1, #18191C); }
+.sk-sheet-x { font-size: 30rpx; color: var(--t3, #9CA3AF); padding: 4rpx 8rpx; }
+.sk-sheet-body { flex: 1; min-height: 0; max-height: 56vh; padding-bottom: 12rpx; box-sizing: border-box; }
+.sk-field { display: flex; flex-direction: column; gap: 10rpx; margin-bottom: 22rpx; }
+.sk-field-inline { flex-direction: row; align-items: center; justify-content: space-between; }
+.sk-field-h { font-size: 24rpx; font-weight: 600; color: var(--t2, #4B5563); }
+.sk-input { height: 84rpx; min-height: 84rpx; line-height: 84rpx; background: var(--color-bg-soft, #F3F4F6); border: 2rpx solid var(--color-border, #E5E7EB); border-radius: var(--radius-sm); padding: 0 20rpx; font-size: 26rpx; color: var(--t1, #18191C); box-sizing: border-box; }
+.sk-ta { min-height: 200rpx; background: var(--color-bg-soft, #F3F4F6); border: 2rpx solid var(--color-border, #E5E7EB); border-radius: var(--radius-sm); padding: 16rpx 20rpx; font-size: 26rpx; color: var(--t1, #18191C); box-sizing: border-box; line-height: 1.5; width: 100%; }
+.sk-switch-row { display: flex; align-items: center; justify-content: space-between; }
+.sk-roles { display: flex; gap: 12rpx; flex-wrap: wrap; }
+.sk-role { padding: 12rpx 24rpx; border-radius: var(--radius-sm); font-size: 24rpx; color: var(--t2, #6B7280); background: var(--color-bg-soft, #F3F4F6); border: 2rpx solid transparent; }
+.sk-role-on { color: var(--color-primary); background: var(--color-primary-bg); border-color: var(--color-primary); font-weight: 600; }
+.sk-sheet-btns { display: flex; gap: 16rpx; padding-top: 16rpx; }
+.sk-sheet-btns .sk-btn { flex: 1; }
+
+/* v1.8.16：批量上传技能表格弹层 */
+.sk-btn-dis { opacity: .6; }
+.sk-batch-tip { background: var(--color-primary-bg); border-radius: var(--radius-sm); padding: 16rpx 20rpx; display: flex; flex-direction: column; gap: 6rpx; margin-bottom: 16rpx; }
+.sk-batch-tip-t { font-size: 24rpx; font-weight: 600; color: var(--t1, #18191C); line-height: 1.5; }
+.sk-batch-tip-s { font-size: 22rpx; color: var(--t2, #6B7280); line-height: 1.5; }
+.sk-batch-btns { display: flex; flex-direction: column; gap: 12rpx; margin-bottom: 14rpx; }
+.sk-batch-paste { display: flex; flex-direction: column; gap: 12rpx; margin-bottom: 16rpx; }
+.sk-batch-result { margin-top: 8rpx; display: flex; flex-direction: column; gap: 12rpx; }
+.sk-batch-file { font-size: 24rpx; color: var(--t2, #4B5563); line-height: 1.5; word-break: break-all; }
+.sk-batch-mode { display: flex; align-items: center; flex-wrap: wrap; gap: 10rpx; }
+.sk-batch-mode-h { font-size: 24rpx; color: var(--t2, #6B7280); }
+.sk-batch-mode-i { font-size: 24rpx; padding: 8rpx 20rpx; border-radius: var(--radius-sm); background: var(--color-bg-soft, #F3F4F6); color: var(--t2, #6B7280); }
+.sk-batch-mode-on { background: var(--color-primary-bg); color: var(--color-primary); font-weight: 600; }
+.sk-batch-item { background: var(--color-bg-soft, #F3F4F6); border-radius: var(--radius-sm); padding: 14rpx 20rpx; display: flex; flex-direction: column; gap: 4rpx; }
+.sk-batch-item-t { font-size: 26rpx; font-weight: 700; color: var(--t1, #18191C); }
+.sk-batch-item-d { font-size: 22rpx; color: var(--t2, #6B7280); line-height: 1.5; }
+.sk-batch-item-m { font-size: 22rpx; color: var(--t3, #9CA3AF); }
+.sk-batch-more { font-size: 22rpx; color: var(--t3, #9CA3AF); }
+.sk-batch-invalid { background: #FEF2F2; border-radius: var(--radius-sm); padding: 12rpx 20rpx; display: flex; flex-direction: column; gap: 4rpx; }
+.sk-batch-invalid-t { font-size: 22rpx; color: #DC2626; font-weight: 600; }
+.sk-batch-invalid-i { font-size: 22rpx; color: #B91C1C; line-height: 1.5; }
+
+/* v1.8.43：默认技能徽标 + 按钮态 */
+.sk-card-deftag { font-size: 22rpx; padding: 2rpx 12rpx; border-radius: var(--radius-pill); background: #2563EB; color: #fff; margin-left: 10rpx; }
+.sk-act-defon { color: #2563EB; font-weight: 600; }

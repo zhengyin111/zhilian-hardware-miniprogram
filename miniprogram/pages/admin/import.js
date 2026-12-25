@@ -2,7 +2,6 @@ const { themed } = require('../../utils/theme');
 // pages/admin/import.js
 // 管理员上传产品：选 xlsx 模版 → SheetJS 解析 → 预览（含重复项） → 选模式（增加/覆盖） → 提交。
 // 覆盖模式遇到相同「类别+型号」会二次确认是否覆盖。
-const { CATEGORIES } = require('../../utils/constants');
 const { isAdmin } = require('../../utils/auth');
 const { getProducts, importProducts } = require('../../services/product');
 const { callFunction } = require('../../utils/cloud');
@@ -154,8 +153,6 @@ Page(themed({
     cloudItems.forEach(function (m) {
       if (m && m.id && m.name && !del[m.id]) map[m.name] = m.id;
     });
-    // 内置常量最后灌入：同名云端自定义类别不顶掉（v1.1.6 起常量为空，这层是未来的兜底位）
-    CATEGORIES.forEach(function (c) { if (c.name && !del[c.id]) map[c.name] = c.id; });
     this._catMap = map;
     return map;
   },
@@ -309,7 +306,7 @@ Page(themed({
   buildTemplateWorkbook() {
     // 模版表头基于 HEADER_MAP，但不展示已废弃的「规格」列（统一用「单位」）
     const headers = Object.keys(HEADER_MAP).filter(function (h) { return h !== '规格'; });
-    const demoCat = (CATEGORIES[0] && CATEGORIES[0].name) || '网关';
+    const demoCat = '网关';
     const aoa = [
       ['产品上传模版（按第 2 行表头填写；上传前请删除下方示例行）'],
       headers,

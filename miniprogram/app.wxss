@@ -75,6 +75,14 @@ view, text, image, button, input, textarea {
   box-sizing: border-box;
 }
 
+/* ⚠️ v1.6.7 回退：v1.6.5 曾在这里写全局 `input, textarea { color: var(--t1) }` + `input::placeholder{...}`，
+   结果全站输入框文字/placeholder 反而看不清（小程序 WXSS 对 ::placeholder 伪元素支持不可靠，
+   且全局元素选择器会连累到各页面本来正常的 input 样式）。
+   现在改为：只在各页面自己的输入框类里写 color（它们用的是 var(--t1)/var(--color-text) 主题变量，
+   日间深字、夜间亮字，天然跟随主题）；placeholder 由各页面已声明的 placeholder-class 控制。
+   下面只保留一个「不含颜色、不强制」的 .input-ph 公共类，供需要显式设置 placeholder 颜色的页面引用。 */
+.input-ph { color: var(--t2, #4B5563); }
+
 /* 通用布局 */
 .flex { display: flex; }
 .flex-center { display: flex; align-items: center; justify-content: center; }
@@ -187,13 +195,19 @@ button.safe-bottom {
 }
 .tap-scale-pressed { transform: scale(var(--press-scale)); }
 
-/* v1.5.121：卡片按压反馈 —— 所有可点击的卡片/卡片行按下整体缩到 0.95（hover-class 可靠通道） */
+/* v1.5.121：卡片按压反馈 —— 所有可点击的卡片/卡片行按下整体缩到 0.95（hover-class 可靠通道）。
+   v1.5.165 调整为「图标缩放、卡片不缩放」：按下态不再缩卡片本身，
+   只缩卡片里的图标槽（「我的」菜单图标 / 去完善图标 / 通用设置的分组图标）。
+   hover-class 仍挂在被点的卡片/行上，图标用后代选择器跟着缩，无需逐项改 WXML。 */
 .card-tap {
   cursor: pointer;
-  transition: transform var(--fb-duration) ease, background-color var(--fb-duration) ease;
+  transition: background-color var(--fb-duration) ease;
   -webkit-tap-highlight-color: transparent;
 }
-.card-tap-pressed { transform: scale(0.95); }
+.card-tap-pressed { /* 卡片本身不再缩放 */ }
+.card-tap-pressed .mi-ic,
+.card-tap-pressed .fe-ic,
+.card-tap-pressed .sf-ic { transform: scale(0.8); }
 
 /* 全局按钮按下反馈：button 默认 hover-class='button-hover'，零改动覆盖即可 */
 button {
@@ -351,15 +365,18 @@ page {
   pointer-events: none;
 }
 /* 积雪（v1.5.150）：只有每页第一张卡（.snow-top）放一堆雪，其余卡只留彩带。
-   --snow-cap 内联 SVG 恢复旧版波浪雪堆：上沿圆润起伏雪丘 + 底部 5 条细长尖头雪泪（不再用椭圆雪泪）。
+   --snow-cap 内联 SVG：上沿圆润起伏雪丘 + 底部 5 条细长尖头雪泪 + 左右两端各 1 条下垂小雪泪
+   （v1.5.151：两端原本是垂直平切，上沿雪丘到两端就断掉出现垂直隔断；两端各补一条垂下的小雪泪，
+   雪丘从两端自然滴落衔接，不再有垂直切口）。
+   零内收（v1.5.152）：雪层与卡片彩带同宽铺满，两端小雪泪落在卡片左右角上，再往外不内收。
    容器 top:-27rpx / height:90rpx（viewBox 120 → 0.75rpx/单位）：卡顶线在 SVG y=36、顶部 6rpx 彩带下沿 y=44；
    雪堆平底压在 y=34~44（与彩带齐平），雪丘峰顶 y≈4 向上高出卡顶约 24rpx，雪泪垂入卡内 30~51rpx。 */
 .card.snow-top::after,
 .brand-row.snow-top::after {
   content: '';
   position: absolute;
-  left: 10rpx;
-  right: 10rpx;
+  left: 0;
+  right: 0;
   top: -27rpx;
   height: 90rpx;
   background: var(--snow-cap, none);

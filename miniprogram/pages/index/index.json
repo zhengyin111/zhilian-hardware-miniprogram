@@ -2,7 +2,8 @@
   "usingComponents": {
     "product-card": "/components/product-card/product-card",
     "tab-cart": "/components/tab-cart/tab-cart",
-    "tab-mine": "/components/tab-mine/tab-mine"
+    "tab-mine": "/components/tab-mine/tab-mine",
+    "tab-ai": "/components/tab-ai/tab-ai"
   },
   "navigationBarTitleText": "数通&布线订单报价"
 }

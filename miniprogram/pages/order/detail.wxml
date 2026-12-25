@@ -9,7 +9,7 @@
   <view class="detail-body">
   <view class="order-no card snow-top">
     <text class="label">订单号</text>
-    <text class="value">{{orderNo}}</text>
+    <text class="value no-green" user-select="true">{{orderNo}}</text>
   </view>
 
   <!-- 双状态：开单（ERP）与发货是两条独立流水。开单状态对所有角色展示（顾客也想知道老板开单了没），
@@ -34,34 +34,33 @@
     </view>
   </view>
 
-  <!-- 客户：管理员**始终**显示这一行。查不到也要明说「未关联」——
-       留白会让人分不清是「这张单没客户资料」还是「页面坏了」。 -->
-  <view wx:if="{{admin}}" class="erp card">
-    <text class="label">客户</text>
-    <text class="erp-no {{customerLinked ? 'erp-linked' : 'erp-unlinked'}}">{{customerText ? (customerText + (forCustomerFlag ? '（代客开单）' : '')) : '未获取身份（未建档，且未填公司/姓名与微信昵称）'}}</text>
-  </view>
-  <!-- 对应的 ERP 客户名：开单前核对这张单会落到管家婆里哪家客户 -->
-  <view wx:if="{{admin && customerErp}}" class="erp card">
-    <text class="label">ERP客户</text>
-    <text class="erp-no">{{customerErp}}</text>
-  </view>
-  <!-- 收货信息：管理员点「去发货」前要能一眼看到发到哪，并且一键复制去填物流单 -->
-  <view wx:if="{{shipTo}}" class="erp card shipto-card">
-    <text class="label">收货信息</text>
-    <view class="shipto">
-      <text class="st-l1">{{shipTo.name}}{{shipTo.phone ? ' · ' + shipTo.phone : ''}}</text>
-      <text class="st-l2">{{shipTo.address}}</text>
-      <text wx:if="{{shipTo.from}}" class="st-src">来源：{{shipTo.from}}</text>
-      <text class="st-copy tap-scale" bindtap="copyShipTo" hover-stay-time="80" hover-class="tap-scale-pressed">复制地址</text>
+  <!-- 客户 / ERP客户 / 收货信息合成一张卡：管理员发货前一眼核对「是谁、落到 ERP 哪家、发到哪」。
+       客户行管理员始终显示，查不到也明说「未关联」，避免留白被误认为页面坏了。 -->
+  <view wx:if="{{admin || shipTo}}" class="erp card info-card">
+    <view wx:if="{{admin}}" class="info-row">
+      <text class="label">客户</text>
+      <text class="info-val {{customerLinked ? 'erp-linked' : 'erp-unlinked'}}">{{customerText ? (customerText + (forCustomerFlag ? '（代客开单）' : '')) : '未获取身份（未建档，且未填公司/姓名与微信昵称）'}}</text>
+    </view>
+    <view wx:if="{{admin && customerErp}}" class="info-row">
+      <text class="label">ERP客户</text>
+      <text class="info-val no-green">{{customerErp}}</text>
+    </view>
+    <view class="info-row info-row-ship">
+      <text class="label">收货信息</text>
+      <view wx:if="{{shipTo}}" class="shipto">
+        <text class="st-l1">{{shipTo.name}}{{shipTo.phone ? ' · ' + shipTo.phone : ''}}</text>
+        <text class="st-l2">{{shipTo.address}}</text>
+        <text wx:if="{{shipTo.from}}" class="st-src">来源：{{shipTo.from}}</text>
+        <text class="st-copy tap-scale" bindtap="copyShipTo" hover-stay-time="80" hover-class="tap-scale-pressed">复制地址</text>
+      </view>
+      <text wx:elif="{{admin}}" class="st-none">这张单下单时没填地址（发货前请向客户确认）</text>
+      <text wx:else class="st-none">这张单下单时没填地址</text>
     </view>
   </view>
-  <view wx:elif="{{admin}}" class="erp card shipto-card">
-    <text class="label">收货信息</text>
-    <text class="st-none">这张单下单时没填地址（发货前请向客户确认）</text>
-  </view>
-  <view wx:if="{{admin && erpBillNo}}" class="erp card">
+  <!-- ERP 单号与订单号同值时只保留顶部那一个，避免同一串号重复占一行 -->
+  <view wx:if="{{admin && erpBillNo && erpBillNo !== orderNo}}" class="erp card">
     <text class="label">ERP 单号</text>
-    <text class="erp-no">{{erpBillNo}}</text>
+    <text class="value no-green" user-select="true">{{erpBillNo}}</text>
   </view>
   <view wx:if="{{admin && erpError}}" class="erperr card">
     <view class="erperr-head">
@@ -69,17 +68,6 @@
       <text class="erperr-copy tap-scale" bindtap="copyErpError" hover-stay-time="80" hover-class="tap-scale-pressed">复制</text>
     </view>
     <text class="erperr-m" user-select="true">{{erpError}}</text>
-    <view wx:if="{{erpTrace.length}}" class="erperr-trace">
-      <text class="erperr-trace-t">上次开单耗时 {{erpTraceMs}}ms</text>
-      <text class="erperr-trace-l" user-select="true">{{erpTrace}}</text>
-    </view>
-  </view>
-  <!-- 只有耗时、没有错误：也把「上次开单走了多久」亮出来，慢的时候一眼能看到卡在哪一步 -->
-  <view wx:elif="{{admin && erpTrace.length}}" class="erpperf card">
-    <view class="erperr-head">
-      <text class="erpperf-t">上次开单耗时 {{erpTraceMs}}ms</text>
-    </view>
-    <text class="erperr-trace-l" user-select="true">{{erpTrace}}</text>
   </view>
 
   <view class="prod card">

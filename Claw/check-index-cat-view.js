@@ -1,15 +1,16 @@
 // 首页类别视图守门：钉死「删除即彻底」+ 「未分类计数与筛选同口径」。
 // 背景：
-//  ① v1.1.2：catsForBrand 兜底曾用「原始 CATEGORIES」（不过滤 deleted），与 catViewFor
+//  ① v1.1.2：catsForBrand 兜底曾用未过滤 deleted 的原始类别常量，与 catViewFor
 //     口径不一致 → _cats 为空时点品牌，已删类别整组复活（「全部商品无类别、品牌下还有」）。
 //  ② v1.1.6：21 个内置类别常量已按用户要求彻底清空，类别体系完全云端化。同时修掉
 //     「未分类显示 493、点进去没有」：计数端曾用写死常量判定，自定义云端类别不在常量里
 //     → 商品全被算进未分类；筛选用有效表 → 点进去为空。现在两边同走有效类别表。
 const Module = require('module');
 const path = require('path');
+const fs = require('fs');
 const orig = Module._load;
 const ROOT = path.join(__dirname, '..');
-const { CATEGORIES } = require(path.join(ROOT, 'miniprogram/utils/constants.js'));
+const constantsSrc = fs.readFileSync(path.join(ROOT, 'miniprogram/utils/constants.js'), 'utf8');
 
 // 云端类别：模拟管理员「＋新增」创建的类别（v1.1.6 后类别体系完全云端化）。
 // id 故意不带 cat_ruijie_/cat_shengwei_ 前缀：品牌必须来自 brand 字段而不是 id 推导，
@@ -104,7 +105,7 @@ function ok(cond, name) {
   // ── 场景 0：首帧不得预填类别；内置常量已清空 ──
   ok(Array.isArray(proto.data.categories) && proto.data.categories.length === 0, '🚨 首帧 categories 必须为空（预填常量 = 已删类别闪屏）');
   ok(proto.data.activeCat === '', '首帧 activeCat 落在「全部商品」');
-  ok(CATEGORIES.length === 0, '🚨 内置类别常量已彻底清空（v1.1.6，用户要求不再找回）');
+  ok(!/\bCATEGORIES\b/.test(constantsSrc) && !/\bMOCK_PRODUCTS\b/.test(constantsSrc), '🚨 内置类别/示例常量已从代码移除');
 
   // ── 场景 1：全部类别已删 + 商品已载入（商品挂着已删类别）──
   console.log('场景1：21 类全删 + 1004 款商品在已删类别上');
@@ -190,6 +191,41 @@ function ok(cond, name) {
   await q.applyFilter();
   ok(q.data.products.length === 4, '🚨 点「未分类」→ 正好 4 款（计数 == 筛选结果）');
   ok(q.data.products.every((p) => ['d1', 'd2', 'g1', 'n1'].indexOf(p._id) >= 0), '且正是那 4 款（有效类别商品不混进桶）');
+
+  // ── 场景 7（v1.5.162）：首页品牌条不闪现预设简介/老LOGO ──
+  // 每次进入先拉云端 brandMeta，元数据就绪前 buildBrands 不渲染（杜绝 BRAND_STYLE 预设先出一帧）；
+  // 简介/配色只认云端，云端没配就中性兜底，绝不用写死的「网络设备·网关/交换机…」+ 预设蓝色块。
+  console.log('\n场景7：品牌条不闪现预设测试简介/老LOGO');
+  const indexSrc = fs.readFileSync(path.join(ROOT, 'miniprogram/pages/index/index.js'), 'utf8');
+  ok(/this\._brandMetaReady = false;/.test(indexSrc), 'loadBrandMeta 开头标记元数据未就绪');
+  ok(/if \(!this\._brandMetaReady\) return;/.test(indexSrc), 'buildBrands 在元数据就绪前直接返回（不闪预设）');
+  ok(/finally\s*\{[\s\S]*?this\._brandMetaReady = true;[\s\S]*?this\.buildBrands\(\);/.test(indexSrc), 'brandMeta 成功/失败都在 finally 标记就绪并重建品牌条（不会永久空白）');
+  ok(!/const local = BRAND_STYLE\[b\]/.test(indexSrc) && !/local\.intro \|\|/.test(indexSrc) && !/local\.color \|\|/.test(indexSrc),
+    '品牌简介/配色不再用 BRAND_STYLE 写死兜底（避免预设简介/蓝色块冒充老LOGO）');
+  ok(!/const \{ BRAND_STYLE, writeCatNameMap \}/.test(indexSrc), 'index.js 不再引入 BRAND_STYLE');
+  // 反向注入：把 buildBrands 的闸门去掉，判据必须失败
+  ok(!(/if \(!this\._brandMetaReady\) return;/.test(indexSrc.replace('if (!this._brandMetaReady) return;', ''))),
+    '判据失效：去掉就绪闸门竟然通过');
+
+  // ── 场景 8（v1.5.164）：代码里不再有品牌预设与本地演示订单 ──
+  // BRAND_STYLE（锐捷/胜为预设配色+简介）已整表删除，后台品牌管理也只认云端 brandMeta；
+  // localOrders（本地演示订单）已删除：下单/列表/详情/发货/删单一律只走云端。
+  console.log('\n场景8：品牌预设 BRAND_STYLE 与本地演示订单已删除');
+  const constSrc = fs.readFileSync(path.join(ROOT, 'miniprogram/utils/constants.js'), 'utf8');
+  const prodSrc = fs.readFileSync(path.join(ROOT, 'miniprogram/pages/admin/products/products.js'), 'utf8');
+  // 只看代码、不看注释（注释里会写「已删除 BRAND_STYLE」这类说明）
+  const stripComments = (s) => s.replace(/\/\/.*$/gm, '');
+  const noBrandPreset = (s) => !/BRAND_STYLE/.test(stripComments(s));
+  ok(noBrandPreset(constSrc), 'constants.js 不再有 BRAND_STYLE 预设表');
+  ok(noBrandPreset(prodSrc), '商品管理页不再引入/兜底 BRAND_STYLE（品牌展示只认云端 brandMeta）');
+  ok(!noBrandPreset(constSrc + "\nconst BRAND_STYLE = {};"), '判据失效：constants.js 重新加回 BRAND_STYLE 竟然通过');
+  const orderFiles = ['pages/order/confirm.js', 'pages/order/list.js', 'pages/order/ship.js', 'pages/order/services/order.js'];
+  const noLocalOrders = (s) => !/StorageSync\('localOrders'/.test(s) && !/genOrderNo/.test(s);
+  orderFiles.forEach((f) => {
+    const s = fs.readFileSync(path.join(ROOT, 'miniprogram', f), 'utf8');
+    ok(noLocalOrders(s), f + ' 不再读写 localOrders / 生成演示订单号');
+    ok(!noLocalOrders(s + "\nconst local = wx.getStorageSync('localOrders') || [];"), '判据失效：' + f + ' 重新读 localOrders 竟然通过');
+  });
 
   console.log('\n结果：' + pass + ' 通过 / ' + fail + ' 失败');
   process.exit(fail ? 1 : 0);

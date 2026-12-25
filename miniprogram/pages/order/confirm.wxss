@@ -94,6 +94,7 @@
 .as-act.danger { color: #D14343; border-color: #F0C2C2; }
 .as-empty { padding: 40rpx 0; text-align: center; font-size: 24rpx; color: var(--t3, #8A8A93); }
 .as-form { display: flex; flex-direction: column; gap: 12rpx; }
+.as-remind { font-size: 22rpx; color: #B91C1C; background: var(--color-dealer-bg); padding: 12rpx 16rpx; border-radius: var(--radius-sm); line-height: 1.5; }
 .as-input { width: 100%; box-sizing: border-box; height: 76rpx; background: var(--glass-card); border: 0rpx solid var(--glass-border); border-radius: var(--radius-sm); padding: 0 20rpx; font-size: 24rpx; }
 .as-form-btns { display: flex; gap: 12rpx; margin-top: 4rpx; }
 .as-btn { flex: 1; text-align: center; height: 72rpx; line-height: 72rpx; border-radius: var(--radius-sm); font-size: 26rpx; }

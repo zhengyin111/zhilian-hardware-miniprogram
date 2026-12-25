@@ -23,6 +23,14 @@
 
 .erp { flex-direction: row; align-items: center; justify-content: space-between; }
 .erp-no { font-size: 28rpx; color: #15803D; font-weight: 600; }
+/* 单号统一绿色（订单号 / ERP 单号），便于在一堆状态色里一眼定位 */
+.no-green { color: #15803D; font-weight: 600; }
+/* 客户 / ERP客户 / 收货信息：一张卡内逐行排列，标签定宽、内容可换行 */
+.info-card { flex-direction: column; align-items: stretch; gap: 16rpx; }
+.info-row { display: flex; align-items: flex-start; gap: 16rpx; }
+.info-row > .label { width: 140rpx; flex-shrink: 0; line-height: 1.6; }
+.info-val { flex: 1; min-width: 0; font-size: 28rpx; line-height: 1.6; word-break: break-all; }
+.info-row-ship { align-items: flex-start; }
 .erperr { background: var(--color-dealer-bg); }
 /* 诊断头：标题在左、固定一个「复制」在右。ERP 失败原因（含原始响应片段）默认不可选中，
    没有显式按钮就拿不走，「复制」是管理员把原文发给开发的唯一入口。 */
@@ -37,12 +45,6 @@
   color: #B91C1C;
 }
 .erperr-m { font-size: 24rpx; color: #B91C1C; line-height: 1.6; word-break: break-all; }
-/* 分段耗时：灰色小字，只给管理员排查用，不抢错误信息的视线 */
-.erperr-trace { margin-top: 12rpx; padding-top: 12rpx; border-top: 1px solid rgba(185,28,28,0.15); }
-.erperr-trace-t { display: block; font-size: 24rpx; color: var(--t3, #9CA3AF); margin-bottom: 8rpx; }
-.erperr-trace-l { display: block; font-size: 22rpx; color: var(--t2, #6B7280); line-height: 1.6; word-break: break-all; }
-.erpperf { background: var(--color-bg-soft); }
-.erpperf-t { font-size: 22rpx; color: var(--t3, #9CA3AF); }
 
 /* 订单备注（需求①）：详情展示 + 一键复制 + 编辑态 */
 .remark { flex-direction: column; gap: 12rpx; }

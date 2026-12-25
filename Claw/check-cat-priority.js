@@ -131,12 +131,17 @@ t('其他类别命中项仍然存在（优先 ≠ 过滤，红线）', () => {
   ['b1', 'b2', 'b3'].forEach((id) => assert.ok(got.has(id), '其他类别的命中项被吞掉了：' + id));
 });
 
+// v1.6.27：组内顺序改为按「匹配度」排（不再保持原顺序）—— 类别优先的前提不变：
+// 前半段全是 c1、后半段全是 c2，分界点仍为 3。
 t('组内保持原有顺序（稳定分组，不重排）', () => {
   const page = makePage();
   page.setData({ activeCat: 'c1', keyword: '网络' });
   page.applyFilter();
-  assert.deepStrictEqual(ids(page.renderList), ['a1', 'a2', 'a3', 'b1', 'b2', 'b3'],
-    '顺序应为 a1,a2,a3,b1,b2,b3，实际 ' + ids(page.renderList).join(','));
+  const got = ids(page.renderList);
+  assert.strictEqual(got.length, 6, '条数不对：' + got.length);
+  assert.deepStrictEqual(got.slice(0, 3).sort(), ['a1', 'a2', 'a3'], 'c1 命中应全部在前半段：' + got.join(','));
+  assert.deepStrictEqual(got.slice(3).sort(), ['b1', 'b2', 'b3'], '其他类别应在后半段：' + got.join(','));
+  assert.strictEqual(page._catSplitIndex, 3, '分界点应为 3');
 });
 
 console.log('\n② 分组必须发生在排序之后（置顶 / 库存 / 热度都不能打断它）');
@@ -161,13 +166,17 @@ t('按库存排序时类别优先依然生效', () => {
 });
 
 console.log('\n③ 未选类别 / 边界情况');
-t('未选类别（全部商品）→ 完全不分组，顺序与命中一致', () => {
+t('未选类别（全部商品）→ 完全不分组，按匹配度排序', () => {
   const page = makePage();
   page.setData({ activeCat: '', keyword: '网络' });
   page.applyFilter();
   assert.strictEqual(page._catSplitIndex, -1, '未选类别不该出现分界条');
   assert.strictEqual(page.data.catScopeText, '', '未选类别不该有类别优先提示');
-  assert.deepStrictEqual(catsOf(page.renderList), ['c1', 'c2', 'c1', 'c2', 'c1', 'c2'], '顺序被莫名重排了');
+  // v1.6.27：不再要求固定 c1/c2 交替顺序 —— 按匹配度排序，但 6 款都必须在，且 c1/c2 各自数量不变
+  const cat = catsOf(page.renderList);
+  assert.strictEqual(cat.length, 6, '条数不对：' + cat.length);
+  assert.strictEqual(cat.filter(function (c) { return c === 'c1'; }).length, 3, 'c1 数量变了');
+  assert.strictEqual(cat.filter(function (c) { return c === 'c2'; }).length, 3, 'c2 数量变了');
 });
 
 t('全部命中都在该类内 → 不分界、不提示（纯噪音）', () => {

@@ -127,25 +127,25 @@
 
         <view class="field">
           <text class="field-l">标题<text wx:if="{{edit.showText === false}}" class="off-tag">已隐藏</text></text>
-          <input class="field-i" placeholder="如：成为工程商，享工程专属价" value="{{edit.title}}" data-k="title" bindinput="onField" maxlength="24" />
+          <input class="field-i" placeholder-class="input-ph" placeholder="如：成为工程商，享工程专属价" value="{{edit.title}}" data-k="title" bindinput="onField" maxlength="24" />
         </view>
 
         <view class="field">
           <text class="field-l">正文 / 说明（可空，支持换行）<text wx:if="{{edit.showText === false}}" class="off-tag">已隐藏</text></text>
           <textarea class="field-ta" fixed="{{true}}" maxlength="120"
-                    placeholder="如：提交营业执照与项目案例，1 个工作日内审核"
+                    placeholder-class="input-ph" placeholder="如：提交营业执照与项目案例，1 个工作日内审核"
                     value="{{edit.desc}}" data-k="desc" bindinput="onField" />
           <text class="field-h">最多 120 字。换行会原样显示；活动时间、参与方式可以分行写。</text>
         </view>
 
         <view class="field">
           <text class="field-l">按钮文字<text wx:if="{{edit.showBtn === false}}" class="off-tag">已隐藏</text></text>
-          <input class="field-i" placeholder="免费申请认证" value="{{edit.btnText}}" data-k="btnText" bindinput="onField" maxlength="10" />
+          <input class="field-i" placeholder-class="input-ph" placeholder="免费申请认证" value="{{edit.btnText}}" data-k="btnText" bindinput="onField" maxlength="10" />
         </view>
 
         <view class="field">
           <text class="field-l">次要文字（点它 = 今天不再提示）<text wx:if="{{edit.showSub === false}}" class="off-tag">已隐藏</text></text>
-          <input class="field-i" placeholder="今天不再提示" value="{{edit.subText}}" data-k="subText" bindinput="onField" maxlength="10" />
+          <input class="field-i" placeholder-class="input-ph" placeholder="今天不再提示" value="{{edit.subText}}" data-k="subText" bindinput="onField" maxlength="10" />
         </view>
 
         <view class="field">
@@ -204,14 +204,14 @@
 
           <text class="field-l field-l-sub">买过以下型号后不再弹</text>
           <textarea class="field-ta" fixed="{{true}}" maxlength="600"
-                    placeholder="一行一个型号，例如 RG-S2910-24GT4XS"
+                    placeholder-class="input-ph" placeholder="一行一个型号，例如 RG-S2910-24GT4XS"
                     value="{{edit.boughtText}}" data-k="boughtText" bindinput="onField" />
           <text class="field-h">每行一个（也可用逗号分隔），最多 20 个。型号按商品型号精确匹配，忽略空格与大小写。</text>
         </view>
 
         <view class="field">
           <text class="field-l">优先级（大的先弹）</text>
-          <input class="field-i" type="number" placeholder="10" value="{{edit.priority}}" bindinput="onPriority" />
+          <input class="field-i" type="number" placeholder-class="input-ph" placeholder="10" value="{{edit.priority}}" bindinput="onPriority" />
         </view>
 
         <view class="field">
@@ -260,7 +260,7 @@
       </view>
 
       <view class="ps-search">
-        <input class="ps-i" placeholder="输入型号或名称，至少 2 个字" value="{{kw}}"
+        <input class="ps-i" placeholder-class="input-ph" placeholder="输入型号或名称，至少 2 个字" value="{{kw}}"
                confirm-type="search" bindinput="onKw" bindconfirm="onKwConfirm" />
         <view class="ps-go tap-bg" bindtap="onKwConfirm" hover-stay-time="80" hover-class="tap-bg-pressed">搜索</view>
       </view>

@@ -42,7 +42,10 @@ function matchCond(row, cond) {
       const val = getPath(row, k);
       return v.list.some(function (x) { return String(x) === String(val); });
     }
-    return String(getPath(row, k)) === String(v);
+    const val = getPath(row, k);
+    // 云数据库数组字段（admins/members）按「包含」匹配，mock 必须同步这个语义
+    if (Array.isArray(val)) return val.some(function (x) { return String(x) === String(v); });
+    return String(val) === String(v);
   });
 }
 
@@ -59,7 +62,7 @@ const store = {
     { _id: 'c2', company: '别的公司', name: '李四', linkedOpenid: OTHER }
   ],
   users: [
-    { _openid: ADMIN, role: 'admin' },
+    { _openid: ADMIN, role: 'admin', isSuper: true },   // v1.6.11：管理口径只给超管（测试的「管理员」补 isSuper）
     { _openid: CUST, company: '河南易光', realName: '张三' },
     { _openid: OTHER, company: '别的公司', realName: '李四' }
   ],
@@ -312,6 +315,64 @@ const getOrderFn = require(path.join(CF, 'getOrder/index.js'));
   // 被当成订单管理入口，库存列全部回显。入口跟入口走，身份跟身份走，两者绝不混用。
   ok(/\(this\._adminEntry \? '&admin=1' : ''\)/.test(lj), 'T14i list.js goDetail 传入口标志 _adminEntry（不得用身份 data.admin 拼 admin=1）');
   ok(!/\(this\.data\.admin \? '&admin=1'/.test(lj), 'T14i list.js goDetail 不得再用 data.admin 拼入口参数（11-06 库存回显事故）');
+
+  // ── T15 v1.6.60：全站订单可见范围矩阵（平台管理员 = 个人身份 users.role==='admin'）──
+  // 超管在成员管理逐个授予 / 取消平台管理员；取消后必须立刻失去全站订单视角（回到本公司口径），
+  // 公司级 platformAdmin / 超管公司员工天然共享的旧口径已下线。
+  const SUPER = 'openid-super';
+  const SUPER_STAFF = 'openid-super-staff';
+  const PLAT_STAFF = 'openid-plat-staff';
+  const NORMAL = 'openid-normal';
+  const NORMAL_STAFF = 'openid-normal-staff';
+  store.users.push({ _openid: SUPER, role: 'admin', isSuper: true });
+  store.users.push({ _openid: SUPER_STAFF, company: '超管公司' });
+  store.users.push({ _openid: PLAT_STAFF, company: '授权公司' });
+  store.users.push({ _openid: NORMAL, company: '普通公司' });
+  store.users.push({ _openid: NORMAL_STAFF, company: '普通公司' });
+  store.customers.push({ _id: 'co-super', company: '超管公司', ownerOpenid: SUPER, members: [SUPER, SUPER_STAFF], platformAdmin: false });
+  store.customers.push({ _id: 'co-plat', company: '授权公司', ownerOpenid: 'openid-plat-owner', members: ['openid-plat-owner', PLAT_STAFF], platformAdmin: true });
+  store.customers.push({ _id: 'co-normal', company: '普通公司', ownerOpenid: NORMAL, members: [NORMAL, NORMAL_STAFF], platformAdmin: false });
+  store.orders.push({ _id: 'o-super', orderNo: 'SUPER01', _openid: SUPER, status: 'pending', total: 900 });
+
+  // T15a 超管本人：全站视角
+  currentOpenid = SUPER;
+  const r15super = await getOrdersFn.main({ status: '' });
+  ok(r15super.isAdmin === true, 'T15a 超管本人在订单管理中拿到全站视角');
+
+  // T15b 超管公司普通员工：不再天然共享全站视角（v1.6.60 个人身份口径）
+  currentOpenid = SUPER_STAFF;
+  const r15b = await getOrdersFn.main({ status: '' });
+  ok(r15b.isAdmin === false, 'T15b 超管公司普通员工不是全站管理员（不再靠公司身份共享）');
+  ok(!(r15b.list || []).some(function (o) { return o._id === 'o4'; }), 'T15b 超管公司普通员工看不到别人的单');
+
+  // T15c 被授予平台管理员个人身份的员工：全站视角
+  store.users.find(function (u) { return u._openid === PLAT_STAFF; }).role = 'admin';
+  currentOpenid = PLAT_STAFF;
+  const r15c = await getOrdersFn.main({ status: '' });
+  ok(r15c.isAdmin === true, 'T15c 个人身份为平台管理员的员工拿到全站视角');
+  ok((r15c.list || []).some(function (o) { return o._id === 'o4'; }), 'T15c 平台管理员能看到别人的单');
+  const d15c = await getOrderFn.main({ orderId: 'o4' });
+  ok(d15c.success === true && !!d15c.order, 'T15c 平台管理员可打开别人订单详情');
+
+  // T15d 取消平台管理员（role 回到 visitor）后：立刻失去全站视角（即使公司仍标着 platformAdmin）
+  store.users.find(function (u) { return u._openid === PLAT_STAFF; }).role = 'visitor';
+  const r15d = await getOrdersFn.main({ status: '' });
+  ok(r15d.isAdmin === false, 'T15d 取消平台管理员后立刻失去全站视角（公司级 platformAdmin 不再兜底）');
+  ok(!(r15d.list || []).some(function (o) { return o._id === 'o4'; }), 'T15d 取消后看不到别人的单');
+  const d15d = await getOrderFn.main({ orderId: 'o4' });
+  ok(d15d.success === false, 'T15d 取消后打不开别人的订单详情');
+
+  // T15e 普通公司创建者 / 普通员工：仍不是全站管理员（v1.6.56 越权不回潮）
+  currentOpenid = NORMAL;
+  const r15e = await getOrdersFn.main({ status: '' });
+  ok(r15e.isAdmin === false, 'T15e 普通公司创建者仍不是全站管理员（v1.6.56 越权不回潮）');
+  ok(!(r15e.list || []).some(function (o) { return o._id === 'o4'; }), 'T15e 普通公司创建者看不到别人的单');
+  const d15e = await getOrderFn.main({ orderId: 'o4' });
+  ok(d15e.success === false, 'T15e 普通公司创建者打不开别人的订单详情');
+
+  currentOpenid = NORMAL_STAFF;
+  const r15f = await getOrdersFn.main({ status: '' });
+  ok(r15f.isAdmin === false, 'T15f 普通公司员工仍不是全站管理员');
 
   console.log('\n结果：' + pass + ' 通过 / ' + fail + ' 失败');
   process.exit(fail ? 1 : 0);

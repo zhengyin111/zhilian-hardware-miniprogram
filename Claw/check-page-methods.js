@@ -117,6 +117,59 @@ function checkFile(file) {
 
 walk(path.join(MINI, 'pages'));
 
+// ── R3（v1.6.32）：Component 的方法必须写在 methods 里 ──
+//   WXML 里 bindtap/catchtap 绑定的方法名，必须能从该组件 JS 的 `methods: { ... }` 顶层找到；
+//   之前 kb-panel 把 Page 的顶层方法直接搬到 Component 顶层 → 方法没挂到 this 上，按钮全部无反应。
+(function checkComponents() {
+  function walkDir(dir, out) {
+    let ents = [];
+    try { ents = fs.readdirSync(dir, { withFileTypes: true }); } catch (e) { return out; }
+    for (const e of ents) {
+      const p = path.join(dir, e.name);
+      if (SKIP.test(p)) continue;
+      if (e.isDirectory()) walkDir(p, out);
+      else if (e.name.endsWith('.wxml')) out.push(p);
+    }
+    return out;
+  }
+  const wxmls = walkDir(path.join(MINI), []);
+  for (const wf of wxmls) {
+    const js = wf.replace(/\.wxml$/, '.js');
+    if (!fs.existsSync(js)) continue;
+    const jsrc = fs.readFileSync(js, 'utf8');
+    if (!/\bComponent\s*\(/.test(jsrc)) continue;
+    // tab-component（makeTabComponent）动态把 Page 配置转成 methods，方法就在文件顶层，不适用 R3
+    if (/makeTabComponent\s*\(/.test(jsrc)) continue;
+    const wsrc = fs.readFileSync(wf, 'utf8');
+    // 取 methods 块的源码（从 `methods: {` 到与之配对的 `}`）
+    const mi = jsrc.search(/\bmethods\s*:\s*\{/);
+    let block = '';
+    if (mi >= 0) {
+      let i = jsrc.indexOf('{', mi), depth = 0;
+      for (let k = i; k < jsrc.length; k++) {
+        if (jsrc[k] === '{') depth++;
+        else if (jsrc[k] === '}') { depth--; if (depth === 0) { block = jsrc.slice(i, k + 1); break; } }
+      }
+    }
+    const defined = definedMethods(stripComments(block));
+    const re = /(?:bind|catch)(?:tap|input|change|blur|confirm|longpress|scrolltolower)="([A-Za-z_$][\w$]*)"/g;
+    let m;
+    const missing = new Set();
+    while ((m = re.exec(wsrc))) {
+      // 只查静态方法名；动态绑定（{{...}}）跳过
+      if (!defined.has(m[1])) {
+        // 允许组件 properties / 数据里的名字或 Page 风格没用的
+        missing.add(m[1]);
+      }
+    }
+    // 过滤明显是 WXML 表达式误匹配的（正则只匹配字母开头方法名）
+    for (const fn of missing) {
+      fails++;
+      failures.push(wf.replace(ROOT, '') + ' → 绑定的方法 ' + fn + ' 不在组件 methods 里（点击会无反应）');
+    }
+  }
+})();
+
 console.log('页面方法检查：扫描 ' + fileCount + ' 个页面 JS、' + callCount + ' 处 this.xxx() 调用，失败 ' + fails + ' 个');
 failures.forEach((f) => console.log('  ✖ ' + f));
 if (fails === 0) { console.log('  ✔ 所有页面方法调用都有定义；长任务流程无阻塞 loading'); process.exit(0); }

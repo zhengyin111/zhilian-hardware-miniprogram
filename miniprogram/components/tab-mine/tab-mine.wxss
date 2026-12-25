@@ -91,7 +91,11 @@
   font-size: 26rpx;
   border-radius: var(--radius-sm);
   background: var(--color-primary-bg);
+  transition: transform var(--fb-duration) ease;
 }
+/* v1.5.165：点击菜单行时图标缩放、整行/卡片不缩放（组件样式隔离，需在本文件声明） */
+.card-tap-pressed .mi-ic,
+.card-tap-pressed .fe-ic { transform: scale(0.8); }
 .mi-label { flex: 1; min-width: 0; }
 .arrow { color: var(--t3); font-size: 36rpx; }
 /* 菜单项右侧：待处理数量角标 + 箭头（v1.5.87） */
@@ -155,6 +159,7 @@
   display: flex; align-items: center; justify-content: center;
   font-size: 26rpx; border-radius: var(--radius-sm);
   background: rgba(234, 88, 12, 0.16);
+  transition: transform var(--fb-duration) ease;
 }
 .fe-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8rpx; }
 .fe-title { font-size: 28rpx; font-weight: 600; color: #C2410C; }
@@ -252,7 +257,7 @@
 .pp-label { font-size: 26rpx; color: var(--t2, #4B5563); flex-shrink: 0; width: 64rpx; }
 /* .fill-input 自带 width:100%，作为 flex 子项会和 flex:1 打架（撑破弹窗），
    这里显式改回 width:auto，由 flex 决定宽度。 */
-.pp-input { flex: 1; min-width: 0; width: auto; }
+.pp-input { flex: 1; min-width: 0; width: auto; color: var(--t1, #18191C); }
 
 /* 协议勾选：默认不勾；未勾选时上方手机号按钮是禁用态（隐私接口必须用户主动同意） */
 .agree-row {
@@ -273,3 +278,6 @@
 
 /* v1.5.136：单页面三栏里的「我的」视图 —— 自身提供滚动容器（原页面是整页滚动） */
 .tab-scroll { height: 100%; width: 100%; }
+
+/* v1.6.9：输入框占位文字颜色（placeholder-class="input-ph"） */
+.input-ph { color: var(--t2, #4B5563); }

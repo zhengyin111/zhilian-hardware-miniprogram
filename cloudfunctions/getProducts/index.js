@@ -184,16 +184,52 @@ async function handle(event) {
     if (u) {
       auth = u.pricesAuthorized || auth;
       dealerBrands = auth.dealerBrands || [];
-      isAdmin = u.role === 'admin';
-      showStock = isAdmin || !!auth.showStock;   // 管理员恒可见；授权客户看 pricesAuthorized.showStock
+      // v1.6.11：超管（平台所有者）才享受 admin 的全品牌直通 / 隐藏商品可见 / 库存恒开；
+      // 普通平台管理员档（admin）与普通员工同口径走 pricesAuthorized。
+      let isSuper = u.isSuper === true;
+      if (!isSuper && u.role === 'admin') {
+        try {
+          const sr = await db.collection('config').doc('platformSuper').get().catch(function () { return null; });
+          const sd = sr && sr.data; const sdoc = Array.isArray(sd) ? sd[0] : sd;
+          if (sdoc && Array.isArray(sdoc.openids) && sdoc.openids.indexOf(OPENID) >= 0) isSuper = true;
+        } catch (e) { /* 无配置 */ }
+      }
+      if (!isSuper && u.role === 'admin') {
+        // v1.6.11 补：系统里一个超管都没登记 → 老口径兜底：admin 视为超管（避免管理员看不到隐藏/全品牌价）
+        try {
+          const ps = await db.collection('config').doc('platformSuper').get().catch(function () { return null; });
+          const pd = ps && ps.data; const pdoc = Array.isArray(pd) ? pd[0] : pd;
+          const hasList = pdoc && Array.isArray(pdoc.openids) && pdoc.openids.length > 0;
+          let hasAny = hasList;
+          if (!hasAny) {
+            const su = await db.collection('users').where({ isSuper: true }).limit(1).get().catch(function () { return null; });
+            hasAny = !!(su && (su.data || []).length > 0);
+          }
+          // v1.6.19：只有整个系统唯一 admin 才兜底成超管；多 admin 时（你+员工）不再把员工当超管
+          if (!hasAny) {
+            const allA = await db.collection('users').where({ role: 'admin' }).field({ _openid: true }).limit(50).get().catch(function () { return { data: [] }; });
+            const ids = (allA.data || []).map(function (u) { return u && u._openid; }).filter(Boolean);
+            if (ids.length === 1 && (ids[0] === OPENID || ids[0] === openid)) isSuper = true;
+            else if (ids.length > 1 && ids.indexOf(OPENID || openid) >= 0) {
+              // v1.6.60：公司级 platformAdmin 兜底已下线（平台管理员是个人身份，不再按公司认定超管）
+            }
+          }
+        } catch (e) { /* 忽略 */ }
+      }
+      isAdmin = isSuper;
+      showStock = isSuper || !!auth.showStock;   // 超管恒可见；其他按授权看 pricesAuthorized.showStock
 
       // 🚨 角色即权限（与 login 云函数同口径，纯加法）：
       // 价目权限存在 users.pricesAuthorized，历史数据里存在「改了 role 却没同步它」的账号，
       // 那会导致工程商在这条链路上被判成无权限 → 不下发 wholesalePrice →
       // 商品卡只剩零售价一档，与管理员看到的三档价完全不同。这里按角色兜底补齐。
-      if (isAdmin) {
+      if (isSuper) {
         auth.wholesale = true;
         auth.dealer = true;
+      } else if (u.role === 'admin') {
+        // v1.6.11：普通 admin 档按自己的价目授权（adminSetPerm / 公司页设的档）来；
+        // 历史上从未配过价目授权的 admin（wholesale/dealer 皆空）至少给成本价。
+        if (!auth.wholesale && !auth.dealer) auth.wholesale = true;
       } else if (u.role === 'wholesaler') {
         auth.wholesale = true;                       // 工程商：成本价
       } else if (u.role === 'dealer') {

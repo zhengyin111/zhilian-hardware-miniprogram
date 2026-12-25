@@ -1,8 +1,8 @@
-// custom-tab-bar —— iOS 27 液态玻璃底部 Tab Bar（v1.5.87 水滴滑块；v1.5.90 修切换时序）
+// custom-tab-bar —— iOS 27 液态玻璃底部 Tab Bar（v1.5.87 水滴滑块；v1.5.90 修切换时序；v1.6.2 四栏：产品 / AI配单 / 购物车 / 我的，图标在上文字在下）
 // 为什么必须自建：原生 tabBar 不支持背景模糊，做不出「浮在内容上方的玻璃胶囊」。
 // app.json 里 tabBar.custom=true 后，三个 tab 页的 onShow 都要调用：
 //   const tb = typeof this.getTabBar === 'function' ? this.getTabBar() : null;
-//   if (tb) tb.selectTab(N)                    （0 产品 / 1 购物车 / 2 我的）
+//   if (tb) tb.selectTab(N)                    （0 产品 / 1 AI配单 / 2 购物车 / 3 我的）
 //
 // v1.5.90 时序重做（用户反馈：选中框动画总比页面慢半拍；起点会先跳到别的栏）：
 //   ① 选中态唯一真源是 utils/tab-transition 的 current()，不再信实例自己的 selected；
@@ -47,13 +47,21 @@ const tabHost = require('../utils/tab-host');
 const INIT_THEME_STYLE = themeUtil.pageStyle();
 const INIT_XMAS = themeUtil.getTheme() === 'christmas';
 
-// 顺序必须与 app.json tabBar.list 完全一致：[0]=产品 [1]=购物车 [2]=我的
+// 顺序必须与 app.json tabBar.list 完全一致：[0]=产品 [1]=AI配单 [2]=购物车 [3]=我的
+// v1.6.2：AI 配单入口放到 dock 栏「购物车和产品之间」（索引 1），原购物车 1→2、我的 2→3。
+// 图标改用 CSS mask（形状 + 主题色随选中态变蓝），不再依赖静态 PNG 的着色。
 const TABS = [
   {
     pagePath: '/pages/index/index',
     text: '产品',
     icon: '/assets/icons/tab-catalog.png',
     activeIcon: '/assets/icons/tab-catalog-active.png'
+  },
+  {
+    pagePath: '/pages/ai/ai',
+    text: 'AI配单',
+    icon: 'css:ai',
+    activeIcon: 'css:ai'
   },
   {
     pagePath: '/pages/cart/cart',

@@ -4,7 +4,7 @@ const { themed } = require('../../utils/theme');
 // → 跳转预览页（预览按 id 从云端拉快照，不再依赖购物车——车里的货此时已清空）。
 // 对外口径：单价=零售价；成本列按权限显隐，经销商价仅授权品牌可见；快照带完整字段
 // （品牌/类别/参数/图片/三档价），预览、导出 Excel、放回购物车都吃这一份数据。
-const { decorateCartItem, saveCart, clearQuoteEdit } = require('../../utils/cart');
+const { decorateCartItem, getCart, saveCart, clearQuoteEdit } = require('../../utils/cart');
 const { isCostAuthorized } = require('../../utils/auth');
 const { callFunction } = require('../../utils/cloud');
 
@@ -41,7 +41,7 @@ Page(themed({
   onNote(e) { this.setData({ note: e.detail.value }); },
 
   build() {
-    const cart = wx.getStorageSync('cart') || [];
+    const cart = getCart();
     const showCost = isCostAuthorized();
     let costTotal = 0;
     let quoteTotal = 0;

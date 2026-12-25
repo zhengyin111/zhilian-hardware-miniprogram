@@ -6,13 +6,11 @@ const { copySimple } = require('../../../utils/clipboard');
 //  · 列表数据走 services/product（管理员拿全量含三档价）；ERP 映射状态由 erpSync.listGoods 按 model join。
 //  · 布局与首页一致：品牌横列 + 左侧类别侧边栏（点品牌时侧边栏只显示该品牌下的类别）。
 //  · 品牌 / 类别的云端配置分别走 brandMeta / categoryMeta（仅管理员可写）。
-// 🚨 管理页必须用 getRealProducts（不回落到内置示例）：
-//    这套 17 款 MOCK_PRODUCTS 是「首页防空白」的演示货，不在数据库里 ——
-//    若照单全收，管理员看到的是「看着是真的、其实不存在」的商品，勾选删除永远 notFound。
+// 🚨 管理页必须用 getRealProducts（不回落到示例数据）：真实商品只在数据库里。
 const { getRealProducts, invalidateProducts, getLastErrorText } = require('../../../services/product');
 const { callFunction } = require('../../../utils/cloud');
 const { isAdmin, isRealAdmin, getRole, getRealRole, getViewAs, setViewAs } = require('../../../utils/auth');
-const { CATEGORIES, BRAND_STYLE, writeCatNameMap } = require('../../../utils/constants');
+const { writeCatNameMap } = require('../../../utils/constants');
 const { confirm } = require('../../../utils/modal');
 // 🚨 连 ERP 的动作一律走 driveJob（后台接力），不能同步直调 —— 见 services/erp.js 顶部注释
 const { driveJob, erpApiGoodsIndexBuild } = require('../../../services/erp');
@@ -30,11 +28,8 @@ const BRAND_COLORS = ['#1D4ED8', '#2563EB', '#0EA5E9', '#059669', '#E8890C', '#D
 
 // 类别 → 品牌归属：优先用云端存的自有 brand 字段，缺失时按 id 前缀兜底（与首页同口径）
 function catBrandOf(cat) {
-  if (cat && cat.brand) return cat.brand;
-  const id = (cat && cat.id) || '';
-  if (/^cat_ruijie_/.test(id)) return '锐捷';
-  if (/^cat_shengwei_/.test(id)) return '胜为';
-  return '';
+  // v1.8.14：只用云端下发的 brand，不再按 id 前缀写死品牌映射
+  return (cat && cat.brand) || '';
 }
 
 // 品牌 → 类别 id 前缀：任意品牌都生成稳定可读的前缀（不再写死 ruijie_/shengwei_），
@@ -111,10 +106,7 @@ function sortCatsByOrd(list) {
     .concat(src.filter((c) => !has(c)).sort((a, b) => (idx[a.id] || 0) - (idx[b.id] || 0)));
 }
 
-// 🚨 类别必须「云端 ∪ 预设 ∪ 商品实际用到」三者合并，绝不能整包替换。
-//    只取云端会顶掉内置的锐捷 / 胜为 17 类（早期测试数据全是这两个品牌），
-//    表现就是「点胜为 / 锐捷，左侧类别栏空空如也，商品也选不到」——首页已踩过同一坑。
-//    v1.1.6：内置常量已彻底清空（用户要求），「预设」层实际为空，类别体系完全云端化。
+// 🚨 类别必须「云端 ∪ 商品实际用到」合并，绝不能整包替换（内置预设常量已清空，类别体系完全云端化）。
 // 🚨 deleted：被管理员删除过的类别 id。合并时跳过它们，否则已删类别会重新加回来
 //    → 表现为「删了又出现」。
 function mergeCats(cloudCats, products, deleted) {
@@ -123,7 +115,6 @@ function mergeCats(cloudCats, products, deleted) {
   //    历史版本曾把它误写进 deleted，剔除兜底，防止桶被「删除」后商品失去侧栏入口。
   (deleted || []).forEach(function (d) { if (d && d !== UNCAT_ID) del[d] = 1; });
   const byId = {};
-  CATEGORIES.forEach(function (c) { if (!del[c.id]) byId[c.id] = c; });
   (cloudCats || []).forEach(function (c) { if (c && c.id && !del[c.id]) byId[c.id] = c; });
   let uncat = 0;
   (products || []).forEach(function (p) {
@@ -155,13 +146,13 @@ Page(themed({
     isAdmin: false,
     loading: true,
     refreshing: false,      // 右侧列表内置下拉刷新中（页面高度已锁定，整页不再滚动）
-    toolsHidden: false,     // v1.5.143：列表下滑时收起顶部操作区（库存条/操作大按钮/可见性条），把屏幕还给列表
+    maintExpanded: false,   // v1.5.160：商品维护折叠面板，默认收起；展开才显示库存快照+6个批量工具
     keyword: '',
     brandFilter: 'all',     // 'all' 或品牌名
     categoryFilter: 'all',  // 'all' 或 categoryId（与 activeCat 同步）
     erpFilter: 'all',       // 'all' | 'mapped' | 'unmapped'
     brands: [],             // 品牌名数组（云端配置 ∪ 商品实际用到的品牌 − 已隐藏，去重；代码里没有品牌常量）
-    // 🚨 首帧必须为空（categories/cats/catList 同）：预填 CATEGORIES 会让已删除的类别
+    // 🚨 首帧必须为空（categories/cats/catList 同）：预填任何常量类别都会让已删除的类别
     //    在云端数据回来前先闪一帧（感知 = 删不掉）。load() 合并（含 deleted 过滤）后才上屏。
     categories: [],         // 全量类别（categoryMeta，缺省用常量兜底）
     cats: [],               // 侧边栏当前展示的类别（随品牌筛选收窄）
@@ -400,8 +391,15 @@ Page(themed({
     }
   },
 
+  /* ===== 商品维护折叠面板（v1.5.160）===== */
+  // 库存快照 + 6 个批量工具收进面板，默认收起，把屏幕还给列表。
+  toggleMaint() {
+    this.setData({ maintExpanded: !this.data.maintExpanded });
+  },
+
   /* ===== 多选批量删除 ===== */
   // 进入 / 退出多选态：进入后卡片左侧出现勾选框，点击卡片切换选中（不再进编辑）。
+  // v1.5.165：入口从维护面板移到筛选条下方的操作条（与「按型号删除」对调），进入时不再收起维护面板。
   toggleSelectMode() {
     if (this.data.selectMode) { this.exitSelect(); return; }
     this.enterSelect();
@@ -912,30 +910,7 @@ Page(themed({
     });
     this.fullList = sorted;
     const PAGE = this.data.pageSize || 60;
-    // 筛选/重载后把顶部操作区放出来（否则列表很短无法滚动时，收起的工具条再也拉不回来）
-    this._listTop = 0; this._downRun = 0; this._upRun = 0;
-    this.setData({ list: sorted.slice(0, PAGE), selectAll: sorted.length > 0 && selCount === sorted.length, toolsHidden: false });
-  },
-
-  // v1.5.143：商品列表滚动时自动收起/展开顶部操作区。
-  // 下滑超过一屏的一小段 → 收起库存条+操作按钮+可见性条（省出约 250px，列表可滑区域从半屏变八成屏）；
-  // 上滑或回到顶部 → 重新展开。带方向累计量，防止手指轻微抖动来回闪。
-  onListScroll(e) {
-    const top = (e && e.detail && e.detail.scrollTop) || 0;
-    const last = typeof this._listTop === 'number' ? this._listTop : top;
-    const dy = top - last;
-    this._listTop = top;
-    if (dy > 0) { this._downRun = (this._downRun || 0) + dy; this._upRun = 0; }
-    else if (dy < 0) { this._upRun = (this._upRun || 0) - dy; this._downRun = 0; }
-    if (!this.data.toolsHidden) {
-      if (top > 140 && this._downRun > 36) {
-        this._downRun = 0;
-        this.setData({ toolsHidden: true });
-      }
-    } else if (top < 28 || this._upRun > 48) {
-      this._upRun = 0;
-      this.setData({ toolsHidden: false });
-    }
+    this.setData({ list: sorted.slice(0, PAGE), selectAll: sorted.length > 0 && selCount === sorted.length });
   },
 
   onKeyword(e) { this.setData({ keyword: e.detail.value }); },
@@ -1100,7 +1075,8 @@ Page(themed({
   openBrandManage() {
     const brandMetaMap = this._brandMeta || {};
     const brandList = (this.data.brands || []).map((name) => {
-      const meta = brandMetaMap[name] || BRAND_STYLE[name] || {};
+      // 品牌展示信息只认云端 brandMeta（v1.5.164 删除 BRAND_STYLE 预设）；没配的品牌灰色、无简介
+      const meta = brandMetaMap[name] || {};
       return { name, mark: (name || '').slice(0, 1), color: meta.color || '#6B7280', intro: meta.intro || '', logo: meta.logo || '', logoW: Number(meta.logoW) || 0, logoH: Number(meta.logoH) || 0 };
     });
     this._brandDrag = null;
@@ -1219,11 +1195,10 @@ Page(themed({
         if (byName[n]) { items.push(byName[n]); return; }
         // 商品带出、还没进配置的品牌：补一条最小配置，顺序才固定得住
         const row = (this.data.brandList || []).find((b) => b.name === n) || {};
-        const style = BRAND_STYLE[n] || {};
         items.push({
           name: n,
-          color: row.color || style.color || '#6B7280',
-          intro: row.intro || style.intro || '',
+          color: row.color || '#6B7280',
+          intro: row.intro || '',
           logo: row.logo || '',
           logoW: Number(row.logoW) || 0,
           logoH: Number(row.logoH) || 0
@@ -1536,7 +1511,6 @@ Page(themed({
     this.setData(d);
   },
 
-  // v1.1.5 起类别不再有图标输入项（设计多余，已移除）：图标统一固定 '📦'。
   openCatAdd() {
     // 默认品牌优先级：弹层品牌筛选 > 主列表品牌筛选 > 品牌字典第一个
     const f = this.data.catBrandFilter;

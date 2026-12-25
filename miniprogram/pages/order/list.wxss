@@ -210,3 +210,6 @@
   border: 2rpx solid var(--glass-border);
   box-shadow: var(--glass-highlight);
 }
+
+/* v1.6.9：输入框占位文字颜色（placeholder-class="input-ph"），日间灰 / 夜间浅灰，跟随主题 */
+.input-ph { color: var(--t2, #4B5563); }

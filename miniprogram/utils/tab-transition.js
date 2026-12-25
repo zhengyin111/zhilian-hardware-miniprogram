@@ -24,7 +24,7 @@ let pendingAt = 0;
 let slideFrom = -1;        // 旧版一次性起点（保留给 takeStart 兜底，claim 会同步清掉）
 let slideAt = 0;
 
-// 权威状态：当前选中的栏位（0 产品 / 1 购物车 / 2 我的）
+// 权威状态：当前选中的栏位（0 产品 / 1 AI配单 / 2 购物车 / 3 我的；v1.6.2 由三栏扩展为四栏）
 let currentIdx = 0;
 // 待播放的一次性过渡：只有 to 匹配的那一页 tab bar 能认领
 let transition = null;     // { from, to, at }
@@ -32,7 +32,7 @@ let transition = null;     // { from, to, at }
 function current() { return currentIdx; }
 function setCurrent(idx) {
   const n = Number(idx);
-  if (n === 0 || n === 1 || n === 2) currentIdx = n;
+  if (n === 0 || n === 1 || n === 2 || n === 3) currentIdx = n;
 }
 
 function mark(fromIdx, toIdx, toPath) {

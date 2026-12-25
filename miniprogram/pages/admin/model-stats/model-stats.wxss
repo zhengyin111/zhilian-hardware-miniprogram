@@ -1,0 +1,33 @@
+/* pages/admin/model-stats/model-stats.wxss —— AI 模型表现（v1.6.141） */
+.page { position: relative; min-height: 100vh; box-sizing: border-box; }
+.ms-page { position: relative; z-index: 1; min-height: 100vh; box-sizing: border-box; padding: 16rpx 24rpx 48rpx; }
+.ms-head { display: flex; align-items: center; gap: 8rpx; padding: 8rpx 8rpx 16rpx; }
+.ms-back { font-size: 48rpx; color: var(--t1, #18191C); padding: 0 8rpx; }
+.ms-title { flex: 1; font-size: 36rpx; font-weight: 700; color: var(--t1, #18191C); }
+.ms-chip { padding: 6rpx 16rpx; border-radius: var(--radius-pill); background: var(--color-primary-bg); }
+.ms-chip-t { font-size: 22rpx; font-weight: 600; color: var(--color-primary); }
+
+.ms-noauth { padding: 80rpx 32rpx; text-align: center; }
+.ms-noauth-t { font-size: 28rpx; color: var(--t3, #9CA3AF); }
+
+.ms-sum { display: flex; gap: 12rpx; margin: 0 8rpx 16rpx; }
+.ms-sum-i { flex: 1; background: var(--glass-card, #fff); border: 2rpx solid var(--glass-border, rgba(0,0,0,.06)); border-radius: var(--radius-card); padding: 18rpx 0; display: flex; flex-direction: column; align-items: center; gap: 4rpx; }
+.ms-sum-n { font-size: 32rpx; font-weight: 700; color: var(--t1, #18191C); }
+.ms-sum-l { font-size: 22rpx; color: var(--t3, #9CA3AF); }
+
+.ms-loading, .ms-empty { padding: 80rpx 32rpx; display: flex; flex-direction: column; align-items: center; gap: 12rpx; text-align: center; }
+.ms-loading-t, .ms-empty-t { font-size: 28rpx; color: var(--t2, #6B7280); }
+.ms-empty-s { font-size: 22rpx; color: var(--t3, #9CA3AF); line-height: 1.5; }
+
+.ms-day { margin: 0 8rpx 18rpx; background: var(--glass-card, #fff); border: 2rpx solid var(--glass-border, rgba(0,0,0,.06)); border-radius: var(--radius-card); padding: 20rpx 24rpx; display: flex; flex-direction: column; gap: 14rpx; }
+.ms-day-h { display: flex; align-items: center; justify-content: space-between; gap: 12rpx; }
+.ms-day-date { font-size: 28rpx; font-weight: 700; color: var(--t1, #18191C); }
+.ms-day-meta { font-size: 22rpx; color: var(--t3, #9CA3AF); }
+
+.ms-model { display: flex; flex-direction: column; gap: 8rpx; padding-top: 10rpx; border-top: 2rpx solid var(--color-border, #EEF0F4); }
+.ms-model-top { display: flex; align-items: center; justify-content: space-between; gap: 12rpx; }
+.ms-model-name { font-size: 28rpx; font-weight: 600; color: var(--t1, #18191C); }
+.ms-model-rate { font-size: 22rpx; color: var(--color-primary); font-weight: 600; }
+.ms-bar { height: 12rpx; border-radius: var(--radius-pill); background: var(--color-bg-soft, #F3F4F6); overflow: hidden; }
+.ms-bar-fill { height: 100%; background: var(--color-primary); border-radius: var(--radius-pill); }
+.ms-model-meta { display: flex; gap: 24rpx; font-size: 22rpx; color: var(--t2, #4B5563); }

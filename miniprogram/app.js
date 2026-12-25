@@ -29,6 +29,10 @@ App({
     openid: '',
     hasAdmin: false,       // 系统是否已存在管理员（login 返回），控制开通入口默认显隐
     companyAdmin: false,   // 本人是否公司管理员（v1.5.99 login 返回）
+    companyStaff: false,   // 本人是否公司普通成员（v1.5.165 login 返回，非创建者）
+    companyIsPlatformAdmin: false, // v1.6.14：本人所属公司是否持有「平台管理员权限」（整家公司共享）
+    isSuper: false,        // v1.6.11：本人是否超管（平台所有者，login 返回）
+    superExists: true,     // v1.6.11 补：系统里是否已有超管（false=一个都没登记 → 前端走老口径兜底）
     dbReady: true, // 数据库集合是否已就绪（login 返回 dbReady），false 表示需重试初始化
     phone: '',     // 微信授权的真实手机号（users.phone），仅本人与管理员可见，不对外展示
     updateReady: false // 新版本包是否已后台下载完成（仅记录，不弹提示）
@@ -38,6 +42,8 @@ App({
     // v1.5.131：启动第一件事先按当前解析主题同步原生导航栏 / 窗口底色（不等首屏 onShow），
     // 否则强制夜间时冷启动/切页瞬间还是 theme.json 的系统浅色底。
     try { theme.applyNativeChrome(); } catch (e) {}
+    // v1.5.164：本地演示订单（localOrders）已删除，订单只认云端。清掉老版本留在本机的假单。
+    try { wx.removeStorageSync('localOrders'); } catch (e) {}
     // 先接管 console 并记一条启动，之后的日志（含云函数失败）都能进最近日志缓冲
     applog.install();
     applog.record('app', 'onLaunch');
@@ -144,6 +150,8 @@ App({
       // 走 utils/cloud 封装，失败时输出可执行的中文提示（如「云函数未部署」）
       const result = (await callFunction('login')) || {};
       this.globalData.openid = result.openid || '';
+      // v1.5.138：购物车按 openid 隔离 —— 登录态落地后重新同步角标，换账号时不沿用上一个账号的件数
+      try { require('./utils/cart').syncCartBadge(); } catch (e) {}
       const realRole = result.role || 'visitor';
       this.globalData.role = realRole;
       this.globalData.realRole = realRole;
@@ -151,7 +159,6 @@ App({
       // 否则 pendingCounts 回包早于登录时，管理员的全站待办（64）会被按访客视角
       // 错挂到「我的订单」上（管理员自己开单，本人订单恰好就是全站单）。
       this.globalData.loginDone = true;
-      try { require('./utils/todos').recompute(); } catch (e) {}
       // 身份切换只对真实管理员有效：一旦不再是管理员（被撤权 / 换账号），视角开关自动失效，
       // 否则会残留一个「切不回管理员」的经销商视角。
       if (realRole !== 'admin') {
@@ -173,8 +180,19 @@ App({
       this.globalData.wxSynced = !!result.wxSynced;
       this.globalData.hasAdmin = result.hasAdmin || false;
       this.globalData.companyAdmin = !!result.companyAdmin;   // v1.5.99 公司管理员（创建者/被提名成员）
+      this.globalData.companyStaff = !!result.companyStaff;   // v1.5.165 公司普通成员（非创建者）
+      this.globalData.companyIsPlatformAdmin = !!result.companyIsPlatformAdmin;   // v1.6.14 公司持有平台管理员权限（员工共享）
+      this.globalData.isSuper = !!result.isSuper;             // v1.6.11 超管（平台所有者）
+      this.globalData.superExists = result.superExists !== false;   // v1.6.11 补：无超管时前端兜底
       this.globalData.dbReady = result.dbReady !== false;
       this.globalData.phone = result.phone || '';
+      // 登录态字段全部落定后再重算角标（原先后 recompute 早于 companyIsPlatformAdmin/isSuper 赋值，
+      // 会拿上一轮身份算角标）；并强制拉一次 pendingCounts，避免撤权后仍挂着旧的 99+ 全站角标。
+      try {
+        const todos = require('./utils/todos');
+        todos.recompute();
+        todos.sync(true);
+      } catch (e) {}
       wx.setStorageSync('openid', this.globalData.openid);
       // 落一份「登录态兜底缓存」：只存身份识别类字段（openid / 是否已注册 / 头像昵称 / 手机号），
       // 不含任何权限（role / pricesAuthorized 一律只认服务端）。

@@ -40,7 +40,9 @@ const HEAD_ALIAS = {
   model: ['型号', '产品型号', '商品型号', '规格型号', 'model', '型号model', '产品型号model'],
   retailPrice: ['零售价', '零售价格', '零售', '售价', '销售价', '门市价'],
   wholesalePrice: ['成本价', '成本价格', '成本', '进货价', '底价'],
-  dealerPrice: ['经销商价', '经销价', '经销商价格', '经销商', '批发价', '渠道价', '工程价']
+  dealerPrice: ['经销商价', '经销价', '经销商价格', '经销商', '批发价', '渠道价', '工程价'],
+  // v1.5.153：参数列（卡片显示的一行参数），空 = 不改
+  summary: ['参数', '产品参数', '规格参数', '产品描述', '描述', '参数说明']
 };
 
 function normKey(s) {
@@ -205,13 +207,14 @@ Page(themed({
     }
     wx.showLoading({ title: '生成价格表…' });
     try {
-      const header = ['型号', '品牌', '产品类别', '零售价', '成本价', '经销商价', '库存'];
+      const header = ['型号', '品牌', '产品类别', '参数', '零售价', '成本价', '经销商价', '库存'];
       const aoa = [header];
       this._products.forEach(function (p) {
         aoa.push([
           p.model || '',
           p.brand || '',
           p.categoryName || '',
+          p.summary || '',
           Number(p.retailPrice) || 0,
           Number(p.wholesalePrice) || 0,
           Number(p.dealerPrice) || 0,
@@ -219,7 +222,7 @@ Page(themed({
         ]);
       });
       const ws = XLSX.utils.aoa_to_sheet(aoa);
-      ws['!cols'] = header.map(function (h) { return { wch: h === '型号' ? 22 : 12 }; });
+      ws['!cols'] = header.map(function (h) { return { wch: h === '型号' ? 22 : (h === '参数' ? 40 : 12) }; });
       const wb = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(wb, ws, '价格表');
       const out = XLSX.write(wb, { type: 'array', bookType: 'xlsx' });
@@ -379,8 +382,13 @@ Page(themed({
         if (v !== null && v < 0) { if (!bad) bad = c.label + '为负数'; item[c.key] = null; return; }
         item[c.key] = v;
       });
-      if (!bad && item.retailPrice === null && item.wholesalePrice === null && item.dealerPrice === null) {
-        bad = '三档价格全为空';
+      // 参数列：空 = 不改；非空按原文（内部空格保留，尊重用户排版）
+      const summaryRaw = map.summary === undefined ? null : line[map.summary];
+      const summary = (summaryRaw === null || summaryRaw === undefined || String(summaryRaw).trim() === '')
+        ? null : String(summaryRaw).trim();
+      item.summary = summary;
+      if (!bad && item.retailPrice === null && item.wholesalePrice === null && item.dealerPrice === null && summary === null) {
+        bad = '三档价格与参数全为空';
       }
       if (bad) invalid.push({ row: item.row, model: model, reason: bad });
       else rows.push(item);
@@ -438,6 +446,16 @@ Page(themed({
         changes.push({ label: c.label, short: c.short, from: fmtMoney(from), to: fmtMoney(to), same: same });
       });
 
+      // 参数变化项：只用于预览展示，长文本截断避免撑爆预览列表（提交仍用完整值）
+      if (r.summary !== null && r.summary !== undefined) {
+        const from = String(p.summary || '');
+        const to = r.summary;
+        const same = from === to;
+        if (!same) dirty = true;
+        const clip = (v) => v.length > 40 ? v.slice(0, 40) + '…' : v;
+        changes.push({ label: '参数', short: '参数', from: clip(from), to: clip(to), same: same });
+      }
+
       ok++;
       // 只提交「真的有变化」的行：价格没动的行白写一次库没意义，还会让审计日志里全是噪声。
       // 同一型号出现多次时按归一化型号去重、后行覆盖前行（与云端 wanted[key] 同口径），
@@ -450,7 +468,8 @@ Page(themed({
           model: p.model || r.model,      // 用库里的型号上报，避免大小写/空格差异导致写不到
           retailPrice: r.retailPrice,
           wholesalePrice: r.wholesalePrice,
-          dealerPrice: r.dealerPrice
+          dealerPrice: r.dealerPrice,
+          summary: r.summary
         };
       }
 
@@ -492,19 +511,19 @@ Page(themed({
     if (!list.length) {
       return wx.showModal({
         title: '没有需要写入的行',
-        content: this.data.notFound.length ? '型号都与商品库对不上，先看下方「未找到的型号」。' : '所有价格与现有值一致，无需更新。',
+        content: this.data.notFound.length ? '型号都与商品库对不上，先看下方「未找到的型号」。' : '所有价格与参数都和现有值一致，无需更新。',
         showCancel: false
       });
     }
 
     const changed = this.data.stat.changed;
     if (!changed) {
-      return wx.showModal({ title: '价格没有变化', content: '提交的每一档价格都与库里现有值一致，不需要写入。', showCancel: false });
+      return wx.showModal({ title: '价格与参数都没有变化', content: '提交的价格与参数都和库里现有值一致，不需要写入。', showCancel: false });
     }
 
     const confirm = await new Promise(function (resolve) {
       wx.showModal({
-        title: '确认批量改价',
+        title: '确认批量更新',
         content: '将写入 ' + changed + ' 款商品（共 ' + list.length + ' 个型号已匹配）。\n'
           + (this.data.notFound.length ? '另有 ' + this.data.notFound.length + ' 个型号在商品库中不存在，会跳过。\n' : '')
           + (this.data.invalid.length ? '还有 ' + this.data.invalid.length + ' 行数据不合法，会跳过。' : ''),
@@ -544,7 +563,7 @@ Page(themed({
       }
     }
 
-    // 价格变了就必须让缓存失效：首页/详情/报价单都吃 services/product 的缓存，
+    // 价格或参数变了都必须让缓存失效：首页/详情/报价单都吃 services/product 的缓存，
     // 不失效的话「后台改完价，前台还是旧价」，是最容易被当成「没保存成功」的坑。
     if (agg.updated > 0) invalidateProducts();
 

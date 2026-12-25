@@ -256,7 +256,8 @@ t('退出代客后价目必须复原（不留残余状态）', () => {
 });
 
 t('代客绝不改变「是否管理员」（管理入口必须还在）', () => {
-  const g = { globalData: { realRole: 'admin', role: 'admin', pricesAuthorized: { wholesale: true, dealer: true, dealerBrands: [] } } };
+  // v1.6.11：isAdmin() 只认超管（getRole==='admin' && isSuper）或公司管理员；测试管理员补 isSuper
+  const g = { globalData: { realRole: 'admin', role: 'admin', isSuper: true, pricesAuthorized: { wholesale: true, dealer: true, dealerBrands: [] } } };
   const auth = loadAuth(g, mkWx({ adminFor: { title: 'X', priceRole: 'visitor' } }));
   a(auth.isAdmin() === true, '代客把管理员身份也改了 —— 隐藏商品/类别排序/价格维护会全部消失');
   a(auth.isRealAdmin() === true, 'isRealAdmin 被代客影响');

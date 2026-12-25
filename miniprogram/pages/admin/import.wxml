@@ -48,7 +48,7 @@
           class="pp-input"
           value="{{pasteText}}"
           bindinput="onPasteInput"
-          placeholder="在此粘贴（Ctrl / Cmd + V）"
+          placeholder-class="input-ph" placeholder="在此粘贴（Ctrl / Cmd + V）"
           maxlength="{{-1}}"
           auto-height
         />

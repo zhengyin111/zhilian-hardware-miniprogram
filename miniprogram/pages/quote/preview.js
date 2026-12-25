@@ -347,7 +347,7 @@ Page(themed({
         '收货地址：' + (shipTo
           ? (shipTo.name + (shipTo.phone ? ' ' + shipTo.phone : '') + '\n' + shipTo.address)
           : '未填 · 本单不带地址，发货前需再确认一次') +
-        '\n\n地址不对请先到「我的 → 地址管理」改默认地址，再回来提交。',
+        '\n\n地址不对请先到「我的公司 → 地址管理」联系公司管理员改默认地址，再回来提交。',
       confirmText: '提交'
     });
     if (!cr.ok) return;

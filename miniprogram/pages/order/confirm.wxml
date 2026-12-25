@@ -111,6 +111,7 @@
 
       <!-- 新增表单：填完可「存入地址簿」（下次能搜到）或「仅本次使用」 -->
       <view wx:if="{{addrForm}}" class="as-form">
+        <view class="as-remind">提醒：直发客户的地址写到订单备注，不要在此填写。</view>
         <input class="as-input" value="{{addrDraft.name}}" data-field="name" bindinput="onAddrField"
                placeholder="联系人" placeholder-class="as-ph" />
         <input class="as-input" value="{{addrDraft.phone}}" data-field="phone" bindinput="onAddrField"
@@ -125,7 +126,7 @@
       </view>
 
       <view wx:else class="as-foot">
-        <text class="as-fbtn primary tap-scale" hover-class="tap-scale-pressed" hover-stay-time="80" bindtap="openAddrForm">＋ 新增地址</text>
+        <text wx:if="{{forCustomer || addrCanEdit}}" class="as-fbtn primary tap-scale" hover-class="tap-scale-pressed" hover-stay-time="80" bindtap="openAddrForm">＋ 新增地址</text>
         <text wx:if="{{!forCustomer}}" class="as-fbtn tap-scale" hover-class="tap-scale-pressed" hover-stay-time="80" bindtap="goAddressBook">地址管理</text>
         <text wx:if="{{shipTo}}" class="as-fbtn danger tap-scale" hover-class="tap-scale-pressed" hover-stay-time="80" bindtap="clearShipTo">清空本次</text>
       </view>

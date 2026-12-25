@@ -36,3 +36,6 @@
 .mini { font-size: 24rpx; padding: 0 32rpx; height: 60rpx; line-height: 60rpx; margin: 0; border-radius: var(--radius-card); }
 .mini-del { background: var(--color-dealer-bg); color: #d92b2b; }
 .mini-main { background: #2563eb; color: #fff; }
+
+/* v1.6.9：输入框占位文字颜色（placeholder-class="input-ph"） */
+.input-ph { color: var(--t2, #4B5563); }

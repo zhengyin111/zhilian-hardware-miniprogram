@@ -218,3 +218,6 @@
 
 /* 液态玻璃铺开（v1.5.88） */
 .page > view { position: relative; z-index: 1; }
+
+/* v1.6.9：输入框占位文字颜色（placeholder-class="input-ph"） */
+.input-ph { color: var(--t2, #4B5563); }

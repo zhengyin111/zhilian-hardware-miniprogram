@@ -56,7 +56,8 @@ function threeColumn(src) {
 
 function conditionsIntact(src) {
   const b = profileBlock(src);
-  return /wx:if="\{\{realIsAdmin\}\}" class="pa-switch-btn\b/.test(b)
+  // v1.6.11：切换按钮条件从 realIsAdmin 改为 isSuperAdmin（身份切换只给超管，普通 admin 档员工不需要）
+  return /wx:if="\{\{isSuperAdmin\}\}" class="pa-switch-btn\b/.test(b)
     && /wx:if="\{\{showDealerToggle\}\}" class="pa-price-row\b/.test(b)
     && /wx:if="\{\{certified\}\}" class="cert-badge\b/.test(b);
 }
@@ -104,7 +105,7 @@ t('view 标签开闭平衡', () => {
 });
 t('反向注入：旧结构/旧样式必须被判据拒绝（防假绿）', () => {
   ok(!threeColumn(wxml.replace('class="profile-actions"', 'class="identity card"')), '判据失效：拆回独立卡竟通过');
-  ok(!conditionsIntact(wxml.replace(/wx:if="\{\{realIsAdmin\}\}"\s+class="pa-switch-btn/, 'class="pa-switch-btn')), '判据失效：漏 wx:if 竟通过');
+  ok(!conditionsIntact(wxml.replace(/wx:if="\{\{isSuperAdmin\}\}"\s+class="pa-switch-btn/, 'class="pa-switch-btn')), '判据失效：漏 wx:if 竟通过');
   ok(!cssOk('.avatar, .avatar-ph { border-radius: var(--radius-pill); }'), '判据失效：头像回到正圆竟通过');
 });
 

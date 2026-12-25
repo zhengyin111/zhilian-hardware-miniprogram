@@ -32,6 +32,8 @@ global.getApp = () => ({
   globalData: {
     realRole: CTX.role,
     role: CTX.role,
+    isSuper: CTX.isSuper === true,          // v1.6.11：管理员全品牌直通只给超管
+    superExists: CTX.superExists !== false, // 默认认为超管已登记（不走老口径兜底）
     pricesAuthorized: {
       wholesale: CTX.wholesale, dealer: CTX.dealer, dealerBrands: CTX.dealerBrands
     },
@@ -47,7 +49,7 @@ const auth = require(path.join(ROOT, 'miniprogram/utils/auth.js'));
 
 // 商品：零售 100 / 成本 80 / 经销 70（经销价最低）
 const P = { id: 'P1', brand: 'X', retailPrice: 100, wholesalePrice: 80, dealerPrice: 70 };
-const setCtx = (o) => { CTX = Object.assign({ role: 'visitor', wholesale: false, dealer: false, dealerBrands: [], hide: false }, o); };
+const setCtx = (o) => { CTX = Object.assign({ role: 'visitor', wholesale: false, dealer: false, dealerBrands: [], hide: false, isSuper: false, superExists: true }, o); };
 
 console.log('「隐藏成本价格」守门（按身份藏可见最低价档）\n');
 
@@ -68,8 +70,8 @@ t('经销商（品牌放通）：最低档=dealer', () => {
   const pr = auth.priceForRole(P);
   a(pr.orderTier === 'dealer' && pr.orderPrice === 70, '经销商最低档应为 dealer/70，实际 ' + pr.orderTier + '/' + pr.orderPrice);
 });
-t('管理员：三档全见，最低档=dealer', () => {
-  setCtx({ role: 'admin' });
+t('超管：三档全见，最低档=dealer', () => {
+  setCtx({ role: 'admin', isSuper: true });
   const pr = auth.priceForRole(P);
   a(pr.orderTier === 'dealer' && pr.orderPrice === 70, '管理员最低档应为 dealer/70，实际 ' + pr.orderTier + '/' + pr.orderPrice);
 });

@@ -152,7 +152,8 @@ function reset(over) {
   addedOrders = [];
   cloudCalls = [];
 }
-const ADMIN = [{ _id: 'u1', _openid: 'admin', role: 'admin', userInfo: { nickName: '老板' } }];
+// v1.6.11：只有超管（isSuper）才享受 admin 的全品牌直通与赠品/代客/改价；测试的「管理员」造数补 isSuper
+const ADMIN = [{ _id: 'u1', _openid: 'admin', role: 'admin', isSuper: true, userInfo: { nickName: '老板' } }];
 const VISITOR = [{ _id: 'u2', _openid: 'c1', role: 'visitor', userInfo: { nickName: '客户' } }];
 // 商品库：A=交换机（正价），B=跳线（赠品目标，A 送 B）
 const PA = { id: 'pA', model: 'RG-S2910', brand: '锐捷', retailPrice: 100, wholesalePrice: 80, dealerPrice: 70 };

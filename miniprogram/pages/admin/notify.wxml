@@ -6,7 +6,7 @@
             background-text-style="{{themeBgText}}" />
 <view class="notify-admin">
   <view class="glass-bg"></view>
-  <view wx:if="{{!isAdmin}}" class="noauth card snow-top">无权限：仅管理员可访问通知设置。</view>
+  <view wx:if="{{!isAdmin}}" class="noauth card snow-top">无权限：仅超级管理员可访问通知设置。</view>
 
   <block wx:else>
     <!-- ① 企业微信「消息推送」：按通知类型分别配置 Webhook（v1.5.97 移除教程说明块） -->
@@ -20,7 +20,7 @@
           <view class="saved-dot {{wecomSavedMap.order ? 'on' : ''}}"></view>
           <text class="saved-text {{wecomSavedMap.order ? 'ok' : ''}}">{{wecomSavedMap.order ? '已保存（…' + webhookTailMap.order + '）' : '未配置'}}</text>
         </view>
-        <textarea class="cfg-input ta" value="{{wecomWebhooks.order}}" bindinput="onWhOrder" placeholder="订单消息 Webhook：https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=..." show-confirm-bar="{{false}}" />
+        <textarea class="cfg-input ta" value="{{wecomWebhooks.order}}" bindinput="onWhOrder" placeholder-class="input-ph" placeholder="订单消息 Webhook：https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=..." show-confirm-bar="{{false}}" />
       </view>
 
       <!-- 客户自助下单提醒：与「订单消息」完全独立配置 -->
@@ -30,7 +30,7 @@
           <view class="saved-dot {{wecomSavedMap.customer ? 'on' : ''}}"></view>
           <text class="saved-text {{wecomSavedMap.customer ? 'ok' : ''}}">{{wecomSavedMap.customer ? '已保存（…' + webhookTailMap.customer + '）' : '未配置'}}</text>
         </view>
-        <textarea class="cfg-input ta" value="{{wecomWebhooks.customer}}" bindinput="onWhCustomer" placeholder="客户下单提醒 Webhook：https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=..." show-confirm-bar="{{false}}" />
+        <textarea class="cfg-input ta" value="{{wecomWebhooks.customer}}" bindinput="onWhCustomer" placeholder-class="input-ph" placeholder="客户下单提醒 Webhook：https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=..." show-confirm-bar="{{false}}" />
         <text class="sec-note">客户在商城自助下单后即时推送「有客户下单了，请尽快开单到 ERP」；与上面的「订单消息（ERP 开单成功后）」是两条独立通知，可指向不同群。留空即不发送该提醒。</text>
       </view>
 
@@ -41,7 +41,7 @@
           <view class="saved-dot {{wecomSavedMap.shortage ? 'on' : ''}}"></view>
           <text class="saved-text {{wecomSavedMap.shortage ? 'ok' : ''}}">{{wecomSavedMap.shortage ? '已保存（…' + webhookTailMap.shortage + '）' : '未配置'}}</text>
         </view>
-        <textarea class="cfg-input ta" value="{{wecomWebhooks.shortage}}" bindinput="onWhShortage" placeholder="缺货告警 Webhook：https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=..." show-confirm-bar="{{false}}" />
+        <textarea class="cfg-input ta" value="{{wecomWebhooks.shortage}}" bindinput="onWhShortage" placeholder-class="input-ph" placeholder="缺货告警 Webhook：https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=..." show-confirm-bar="{{false}}" />
       </view>
 
       <!-- 工程商认证 -->
@@ -51,7 +51,7 @@
           <view class="saved-dot {{wecomSavedMap.cert ? 'on' : ''}}"></view>
           <text class="saved-text {{wecomSavedMap.cert ? 'ok' : ''}}">{{wecomSavedMap.cert ? '已保存（…' + webhookTailMap.cert + '）' : '未配置'}}</text>
         </view>
-        <textarea class="cfg-input ta" value="{{wecomWebhooks.cert}}" bindinput="onWhCert" placeholder="工程商认证 Webhook：https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=..." show-confirm-bar="{{false}}" />
+        <textarea class="cfg-input ta" value="{{wecomWebhooks.cert}}" bindinput="onWhCert" placeholder-class="input-ph" placeholder="工程商认证 Webhook：https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=..." show-confirm-bar="{{false}}" />
       </view>
 
       <!-- 用户日志推送（v1.5.88）：所有人在「我的 → 提交日志」提交的最近运行日志直接推到该群 -->
@@ -61,7 +61,7 @@
           <view class="saved-dot {{wecomSavedMap.log ? 'on' : ''}}"></view>
           <text class="saved-text {{wecomSavedMap.log ? 'ok' : ''}}">{{wecomSavedMap.log ? '已保存（…' + webhookTailMap.log + '）' : '未配置'}}</text>
         </view>
-        <textarea class="cfg-input ta" value="{{wecomWebhooks.log}}" bindinput="onWhLog" placeholder="用户日志推送 Webhook：https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=..." show-confirm-bar="{{false}}" />
+        <textarea class="cfg-input ta" value="{{wecomWebhooks.log}}" bindinput="onWhLog" placeholder-class="input-ph" placeholder="用户日志推送 Webhook：https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=..." show-confirm-bar="{{false}}" />
       </view>
 
       <button class="btn-primary" bindtap="saveWecoms" loading="{{saving}}">保存全部并设置</button>
@@ -75,7 +75,7 @@
         <view class="saved-dot {{tmplSaved ? 'on' : ''}}"></view>
         <text class="saved-text {{tmplSaved ? 'ok' : ''}}">{{tmplSaved ? '模板 ID 已保存' : '尚未保存模板 ID'}}</text>
       </view>
-      <input class="cfg-input" value="{{tmplId}}" bindinput="onTmpl" placeholder="模板 ID，如 xxxx-xxxxxxxxxxxx" />
+      <input class="cfg-input" value="{{tmplId}}" bindinput="onTmpl" placeholder-class="input-ph" placeholder="模板 ID，如 xxxx-xxxxxxxxxxxx" />
       <button class="btn-ghost" bindtap="saveTmpl" loading="{{saving}}">保存模板 ID</button>
 
       <view class="quota-row">

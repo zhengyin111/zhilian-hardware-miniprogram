@@ -35,7 +35,7 @@ function identityOf(u) {
 //   顾客端：本人注册身份（公司·姓名 → 微信昵称）→ 代客快照/档案名兜底（不抓管理侧匹配名）
 // customerErp 是档案里绑定的管家婆客户名，管理员开单前据此核对落到哪家客户；**仅管理员可见**。
 // ⚠️ 仅管理员需要，且读不到档案时必须静默退回快照，绝不能影响详情本身。
-async function resolveCustomer(order, isAdmin, viewerOpenid) {
+async function resolveCustomer(order, isAdmin, viewerOpenid, companyScope) {
   const fc = order.forCustomer || null;
   // 代客快照身份：ERP 名 / 横幅显示名优先，其次「公司 · 姓名/昵称」，最后手机号。
   // 绝不能拿下单人（管理员）的资料顶上——那是代客单显示成管理员自己的老事故。
@@ -54,10 +54,31 @@ async function resolveCustomer(order, isAdmin, viewerOpenid) {
   //    才回落到订单自身数据。ERP 客户名与经手人（业绩归属）是管理侧核对字段，一律不给顾客端。
   //    隐私红线：只按本人 openid 定向查，绝不扫全表、不带出别人数据。
   if (!isAdmin) {
+    // v1.5.138：公司内可看同事的订单 —— 同事的单显示「实际下单人」的注册身份；
+    // 自己下的单 / 管理员代自己（或自己为客户的档案）开的单仍显示本人注册身份。
+    const scope = companyScope || { archiveIds: [], memberOpenids: [viewerOpenid] };
+    const members = scope.memberOpenids || [viewerOpenid];
+    const isColleagueOrder = !!(order._openid && order._openid !== viewerOpenid
+      && members.indexOf(order._openid) >= 0);
+    let asSelf = order._openid === viewerOpenid;
+    if (!asSelf && !isColleagueOrder && fc) {
+      if (fc.linkedOpenid === viewerOpenid) asSelf = true;
+      else if (fc.customerId) {
+        try {
+          const cd = (await db.collection('customers').doc(String(fc.customerId)).get()).data;
+          if (cd && (cd.linkedOpenid === viewerOpenid || cd.ownerOpenid === viewerOpenid)) asSelf = true;
+        } catch (e) { /* 查不到按非本人处理 */ }
+      }
+    }
     let ownerText = '';
     try {
-      const u = (await db.collection('users').where({ _openid: viewerOpenid }).get()).data[0];
-      ownerText = identityOf(u);
+      if (isColleagueOrder) {
+        const u = (await db.collection('users').where({ _openid: order._openid }).get()).data[0];
+        ownerText = identityOf(u);
+      } else if (asSelf) {
+        const u = (await db.collection('users').where({ _openid: viewerOpenid }).get()).data[0];
+        ownerText = identityOf(u);
+      }
     } catch (e) { ownerText = ''; }
     if (!fc && order._openid && order._openid === viewerOpenid) {
       let doc = null;
@@ -200,6 +221,61 @@ async function resolveIsAdmin(openid) {
 
 }
 
+// v1.6.60：平台管理员是**个人身份**（users.role==='admin'），由超管在成员管理逐个授予 / 取消。
+// 🚨 不再按「公司 platformAdmin=true / 超管公司员工天然共享」判全站管理员：
+//    取消某位员工的平台管理员后必须立刻失去全站订单 / 角标 / 后台入口；
+//    普通公司创建者（仅 isCompanyAdminOpenid 命中）也绝不因此变成全站管理员。
+async function isPlatformAdminUser(openid) {
+  if (!openid) return false;
+  try {
+    const [a, b] = await Promise.all([
+      db.collection('users').where({ _openid: openid }).field({ role: true }).get(),
+      db.collection('users').where({ openid: openid }).field({ role: true }).get()
+    ]);
+    const hit = (arr) => (arr || []).some((u) => u && u.role === 'admin');
+    return hit(a.data) || hit(b.data);
+  } catch (e) { return false; }
+}
+// v1.6.60：全站订单口径 = 超管（isSuper / 登记在册）或平台管理员个人（users.role==='admin'）。
+// 普通公司创建者/admins 只能看本人/本公司（与前端 showAdminEntries 完全同口径）。
+async function resolveIsAdminSuper(openid) {
+  if (!openid) return false;
+  if (await isPlatformAdminUser(openid)) return true;
+  try {
+    const r = await db.collection('config').doc('platformSuper').get().catch(function () { return null; });
+    const d = r && r.data; const doc = Array.isArray(d) ? d[0] : d;
+    if (doc && Array.isArray(doc.openids) && doc.openids.indexOf(openid) >= 0) return true;
+  } catch (e) {}
+  try {
+    const [a, b] = await Promise.all([
+      db.collection('users').where({ _openid: openid }).field({ isSuper: true }).get(),
+      db.collection('users').where({ openid: openid }).field({ isSuper: true }).get()
+    ]);
+    const hit = (arr) => (arr || []).some((u) => u && u.isSuper === true);
+    if (hit(a.data) || hit(b.data)) return true;
+  } catch (e) { /* 继续兜底 */ }
+  // v1.6.11 补：系统里一个超管都没登记 → 老口径兜底：role==='admin' 视为超管
+  try {
+    try {
+      const ps = await db.collection('config').doc('platformSuper').get().catch(function () { return null; });
+      const pd = ps && ps.data; const pdoc = Array.isArray(pd) ? pd[0] : pd;
+      if (pdoc && Array.isArray(pdoc.openids) && pdoc.openids.length > 0) return false;
+    } catch (e2) {}
+    const su = await db.collection('users').where({ isSuper: true }).limit(1).get().catch(function () { return null; });
+    if (su && (su.data || []).length > 0) return false;
+    const [a2, b2] = await Promise.all([
+      db.collection('users').where({ _openid: openid }).field({ role: true }).get(),
+      db.collection('users').where({ openid: openid }).field({ role: true }).get()
+    ]);
+    // v1.6.19：只有整个系统唯一 admin 才兜底成超管（多 admin 时员工不再全被当超管）
+    const allA = await db.collection('users').where({ role: 'admin' }).field({ _openid: true, openid: true }).limit(50).get().catch(function () { return { data: [] }; });
+    const ids = (allA.data || []).map(function (u) { return u && (u._openid || u.openid); }).filter(Boolean);
+    if (ids.length === 1) return ids[0] === openid;
+    // v1.6.60：公司级 platformAdmin 兜底已下线（平台管理员是个人身份，不再按公司认定超管）
+    return false;
+  } catch (e3) { return false; }
+}
+
 exports.main = async (event) => {
   const { OPENID } = cloud.getWXContext();
   const orderId = String((event && event.orderId) || '').trim();
@@ -213,7 +289,27 @@ exports.main = async (event) => {
   if (!OPENID || (!orderId && !orderNo)) return { success: false, order: null, errMsg: '缺参数' };
 
   // v1.5.125：管理员切「经销商视角」时按顾客口径返回（与 getOrders 列表同口径，只降权）
-  const isAdmin = (await resolveIsAdmin(OPENID)) && String((event && event.viewAs) || '') !== 'dealer';
+  const isAdmin = (await resolveIsAdminSuper(OPENID)) && String((event && event.viewAs) || '') !== 'dealer';   // v1.6.11：仅超管 / 公司管理员
+  // v1.5.138：非管理员解析本人所属公司的档案与全部成员 openid —— 公司内所有人可看公司全部订单详情
+  let companyScope = { archiveIds: [], memberOpenids: [OPENID] };
+  if (!isAdmin) {
+    try {
+      const cr = await db.collection('customers').where(db.command.or([
+        { linkedOpenid: OPENID }, { ownerOpenid: OPENID }, { members: OPENID }
+      ])).limit(100).get();
+      const crows = cr.data || [];
+      const cids = [];
+      const oids = [OPENID];
+      crows.forEach(function (c) {
+        if (!c) return;
+        if (c._id) cids.push(c._id);
+        [c.linkedOpenid, c.ownerOpenid].concat(Array.isArray(c.members) ? c.members : []).forEach(function (o) {
+          if (o && oids.indexOf(o) < 0) oids.push(o);
+        });
+      });
+      companyScope = { archiveIds: cids, memberOpenids: oids };
+    } catch (e) { /* 查不到公司：按仅本人 */ }
+  }
 
   let order;
   if (orderId) {
@@ -255,6 +351,12 @@ exports.main = async (event) => {
         } catch (e) { mine = false; }
       }
     }
+    // v1.5.138：公司订单可见 —— 同事本人下的单 / 同事或公司档案关联的代客单
+    if (!mine && order._openid && companyScope.memberOpenids.indexOf(order._openid) >= 0) mine = true;
+    if (!mine && fc) {
+      if (fc.linkedOpenid && companyScope.memberOpenids.indexOf(fc.linkedOpenid) >= 0) mine = true;
+      else if (fc.customerId && companyScope.archiveIds.indexOf(String(fc.customerId)) >= 0) mine = true;
+    }
     if (!mine) return { success: false, order: null, errMsg: '无权查看' };
   }
 
@@ -295,7 +397,7 @@ exports.main = async (event) => {
 
   // 客户名（档案备注名优先）与对应 ERP 客户名：与 getOrders 列表完全同口径，
   // 避免「列表显示备注名、详情却显示快照原名」这种两处不一致。
-  const cust = await resolveCustomer(order, isAdmin, OPENID);
+  const cust = await resolveCustomer(order, isAdmin, OPENID, companyScope);
 
   // ERP 直连配置（config 集合 erpApi 文档）里的「默认经手人」。
   // 口径（2026-10-13 老板定的）：客户档案上的经手人读不到时（宽列也读不到），

@@ -138,15 +138,6 @@ Page(themed({
       //    不判就会在真正失败时也弹「发货成功」，并把本地缓存改成已发货 —— 现场对不上账。
       const r = await shipOrder({ orderId: this.data.orderId, imageFileID: fileID, shippingNo: this.data.shippingNo });
       if (!r || r.success === false) throw new Error((r && r.errMsg) || '发货失败，请重试');
-      // 同步本地演示订单状态
-      const local = wx.getStorageSync('localOrders') || [];
-      const idx = local.findIndex(o => o.orderId === this.data.orderId);
-      if (idx >= 0) {
-        local[idx].status = 'shipped';
-        local[idx].shipImage = fileID;
-        local[idx].shippingNo = this.data.shippingNo;
-        wx.setStorageSync('localOrders', local);
-      }
       wx.showToast({ title: this.data.shipped ? '已更新发货信息' : '发货成功', icon: 'success' });
       setTimeout(() => wx.navigateBack(), 1000);
     } catch (e) {

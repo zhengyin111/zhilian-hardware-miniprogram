@@ -81,3 +81,6 @@
 .danger-tip {
   font-size: 22rpx; color: #B0B3B8; line-height: 32rpx; text-align: center;
 }
+
+/* v1.6.9：输入框占位文字颜色（placeholder-class="input-ph"） */
+.input-ph { color: var(--t2, #4B5563); }

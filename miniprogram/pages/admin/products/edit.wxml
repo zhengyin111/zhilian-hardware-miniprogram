@@ -45,11 +45,11 @@
       <view wx:if="{{catEmpty}}" class="row-hint">「{{product.brand}}」下还没有类别，请先到「商品管理 → 类别管理」添加该品牌的类别。</view>
       <view class="row">
         <text class="row-l">型号</text>
-        <input class="row-i" placeholder="如 RG-EG2100S" value="{{product.model}}" bindinput="onModel" maxlength="60" />
+        <input class="row-i" placeholder-class="input-ph" placeholder="如 RG-EG2100S" value="{{product.model}}" bindinput="onModel" maxlength="60" />
       </view>
       <view class="row">
         <text class="row-l">单位</text>
-        <input class="row-i" placeholder="如 台 / 条" value="{{product.unit}}" bindinput="onUnit" maxlength="10" />
+        <input class="row-i" placeholder-class="input-ph" placeholder="如 台 / 条" value="{{product.unit}}" bindinput="onUnit" maxlength="10" />
       </view>
       <view class="row">
         <text class="row-l">库存</text>
@@ -57,7 +57,7 @@
       </view>
       <view class="row row-col">
         <text class="row-l">参数</text>
-        <textarea class="row-ta" placeholder="一句话参数，如：24口千兆交换机 · 4 SFP 光口" value="{{product.summary}}" bindinput="onSummary" maxlength="200" />
+        <textarea class="row-ta" placeholder-class="input-ph" placeholder="一句话参数，如：24口千兆交换机 · 4 SFP 光口" value="{{product.summary}}" bindinput="onSummary" maxlength="200" />
       </view>
     </view>
 
@@ -66,15 +66,15 @@
       <view class="sec-h">价格（元）</view>
       <view class="row">
         <text class="row-l price-tag retail">零售价</text>
-        <input class="row-i" type="digit" placeholder="0" value="{{product.retailPrice}}" data-k="retailPrice" bindinput="onPrice" />
+        <input class="row-i" type="digit" placeholder-class="input-ph" placeholder="0" value="{{product.retailPrice}}" data-k="retailPrice" bindinput="onPrice" />
       </view>
       <view class="row">
         <text class="row-l price-tag cost">成本价</text>
-        <input class="row-i" type="digit" placeholder="0" value="{{product.wholesalePrice}}" data-k="wholesalePrice" bindinput="onPrice" />
+        <input class="row-i" type="digit" placeholder-class="input-ph" placeholder="0" value="{{product.wholesalePrice}}" data-k="wholesalePrice" bindinput="onPrice" />
       </view>
       <view class="row">
         <text class="row-l price-tag dealer">经销价</text>
-        <input class="row-i" type="digit" placeholder="0" value="{{product.dealerPrice}}" data-k="dealerPrice" bindinput="onPrice" />
+        <input class="row-i" type="digit" placeholder-class="input-ph" placeholder="0" value="{{product.dealerPrice}}" data-k="dealerPrice" bindinput="onPrice" />
       </view>
     </view>
 
@@ -90,8 +90,8 @@
         <view wx:if="{{!product.params.length}}" class="param-empty">暂无详细参数</view>
       </view>
       <view class="param-add">
-        <input class="pa-i" placeholder="名称" value="{{paramLabel}}" bindinput="onParamLabel" maxlength="30" />
-        <input class="pa-i" placeholder="值" value="{{paramValue}}" bindinput="onParamValue" maxlength="60" />
+        <input class="pa-i" placeholder-class="input-ph" placeholder="名称" value="{{paramLabel}}" bindinput="onParamLabel" maxlength="30" />
+        <input class="pa-i" placeholder-class="input-ph" placeholder="值" value="{{paramValue}}" bindinput="onParamValue" maxlength="60" />
         <view class="pa-btn tap-bg" bindtap="addParam" hover-stay-time="80" hover-class="tap-bg-pressed">添加</view>
       </view>
     </view>
@@ -103,7 +103,7 @@
       </view>
       <view class="row">
         <text class="row-l">ERP编号</text>
-        <input class="row-i" placeholder="留空则按型号校验" value="{{erp.erpCode}}" bindinput="onErpCode" maxlength="40" />
+        <input class="row-i" placeholder-class="input-ph" placeholder="留空则按型号校验" value="{{erp.erpCode}}" bindinput="onErpCode" maxlength="40" />
         <view class="mini-btn tap-bg" bindtap="verifyErp" hover-stay-time="80" hover-class="tap-bg-pressed">校验</view>
       </view>
       <view class="row-hint">编号可不填：留空时直接拿型号到 ERP 里查找，匹配上会把真实编号自动回填。只有手动填了编号才会做编号比对。</view>

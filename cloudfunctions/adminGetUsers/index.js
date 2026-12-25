@@ -36,7 +36,7 @@ exports.main = async () => {
   if (!me || (me.role !== 'admin' && !(await isCompanyAdminOpenid(OPENID)))) return { success: false, errMsg: '无权限' };
 
   const users = { data: await fetchAll(db.collection('users'), {
-    _openid: true, role: true, pricesAuthorized: true, userInfo: true, company: true, realName: true, phone: true
+    _openid: true, role: true, pricesAuthorized: true, userInfo: true, company: true, realName: true, phone: true, isSuper: true
   }) };
 
   // 手机号主存 users.phone；兼容早期仅在 priceAuth 留号的记录，做一次关联回填
@@ -59,7 +59,8 @@ exports.main = async () => {
       company: u.company || '',
       name: u.realName || '',
       nickName: (u.userInfo && u.userInfo.nickName) || '',
-      phone: u.phone || phoneMap[u._openid] || ''
+      phone: u.phone || phoneMap[u._openid] || '',
+      isSuper: u.isSuper === true   // v1.6.11：超管标记（仅超管本人可设 / 撤）
     };
   });
   return { success: true, list };

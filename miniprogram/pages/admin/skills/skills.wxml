@@ -1,0 +1,163 @@
+<page-meta page-style="{{themePageStyle}}"
+            root-background-color="{{themeRootBg}}"
+            background-color="{{themeWinBg}}"
+            background-color-top="{{themeWinBg}}"
+            background-color-bottom="{{themeWinBg}}"
+            background-text-style="{{themeBgText}}" />
+<!-- pages/admin/skills/skills.wxml —— 技能库（v1.8.15） -->
+<view class="page">
+  <view class="glass-bg"></view>
+  <view class="sk-page">
+    <view class="sk-head">
+      <text class="sk-back tap-bg" bindtap="goBack" hover-stay-time="80" hover-class="tap-bg-pressed" aria-label="返回">‹</text>
+      <text class="sk-title">技能库</text>
+      <view class="sk-chip"><text class="sk-chip-t">{{items.length}} 个</text></view>
+    </view>
+
+    <view class="sk-tip">
+      <text class="sk-tip-t">🧩 把技能保存到小程序</text>
+      <text class="sk-tip-s">仅超级管理员可编辑；每个技能可按身份开放「可见」或「可调用」。AI 配单时按当前用户身份调用。</text>
+    </view>
+
+    <view class="sk-ops" wx:if="{{canEdit}}">
+      <view class="sk-btn sk-btn-primary tap-bg" bindtap="openAdd" hover-stay-time="80" hover-class="tap-bg-pressed">＋ 新增技能</view>
+      <view class="sk-btn sk-btn-ghost tap-bg" bindtap="openBatch" hover-stay-time="80" hover-class="tap-bg-pressed">📥 批量上传</view>
+    </view>
+    <view wx:if="{{!canEdit}}" class="sk-noauth"><text class="sk-noauth-t">当前身份仅可查看技能；技能库由超级管理员维护。</text></view>
+
+    <!-- 技能卡片 -->
+    <view wx:for="{{items}}" wx:key="id" class="sk-card {{item.enabled ? '' : 'sk-card-off'}}">
+      <view class="sk-card-h">
+        <text class="sk-card-t">{{item.name}}</text>
+        <text wx:if="{{item.isDefault}}" class="sk-card-deftag">默认</text>
+        <text wx:if="{{item.enabled === false}}" class="sk-card-offtag">已停用</text>
+      </view>
+      <text wx:if="{{item.desc}}" class="sk-card-d">{{item.desc}}</text>
+      <text class="sk-card-c">{{item.content}}</text>
+      <view class="sk-card-f">
+        <view class="sk-card-meta-wrap">
+          <text class="sk-card-meta">可见：{{ roleLabel(item.visibleRoles) }}</text>
+          <text class="sk-card-meta">可调用：{{ roleLabel(item.callableRoles) }}</text>
+        </view>
+        <view class="sk-card-acts" wx:if="{{canEdit}}">
+          <text class="sk-act tap-bg {{item.isDefault ? 'sk-act-defon' : ''}}" data-id="{{item.id}}" bindtap="toggleDefault" hover-stay-time="80" hover-class="tap-bg-pressed">{{item.isDefault ? '取消默认' : '设为默认'}}</text>
+          <text class="sk-act tap-bg" data-id="{{item.id}}" bindtap="toggleSkill" hover-stay-time="80" hover-class="tap-bg-pressed">{{item.enabled ? '停用' : '启用'}}</text>
+          <text class="sk-act tap-bg" data-id="{{item.id}}" bindtap="openEdit" hover-stay-time="80" hover-class="tap-bg-pressed">编辑</text>
+          <text class="sk-act sk-act-del tap-bg" data-id="{{item.id}}" bindtap="removeSkill" hover-stay-time="80" hover-class="tap-bg-pressed">删除</text>
+        </view>
+      </view>
+    </view>
+
+    <view wx:if="{{!loading && !items.length}}" class="sk-empty">
+      <text class="sk-empty-t">暂无技能</text>
+      <text class="sk-empty-s">点「新增技能」把技能（如「招投标专家技能」）保存到小程序，供 AI 调用</text>
+    </view>
+    <view wx:if="{{loading}}" class="sk-loading"><text class="sk-loading-t">加载中…</text></view>
+  </view>
+
+  <!-- v1.8.16：批量上传技能表格弹层 -->
+  <view wx:if="{{batch.show}}" class="sk-mask" bindtap="closeBatch" catchtouchmove="noop">
+    <view class="sk-sheet" catchtap="noop">
+      <view class="sk-sheet-h">
+        <text class="sk-sheet-title">批量上传技能表格</text>
+        <text class="sk-sheet-x tap-bg" bindtap="closeBatch" hover-stay-time="80" hover-class="tap-bg-pressed" aria-label="关闭批量上传">✕</text>
+      </view>
+      <scroll-view class="sk-sheet-body" scroll-y="true">
+        <view class="sk-batch-tip">
+          <text class="sk-batch-tip-t">表格第一行表头：名称 / 简介 / 内容 / 标签 / 可见身份 / 可调用身份 / 启用</text>
+          <text class="sk-batch-tip-s">身份列可写「访客、工程商、经销商」或「全部」；留空视为全部身份。</text>
+        </view>
+        <view class="sk-batch-btns">
+          <view class="sk-btn sk-btn-primary tap-bg" bindtap="chooseBatchFile" hover-stay-time="80" hover-class="tap-bg-pressed">📄 选文件（xlsx / xls / csv）</view>
+          <view class="sk-btn sk-btn-ghost tap-bg" bindtap="toggleBatchPaste" hover-stay-time="80" hover-class="tap-bg-pressed">{{batch.pasteOpen ? '收起粘贴区' : '📋 粘贴表格内容'}}</view>
+        </view>
+        <view wx:if="{{batch.pasteOpen}}" class="sk-batch-paste">
+          <textarea class="sk-ta" value="{{batch.pasteText}}" bindinput="onBatchPaste" placeholder="从 Excel 复制整列粘贴到这里，或直接粘贴 CSV 文本…" maxlength="100000" auto-height="true" placeholder-class="input-ph"></textarea>
+          <view class="sk-btn sk-btn-primary tap-bg" bindtap="confirmBatchPaste" hover-stay-time="80" hover-class="tap-bg-pressed">解析粘贴内容</view>
+        </view>
+
+        <view wx:if="{{batch.parsed}}" class="sk-batch-result">
+          <text class="sk-batch-file">已解析：{{batch.fileName}} · 可导入 {{batch.preview.length + batch.more}} 个技能{{batch.dupInFile ? ' · 同名重复 ' + batch.dupInFile + ' 个（保留首个）' : ''}}</text>
+          <view class="sk-batch-mode">
+            <text class="sk-batch-mode-h">同名技能处理：</text>
+            <text class="sk-batch-mode-i tap-bg {{batch.mode === 'skip' ? 'sk-batch-mode-on' : ''}}" data-m="skip" bindtap="pickBatchMode" hover-stay-time="80" hover-class="tap-bg-pressed">跳过同名</text>
+            <text class="sk-batch-mode-i tap-bg {{batch.mode === 'overwrite' ? 'sk-batch-mode-on' : ''}}" data-m="overwrite" bindtap="pickBatchMode" hover-stay-time="80" hover-class="tap-bg-pressed">覆盖更新</text>
+          </view>
+          <view wx:for="{{batch.preview}}" wx:key="name" class="sk-batch-item">
+            <text class="sk-batch-item-t">{{item.name}}</text>
+            <text wx:if="{{item.desc}}" class="sk-batch-item-d">{{item.desc}}</text>
+            <text class="sk-batch-item-m">可见：{{roleLabel(item.visibleRoles)}} · 可调用：{{roleLabel(item.callableRoles)}}</text>
+          </view>
+          <text wx:if="{{batch.more}}" class="sk-batch-more">… 还有 {{batch.more}} 个</text>
+          <view wx:if="{{batch.invalidShow.length}}" class="sk-batch-invalid">
+            <text class="sk-batch-invalid-t">以下行未导入：</text>
+            <text wx:for="{{batch.invalidShow}}" wx:key="row" class="sk-batch-invalid-i">第 {{item.row}} 行：{{item.reason}}</text>
+          </view>
+        </view>
+      </scroll-view>
+      <view class="sk-sheet-btns">
+        <view class="sk-btn sk-btn-ghost tap-bg" bindtap="closeBatch" hover-stay-time="80" hover-class="tap-bg-pressed">取消</view>
+        <view class="sk-btn sk-btn-primary tap-bg {{batch.submitting ? 'sk-btn-dis' : ''}}" bindtap="submitBatch" hover-stay-time="80" hover-class="tap-bg-pressed">{{batch.submitting ? '上传中…' : '确认上传'}}</view>
+      </view>
+    </view>
+  </view>
+
+  <!-- 新增 / 编辑技能弹层 -->
+  <view wx:if="{{form.show}}" class="sk-mask" bindtap="closeForm" catchtouchmove="noop">
+    <view class="sk-sheet" catchtap="noop">
+      <view class="sk-sheet-h">
+        <text class="sk-sheet-title">{{form.id ? '编辑技能' : '新增技能'}}</text>
+        <text class="sk-sheet-x tap-bg" bindtap="closeForm" hover-stay-time="80" hover-class="tap-bg-pressed" aria-label="关闭">✕</text>
+      </view>
+      <scroll-view class="sk-sheet-body" scroll-y="true">
+        <view class="sk-field">
+          <text class="sk-field-h">技能名称（简短好认）</text>
+          <input class="sk-input" value="{{form.name}}" bindinput="onName" placeholder="例：技术标编制专家" maxlength="60" placeholder-class="input-ph" />
+        </view>
+        <view class="sk-field">
+          <text class="sk-field-h">一句简介（显示在技能列表）</text>
+          <input class="sk-input" value="{{form.desc}}" bindinput="onDesc" placeholder="例：按招标文件写技术标 / 偏离表 / 评分点覆盖" maxlength="200" placeholder-class="input-ph" />
+        </view>
+        <view class="sk-field">
+          <text class="sk-field-h">技能内容（AI 调用时按这段执行）</text>
+          <textarea class="sk-ta" value="{{form.content}}" bindinput="onContent" placeholder="填写技能的步骤、规则与输出要求…" maxlength="8000" auto-height="true" placeholder-class="input-ph"></textarea>
+        </view>
+        <view class="sk-field">
+          <text class="sk-field-h">标签（逗号分隔，可选）</text>
+          <input class="sk-input" value="{{form.tagsText}}" bindinput="onTags" placeholder="例：招投标,技术标" maxlength="200" placeholder-class="input-ph" />
+        </view>
+
+        <!-- 按身份开放：可见 -->
+        <view class="sk-field">
+          <view class="sk-switch-row">
+            <text class="sk-field-h">可见身份</text>
+            <switch checked="{{form.visibleAll}}" bindchange="toggleVisibleAll" color="#2563EB" />
+          </view>
+          <view class="sk-roles">
+            <text wx:for="{{roleOpts}}" wx:key="key" class="sk-role tap-bg {{form.visibleRoles[item.key] ? 'sk-role-on' : ''}}" data-kind="visible" data-role="{{item.key}}" bindtap="toggleRole" hover-stay-time="80" hover-class="tap-bg-pressed">{{item.label}}</text>
+          </view>
+        </view>
+
+        <!-- 按身份开放：可调用 -->
+        <view class="sk-field">
+          <view class="sk-switch-row">
+            <text class="sk-field-h">可调用身份</text>
+            <switch checked="{{form.callableAll}}" bindchange="toggleCallableAll" color="#2563EB" />
+          </view>
+          <view class="sk-roles">
+            <text wx:for="{{roleOpts}}" wx:key="key" class="sk-role tap-bg {{form.callableRoles[item.key] ? 'sk-role-on' : ''}}" data-kind="callable" data-role="{{item.key}}" bindtap="toggleRole" hover-stay-time="80" hover-class="tap-bg-pressed">{{item.label}}</text>
+          </view>
+        </view>
+
+        <view class="sk-field sk-field-inline">
+          <text class="sk-field-h">启用</text>
+          <switch checked="{{form.enabled}}" bindchange="onEnabled" color="#2563EB" />
+        </view>
+      </scroll-view>
+      <view class="sk-sheet-btns">
+        <view class="sk-btn sk-btn-ghost tap-bg" bindtap="closeForm" hover-stay-time="80" hover-class="tap-bg-pressed">取消</view>
+        <view class="sk-btn sk-btn-primary tap-bg" bindtap="saveSkill" hover-stay-time="80" hover-class="tap-bg-pressed">保存</view>
+      </view>
+    </view>
+  </view>
+</view>

@@ -1,6 +1,6 @@
 // cloudfunctions/categoryMeta/index.js
 // 商品类别（商品管理页左侧边栏）的云端配置：支持管理员新增 / 编辑 / 删除类别。
-//  · get：所有人可读。未配置过 → 返回空数组，前端用本地 CATEGORIES 常量兜底。
+//  · get：所有人可读。未配置过 → 返回空数组。
 //  · save：仅管理员，整包覆盖写 config.categories = { items:[{id,name,icon,brand}], updatedAt }。
 // 类别 → 品牌归属：brand 字段显式存储；缺失时按 id 前缀兜底
 //   （cat_ruijie_ → 锐捷 / cat_shengwei_ → 胜为），与首页 catBrandById 同口径。
@@ -64,7 +64,7 @@ exports.main = async (event) => {
             ord: Number(m.ord) || 0
           };
         }),
-        // 🚨 deleted：被管理员删除过的类别 id（含 CATEGORIES 常量里的类别）。
+        // 🚨 deleted：被管理员删除过的类别 id（含历史内置类别 id）。
         //    这些 id 在前端 mergeCats / loadCategories 里一律排除，使「删除」真正生效
         //    （否则常量类别或仍被商品引用的类别会被合并逻辑重新加回来）。
         //    虚拟「未分类」桶 id 一律剔除：它是自动归集视图，不是可删除的类别。

@@ -151,7 +151,7 @@
       <view class="search-bar">
         <view class="search-box">
           <text class="search-ico">🔍</text>
-          <input class="search-input" placeholder="搜索型号 / 类别 / 参数" value="{{keyword}}" bindinput="onSearch" confirm-type="search" />
+          <input class="search-input" placeholder-class="input-ph" placeholder="搜索型号 / 类别 / 参数" value="{{keyword}}" bindinput="onSearch" bindconfirm="onSearchConfirm" bindblur="onSearchBlur" confirm-type="search" />
           <view wx:if="{{keyword}}" class="search-clear tap-scale" hover-class="tap-scale-pressed" hover-stay-time="80" catchtap="onClear" aria-label="清空搜索">✕</view>
         </view>
         <!-- 「只看有货」筛选（v1.5.50）：所有人可见。默认绿色「只看有货」，
@@ -296,6 +296,10 @@
       </view>
     </view>
   </view>
+  </view>
+  <!-- v1.6.2：AI 配单视图（dock 新栏位，位于产品与购物车之间） -->
+  <view wx:if="{{mountedAi}}" class="tab-pane" style="display:{{activeTab === 'ai' ? 'flex' : 'none'}}">
+    <tab-ai id="tabAi" style="flex:1;min-height:0;width:100%;display:flex;flex-direction:column;" />
   </view>
   <view wx:if="{{mountedCart}}" class="tab-pane" style="display:{{activeTab === 'cart' ? 'flex' : 'none'}}">
     <tab-cart id="tabCart" style="flex:1;min-height:0;width:100%;display:flex;flex-direction:column;" />

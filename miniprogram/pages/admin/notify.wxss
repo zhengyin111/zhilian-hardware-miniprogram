@@ -58,3 +58,6 @@
   background: var(--glass-card); border: 2rpx solid var(--glass-border);
   box-shadow: var(--glass-highlight), var(--glass-shadow);
 }
+
+/* v1.6.9：输入框占位文字颜色（placeholder-class="input-ph"） */
+.input-ph { color: var(--t2, #4B5563); }

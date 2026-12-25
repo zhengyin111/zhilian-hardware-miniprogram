@@ -8,20 +8,16 @@ const { themed } = require('../../../utils/theme');
 const { getProductDetail, invalidateProducts } = require('../../../services/product');
 const { callFunction } = require('../../../utils/cloud');
 const { isAdmin } = require('../../../utils/auth');
-const { CATEGORIES, writeCatNameMap } = require('../../../utils/constants');
+const { writeCatNameMap } = require('../../../utils/constants');
 const { confirm } = require('../../../utils/modal');
 
-// 类别 → 品牌归属：优先用类别自有 brand 字段，缺失时按 id 前缀兜底（与商品管理列表同口径）
+// 类别 → 品牌归属：以云端下发的 brand 字段为准（与商品管理列表同口径）
 function catBrandOf(cat) {
-  if (cat && cat.brand) return cat.brand;
-  const id = (cat && cat.id) || '';
-  if (/^cat_ruijie_/.test(id)) return '锐捷';
-  if (/^cat_shengwei_/.test(id)) return '胜为';
-  return '';
+  // v1.8.14：只用云端下发的 brand，不再按 id 前缀写死品牌映射
+  return (cat && cat.brand) || '';
 }
 
-// 读取端归一化：确保每条类别都带品牌字段（兜底用 id 前缀推算），
-// 避免云端类别丢失 brand 时，编辑页按品牌过滤类别整组落空、下拉空白。
+// 读取端归一化：确保每条类别都带品牌字段（云端 categoryMeta 已对每条补齐 brand）。
 function normCats(list) {
   return (list || []).map(function (c) {
     return Object.assign({}, c, { brand: (c && c.brand) || catBrandOf(c) });
@@ -32,13 +28,12 @@ function normCats(list) {
 //    v1.1.6 起内置常量已彻底清空（用户要求删除 21 个内置类别），类别体系完全云端化；
 //    首页与商品管理列表都是这个口径，这里保持一致。
 function mergeCats(cloudCats, extra, deleted) {
-  // 🚨 deleted：管理员已删除的类别 id，常量层与云端层一律排除（否则编辑页类别下拉里
+  // 🚨 deleted：管理员已删除的类别 id，云端层一律排除（否则编辑页类别下拉里
   //    已删类别会持久复活——不只是首帧闪一下）。extra 层不过滤：它是「商品当前所挂类别」
   //    的补位（商品还挂在已删类别上时，下拉里要能显示当前值），属有意保留。
   const del = {};
   (deleted || []).forEach(function (d) { if (d) del[d] = 1; });
   const byId = {};
-  CATEGORIES.forEach(function (c) { if (!del[c.id]) byId[c.id] = c; });
   (cloudCats || []).forEach(function (c) { if (c && c.id && !del[c.id]) byId[c.id] = c; });
   (extra || []).forEach(function (c) { if (c && c.id) byId[c.id] = c; });
   return normCats(Object.keys(byId).map(function (k) { return byId[k]; }));
@@ -74,7 +69,7 @@ Page(themed({
     // 🚨 这里以前预填的是 BRAND_META 常量 —— 那是「代码里有一份删不掉的数据」的入口之一，
     //    管理员在「品牌管理」删掉锐捷，编辑页下拉里它照样在。现在只认云端配置。
     brands: [],
-    // 首帧为空：预填 CATEGORIES 会让已删除的类别在下拉里先闪一帧；loadMeta 合并（含 deleted 过滤）后填充
+    // 首帧为空：预填常量类别会让已删除的类别在下拉里先闪一帧；loadMeta 合并（含 deleted 过滤）后填充
     categories: [],
     catOptions: [],         // 类别下拉展示项（按所选品牌过滤）
     catEmpty: false,          // 选了品牌但该品牌下无类别时为 true（提示先去商品管理加类别）

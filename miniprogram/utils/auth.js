@@ -29,12 +29,57 @@ function isRealAdmin() {
   return getRealRole() === 'admin';
 }
 
+// v1.6.11：超管（平台所有者）= 登录时服务端下发的 isSuper。
+// 超管专属（平台模型 / 全局知识库 / 设超管 / admin 全品牌直通）只认它；
+// 普通平台管理员档（role==='admin' 但非超管）的公司内权限与普通员工一致，受本公司管理。
+function isSuper() {
+  const app = getApp();
+  const g = (app && app.globalData) || {};
+  return !!g.isSuper;
+}
+
+// v1.6.11 补：过渡兜底 —— 系统里识别不出任何超管（名单为空、users 也无 isSuper 标记）时，
+// 退回「老口径：role===admin 即超管」，避免「超管没登记 → 管理员连入口都没有」把平台锁死。
+// login 每次登录下发 superExists（任一超管存在即 true）；一旦有了超管（认领后/名单配好后）此兜底自动失效。
+function isLegacyAdminFallback() {
+  const app = getApp();
+  const g = (app && app.globalData) || {};
+  return g.superExists === false && (g.realRole || g.role) === 'admin';
+}
+
+function isPlatformManager() {
+  return isSuper() || (isLegacyAdminFallback() && getRole() === 'admin');
+}
+
+// v1.6.20：当前是否处于「经销商视角」。管理入口 / 管理页 / 模型设置都用它关掉，
+// 但 isPlatformManager() 本身不能受它影响（否则切过去就切不回来了 —— 切换按钮的守卫也调它）。
+function isDealerView() {
+  return getViewAs() === VIEW_AS_DEALER;
+}
+
 // 公司管理员（v1.5.99）：本人是某公司的创建者，或被创建者列入 admins 名单（login 下发）。
 // 与平台管理员（users.role==='admin'）正交：只放通管理后台，不改定价档位（users.role 不动）。
 function isCompanyAdmin() {
   const app = getApp();
   const g = (app && app.globalData) || {};
   return !!g.companyAdmin;
+}
+
+// v1.6.14：本人所属公司是否持有「平台管理员权限」（customers.platformAdmin）。
+// 权限属于整家公司：公司内所有员工共享（进管理后台、看全站订单/客户/商品/ERP/通知/知识库）；
+// 与「超管」（平台所有者）区分：超管是个人身份，仅平台级能力（平台模型/全局知识库/超管任免）。
+function isCompanyPlatformAdmin() {
+  const app = getApp();
+  const g = (app && app.globalData) || {};
+  return !!g.companyIsPlatformAdmin;
+}
+
+// 公司普通成员（v1.5.165）：本人在某公司的 members / admins 里但不是创建者。
+// 用于 ERP 对接页按「员工」形态展示：只填自己的 ERP 账号，不露出全局开关。
+function isCompanyStaff() {
+  const app = getApp();
+  const g = (app && app.globalData) || {};
+  return !!g.companyStaff;
 }
 
 // 设置视角：传 'dealer' 切到经销商，传 '' / 其他 切回本尊
@@ -114,7 +159,18 @@ function isAdmin() {
   // v1.5.99：公司管理员也放通管理后台。
   // 平台管理员走生效角色（「以经销商视角」时 isAdmin 必须为 false，管理入口随之隐藏）；
   // 公司管理员真实身份直通（没有视角切换功能，不受 viewAs 影响）。
-  return getRole() === 'admin' || isCompanyAdmin();
+  // v1.6.11：普通平台管理员档（admin 但非超管）与普通员工同口径 —— 不能凭 role='admin' 直接放通
+  // 「整站管理后台」，只能在公司里当公司管理员（isCompanyAdmin）；超管走 getRole()==='admin' 直通。
+  // v1.6.11 补：系统里一个超管都没登记时，走 isLegacyAdminFallback 兜底（role===admin 视为超管）。
+  // v1.6.14：公司持有「平台管理员权限」（companyIsPlatformAdmin）→ 公司内全体员工共享管理后台，
+  // 与超管（个人身份，仅平台级能力）区分开。
+  // v1.6.20：切到「经销商视角」后一律不算管理员 —— 之前公司管理员/公司平台管理员
+  // 不看视角，切了经销商的（原逻辑）还能进管理页面。
+  // v1.6.60：平台管理员恢复为个人身份（users.role==='admin'，由超管在成员管理逐个授予/取消），
+  // 不再按「公司持有 platformAdmin 权限全员共享」判定；公司管理员（owner/admins）仍只放通本公司管理。
+  if (isDealerView()) return false;
+  if (getRole() === 'admin') return true;
+  return isCompanyAdmin();
 }
 
 // 等待启动链路（initData → 静默登录）完成后再取数 / 渲染价格，
@@ -156,10 +212,12 @@ function isCostAuthorized() {
     if (ctx.role === 'wholesaler' || ctx.role === 'dealer') return true;
     return !!ctx.wholesale || !!ctx.dealer;
   }
-  if (isRealAdmin()) return true;
+  // v1.6.11：admin 全品牌直通只给超管（isSuper）；普通 admin 档按 pricesAuthorized 的价目档走
+  if (isSuper() || isLegacyAdminFallback()) return true;
   const role = getRole();
   if (role === 'wholesaler' || role === 'dealer') return true;
   const a = getPricesAuthorized();
+  if (role === 'admin' && !a.wholesale && !a.dealer) return true;   // 历史未配授权的 admin 至少成本价（与云端 login 同口径）
   return !!a.wholesale || !!a.dealer;
 }
 // 兼容旧引用：b2b / 工程商认证 = 可见成本价
@@ -173,13 +231,17 @@ function isB2BAuthorized() {
 function isWholesaleAuthorized() {
   const ctx = getPriceCtx();
   if (ctx) return ctx.role === 'admin' || !!ctx.wholesale;
-  return isRealAdmin() || !!getPricesAuthorized().wholesale;
+  // v1.6.11：超管才直通；普通 admin 档按 pricesAuthorized（历史未配兜底成本价）
+  if (isSuper()) return true;
+  if (getRole() === 'admin' && !getPricesAuthorized().wholesale && !getPricesAuthorized().dealer) return true;
+  return !!getPricesAuthorized().wholesale;
 }
 
 function isDealerAuthorized() {
   const ctx = getPriceCtx();
   if (ctx) return ctx.role === 'admin' || !!ctx.dealer;
-  return isRealAdmin() || !!getPricesAuthorized().dealer;
+  // v1.6.11：超管才直通；普通 admin 档按 pricesAuthorized
+  return isSuper() || isLegacyAdminFallback() || !!getPricesAuthorized().dealer;
 }
 
 function getDealerBrands() {
@@ -200,7 +262,8 @@ function canSeeDealerPrice(product) {
     if (!brand) return false;
     return ctx.dealerBrands.indexOf(brand) >= 0;
   }
-  if (isRealAdmin()) return true;
+  // v1.6.11：全品牌直通只给超管；普通 admin 档与经销商同口径（按品牌放通）
+  if (isSuper() || isLegacyAdminFallback()) return true;
   if (!isDealerAuthorized()) return false;
   const brand = product && product.brand;
   if (!brand) return false;
@@ -294,6 +357,11 @@ module.exports = {
   getRole,
   getRealRole,
   isRealAdmin,
+  isSuper,
+  isPlatformManager,
+  isDealerView,
+  isLegacyAdminFallback,
+  isCompanyPlatformAdmin,
   getViewAs,
   setViewAs,
   waitReady,
@@ -310,6 +378,7 @@ module.exports = {
   isLowestPriceHidden,
   isAdmin,
   isCompanyAdmin,
+  isCompanyStaff,
   priceForRole,
   quotePrice,
   // v1.3.55 代客价目视角

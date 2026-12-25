@@ -21,7 +21,7 @@ const COLLECTIONS = ['products', 'categories', 'users', 'orders', 'quotes', 'con
 
 
 exports.main = async () => {
-  const report = { created: [], existed: [], failed: [], seeded: false };
+  const report = { created: [], existed: [], failed: [] };
 
   // ── 1. 显式建集合（已存在时会抛「已存在」，属正常，忽略）────────────────
   for (const name of COLLECTIONS) {
@@ -60,7 +60,6 @@ exports.main = async () => {
   return {
     success: true,
     msg: '环境检查完成：集合已就绪（不再写入任何种子商品 / 类别）',
-    seeded: false,
     report: report
   };
 };

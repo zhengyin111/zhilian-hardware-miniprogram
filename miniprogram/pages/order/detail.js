@@ -184,8 +184,6 @@ Page(themed({
     erpBillNo: '',
     erpStatusText: '待开单',
     erpError: '',
-    erpTrace: [],
-    erpTraceMs: 0,
     erpLocked: false,      // 已开单 → 锁定改价与折扣
     erpEnabled: false,     // ERP 直连是否已启用
     // 本次开单的经手人（职员编号）。**默认自动带出客户档案上的经手人**，不用手填。
@@ -311,9 +309,6 @@ Page(themed({
       defaultEtypeName: order.defaultEtypeName || '',
       erpStatusText: erpSynced ? '已开单' : '待开单',
       erpError: order.erpError || '',
-      // 开单分段耗时（云端每完成一步写一次）：排查「开单慢/超时」的唯一现场证据
-      erpTrace: Array.isArray(order.erpTrace) ? order.erpTrace : [],
-      erpTraceMs: Number(order.erpTraceMs) || 0,
       // 客户与收货信息：优先用云端解析结果（档案备注名 → 档案「公司·姓名」→ 代客快照），
       // 云函数未升级时回退到快照本地拼；收货地址是下单时确认的 shipTo
       customerText: order.customerText || (order.forCustomer
@@ -775,7 +770,7 @@ Page(themed({
       wx.hideLoading();
       wx.showModal({
         title: '缺货推送失败',
-        content: String((e && e.message) || e || '未知错误') + '\n\n请到「我的 → 管理员区 → 通知设置」确认「缺货告警」对应的企业微信 Webhook 已保存。',
+        content: String((e && e.message) || e || '未知错误') + '\n\n请由超级管理员到「我的 → 通知设置」确认「缺货告警」对应的企业微信 Webhook 已保存。',
         showCancel: false
       });
     }
@@ -929,8 +924,6 @@ Page(themed({
           erpBillNo: order.erpBillNo || '',
           erpStatusText: order.erpStatus === 'synced' ? '已开单' : (pushing ? '开单处理中' : '待开单'),
           erpError: order.erpError || '',
-          erpTrace: Array.isArray(order.erpTrace) ? order.erpTrace : [],
-          erpTraceMs: Number(order.erpTraceMs) || 0,
           erpLocked: order.erpStatus === 'synced'
         });
         if (order.erpStatus === 'synced') {

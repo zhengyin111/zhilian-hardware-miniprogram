@@ -57,6 +57,8 @@
 }
 .mini::after { border: none; }
 .mini-main { background: #2563eb; color: #fff; }
+/* v1.6.12：本人超管的操作提示（不能修改自己的超管身份） */
+.c-self-tip { flex: 1; font-size: 24rpx; color: var(--t3); line-height: 52rpx; }
 .mini-disabled { background: var(--glass-card); color: #c3c7cd; }
 .mini-danger { color: #dc2626; }
 .mini-ok { background: var(--color-cost-bg); color: #16a34a; }
@@ -91,7 +93,7 @@
 .sheet-t { font-size: 32rpx; font-weight: 600; text-align: center; margin-bottom: 20rpx; flex-shrink: 0; }
 .f-row { display: flex; align-items: center; gap: 20rpx; padding: 16rpx 0; border-bottom: 1px solid #f0f1f4; }
 .f-label { width: 130rpx; font-size: 28rpx; color: var(--t2); flex-shrink: 0; }
-.f-input { flex: 1; font-size: 28rpx; }
+.f-input { flex: 1; font-size: 28rpx; color: var(--t1, #18191C); }
 .f-full { width: 100%; }
 .erp-row { }
 /* ERP 行下方的操作说明（手动输入关键词的容错提示） */
@@ -142,7 +144,7 @@
 }
 .imp-op-main { background: #2563eb; color: #fff; }
 .imp-tip { font-size: 24rpx; color: var(--t3); line-height: 1.6; padding: 16rpx 0 0; }
-.imp-ta { width: 100%; box-sizing: border-box; background: var(--color-bg-soft); border-radius: var(--radius-sm); padding: 20rpx; font-size: 24rpx; min-height: 200rpx; margin-top: 16rpx; }
+.imp-ta { width: 100%; box-sizing: border-box; background: var(--color-bg-soft); border-radius: var(--radius-sm); padding: 20rpx; font-size: 24rpx; min-height: 200rpx; margin-top: 16rpx; color: var(--t1, #18191C); }
 .staff-note-ta { width: 100%; box-sizing: border-box; background: var(--color-bg-soft); color: var(--t1); border-radius: var(--radius-sm); padding: 20rpx; font-size: 26rpx; min-height: 160rpx; line-height: 1.6; margin-top: 16rpx; }
 .imp-stat { font-size: 24rpx; color: var(--t1); padding: 16rpx 0 8rpx; }
 .imp-warn { color: var(--t1); }
@@ -268,7 +270,7 @@
 .sheet-tall { max-height: 86vh; }
 .etype-bar { display: flex; gap: 16rpx; align-items: center; margin-bottom: 16rpx; flex-shrink: 0; }
 /* 同 erp.wxss：原生 input 只能定高，靠 padding 撑高会裁掉文字（见本文件顶部第 6~7 行） */
-.etype-search { flex: 1; min-width: 0; height: 68rpx; line-height: 68rpx; padding: 0 20rpx; box-sizing: border-box; background: var(--color-bg-soft); border-radius: var(--radius-sm); font-size: 24rpx; }
+.etype-search { flex: 1; min-width: 0; height: 68rpx; line-height: 68rpx; padding: 0 20rpx; box-sizing: border-box; background: var(--color-bg-soft); border-radius: var(--radius-sm); font-size: 24rpx; color: var(--t1, #18191C); }
 .etype-list { flex: 1; min-height: 400rpx; max-height: 60vh; }
 .etype-row { display: flex; align-items: center; gap: 16rpx; padding: 20rpx 8rpx; border-bottom: 1px solid #F0F1F4; }
 .etype-name { font-size: 28rpx; color: #1A1A1E; font-weight: 500; flex: 0 0 auto; }
@@ -304,8 +306,7 @@
 /* 原生 input 只能定高：靠 padding 撑高会裁字（同本文件 etype-search） */
 .cm-search {
   height: 68rpx; line-height: 68rpx; padding: 0 20rpx; box-sizing: border-box;
-  background: var(--color-bg-soft); border-radius: var(--radius-sm); font-size: 26rpx;
-}
+  background: var(--color-bg-soft); border-radius: var(--radius-sm); font-size: 26rpx; color: var(--t1, #18191C); }
 .cm-list { max-height: 300rpx; }
 .cm-item { display: flex; align-items: center; gap: 12rpx; padding: 16rpx 16rpx; border-bottom: 1px solid #F0F1F4; }
 .cm-item.on { background: var(--color-primary-bg); border-radius: var(--radius-sm); }
@@ -352,3 +353,6 @@
 .emp-cert { margin-top: 8rpx; background: rgba(255, 247, 230, 0.92); border-radius: var(--radius-sm); padding: 12rpx 16rpx; }
 .emp-cert-t { font-size: 22rpx; color: var(--t1); line-height: 1.5; word-break: break-all; display: block; }
 .emp-cert-ops { display: flex; gap: 12rpx; margin-top: 8rpx; }
+
+/* v1.6.9：输入框占位文字颜色（placeholder-class="input-ph"） */
+.input-ph { color: var(--t2, #4B5563); }

@@ -1,0 +1,56 @@
+<page-meta page-style="{{themePageStyle}}"
+            root-background-color="{{themeRootBg}}"
+            background-color="{{themeWinBg}}"
+            background-color-top="{{themeWinBg}}"
+            background-color-bottom="{{themeWinBg}}"
+            background-text-style="{{themeBgText}}" />
+<!-- pages/admin/model-stats/model-stats.wxml —— AI 模型表现（v1.6.141） -->
+<view class="page">
+  <view class="glass-bg"></view>
+  <view class="ms-page">
+    <view class="ms-head">
+      <text class="ms-back tap-bg" bindtap="goBack" hover-stay-time="80" hover-class="tap-bg-pressed" aria-label="返回">‹</text>
+      <text class="ms-title">AI 模型表现</text>
+      <view class="ms-chip"><text class="ms-chip-t">{{days.length}} 天</text></view>
+    </view>
+
+    <view wx:if="{{noAuth}}" class="ms-noauth"><text class="ms-noauth-t">仅超级管理员可查看模型表现</text></view>
+
+    <block wx:else>
+      <!-- 赞 / 踩 总览 -->
+      <view class="ms-sum">
+        <view class="ms-sum-i"><text class="ms-sum-n">{{feedback.up}}</text><text class="ms-sum-l">👍 有用</text></view>
+        <view class="ms-sum-i"><text class="ms-sum-n">{{feedback.down}}</text><text class="ms-sum-l">👎 没用</text></view>
+        <view class="ms-sum-i"><text class="ms-sum-n">{{feedback.total}}</text><text class="ms-sum-l">共反馈</text></view>
+      </view>
+
+      <view wx:if="{{loading}}" class="ms-loading"><text class="ms-loading-t">正在加载…</text></view>
+
+      <view wx:elif="{{!days.length}}" class="ms-empty">
+        <text class="ms-empty-t">还没有模型表现数据</text>
+        <text class="ms-empty-s">在 AI 配单里提几个问题后，这里会按天统计每个模型的成功 / 失败次数和平均耗时。</text>
+      </view>
+
+      <block wx:else>
+        <view wx:for="{{days}}" wx:for-item="d" wx:for-index="di" wx:key="day" class="ms-day">
+          <view class="ms-day-h">
+            <text class="ms-day-date">{{d.day}}</text>
+            <text class="ms-day-meta">成功 {{d.ok}} · 失败 {{d.fail}} · 平均 {{d.avgMsText}}</text>
+          </view>
+          <view wx:for="{{d.models}}" wx:for-item="m" wx:for-index="mi" wx:key="model" class="ms-model">
+            <view class="ms-model-top">
+              <text class="ms-model-name">{{m.model}}</text>
+              <text class="ms-model-rate">成功率 {{m.okRate}}%</text>
+            </view>
+            <view class="ms-bar"><view class="ms-bar-fill" style="width: {{m.okRate}}%"></view></view>
+            <view class="ms-model-meta">
+              <text>成功 {{m.ok}}</text>
+              <text>失败 {{m.fail}}</text>
+              <text>平均 {{m.avgMsText}}</text>
+            </view>
+          </view>
+        </view>
+      </block>
+    </block>
+  </view>
+</view>

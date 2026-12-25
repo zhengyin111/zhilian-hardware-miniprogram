@@ -5,19 +5,15 @@
 // 其中 key = productId + '_' + unit，作为同款同单位的合并键（一个产品一个型号，unit 即产品单位如 台/个/条）；
 // unitPrice 取当前账号下单价（服务端最终重算）。
 const { priceForRole, isCostAuthorized, canSeeDealerPrice } = require('./auth');
-const { CATEGORIES } = require('./constants');
 // 「常用」热度：加购即常用（v1.3.53）。埋点收口在 saveCart ——
 // addToCart / changeCartQty / setCartQty / 报价单回填全都走它，一处埋点覆盖所有入口，
 // 漏掉某条路径只会让统计偏少，不会重复计数。
 const rank = require('../services/rank');
 
 // 分类 id → 名称（购物车里跟在型号后面的「产品类别」提示用）
-// v1.1.6 起内置类别常量已清空，类别名查找顺序：常量 → 本地缓存 catNameMap（页面加载类别时写入）
-//   → 原始值（早期失败导入把类别名当 id 存的情况，直接展示即可）。
+// 查找顺序：本地缓存 catNameMap（页面加载类别时写入）→ 原始值（早期失败导入把类别名当 id 存的情况）。
 function categoryName(id) {
   if (!id) return '';
-  const c = CATEGORIES.find(function (x) { return x.id === id; });
-  if (c) return c.name;
   try {
     const map = wx.getStorageSync('catNameMap') || {};
     if (map[id]) return map[id];
@@ -25,12 +21,51 @@ function categoryName(id) {
   return /^cat_/.test(id) ? '' : id;
 }
 
+// 🚨 v1.5.138：购物车按账号（openid）隔离存储 —— 公司内每个人只能看到自己的购物车。
+// 以前所有账号共用本机同一个 'cart' key：同一台设备换人登录（或共用一个微信账号）时，
+// 后一个人会看到前一个人的购物车。现在有效 key = 'cart:<openid>'，取不到 openid 时才用访客 key。
+// 升级兼容：首次拿到 openid 时，把旧版共享 'cart' 迁移到当前用户名下并立刻删除旧 key，
+// 避免之后换账号又把旧车里的人看到。
+const CART_LEGACY_KEY = 'cart';
+const CART_KEY_PREFIX = 'cart:';
+function cartOwnerOpenid() {
+  try {
+    const app = getApp();
+    const g = (app && app.globalData) || {};
+    const o = g.openid || wx.getStorageSync('openid') || '';
+    return String(o || '');
+  } catch (e) { return ''; }
+}
+function cartStorageKey() {
+  const oid = cartOwnerOpenid();
+  return oid ? (CART_KEY_PREFIX + oid) : CART_LEGACY_KEY;
+}
 function getCart() {
-  return wx.getStorageSync('cart') || [];
+  const key = cartStorageKey();
+  let arr = wx.getStorageSync(key);
+  if (!Array.isArray(arr)) arr = [];
+  if (!arr.length && key !== CART_LEGACY_KEY) {
+    try {
+      const legacy = wx.getStorageSync(CART_LEGACY_KEY);
+      if (Array.isArray(legacy) && legacy.length) {
+        arr = legacy;
+        wx.setStorageSync(key, arr);
+        wx.removeStorageSync(CART_LEGACY_KEY);
+      }
+    } catch (e) { /* 迁移失败按空车处理 */ }
+  }
+  return arr;
+}
+
+function clearCart() {
+  try { wx.removeStorageSync(cartStorageKey()); } catch (e) {}
+  // 旧共享 key 也清掉，避免遗留数据被下一次迁移/访客读到
+  try { wx.removeStorageSync(CART_LEGACY_KEY); } catch (e) {}
+  syncCartBadge();
 }
 
 function saveCart(cart) {
-  wx.setStorageSync('cart', cart);
+  wx.setStorageSync(cartStorageKey(), cart);
   // 购物车任何一次写入都必须同步底部角标，否则「角标还在但购物车空了」这种不一致
   // 会让人以为东西没删掉，反复进来检查。角标是 cart 的派生状态，收敛到写入点最可靠。
   syncCartBadge();
@@ -136,6 +171,19 @@ function buildCartItem(product, unit, quantity) {
 function getQty(key) {
   const it = getCart().find(function (i) { return i.key === key; });
   return it ? it.quantity : 0;
+}
+
+// v1.6.74：按 key 列表移除购物车条目（AI 配单结果页「重新生成 / 删行 / 改数量」后把上一份清单加过的条目顶掉）。
+// 只移除传入的 key，不碰用户手动加购的其他商品；返回被移除的条目数。
+function removeByKeys(keys) {
+  const want = {};
+  (keys || []).forEach(function (k) { if (k != null && k !== '') want[String(k)] = 1; });
+  if (!Object.keys(want).length) return 0;
+  const cart = getCart();
+  const rest = cart.filter(function (i) { return !want[String(i.key)]; });
+  const removed = cart.length - rest.length;
+  if (removed > 0) saveCart(rest);
+  return removed;
 }
 
 // 增量加购（详情页"加入购物车"用）：同 key 累加，否则新增
@@ -333,6 +381,7 @@ module.exports = {
   decorateCartItem,
   markGift,
   getCart,
+  clearCart,
   saveCart,
   cartCount,
   syncCartBadge,
@@ -341,5 +390,6 @@ module.exports = {
   getQuoteEdit,
   setQuoteEdit,
   clearQuoteEdit,
-  replaceCartWithQuoteItems
+  replaceCartWithQuoteItems,
+  removeByKeys
 };

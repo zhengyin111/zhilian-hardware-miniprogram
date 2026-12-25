@@ -1,18 +1,13 @@
 const { themed } = require('../../utils/theme');
 // pages/admin/erp.js
 // ERP 对接（管家婆云辉煌）：直连设置。
-//
-// ⚠️ 订单同步与开单已迁到「订单管理」（pages/order/list + detail）：
-// 管理员在订单详情里直接改价、设整单折扣、开单到 ERP、去发货。
-// ⚠️ 商品映射（按型号对上管家婆商品编号）已合并到「商品管理 → 编辑商品」的 ERP 映射区，
-//    避免两处都能配、口径打架；客户映射早就迁到了「客户与授权管理」页。本页只保留直连设置与诊断。
-// 旧的「生成 Excel 导入表」备用通道已按需求下线，相关代码一并移除。
+
 const {
   erpOverview,
   erpApiGetConfig, erpApiSaveConfig, erpApiTest, erpApiDiag, erpApiAccounts,
   driveJob
 } = require('../../services/erp');
-const { isAdmin, isRealAdmin } = require('../../utils/auth');
+const { isAdmin, isSuper, isCompanyStaff } = require('../../utils/auth');
 
 function failMsg(e, fallback) {
   return String((e && e.message) || e || fallback);
@@ -83,7 +78,7 @@ Page(themed({
   async loadAll(done) {
     this.setData({ loading: true });
     try {
-      // 只读概览（映射条数 + 单据默认值）。订单数据不再在这里取，已迁到订单管理页。
+      // 只读概览（映射条数 + 单据默认值）。
       const ov = await erpOverview();
       if (!ov || ov.success === false) throw new Error((ov && ov.errMsg) || '读取配置失败');
       const cfg = ov.config || {};
@@ -120,7 +115,11 @@ Page(themed({
         apiEnabled: !!c.enabled,
         hasPassword: !!c.hasPassword,
         personal: !!c.personal,
-        isPlatform: isRealAdmin()
+        // v1.5.165：全局账套形态只给「不是公司普通成员」的平台管理员。
+        // 公司里的员工（即使账号在客户管理里被标成平台管理员档）一律按员工形态：
+        // 只填自己的 ERP 账号，不露出「启用直连 / 下单自动开单」。
+        // v1.6.11：全局账套形态只给超管（平台所有者）；普通平台管理员档员工按员工形态（只填自己的 ERP）
+        isPlatform: isSuper() && !isCompanyStaff()
       });
     } catch (e) {
       // 直连是新增能力，读不到不打断整页
@@ -350,7 +349,4 @@ Page(themed({
     wx.setClipboardData({ data: this.data.testLog });
   },
 
-  /* ---------------- 商品映射（已迁到「商品管理 → 批量映射」） ---------------- */
-  // 本页不再承载逐型号的商品映射配置，避免与编辑商品页重复、口径打架。
-  // 删除接口探测已并入「测试连接」成功分支（v1.5.103），本页不再保留独立入口。
 }));

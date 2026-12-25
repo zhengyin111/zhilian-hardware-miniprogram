@@ -2,11 +2,11 @@ const { themed } = require('../../utils/theme');
 // pages/index/index.js
 const { getAllProducts, loadProductsInc, getLastLoadMode, peekProducts, peekProductsLoose, filterVisible, commitProducts, subscribeProducts, invalidateProducts, fetchByCategory, getDataSource, getLastErrorText, getProductsHealth } = require('../../services/product');
 const { copySimple } = require('../../utils/clipboard');
-const { CATEGORIES, BRAND_STYLE, writeCatNameMap } = require('../../utils/constants');
+const { writeCatNameMap } = require('../../utils/constants');
 // 身份切换入口只在「我的」页（首页那条身份条已在 v1.0.106 移除）
 const { isB2BAuthorized, waitReady, isAdmin, getViewAs, isDealerAuthorized, isRegistered } = require('../../utils/auth');
 const { callFunction } = require('../../utils/cloud');
-const { buildSearchText, fuzzyMatch } = require('../../utils/search');
+const { buildSearchText, fuzzyMatch, sortByMatchPriority, filterHit, searchSorted, fastFilter, topSorted, topFromMemo, pageSorted, diffPages } = require('../../utils/search');
 const { erpApiStockAll, erpEnsureStock, driveJob } = require('../../services/erp');
 // 库存的归一化 / 分级 / 合并统一走 services/stock（与商品管理页同一口径，改一处两边同时生效）。
 // 这三个函数原先写在本文件里，抽出去是为了避免「首页一种算法、商品管理页另一种」的口径漂移。
@@ -25,7 +25,6 @@ const tabTransition = require('../../utils/tab-transition');
 // v1.5.136：单页面三栏宿主 —— 产品/购物车/我的 都在本页内切换，dock 不再 switchTab
 const tabHost = require('../../utils/tab-host');
 
-const SEARCH_DEBOUNCE = 180;
 
 // 品牌面板「完全展开」的揭示高度（rpx）。面板本体含 head + 网格(≤480rpx) + 按钮条 + 收起箭头，
 // 真实高度约 690rpx；这里给足上限即可（max-height 超过内容高度后由内容决定实际高度），
@@ -65,15 +64,11 @@ const STOCK_DRIVE_COOLDOWN_MS = 30 * 60 * 1000;   // 两次自驱至少隔 30 �
 // 定时任务「该跑却没跑」的判定线：云端每小时一次，正常最多 60 分钟 + 少量延迟。
 const STOCK_CRON_STALE_MS = 75 * 60 * 1000;
 
-// 预设类别的品牌归属：按 id 前缀判断（导入的自定义类别靠商品自带 brand 在 buildBrands 里映射）
-function catBrandById(id) {
-  if (/^cat_ruijie_/.test(id)) return '锐捷';
-  if (/^cat_shengwei_/.test(id)) return '胜为';
-  return '';
-}
+// v1.8.14：类别品牌归属统一以云端 categoryMeta 下发的 brand 为准（云端 get/save 已对每条补齐），
+//   不再按 id 前缀（cat_ruijie_/cat_shengwei_）写死品牌映射。
+function catBrandById(id) { return ''; }
 
-// 类别归一化：确保每条类别都带 brand 字段（兜底用 id 前缀）。
-// 与商品管理页同口径，避免云端类别丢失 brand 时，首页品牌筛选整组落空。
+// 类别归一化：确保每条类别都带 brand 字段（云端 categoryMeta 已对每条补齐）。
 function normCats(list) {
   return (list || []).map(function (c) {
     return Object.assign({}, c, { brand: (c && c.brand) || catBrandById(c.id) });
@@ -230,7 +225,7 @@ function applyPin(list, pinMap) {
 
 Page(themed({
   data: {
-    // 🚨 首帧必须为空：预填 CATEGORIES 会让「已删除的类别」在云端数据回来前先闪一帧
+    // 🚨 首帧必须为空：预填任何常量类别都会让「已删除的类别」在云端数据回来前先闪一帧
     //    （用户感知 = 删不掉/没清干净）。类别在 loadCategories 合并（含 deleted 过滤）后才上屏。
     categories: [],
     activeCat: '',
@@ -256,6 +251,8 @@ Page(themed({
     // 有缓存时**永远不出现**（直接铺货），只在「新装 / 清缓存 / 刚换账号」这种真空启动时出现。
     skeleton: false,
     keyword: '',
+    searchPreview: false,     // v1.6.87：打字中预览态（尚未全量精确排序）
+    searchTotal: 0,           // v1.6.87：当前搜索命中总数（不再上屏，仅内部使用）
     listTop: 0,
     qtyNonce: 0,             // 每次回到本页变化一次，用来让商品卡重算购物车数量
     // 高度自检（见 fitHeights）：首选由 CSS 链路定高（index.wxss 里 page{height:100%} → .container → .home），
@@ -317,6 +314,7 @@ Page(themed({
     popup: null,       // { id, image, imageH, title, desc, btnText, subText, target, tab }
     // ── 单页面三栏（v1.5.136）──
     activeTab: 'index',   // 当前内部栏位：index(产品) | cart(购物车) | mine(我的)
+    mountedAi: false,     // v1.6.2：AI 配单视图（dock 新增栏位，购物车与产品之间）
     mountedCart: false,   // 购物车视图一旦访问过就保留实例（hidden 切换，保留滚动/输入状态）
     mountedMine: false
   },
@@ -402,13 +400,14 @@ Page(themed({
     this._showTab(cur);
   },
 
-  // 内部栏位下标（与 custom-tab-bar TABS 顺序一致：0=产品 1=购物车 2=我的）
-  _tabIdx(key) { return key === 'cart' ? 1 : (key === 'mine' ? 2 : 0); },
+  // 内部栏位下标（与 custom-tab-bar TABS 顺序一致：0=产品 1=AI配单 2=购物车 3=我的；v1.6.2）
+  _tabIdx(key) { return key === 'ai' ? 1 : (key === 'cart' ? 2 : (key === 'mine' ? 3 : 0)); },
 
   // 取内部栏位的视图组件（产品栏就是本页）
   _tabComp(key) {
     if (key === 'cart') return this.selectComponent('#tabCart');
     if (key === 'mine') return this.selectComponent('#tabMine');
+    if (key === 'ai') return this.selectComponent('#tabAi');
     return null;
   },
 
@@ -418,7 +417,7 @@ Page(themed({
   _showTab(key) {
     const tb = typeof this.getTabBar === 'function' ? this.getTabBar() : null;
     if (tb) tb.selectTab(this._tabIdx(key));
-    if (key === 'cart' || key === 'mine') {
+    if (key === 'cart' || key === 'mine' || key === 'ai') {
       const c = this._tabComp(key);
       if (c && typeof c._tabShow === 'function') { c._tabShow(); return; }
       // 首次挂载的组件可能比 setData 回调再晚一帧才可选中：补一次，避免新栏空白/不刷新
@@ -448,6 +447,7 @@ Page(themed({
     const patch = { activeTab: key };
     if (key === 'cart') patch.mountedCart = true;
     if (key === 'mine') patch.mountedMine = true;
+    if (key === 'ai') patch.mountedAi = true;
     try { wx.setNavigationBarTitle({ title: tabHost.titleOf(key) }); } catch (e) {}
     this.setData(patch, () => { this._showTab(key); });
   },
@@ -466,18 +466,79 @@ Page(themed({
   },
 
   // 产品栏离开：原 onHide 逻辑（停定时器 / 收品牌面板 / 撤弹窗 / 冲热度队列）
+  // v1.6.87：再加「完全休眠」—— 产品栏的 DOM / 商品卡（30~60 张 / 每张 5+ 节点 / 自带 <image>）
+  //   留在 DOM 里会每帧参与样式重算、布局、绘制；切到购物车/AI/我的时更明显是：
+  //   「进过首页后，其余三栏之间切换变得一顿一顿」。这里用 wx:if 把产品栏整块从渲染树摘掉，
+  //   回产品栏时再挂回来（商品状态全在 this.all / renderList 内存里，不丢）。
   _leaveIndex() {
     if (this._showDeferT) { clearTimeout(this._showDeferT); this._showDeferT = null; }
     if (this.timer) { clearTimeout(this.timer); this.timer = null; }
+    if (this._searchRaf) { try { clearTimeout(this._searchRaf); } catch (e) {} this._searchRaf = null; }
     if (this._bdCloseT) { clearTimeout(this._bdCloseT); this._bdCloseT = null; }
-    if (this.data.brandDropOpen || this.data.brandDropClosing) this.setData({ brandDropOpen: false, brandDropClosing: false });
+    if (this._popupAt) { clearTimeout(this._popupAt); this._popupAt = null; }
     this.disarmHomePopup();
     this.stopStockAutoAlign();
     rank.flushNow();
+    // （v1.6.87：不摘渲染树 —— 试过 wx:if 摘掉产品栏，但回挂时 60 张商品卡 + 图片原生层重新创建
+    //  反而更卡；改为「离开时停掉所有定时器 / 面板 / 轮询」+ 回来走轻量恢复，见 _afterShow 开头）
   },
 
   // onShow 推迟一拍后才执行的加载（原 onShow 主体，逻辑不变）
   async _afterShow() {
+    // v1.6.87：★ 回到产品栏的「轻量恢复」—— 之前每次切回产品栏都会重跑一遍 _afterShow：
+    //   loadBrandMeta（云函数）→ loadSortData（云函数）→ loadProducts（data + 可能联网）→
+    //   applyFilter（全量过滤 + 排序 + 整页 setData）→ fitHeights（同步布局测量）→ loadStock（云函数）。
+    //   这堆活里大部分是首屏才需要的，切回来时数据早已在内存里 —— 它们会把主线程占住几百毫秒，
+    //   紧接着用户再点 dock 就会「等一会才切」。
+    //   现在：已经加载过（this._loadedOnce = true）→ 只做「零网络、零重算」的恢复：
+    //     ① 恢复购物车数量 qtyNonce（商品卡步进器刷新）；
+    //     ② 恢复品牌条 / 范围提示（只在变了才 setData）；
+    //     ③ 若商品集合真的变了（订阅通知已改过 this.all）→ 才重算列表；否则什么都不 setData。
+    //     ④ 联网刷新放到 1.2s 后的空闲（不阻塞切栏、不阻塞用户继续点 dock）。
+    if (this._loadedOnce && (this.all || []).length) {
+      const tb = typeof this.getTabBar === 'function' ? this.getTabBar() : null;
+      if (tb && typeof tb.selectTab === 'function') tb.selectTab(0);
+      const patch = {};
+      const adminNow = wx.getStorageSync('adminFor') || null;
+      if (JSON.stringify(adminNow) !== JSON.stringify(this.data.adminFor)) patch.adminFor = adminNow;
+      if (this.data.authorized !== isB2BAuthorized()) patch.authorized = isB2BAuthorized();
+      patch.qtyNonce = Date.now();
+      if (Object.keys(patch).length) this.setData(patch);
+      this.buildScopeText();
+      const bp = this._brandPatch();
+      if (bp) this.setData(bp);
+      // 商品集合签名变了（订阅通知在离开期间改过 this.all）→ 补一次重算
+      const sig = (this.all || []).length;
+      if (this._lastApplyCount !== sig) { this._lastApplyCount = sig; this.applyFilter(); }
+      else if (this._searchDirty) { this._searchDirty = false; this.applyFilter(); }
+      // 联网刷新放到后面，且只在距上次刷新够久时
+      const now = Date.now();
+      if (!this._bgRefreshAt || now - this._bgRefreshAt > 5 * 60 * 1000) {
+        this._bgRefreshAt = now;
+        this._bgRefreshT = setTimeout(() => {
+          this._bgRefreshT = null;
+          if ((this.data.activeTab || 'index') !== 'index') return;
+          this._afterShowBgRefresh();
+        }, 1200);
+      } else if (this._bgRefreshT) {
+        // 已排过的后台刷新还没跑：保持
+      }
+      // 恢复库存时间对齐定时器（离开时 _leaveIndex → stopStockAutoAlign 停了它）
+      this.startStockAutoAlign();
+      // 运营弹窗：首次已处理过就不再重复判定（_popupArmed 还在）；dirty 标记时重新武装
+      try {
+        const app1 = getApp();
+        if (app1 && app1.globalData && app1.globalData.popupDirty) {
+          app1.globalData.popupDirty = false;
+          this._popupArmed = false;
+          this._popupCfg = null;
+          this._popupWait = 0;
+          this._popupBought = null;
+        }
+        this.armHomePopup();
+      } catch (e) {}
+      return;
+    }
     // 管理员刚改过弹窗配置（管理页保存后置位 popupDirty）：本次进首页重新判断一遍。
     // 否则本页实例已经「尝试过」，改完返回首页看不到效果，会被当成「保存没成功」。
     const app0 = getApp();
@@ -733,12 +794,28 @@ Page(themed({
     // 首帧（onReady）测量时列表可能还没渲染，这里补测一次，兜底才真正生效。
     this.fitHeights();
 
+    // v1.6.87：标记「首屏加载过」—— 以后再回产品栏走轻量恢复（见 _afterShow 开头），不再整套重跑
+    this._loadedOnce = true;
+    this._lastApplyCount = (this.all || []).length;
+
     // 商品是否真的拉全了：不完全就在列表上方摆一条可点的提示（v1.5.5）
     this.refreshDataHealth();
 
     // 库存单独异步拉：列表先渲染出来，库存后到再补上。
     // 刻意不 await —— 库存要打 ERP（可能好几秒），不能让它拖住首屏。
     this.loadStock();
+  },
+
+  // v1.6.87：回产品栏的空闲刷新（不阻塞切栏）——只做「轻增量 + 静默」，不重排列表、不整页 setData
+  _afterShowBgRefresh() {
+    // ⚠️ 这些 loadXxx 大多是 async：同步 try/catch 抓不到异步 rejection → 每个都接 .catch
+    const safe = (fn) => { try { const r = fn(); if (r && typeof r.catch === 'function') r.catch(function () {}); } catch (e) {} };
+    safe(() => this.loadBrandMeta());
+    safe(() => this.loadSortData());
+    // 商品：静默增量（服务端有变化才会通知订阅 → 订阅回调里 applyFilter）
+    safe(() => this.loadProducts());
+    // 库存：只读快照（毫秒级）
+    safe(() => { if (this.data.isAdmin) return this.loadStock({ silent: true }); });
   },
 
   // ── 商品数据完整性自检（v1.5.5）──────────────────────────────────
@@ -775,17 +852,21 @@ Page(themed({
     this.refreshDataHealth();
   },
 
-  async applyFilter() {
-    this.buildBrands();
-    this.buildScopeText();
+  // v1.6.85：搜索三条路共用同一套过滤/排序 ——
+  //   applyFilter：常规（分类、品牌、库存、排序口径变化、恢复关键词等）
+  //   _applySearchPreview：打字中即时预览（只排前 N 条，不等全量）
+  //   _applySearchCommit：提交（键盘确认 / 停顿 / 清空）→ 全量精确排序
+  // 🚨 三者共用 _applyFilterWithSearch，保证「预览看到的前几条」与「提交后的顺序」口径一致。
+
+  // mode: 'commit' 全量精确 | 'preview' 只排前 N 条（打字中）
+  //   resumeFrom：预览时传入上一次的 top（商品引用），命中且仍有序的直接沿用
+  // v1.6.87：加一个「尽快返回」的快路径 —— 不涉及自愈拉取（需要网络的只有「没关键词+选类别+商品缺 categoryId」），
+  //   所以搜索（kw 非空）时整条管线**同步跑完**，不 await 任何东西；只有那条自愈分支需要异步。
+  _applyFilterWithSearch(mode, resumeFrom) {
     const cat = this.data.activeCat;
     const kw = (this.data.keyword || '').trim();
     const bf = this.data.brandFilters || [];   // 多选：命中任意一个选中品牌即保留
     const all = this.all || [];
-    // 当前有效类别表（全量合并结果，含所有品牌）：判定「未分类」用，必须与 loadCategories 同源，
-    // 否则「删了类别 → 商品掉不进未分类」会出现按类别选不到的幽灵货。
-    // 🚨 取 this._cats（全量）而不是 this.data.categories（可能被品牌视图收窄）：
-    //    选了品牌时 data.categories 只含该品牌类别，别家商品会被误判成未分类。
     const effCatIds = {};
     (this._cats || this.data.categories || []).forEach(function (c) { if (c && c.id && c.id !== UNCAT_ID) effCatIds[c.id] = 1; });
 // 🚨 品牌筛选**必须与关键字同时生效**（v1.3.53 修正）。
@@ -797,7 +878,11 @@ let pool = all;
 if (bf.length) {
   pool = all.filter((p) => bf.indexOf(p.brand || catBrandById(p.categoryId)) >= 0);
 }
-let list = filterList(pool, cat, kw, effCatIds);
+// 过滤：v1.6.87 —— 打字中（preview）用超快 fastFilter（只做 型号/名称/品牌 子串判定，2000 条 < 1ms）；
+//   提交（commit）用完整 filterHit（含参数/子序列的模糊匹配口径不变）。
+// 过滤：v1.6.88 —— 预览与提交都用 fastFilter（倒排索引，2000 条 < 1ms）；
+//   提交（键盘确认/失焦）只是把排序换成 pageSorted（只排前 N 条），不再走慢的 filterHit 全量计算。
+let list = kw ? fastFilter(pool, kw) : filterList(pool, cat, kw, effCatIds);
 
     // 自愈：线上 getProducts 若是旧版本（响应不带 categoryId），本地按类目过滤会全部落空。
     // 此时改由「服务端按类目查询」补拉一次（服务端是对数据库字段过滤，不依赖响应字段），
@@ -806,41 +891,32 @@ let list = filterList(pool, cat, kw, effCatIds);
     // 一旦补齐就自动回到纯本地过滤（零网络请求）。
     const hasUntagged = all.some((p) => !p.categoryId);
     if (!list.length && !kw && cat && hasUntagged) {
-      const fetched = await fetchByCategory(cat);
-      if (fetched.length) {
-        // 按 id 合并：旧数据里同 id 的商品此时没有 categoryId，必须用服务端回来的版本「替换」掉，
-        // 而不是当作重复项跳过（否则自愈拿到的商品会被丢弃，列表依旧为空）。
-        const idx = {};
-        all.forEach((p, i) => { idx[p.id] = i; });
+      // 自愈：异步拉取类别商品 → 合并后重跑一次（不阻塞当前这一帧）
+      const self = this;
+      fetchByCategory(cat).then(function (fetched) {
+        if (!fetched || !fetched.length) return;
+        const mainAll = self.all || [];
+        const idx2 = {};
+        mainAll.forEach((p, i) => { idx2[p.id] = i; });
         fetched.forEach((p) => {
-          if (idx[p.id] === undefined) { idx[p.id] = all.length; all.push(p); }
-          else { all[idx[p.id]] = p; }
+          if (idx2[p.id] === undefined) { idx2[p.id] = mainAll.length; mainAll.push(p); }
+          else { mainAll[idx2[p.id]] = p; }
         });
-        this.all = all;
-        let pool2 = all;
-        if (bf.length) pool2 = all.filter((p) => bf.indexOf(p.brand || catBrandById(p.categoryId)) >= 0);
-        list = filterList(pool2, cat, kw, effCatIds);
-      }
+        self.applyFilter();
+      }).catch(function () {});
     }
 
     // 诊断标志：已取到商品，但没有任何一款落在当前类别体系内 —— 说明数据与类别对不上
-    // （数据库仍是旧品牌数据，或云函数未更新）。给出可执行的排查提示，避免继续盲猜。
     const catIds = {};
     const delDiag = this._deletedCatIds || [];
-    (this._cats || CATEGORIES).filter((c) => delDiag.indexOf(c.id) < 0).forEach((c) => { catIds[c.id] = 1; });
+    (this._cats || []).filter((c) => delDiag.indexOf(c.id) < 0).forEach((c) => { catIds[c.id] = 1; });
     const mismatch = list.length === 0 && all.length > 0 && !all.some((p) => catIds[p.categoryId]);
     if (mismatch) {
       const present = Array.from(new Set(all.map((p) => p.categoryId || '(无)')));
       console.warn('[首页] 已载入 ' + all.length + ' 款商品，但均不属于当前产品类别；现有类别：' + present.join(', '));
     }
 
-    // 「只看有货」筛选（v1.5.49）：数据源按权限自动切换 ——
-    //   · 授权客户（showStock）：服务端 getProducts 已给每个商品挂 stockStatus('in'/'out')，
-    //     直接用它，口径与服务端一致，前端不再算库存数；
-    //   · 管理员：服务端不挂 stockStatus（避免与数字库存双显示），走本地 stockMap 快照。
-    // 放在类别过滤之后、排序之前 —— 排序/置顶/类别优先都可能把无货商品顶到前面，
-    // 先筛掉再排，顺序才是纯「有货商品」的顺序。未映射/未同步型号按无货剔除
-    // （宁可少显示，也不给客户报一个发不出的货）。
+    // 「只看有货」筛选（v1.5.49）
     if (this.data.stockOnly) {
       const smap = this.data.stockMap || {};
       list = list.filter(function (p) {
@@ -857,9 +933,6 @@ const sortBy = this.data.sortBy || 'default';
     else list = sortList(list, sortBy, { rank: rank.getLocal(), stockMap: this.data.stockMap });
 
     // 搜索 + 已选定类别 → 命中该类别优先（排在前面），其余类别保留在后（v1.5.0）。
-    // 🚨 放在排序**之后**做：置顶/热度/库存都有可能把别家商品顶到前面，
-    //    若先分组再排序，分组会被排序打散，「优先显示该类别」就名存实亡。
-    //    分组内部仍沿用上面已排好的顺序（两轮遍历 → 稳定分组）。
     let hitN = 0, restN = 0;
     if (kw && cat) {
       const pr = priorByCat(list, cat, effCatIds);
@@ -867,37 +940,88 @@ const sortBy = this.data.sortBy || 'default';
       hitN = pr.hit;
       restN = pr.rest;
     }
-    // 分界下标（-1 = 不分界）：只在「两类都有」时插分隔条，否则纯属噪音
+    // 匹配度排序：预览 = 上次 top 续排（0 成本）；提交 = 全量精确
+    const N = this.data.pageSize || 60;
+    if (kw) {
+      if (mode === 'preview') {
+        list = topFromMemo(list, kw, N, resumeFrom);
+      } else if (cat) {
+        // 类别分组内各自按匹配度排（只排前 N 条即可，其余命中保持输入序）
+        list = pageSorted(list.slice(0, hitN), kw, N).concat(list.slice(hitN));
+      } else {
+        // 未选类别：全量精确排序 —— v1.6.88 改 pageSorted（只排前 N 条，2000 命中不再排全量）
+        list = pageSorted(list, kw, N);
+      }
+    }
+    // 分界下标（-1 = 不分界）：只在「两类都有」时插分隔条
     this._catSplitIndex = (hitN > 0 && restN > 0) ? hitN : -1;
 
     this.renderList = list;
-    const PAGE = this.data.pageSize || 60;
-    // 🚨 有数据就立刻收掉骨架/转圈；**没数据时不要动**（v1.5.41）：
-    //    无缓存冷启动会先调一次 loadCategories → applyFilter，那时商品还没回来。
-    //    若无条件写 loading:false，骨架会在第一批数据到达前就被关掉，屏幕变成彻底空白。
-    //    「空库 / 失败」由 loadProducts 末尾统一收尾。
+    const PAGE = N;
     const hasAny = all.length > 0;
-    this.setData({
-      products: this._sliceForRender(PAGE),
+    const prevProducts = this.data.products || [];
+    const srcKey = (this._searchSrcKey = (mode === 'preview' ? 'p:' : 'c:') + (this.data.activeCat || '') + '|' + (this.data.brandFilters || []).join(',') + '|' + (this.data.sortBy || '') + '|' + (this.data.stockOnly ? 1 : 0));
+    const kwKey = kw || '';
+    const cache = this._syncCache = this._syncCache || {};
+    let nextProducts;
+    let cached = null;
+    // v1.6.88：同步缓存 —— 同一个 关键词+源条件 再次出现（清空搜索又搜回、删字、开关切换）直接复用上次的渲染结果（省一次 _sliceForRender + mergeStock）
+    if (cache[kwKey] && cache[kwKey].key === srcKey && cache[kwKey].products) {
+      cached = cache[kwKey];
+      nextProducts = cached.products;
+    } else {
+      nextProducts = this._sliceForRender(PAGE);
+      cache[kwKey] = { key: srcKey, products: nextProducts };
+      // 缓存只留最近 8 个关键词，防内存膨胀
+      const ks = Object.keys(cache);
+      if (ks.length > 8) { for (let zi = 0; zi < ks.length - 8; zi++) { if (ks[zi] !== kwKey) delete cache[ks[zi]]; } }
+    }
+    const prodPatch = diffPages(prevProducts, nextProducts);
+    const prodPatchKeys = Object.keys(prodPatch);
+    // v1.6.88：页 diff —— 只有变化的项才走 setData（清空搜索时 60 条里多半没变 → 只写差异项）
+    //   🚨 用「整段 products 数组」而不是 products[i] 路径键：路径键在真机小程序里支持，
+    //      但任何 mock / 测试的 setData（Object.assign）都不认 → 结果被吞（守门当场抓到）。
+    //      商品对象是同一批引用，数组重传只是引用传递，成本远低于重新渲染。
+    const prodData = {};
+    if (prodPatchKeys.length) prodData.products = nextProducts;
+    // 同步缓存命中且首屏无差异 → 不需要 setData products（清空搜索常见：回到原来那页完全一样）
+    this.setData(Object.assign(prodData, {
       loading: hasAny ? false : this.data.loading,
       skeleton: hasAny ? false : this.data.skeleton,
       allCount: all.length,
-      // 「只看有货」按钮的可用态：管理员快照就绪 或 授权客户已拿到服务端状态标
       stockFilterReady: this._stockFilterReady(),
       mismatch: mismatch,
       dataSrc: getDataSource(),
-      // 失败原因上屏：只有这一行能把「云函数超时 / 未部署 / 返回体超限」分开
       loadErr: getLastErrorText(),
-      // 「为什么顺序变了」必须说出来，否则用户只会觉得货架乱跳
-      catScopeText: this._catScopeText(cat, kw, hitN, restN, list.length)
-    });
+      catScopeText: this._catScopeText(cat, kw, hitN, restN, list.length),
+      // 预览态（打字中只排了前 N 条）与总数提示：全量命中数要等提交后才知道
+      searchPreview: mode === 'preview',
+      searchTotal: mode === 'preview' ? -1 : (kw ? list.length : 0)   // -1 = 预览态（总数待提交后给出）
+    }));
+    if (kw && mode === 'preview') { try { this.reportSearchHit(); } catch (eR) {} }
+  },
 
-    // 商品集合可能随订阅更新：重建「有商品的类别」并在浏览视图下同步隐藏空货架
-    this._catHasProduct = this.buildCatHasProduct();
-    if (this.isBrowseMode()) {
-      const view = this.catViewFor(this.data.brandFilters || []);
-      this.setData({ categories: view.cats, activeCat: view.activeCat });
-    }
+  // 常规过滤入口：品牌条 / 限定提示一并刷新
+  //   buildBrands 只在数据真的变了才 setData（其它情况下 0 次跨线程写），搜索时不再白算一遍
+  async applyFilter() {
+    const prev = this._brandPatch();
+    if (prev) this.setData(prev);
+    this.buildScopeText();
+    return this._applyFilterWithSearch('commit');
+  },
+
+  // v1.6.87：打字中的即时预览 —— 上一次 top 续排，只排前 pageSize 条（不补分）
+  //   prev 取上一次的 top（最多 2×pageSize）：新关键词下上次排好的前 60 条大多仍命中，
+  //   直接沿用 → 0 次补分；不够 60 条才按输入序补（命中不丢）。
+  _applySearchPreview(prev) {
+    const N = this.data.pageSize || 60;
+    if (!prev) prev = (this.renderList || []).slice(0, N * 2);
+    return this._applyFilterWithSearch('preview', prev);
+  },
+
+  // v1.6.87：搜索提交（键盘确认 / 失焦 / 清空）—— 全量精确排序
+  _applySearchCommit() {
+    return this._applyFilterWithSearch('commit');
   },
 
   // 取 [from, to) 这一段用于上屏，并在「其他类别」分界处挂分隔标记。
@@ -1377,21 +1501,53 @@ async loadStock(opts) {
     });
   },
 
+  // ══════ v1.6.87：搜索输入 —— 打字永不被卡、不被清 ══════
+  // v1.6.85 的毛病（真机反馈「输入容易被打断、内容会被清掉」）：
+  //   onSearch 在 input 事件里**同步**跑整条搜索（全量过滤 + 排序 + 一次 products 的 setData）。
+  //   input 事件每上一个字都触发，输入法一次上屏 4~6 个字 → 连续 4~6 次 100~300ms 的同步计算 +
+  //   多次跨线程序列化 → 逻辑层 / 渲染层互相等，输入框被重置回旧值 → 输入被「清掉」、光标跳走。
+  // v1.6.87 做法：
+  //   ① onSearch **只做一件事**：把 keyword 写进 data（一次极小 setData）—— 让输入框回显即时跟上，
+  //      不再在 input 回调里做任何搜索计算（永远不卡键盘）；
+  //   ② 真正的过滤 / 排序放到 **渲染之后**（wx.nextTick / setTimeout 0）执行一次：
+  //      「一拍一次」排队去重（同一帧多次 input 只算最后一次），永远不堆积；
+  //   ③ 打字中（预览）过滤用 fastFilter（型号/名称/品牌子串，2000 条 < 1ms）+ topFromMemo（上次 top 续排，
+  //      0 次补分）；连按多次也只在最后一帧算一次；
+  //   ④ 键盘「搜索」键 / 失焦 → 走一次完整精确排序（filterHit + sortByMatchPriority）；
+  //   ⑤ 停顿 260ms 不再重新排列表（删掉了 v1.6.85 的 commit 定时器 —— 它会在用户正在打字时再 setData 一次，
+  //      这也是「被打断」的来源之一）。
   onSearch(e) {
-    this.setData({ keyword: e.detail.value });
-    // 本地过滤是瞬时的，这里只做防抖，避免每敲一个字就整体重渲染一次长列表
-    if (this.timer) clearTimeout(this.timer);
-    this.timer = setTimeout(() => {
-      this.timer = null;
-      this.applyFilter();
-      this.reportSearchHit();
-    }, SEARCH_DEBOUNCE);
+    const v = (e && e.detail && e.detail.value) || '';
+    this._kwInput = v;
+    if (this.data.keyword !== v) this.setData({ keyword: v });
+    this._scheduleSearchRender();
+  },
+
+  // 排版后执行一次搜索渲染（同一帧的多次输入只跑最后一次）
+  _scheduleSearchRender() {
+    if (this._searchRaf) return;
+    const run = () => {
+      this._searchRaf = null;
+      // 离开产品栏（切到购物车/我的/AI）就不算
+      if ((this.data.activeTab || 'index') !== 'index') return;
+      const kw = (this.data.keyword || '').trim();
+      if (!kw) { this._applySearchCommit(true); return; }
+      const prev = (this.renderList || []).slice(0, (this.data.pageSize || 60) * 2);
+      this._applySearchPreview(prev);
+    };
+    // 让渲染层先把输入框的 keyword 画出来（不阻塞输入），下一拍再算列表
+    try {
+      if (typeof wx !== 'undefined' && typeof wx.nextTick === 'function') {
+        wx.nextTick(() => { if (!this._searchRaf) return; this._searchRaf = null; run(); });
+        this._searchRaf = true;
+        return;
+      }
+    } catch (e) { /* 走 setTimeout */ }
+    this._searchRaf = setTimeout(run, 0);
   },
 
   // 「常搜」热度：把这次搜索命中的商品记一次被搜到。
-  // 🚨 只上报**前 20 个**命中项：搜「网线」可能命中 800 款，全报既撑爆请求也毫无意义 ——
-  //    排序只看头部，长尾本来就不会进前列。
-  // 🚨 只上报商品 id：用户搜的词不出小程序、也不落云端（隐私，见 services/rank.js）。
+  // 🚨 只上报**前 20 个**命中项；🚨 只上报商品 id：搜索词不出小程序（隐私）。
   reportSearchHit() {
     const kw = (this.data.keyword || '').trim();
     if (!kw) return;
@@ -1401,11 +1557,22 @@ async loadStock(opts) {
     if (ids.length) rank.mark(ids, 'search');
   },
 
+  // 键盘「搜索」键：一次完整精确排序（不等任何东西）
+  onSearchConfirm(e) {
+    const v = (e && e.detail && e.detail.value != null) ? e.detail.value : this.data.keyword;
+    if (this.data.keyword !== v) this.setData({ keyword: v });
+    this._applySearchCommit(true);
+    this.reportSearchHit();
+  },
+
+  // 输入框失焦：把预览态补成完整精确排序
+  onSearchBlur() {
+    this._applySearchCommit(true);
+  },
+
   onClear() {
-    if (this.timer) { clearTimeout(this.timer); this.timer = null; }
     this.setData({ keyword: '' });
-    this.buildScopeText();
-    this.applyFilter();
+    this._applySearchCommit(true);
   },
 
   // 长列表性能：首屏只渲前 pageSize 款，滚动到底再追加。一次性渲染上千个 product-card
@@ -1436,6 +1603,11 @@ async loadStock(opts) {
   // 品牌展示信息（logo 颜色 / 简介）：**只认云端配置 brandMeta**，代码里不再有品牌常量。
   // 异步拉、不阻塞列表：回来后重建一次品牌条即可。
   async loadBrandMeta() {
+    // v1.5.162：冷启动（还没成功拉到过品牌元数据）先标记「未就绪」，buildBrands 在就绪前不渲染，
+    // 杜绝首帧用 BRAND_STYLE 预设简介 + 预设蓝色块冒充「老版本/老LOGO」再被上传数据覆盖的闪现。
+    // 已经拉到过（切 tab 回来 / 二次 onShow）则保留上次的真实数据继续显示，后台刷新完再重建，
+    // 避免品牌条「先空一下再回来」的二次闪动。
+    if (typeof this._brandMetaReady !== 'boolean') this._brandMetaReady = false;
     try {
       const res = await callFunction('brandMeta', { action: 'get' });
       if (res && res.success !== false && Array.isArray(res.items)) {
@@ -1459,9 +1631,13 @@ async loadStock(opts) {
         //    https 图片加载路径，与商品图的 fileID 直显彻底分开；换链失败的品牌保留原 fileID
         //    交给 <image> 直显 + onBrandLogoErr 重试兜底，绝不因为换链挂掉而丢 LOGO。
         await this.resolveLogoUrls(map);
-        this.buildBrands();
       }
     } catch (e) { /* 云函数不可用时用商品自带的品牌兜底，不打断首页 */ }
+    finally {
+      // v1.5.162：成功/失败都标记就绪 —— 失败时按商品兜底品牌渲染，但绝不显示本地预设简介/配色。
+      this._brandMetaReady = true;
+      this.buildBrands();
+    }
   },
 
   // 把品牌 LOGO 的 cloud:// fileID 批量换成临时 https 直链（最多 50 个/次，超出分片）。
@@ -1495,50 +1671,49 @@ async loadStock(opts) {
 
   // 从已载入商品统计每个品牌的款数，并建立「类别 → 品牌」映射
   //（预设类别另有前缀兜底；导入的自定义类别靠商品自带 brand 补齐）。
-  buildBrands() {
+  // ══════ v1.6.85：品牌条不再跟着每次搜索重算 + setData ══════
+  //  搜索只改「商品列表」，品牌条（名称/计数/选中态/简介）根本没变 ——
+  //  以前每次搜索都要遍历全量商品统计品牌、重建 brands 数组、再 setData 一次：
+  //  与 products 的 setData 叠加 = 每次按键两次跨线程写 + 一次全量统计，真机就是「慢半拍」。
+  //  现在：签名（商品数 + 品牌集合 + 选中态 + 元数据就绪）没变 → 直接返回 null（不 setData）。
+  //  只有商品/品牌/选中态真的变了（force 或签名变）才重建并返回 { brands, brandSelCount }。
+  _brandPatch(force) {
+    // v1.5.162：品牌元数据未就绪时不渲染（不闪出预设简介/色块）
+    if (!this._brandMetaReady) return;
     const all = this.all || [];
+    const sel = this.data.brandFilters || [];
+    const _bset = {};
+    for (let i = 0; i < all.length; i++) { const b = all[i] && all[i].brand; if (b) _bset[b] = 1; }
+    const _sig = all.length + '|' + (this.data.brandMetaReadyToken || '1') + '|' + sel.join(',') + '|' + Object.keys(_bset).sort().join(',');
+    if (!force && this._brandSig === _sig) return null;
+    this._brandSig = _sig;
     const catBrand = {};
     const counts = {};
-    all.forEach(function (p) {
+    for (let i = 0; i < all.length; i++) {
+      const p = all[i];
       const b = p.brand || catBrandById(p.categoryId);
-      if (!b) return;
+      if (!b) continue;
       if (p.categoryId && !catBrand[p.categoryId]) catBrand[p.categoryId] = b;
       counts[b] = (counts[b] || 0) + 1;
+    }
+    this._catBrand = catBrand;
+    const cloudMeta = this._brandMeta || {};
+    const hidden = this._brandHidden || [];
+    const names = [];
+    (this._brandOrder || []).forEach(function (b) { if (hidden.indexOf(b) < 0 && names.indexOf(b) < 0) names.push(b); });
+    Object.keys(cloudMeta).forEach(function (b) { if (hidden.indexOf(b) < 0 && names.indexOf(b) < 0) names.push(b); });
+    Object.keys(counts).forEach(function (b) { if (hidden.indexOf(b) < 0 && names.indexOf(b) < 0) names.push(b); });
+    const self = this;
+    (this._cats || []).forEach(function (c) {
+      const b = self.catBrandResolved(c);
+      if (b && hidden.indexOf(b) < 0 && names.indexOf(b) < 0) names.push(b);
     });
-      this._catBrand = catBrand;
-      const cloudMeta = this._brandMeta || {};
-      const hidden = this._brandHidden || [];
-      // 名单来源只有两个（都不在代码里）：云端品牌配置 ∪ 商品实际用到的品牌。
-      // 云端配置排前面 = 横列顺序由管理员在「品牌管理」里的顺序决定；
-      // 云端配了但暂时 0 商品的品牌也会出现（刚新增的品牌立即可见）。
-      const names = [];
-      // 顺序 = 云端 items 的数组顺序（管理员「品牌管理 → 排序」的结果），永远排在商品带出的品牌之前。
-      // 商品里有、配置里没有的品牌排最后；管理员在排序里动过它们一次就会被写进 items，此后同样受控。
-      (this._brandOrder || []).forEach(function (b) { if (hidden.indexOf(b) < 0 && names.indexOf(b) < 0) names.push(b); });
-      Object.keys(cloudMeta).forEach(function (b) { if (hidden.indexOf(b) < 0 && names.indexOf(b) < 0) names.push(b); });
-      Object.keys(counts).forEach(function (b) { if (hidden.indexOf(b) < 0 && names.indexOf(b) < 0) names.push(b); });
-      // 类别自带 brand（含早期测试数据）也算：保证「只建了品牌+类别、还没上商品」的品牌也能在横列出现
-      const self = this;
-      (this._cats || []).forEach(function (c) {
-        const b = self.catBrandResolved(c);
-        if (b && hidden.indexOf(b) < 0 && names.indexOf(b) < 0) names.push(b);
-      });
-    // 多选：命中选中数组即高亮。选中态必须由 JS 算成布尔字段 —— WXML 既不能调方法、
-    // 也不能写 indexOf 之类的表达式，只能绑定预计算好的值。
-    const sel = this.data.brandFilters || [];
-    // 品牌简介/配色：云端配置优先（管理员在「商品管理 → 品牌」里维护），缺省时用 BRAND_STYLE 兜底。
-    // BRAND_STYLE 只影响「长什么样」，不决定「有没有」—— 名单在上面已经定好了。
-    // 🚨 用户要求：品牌下方显示「简介」而非「产品数量」，所以**绝不回退到款数**。
+    const selArr = this.data.brandFilters || [];
     const DEFAULT_INTRO = '综合产品系列';
     const brands = names.map(function (b) {
       const cloud = cloudMeta[b] || {};
-      const local = BRAND_STYLE[b] || {};
-      const intro = (cloud.intro && String(cloud.intro).trim()) || local.intro || DEFAULT_INTRO;
-      const color = cloud.color || local.color || '#6B7280';
-      // 品牌 LOGO（管理员在「商品管理 → 品牌管理」上传，存 cloud fileID）。
-      // v1.5.20 起 LOGO 与品牌名**同时显示**：LOGO 定高 40rpx，宽度按原图比例算
-      // （40~132rpx 之间），既不会把方标拉成宽条，也不会给宽图两侧留白边。
-      // 没记尺寸的老数据按 2:1 兜底，视觉上仍与其它卡协调。
+      const intro = (cloud.intro && String(cloud.intro).trim()) || DEFAULT_INTRO;
+      const color = cloud.color || '#6B7280';
       const logoArr = (cloud.logoW > 0 && cloud.logoH > 0) ? (cloud.logoW / cloud.logoH) : 2;
       const logoBoxW = cloud.logo ? Math.max(40, Math.min(132, Math.round(40 * logoArr))) : 0;
       return {
@@ -1549,15 +1724,21 @@ async loadStock(opts) {
         logo: cloud.logo || '',
         logoBoxW: logoBoxW,
         count: counts[b] || 0,
-        on: sel.indexOf(b) >= 0
+        on: selArr.indexOf(b) >= 0
       };
     });
-    // 「全部品牌」卡不再显示简介（v1.6 需求），标题已改为两行竖排，故不再生成 brandAllIntro 文案。
-    // 🚨 v1.5.54 版本自证打点：vConsole 里出现这行 = 跑的是含换链方案的新代码；
-    //    没有这行 = 手机上还是旧包（体验版没更新成功），LOGO 结论全部作废重验。
     const logoCnt = brands.filter(function (b) { return b.logo; }).length;
     console.log('[品牌LOGO] v1.5.54 构建品牌条：' + brands.length + ' 个品牌，' + logoCnt + ' 个带 LOGO');
-    this.setData({ brands: brands, brandSelCount: sel.length });
+    return { brands: brands, brandSelCount: selArr.length };
+  },
+
+  // 兼容旧调用口径：buildBrands() 内部仍然 setData（仅在真变了时）
+  buildBrands(force) {
+    // v1.5.162：品牌元数据未就绪时不渲染（与 _brandPatch 同一闸门，旧入口保留）
+    if (!this._brandMetaReady) return null;
+    const patch = this._brandPatch(force);
+    if (patch) this.setData(patch);
+    return patch;
   },
 
   // 品牌 LOGO 加载失败（fileID 失效 / 换环境后文件没了 / 弱网首屏并发加载失败）：
@@ -1610,19 +1791,13 @@ async loadStock(opts) {
     return catBrandById(id);
   },
 
-  // 类别源统一入口：_cats 优先；为空时退回预设常量——**必须过滤已删除的**。
-  // 🚨 此前 catsForBrand 自己兜底用的是「原始 CATEGORIES」（不过滤 deleted），
-  //    与 catViewFor 的过滤兜底口径不一致：_cats 为空（如商品尚未载入）时点品牌，
-  //    已删类别会整组复活——「全部商品看不见类别，品牌下面还是有类别」。
+  // 类别源统一入口：_cats 优先；内置类别常量已移除，为空就返回 []。
   _catSrc() {
-    const del = this._deletedCatIds || [];
-    return (this._cats && this._cats.length)
-      ? this._cats
-      : CATEGORIES.filter(function (c) { return del.indexOf(c.id) < 0; });
+    return (this._cats && this._cats.length) ? this._cats : [];
   },
 
   // 选中品牌下的类别列表：多选取**并集**（空选 = 全量类别）。
-  // 类别源优先用云端 categoryMeta（含动态新增品牌的类别），constants.CATEGORIES 仅兜底；
+  // 类别源只认云端 categoryMeta（含动态新增品牌的类别）；
   // 归属判断兼顾问商品引用的 brand（见 catBrandResolved），不再只信类别自带的 brand。
   catsForBrand(sel) {
     const src = this._catSrc();
@@ -1757,7 +1932,6 @@ async loadStock(opts) {
     // 类别体系（v1.1.6 起内置常量已清空）：云端 categoryMeta 是唯一来源，
     // 被管理员删除过的类别（deleted，云端 ∪ 本地并集）一律跳过，否则已删类别会重新出现。
     const byId = {};
-    CATEGORIES.forEach(function (c) { if (!del[c.id]) byId[c.id] = c; });
     cloudCats.forEach(function (c) { if (c && c.id && !del[c.id]) byId[c.id] = c; });
     // 🚨 无类别 / 类别已被管理员删除（del[id]）/ 不在当前有效类别表（byId：云端 − 已删）
     //    三类一律计入「未分类」桶，**绝不跳过**。跳过会让「类别删了、商品还挂着它」的商品
@@ -1780,7 +1954,7 @@ async loadStock(opts) {
     this._catHasProduct = this.buildCatHasProduct();
     // 先按当前商品重建「类别→品牌」映射（this._catBrand），让早期测试数据（类别丢了 brand）
     // 也能凭商品的 brand 把类别归到正确品牌下，再据此算可见类别 + 校正选中类目。
-    this.buildBrands();
+    this.buildBrands(true);
     const view = this.catViewFor(this.data.brandFilters || []);
     this.setData({
       categories: view.cats,
@@ -2283,6 +2457,7 @@ async loadStock(opts) {
     const k = this.data.activeTab || 'index';
     if (k === 'cart') return shareCard({ title: '数通&布线订单报价 · 购物车', path: '/pages/index/index?tab=cart' });
     if (k === 'mine') return shareCard({ title: '数通&布线订单报价 · 我的', path: '/pages/index/index?tab=mine' });
+    if (k === 'ai') return shareCard({ title: '数通&布线订单报价 · AI 配单', path: '/pages/index/index?tab=ai' });
     return shareCard({ title: '数通&布线订单报价 · 产品', path: '/pages/index/index' });
   },
 
@@ -2290,6 +2465,7 @@ async loadStock(opts) {
     const k = this.data.activeTab || 'index';
     if (k === 'cart') return timelineCard({ title: '数通&布线订单报价 · 购物车' });
     if (k === 'mine') return timelineCard({ title: '数通&布线订单报价 · 我的' });
+    if (k === 'ai') return timelineCard({ title: '数通&布线订单报价 · AI 配单' });
     return timelineCard({ title: '数通&布线订单报价 · 产品' });
   }
 }));

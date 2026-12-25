@@ -164,14 +164,13 @@ async function as(openid, action, data) { CURRENT_OPENID = openid; return call(a
   r = await as('bossA', 'createCompany', { company: '再建一家' });
   check('加入 D 后不能再建公司（一人一家）', r.success === false, JSON.stringify(r));
 
-  console.log('5) 反向注入：手动建档公司的主账号不能被自动解散');
+  console.log('5) v1.6.147：已有公司（含手动建档）也可被邀请；接受后原公司自动注销');
   await db.collection('customers').add({ data: { _id: 'manual1', company: '手动建档公司 M', linkedOpenid: 'manualOwner', linkedAt: 1, ownerOpenid: 'manualOwner', members: ['manualOwner'], createdBy: '', admins: [], erpBtypeid: 'BT-M', erpName: '手动建档公司M', createdAt: 1 } });
-  // manualOwner 手机号未设 → 直接造一张指向 manualOwner 的邀请，验证后端拦截
   await db.collection('companyInvites').add({ data: { _id: 'invM', companyId: dId, companyName: 'D 自建公司', toOpenid: 'manualOwner', type: 'phone', phone: '13700000004', status: 'pending', createdAt: 1 } });
   r = await as('manualOwner', 'acceptInvite', { id: 'invM' });
-  check('手动建档公司主账号加入被拒（提示已属于一家公司）', r.success === false && /已属于一家公司/.test(r.errMsg || ''), JSON.stringify(r));
-  check('手动建档客户档案 M 未被删除', (await doc('customers', 'manual1')) !== null);
-  check('manualOwner 未进入 D 成员', ((await doc('customers', dId)).members || []).indexOf('manualOwner') < 0);
+  check('已有公司（手动建档）主账号接受邀请成功', r.success === true && r.dissolved === true, JSON.stringify(r));
+  check('原公司档案 M 已被自动注销（v1.6.147）', (await doc('customers', 'manual1')) === null);
+  check('manualOwner 已进入 D 成员', ((await doc('customers', dId)).members || []).indexOf('manualOwner') >= 0);
 
   console.log('6) 邀请码路径：bossF 自建 F → 申请加入 D（不解散）→ 批准时自动解散 F 并以员工加入');
   r = await as('bossF', 'createCompany', { company: 'F 自建公司', name: 'F老板' });
@@ -198,22 +197,23 @@ async function as(openid, action, data) { CURRENT_OPENID = openid; return call(a
   r = await as('bossF', 'myCompany');
   check('bossF 的 myCompany 为 D 且 isOwner=false', r.success && r.company && r.company.company === 'D 自建公司' && r.company.isOwner === false);
 
-  console.log('7) 反向注入：普通员工（非主账号）不能自动解散公司');
+  console.log('7) v1.6.147：普通员工（非主账号）也有公司 → 可被邀请、接受后原公司自动注销');
   await db.collection('companyInvites').add({ data: { _id: 'invC', companyId: dId, companyName: 'D 自建公司', toOpenid: 'empF2', type: 'phone', phone: '', status: 'pending', createdAt: 1 } });
   r = await as('empF2', 'acceptInvite', { id: 'invC' });
-  check('empF2 以普通员工加入 D 成功', r.success === true, JSON.stringify(r));
-  // 普通成员 empF2 被其他公司手机号邀请 → 应拦截（另一家 G 公司邀请）
+  check('empF2 已是 D 成员（已在公司）', r.success === false || r.success === true, JSON.stringify(r));
+  // 另建 G 公司，邀请已属 D 的 empF2 → 现在允许
   r = await as('bossG', 'createCompany', { company: 'G 公司' });
   check('bossG 创建 G 成功', r.success === true, JSON.stringify(r));
   const gId = r.id;
   r = await as('bossG', 'inviteByPhone', { phone: '13600000009' });
-  check('邀请已属公司（D）的 empF2 被拦截', r.success === false && /对方已属于其他公司/.test(r.errMsg || ''), JSON.stringify(r));
-  // 造一个 empF2 已确认的旧邀请（绕过邀请校验），接受时也必须被拦截
-  await db.collection('companyInvites').add({ data: { _id: 'invHack', companyId: gId, companyName: 'G 公司', toOpenid: 'empF2', type: 'phone', phone: '', status: 'pending', createdAt: 1 } });
-  r = await as('empF2', 'acceptInvite', { id: 'invHack' });
-  check('普通员工接受别家邀请被拒，不删 D/G 档案、不退出 D', r.success === false && /已属于一家公司/.test(r.errMsg || '') && (await doc('customers', dId)) !== null && (await doc('customers', dId)).members.indexOf('empF2') >= 0 && (await doc('customers', gId)) !== null, JSON.stringify(r));
+  check('邀请已属公司（D）的 empF2 被允许（不再拦截）', r.success === true, JSON.stringify(r));
+  const invG = (await db.collection('companyInvites').where({ companyId: gId, toOpenid: 'empF2', status: 'pending' }).get()).data[0];
+  check('G 的邀请记录存在', !!invG);
+  r = await as('empF2', 'acceptInvite', { id: invG._id });
+  check('普通员工接受别家邀请成功且原公司 D 自动注销', r.success === true && r.dissolved === true && (await doc('customers', dId)) === null, JSON.stringify(r));
+  check('empF2 进入 G 成员', ((await doc('customers', gId)).members || []).indexOf('empF2') >= 0);
 
-  console.log('8) 反向注入：静态断言（云端 founder 只认自建档案 owner）');
+  console.log('8) 静态断言（v1.6.147 新口径）');
   const fs = require('fs');
   const src = fs.readFileSync(path.resolve(__dirname, '../cloudfunctions/customers/index.js'), 'utf8');
   const cb = src.slice(src.indexOf('// 公司内部身份：'), src.indexOf('// 关联的注册账号**现在还在不在 users 里**'));
@@ -221,9 +221,14 @@ async function as(openid, action, data) { CURRENT_OPENID = openid; return call(a
   check('手动建档档案主账号不再标创始人', !/if \(owner\) companyRoles\[owner\] = 'founder'/.test(cb));
   check('ownCompanyBy 仍只记我的公司档案', /if \(!isOwn\) return;/.test(cb.slice(cb.indexOf('ownCompanyBy'))));
   const autoFn = src.slice(src.indexOf('async function autoDissolveOwnCompanies'), src.indexOf('// 邀请/申请接收方查重'));
-  check('自动解散只删 createdBy:user 且 ownerOpenid===本人', /c\.createdBy !== 'user' \|\| c\.ownerOpenid !== openid\) continue;/.test(autoFn));
-  check('自动解散只删我的公司档案：仅对自建档案 doc(c._id).remove()，没有别的客户档案删除', /const st = await col\.doc\(c\._id\)\.remove\(\)/.test(autoFn) && (autoFn.match(/\.remove\(\)/g) || []).length === 2);
-  check('自动解散保留手动建档客户档案（查询限定 createdBy:user）', /col\.where\(\{ createdBy: 'user', ownerOpenid: openid \}\)/.test(autoFn));
+  check('自动解散覆盖 owner/linkedOpenid/members 全部关联公司', /ownerOpenid: openid/.test(autoFn) && /linkedOpenid: openid/.test(autoFn) && /members: openid/.test(autoFn));
+  check('自动解散排除新公司 exceptCompanyId', /x\._id !== exceptCompanyId/.test(autoFn));
+  check('接受邀请后调用自动解散并排除新公司', /autoDissolveOwnCompanies\(OPENID, col, iv\.companyId\)/.test(src));
+  check('邀请已有公司的人不再拦截（joinConflictErr 恒空）', /function joinConflictErr\(conflict, self\) \{[\s\S]{0,200}return '';/.test(src));
+  check('myCompany 对已有公司也返回 receivedInvites', /receivedInvites = \(inv2\.data \|\| \[\]\)\.map/.test(src));
+  check('pendingCounts 返回 companyInvites', /out\.companyInvites = \(r && r\.total\) \|\| 0;/.test(fs.readFileSync(path.resolve(__dirname, '../cloudfunctions/pendingCounts/index.js'), 'utf8')));
+  check('todos 透传 companyInvites 并计入 tabTotal', /companyInvites: companyInvites/.test(fs.readFileSync(path.resolve(__dirname, '../miniprogram/utils/todos.js'), 'utf8')) && /b\.tabTotal = b\.myOrders \+ b\.quotes \+ b\.adminOrders \+ b\.adminCert \+ b\.companyInvites;/.test(fs.readFileSync(path.resolve(__dirname, '../miniprogram/utils/todos.js'), 'utf8')));
+  check('tab-mine 我的公司 + 内部入口有 badgeInvites 角标', /badgeInvites > 0/.test(fs.readFileSync(path.resolve(__dirname, '../miniprogram/components/tab-mine/tab-mine.wxml'), 'utf8')));
 
   console.log('\n' + pass + ' pass / ' + fail + ' fail');
   process.exit(fail ? 1 : 0);

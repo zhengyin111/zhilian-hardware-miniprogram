@@ -1,0 +1,125 @@
+<page-meta page-style="{{themePageStyle}}"
+            root-background-color="{{themeRootBg}}"
+            background-color="{{themeWinBg}}"
+            background-color-top="{{themeWinBg}}"
+            background-color-bottom="{{themeWinBg}}"
+            background-text-style="{{themeBgText}}" />
+<!-- pages/ai/ai.wxml —— AI 配单对话页（v1.6.0） -->
+<view class="page">
+  <view class="glass-bg"></view>
+  <view class="ai-page">
+    <!-- 头部 -->
+    <view class="ai-head">
+      <text class="ai-title">AI 配单</text>
+      <view class="ai-chip tap-bg" bindtap="goModels" hover-stay-time="80" hover-class="tap-bg-pressed">
+        <text class="ai-chip-t">{{modelLabel}}</text>
+        <text class="ai-chip-a">›</text>
+      </view>
+    </view>
+
+    <!-- 对话流 -->
+    <scroll-view class="ai-chat" scroll-y="true" scroll-into-view="{{scrollInto}}" scroll-with-animation="true">
+      <!-- 欢迎 -->
+      <view class="ai-row">
+        <view class="ai-avatar">AI</view>
+        <view class="ai-bubble">
+          <text class="ai-b-text">你好，我是 AI 配单助手。
+发我文字、图片、表格或 PDF，我可以：</text>
+          <text class="ai-b-text ai-b-list">· 按知识库解答技术问题
+· 按需推荐型号
+· 生成可编辑的配单清单</text>
+          <view class="ai-src"><text class="ai-src-t">来自知识库 · 共 {{kbCount}} 条</text></view>
+        </view>
+      </view>
+
+      <!-- 快捷问题 -->
+      <view class="ai-quick">
+        <text class="ai-quick-h">试试这样问</text>
+        <view class="ai-qrow">
+          <view class="ai-q ai-q2 tap-bg" bindtap="askQuick" data-q="200路监控用什么核心交换机" hover-stay-time="80" hover-class="tap-bg-pressed">200路监控用什么核心交换机</view>
+          <view class="ai-q ai-q2 tap-bg" bindtap="askQuick" data-q="最便宜的六类水晶头推荐一款" hover-stay-time="80" hover-class="tap-bg-pressed">最便宜的六类水晶头推荐一款</view>
+          <view class="ai-q ai-q2 tap-bg" bindtap="askQuick" data-q="超五类线能跑千兆吗" hover-stay-time="80" hover-class="tap-bg-pressed">超五类线能跑千兆吗</view>
+          <view class="ai-q ai-q2 tap-bg" bindtap="askQuick" data-q="锐捷家用路由器支持ipv6吗" hover-stay-time="80" hover-class="tap-bg-pressed">锐捷家用路由器支持ipv6吗</view>
+        </view>
+      </view>
+
+      <!-- 历史消息 -->
+      <block wx:for="{{messages}}" wx:key="id">
+        <!-- 用户 -->
+        <view wx:if="{{item.role === 'user'}}" class="ai-row ai-row-user" id="m{{item.id}}">
+          <view class="ai-bubble ai-bubble-user">
+            <text class="ai-b-text ai-b-text-user" wx:if="{{item.text}}">{{item.text}}</text>
+            <view wx:if="{{item.files && item.files.length}}" class="ai-files">
+              <view class="ai-file" wx:for="{{item.files}}" wx:for-item="f" wx:key="name">
+                <text class="ai-file-ic">📄</text><text class="ai-file-n">{{f.name}}</text>
+              </view>
+            </view>
+          </view>
+        </view>
+        <!-- AI -->
+        <view wx:else class="ai-row" id="m{{item.id}}">
+          <view class="ai-avatar">AI</view>
+          <view class="ai-bubble">
+            <text class="ai-b-text" wx:if="{{item.text}}">{{item.text}}</text>
+            <!-- 配单卡片 -->
+            <view wx:if="{{item.items && item.items.length}}" class="ai-bom">
+              <view class="ai-bom-row ai-bom-head">
+                <text class="ai-bom-c1">型号</text><text class="ai-bom-c2">数量</text><text class="ai-bom-c3">库存</text><text class="ai-bom-c4">小计</text>
+              </view>
+              <view class="ai-bom-row" wx:for="{{item.items}}" wx:for-item="it" wx:key="model">
+                <view class="ai-bom-c1">
+                  <text class="ai-bom-model">{{it.model}}</text>
+                  <text class="ai-bom-sub {{it.matched ? '' : 'ai-bom-warn'}}">{{it.matched ? (it.name || it.brand) : '未匹配，需人工确认'}}</text>
+                </view>
+                <text class="ai-bom-c2">{{it.qty}}</text>
+                <text class="ai-bom-c3 {{it.hasStock ? 'ai-stock-ok' : 'ai-stock-no'}}">{{it.stockText || '—'}}</text>
+                <text class="ai-bom-c4">{{it.price ? '¥' + it.price.unitPrice + '*' : '—'}}</text>
+              </view>
+              <view class="ai-bom-ops">
+                <view class="ai-op ai-op-primary tap-bg" catchtap="addToCart" data-id="{{item.id}}" hover-stay-time="80" hover-class="tap-bg-pressed">加入购物车</view>
+                <view class="ai-op tap-bg" catchtap="editResult" data-id="{{item.id}}" hover-stay-time="80" hover-class="tap-bg-pressed">编辑清单</view>
+              </view>
+            </view>
+            <!-- 来源标注 -->
+            <view wx:if="{{item.kbSources && item.kbSources.length}}" class="ai-src">
+              <text class="ai-src-t">来源：{{item.kbSources[0].title}}{{item.kbSources.length > 1 ? ' 等 ' + item.kbSources.length + ' 条' : ''}}</text>
+            </view>
+            <view class="ai-src" wx:if="{{item.modelSource}}">
+              <text class="ai-src-t">模型：{{item.modelLabel || item.modelSource}}{{item.modelName ? ' · ' + item.modelName : ''}}</text>
+            </view>
+          </view>
+        </view>
+      </block>
+
+      <!-- 思考中 -->
+      <view wx:if="{{thinking}}" class="ai-row">
+        <view class="ai-avatar">AI</view>
+        <view class="ai-bubble">
+          <text class="ai-b-text">正在思考<span class="ai-dots">…</span></text>
+        </view>
+      </view>
+      <view id="ai-bottom" class="ai-bottom-anchor"></view>
+    </scroll-view>
+
+    <!-- 错误提示 -->
+    <view wx:if="{{errorTip}}" class="ai-error"><text class="ai-error-t">{{errorTip}}</text></view>
+
+    <!-- 输入栏 -->
+    <view class="ai-inputbar">
+      <view class="ai-file-btn tap-bg" bindtap="chooseFile" hover-stay-time="80" hover-class="tap-bg-pressed" aria-label="选择文件上传">＋</view>
+      <view class="ai-input-wrap">
+        <input class="ai-input" value="{{input}}" bindinput="onInput" bindconfirm="send"
+               placeholder-class="input-ph" placeholder="描述需求，或上传文件…" confirm-type="send" adjust-position="{{true}}" />
+      </view>
+      <view class="ai-send tap-bg {{input || pendingFiles.length ? 'ai-send-on' : ''}}" bindtap="send" hover-stay-time="80" hover-class="tap-bg-pressed" aria-label="发送">↑</view>
+    </view>
+
+    <!-- 待发送附件 -->
+    <view wx:if="{{pendingFiles.length}}" class="ai-pending">
+      <view class="ai-pending-item" wx:for="{{pendingFiles}}" wx:key="name">
+        <text class="ai-pending-n">{{item.name}}</text>
+        <text class="ai-pending-x tap-bg" data-idx="{{index}}" bindtap="removeFile" hover-stay-time="80" hover-class="tap-bg-pressed" aria-label="移除附件">✕</text>
+      </view>
+    </view>
+  </view>
+</view>

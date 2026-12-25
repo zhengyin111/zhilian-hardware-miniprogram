@@ -18,9 +18,14 @@ async function adminGetUsers() {
 
 // 管理员：按品牌放通权限
 // params: { openid, role, wholesale, dealerBrands }
-async function adminSetPerm({ openid, role, wholesale, dealerBrands, showStock }) {
-  return callFunction('adminSetPerm', { openid, role, wholesale, dealerBrands, showStock });
+async function adminSetPerm({ openid, role, wholesale, dealerBrands, showStock, isSuper }) {
+  // v1.6.11：支持超管开关 isSuper（仅超管可调）
+  const data = { openid, role, wholesale, dealerBrands, showStock };
+  if (isSuper !== undefined) data.isSuper = isSuper;
+  return callFunction('adminSetPerm', data);
 }
+
+// v1.6.11 补：超管自举 / 恢复（仅当系统里一个超管都没登记时允许；认领后立刻写入 platformSuper 名单）
 
 // 管理员：审核工程商认证（通过 / 驳回）
 // params: { openid, decision: 'approve' | 'reject', role, dealerBrands, showStock }

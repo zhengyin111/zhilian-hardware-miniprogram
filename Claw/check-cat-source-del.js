@@ -3,7 +3,7 @@
 //
 // 覆盖四条结论：
 //  ① v1.1.6 起内置类别常量已彻底清空（用户：彻底删除、不再找回），类别体系完全云端化——
-//     constants.CATEGORIES 必须为空，importProducts 不得再保留写死的 id 字典；
+//     constants 里 CATEGORIES/MOCK_PRODUCTS 已移除，importProducts 不得再保留写死的 id 字典；
 //  ② 管理员视角显示全量类别（含 0 商品的空货架），客户 / 经销商视角隐藏空货架 → 同一个库，两种视角；
 //  ③ 类别写进 categoryMeta.deleted 后真的消失（云端自定义类别同样生效）；
 //  ④ 🚨 类别被删、但商品仍引用该 categoryId 时，商品落入「未分类」桶而不是凭空消失
@@ -135,7 +135,7 @@ global.wx = {
 };
 
 // constants 用真实文件（本脚本要断言的就是它）
-const { CATEGORIES } = require(path.join(ROOT, 'utils/constants.js'));
+const constantsSrc = fs.readFileSync(path.join(ROOT, 'utils/constants.js'), 'utf8');
 require(path.join(ROOT, 'pages/index/index.js'));
 const indexProto = captured;
 require(path.join(ROOT, 'pages/admin/products/products.js'));
@@ -168,13 +168,13 @@ function reset(over) {
 (async () => {
   // ══ T1 内置类别常量已彻底清空 + importProducts 不再有写死字典 ══
   console.log('T1 v1.1.6：内置类别常量清空，类别体系完全云端化');
-  ok(CATEGORIES.length === 0, '🚨 constants.CATEGORIES 已清空（21 个内置类别彻底移除，用户要求不再找回）');
+  ok(!/\bCATEGORIES\b/.test(constantsSrc) && !/\bMOCK_PRODUCTS\b/.test(constantsSrc), '🚨 constants 里内置类别/示例常量已移除');
   const impSrc = fs.readFileSync(path.join(PROJ, 'cloudfunctions/importProducts/index.js'), 'utf8');
   ok(impSrc.indexOf('VALID_CAT_IDS') < 0, '🚨 importProducts 不再有写死的 id 字典（任何字典都是复活入口）');
   ok(impSrc.indexOf('loadValidCatIds') >= 0 && impSrc.indexOf("config').doc('categories')") >= 0,
     'importProducts 有效类别改为动态读云端 categoryMeta');
   const cleanSrc = fs.readFileSync(path.join(PROJ, 'cloudfunctions/dbClean/index.js'), 'utf8');
-  ok(cleanSrc.indexOf('purgeRemovedCats') >= 0, 'dbClean 有 purgeRemovedCats（彻底清除已删类别及其商品）');
+  ok(cleanSrc.indexOf('purgeRemovedCats') < 0, 'dbClean 不再有 purgeRemovedCats 历史动作');
 
   // ══ T2 管理员视角：0 商品也把 21 类全列出来 ══
   console.log('T2 管理员视角：0 款商品仍显示全量类别');

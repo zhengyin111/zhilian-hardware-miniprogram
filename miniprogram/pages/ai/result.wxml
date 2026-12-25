@@ -1,0 +1,139 @@
+<page-meta page-style="{{themePageStyle}}"
+            root-background-color="{{themeRootBg}}"
+            background-color="{{themeWinBg}}"
+            background-color-top="{{themeWinBg}}"
+            background-color-bottom="{{themeWinBg}}"
+            background-text-style="{{themeBgText}}" />
+<!-- pages/ai/result.wxml —— 配单结果 · 编辑清单（v1.6.0） -->
+<view class="page">
+  <view class="glass-bg"></view>
+  <view class="rs-page">
+    <!-- 头部 -->
+    <view class="rs-head">
+      <view class="rs-head-l">
+        <text class="rs-back tap-bg" bindtap="goBack" hover-stay-time="80" hover-class="tap-bg-pressed" aria-label="返回">‹</text>
+        <text class="rs-title">配单结果</text>
+      </view>
+      <view class="rs-chip"><text class="rs-chip-t">已选 {{checkedCount}} 款</text></view>
+    </view>
+
+    <!-- 清单（v1.6.133：与回答清单、导出 Excel 同列顺序 品牌/类别/型号/参数/数量/单价/小计） -->
+    <scroll-view class="rs-list" scroll-y="true">
+      <text wx:if="{{items.length}}" class="rs-bom-swipe">← 左右滑动查看全部列 →</text>
+      <scroll-view class="rs-bom-scroll" scroll-x="true" show-scrollbar="{{false}}">
+        <view class="rs-bom-table">
+          <view class="rs-thead">
+            <text class="rs-c-brand">品牌</text>
+            <text class="rs-c-cat">类别</text>
+            <text class="rs-c-model">型号</text>
+            <text class="rs-c-param">参数</text>
+            <text class="rs-c-qty">数量</text>
+            <text class="rs-c-price">单价</text>
+            <text class="rs-c-sub">小计</text>
+            <text class="rs-c-del"></text>
+          </view>
+          <view wx:for="{{items}}" wx:key="model" wx:for-index="idx">
+            <view class="rs-row">
+              <text class="rs-c-brand rs-brand">{{item.brand || '—'}}</text>
+              <text class="rs-c-cat rs-cat">{{item.category || '—'}}</text>
+              <view class="rs-c-model">
+                <text class="rs-model">{{item.model}}</text>
+                <text class="rs-sub {{item.matched ? '' : 'rs-warn'}}">{{item.matched ? (item.name || '—') : '未匹配，需人工确认'}}</text>
+              </view>
+              <!-- 参数列：2 行截断，点开看完整参数 -->
+              <view class="rs-c-param rs-param tap-bg {{item.paramsText || item.params || item.summary ? 'rs-param-on' : ''}}"
+                    data-idx="{{idx}}" catchtap="openParamDetail" hover-stay-time="80" hover-class="tap-bg-pressed" aria-label="查看完整参数">
+                <text class="rs-param-t">{{item.paramsText || item.params || item.summary || '—'}}</text>
+                <text wx:if="{{item.paramsText || item.params || item.summary}}" class="rs-param-more">详情 ›</text>
+              </view>
+              <view class="rs-c-qty">
+                <view class="rs-step tap-bg" data-idx="{{idx}}" data-d="-1" bindtap="changeQty" hover-stay-time="80" hover-class="tap-bg-pressed" aria-label="减少数量">−</view>
+                <text class="rs-qnum">{{item.qty}}</text>
+                <view class="rs-step tap-bg" data-idx="{{idx}}" data-d="1" bindtap="changeQty" hover-stay-time="80" hover-class="tap-bg-pressed" aria-label="增加数量">+</view>
+              </view>
+              <text class="rs-c-price">{{item.price ? '¥' + item.price.unitPrice : '—'}}</text>
+              <text class="rs-c-sub rs-sum">{{item.price ? '¥' + (item.price.unitPrice * item.qty) : '—'}}</text>
+              <text class="rs-c-del rs-del-red tap-bg" data-idx="{{idx}}" bindtap="removeItem" hover-stay-time="80" hover-class="tap-bg-pressed" aria-label="删除该行">×</text>
+            </view>
+          </view>
+        </view>
+      </scroll-view>
+      <view wx:if="{{!items.length}}" class="rs-empty"><text class="rs-empty-t">清单为空</text></view>
+    </scroll-view>
+
+    <!-- 重新生成入口 -->
+    <view class="rs-regen-wrap">
+      <view class="rs-regen tap-bg" bindtap="openRegen" hover-stay-time="80" hover-class="tap-bg-pressed">
+        <text class="rs-regen-t">↻ 重新生成（可告诉 AI 哪里需要修改）</text>
+      </view>
+    </view>
+
+    <!-- v1.6.22：导出清单表格 / 工程造价表原地替换 -->
+    <view class="rs-export-row">
+      <view class="rs-export tap-bg" bindtap="exportList" hover-stay-time="80" hover-class="tap-bg-pressed">📤 导出清单表格</view>
+      <view wx:if="{{files.length}}" class="rs-export tap-bg" bindtap="exportReplaced" hover-stay-time="80" hover-class="tap-bg-pressed">🔁 原表替换型号</view>
+    </view>
+
+    <!-- 合计（v1.6.86：直接开单 提到 加入购物车 上面一行） -->
+    <view class="rs-sum-bar">
+      <view class="rs-sum-l">
+        <text class="rs-sum-h">合计（{{items.length}} 款，{{totalQty}} 件）</text>
+        <text class="rs-sum-v">¥{{totalPrice}}</text>
+      </view>
+      <view class="rs-sum-act">
+        <view class="rs-direct tap-bg" bindtap="directOrder" hover-stay-time="80" hover-class="tap-bg-pressed">直接开单</view>
+        <view class="rs-add tap-bg" bindtap="addToCart" hover-stay-time="80" hover-class="tap-bg-pressed">加入购物车</view>
+      </view>
+    </view>
+    <view class="rs-foot">
+      <text class="rs-foot-t">价格仅供参考 · 核对后下单</text>
+    </view>
+
+    <!-- 重新生成弹层 -->
+    <view wx:if="{{regenOpen}}" class="rs-mask" bindtap="closeRegen">
+      <view class="rs-sheet" catchtap="noop">
+        <view class="rs-sheet-handle"></view>
+        <view class="rs-sheet-h">
+          <text class="rs-sheet-title">重新生成配单</text>
+          <text class="rs-sheet-x tap-bg" bindtap="closeRegen" hover-stay-time="80" hover-class="tap-bg-pressed" aria-label="关闭">✕</text>
+        </view>
+        <view class="rs-sheet-sub"><text class="rs-sheet-sub-t">告诉 AI 哪里需要修改，它会基于当前清单重新配一遍</text></view>
+        <view class="rs-orig">
+          <text class="rs-orig-h">原始需求</text>
+          <text class="rs-orig-t">{{origText || '（无原始需求）'}}</text>
+        </view>
+        <view class="rs-input">
+          <text class="rs-input-h">修改意见（选填）</text>
+          <textarea class="rs-ta" value="{{feedback}}" bindinput="onFeedback" placeholder-class="input-ph" placeholder="例：交换机换成 8 口千兆的 / 预算压到 7 万内 / RG-S3220-8GT 换掉，不想等货 …" maxlength="500" />
+        </view>
+        <view class="rs-chips">
+          <view class="rs-chip-q tap-bg" bindtap="quickFeedback" data-q="预算太高" hover-stay-time="80" hover-class="tap-bg-pressed">预算太高</view>
+          <view class="rs-chip-q tap-bg" bindtap="quickFeedback" data-q="换成有货型号" hover-stay-time="80" hover-class="tap-bg-pressed">换成有货型号</view>
+          <view class="rs-chip-q tap-bg" bindtap="quickFeedback" data-q="少配一些" hover-stay-time="80" hover-class="tap-bg-pressed">少配一些</view>
+        </view>
+        <view class="rs-sheet-btns">
+          <view class="rs-btn rs-btn-ghost tap-bg" bindtap="closeRegen" hover-stay-time="80" hover-class="tap-bg-pressed">取消</view>
+          <view class="rs-btn rs-btn-primary tap-bg" bindtap="doRegen" hover-stay-time="80" hover-class="tap-bg-pressed">↻ 开始重新生成</view>
+        </view>
+      </view>
+    </view>
+
+    <!-- 重新生成中 -->
+    <view wx:if="{{regenerating}}" class="rs-loading"><text class="rs-loading-t">正在重新生成…</text></view>
+
+    <!-- v1.6.133：参数列点开 → 完整参数弹层 -->
+    <view wx:if="{{paramDetail.show}}" class="rs-mask" bindtap="closeParamDetail" catchtouchmove="noop">
+      <view class="rs-sheet" catchtap="noop">
+        <view class="rs-sheet-handle"></view>
+        <view class="rs-sheet-h">
+          <text class="rs-sheet-title">完整参数</text>
+          <text class="rs-sheet-x tap-bg" bindtap="closeParamDetail" hover-stay-time="80" hover-class="tap-bg-pressed" aria-label="关闭参数详情">✕</text>
+        </view>
+        <view class="rs-sheet-sub"><text class="rs-sheet-sub-t">{{paramDetail.brand}}{{paramDetail.category ? ' · ' + paramDetail.category : ''}} · {{paramDetail.model}}</text></view>
+        <scroll-view class="rs-param-body" scroll-y="true">
+          <text class="rs-param-text" user-select="{{true}}" selectable="{{true}}">{{paramDetail.text}}</text>
+        </scroll-view>
+      </view>
+    </view>
+  </view>
+</view>

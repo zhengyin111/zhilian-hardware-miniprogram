@@ -65,12 +65,44 @@ async function loadProfile(openid) {
   });
   if (inWhitelist) role = 'admin';
 
+  // v1.6.11：profile.isAdmin 只给超管（全品牌直通）；普通 admin 档按 pricesAuthorized 档位计价，
+  // 不再凭 role='admin' 白拿全品牌经销价（role 保留 admin 仅作管理后台身份）。
+  let isSuper = docs.some(function (u) { return u && u.isSuper === true; });
+  if (!isSuper && role === 'admin') {
+    try {
+      const sr = await db.collection('config').doc('platformSuper').get().catch(function () { return null; });
+      const sd = sr && sr.data; const sdoc = Array.isArray(sd) ? sd[0] : sd;
+      if (sdoc && Array.isArray(sdoc.openids) && sdoc.openids.indexOf(openid) >= 0) isSuper = true;
+    } catch (e) { /* 无配置 */ }
+  }
+  // v1.6.11 补：系统里一个超管都没登记 → 老口径兜底：role==='admin' 视为超管
+  if (!isSuper && role === 'admin') {
+    try {
+      const ps = await db.collection('config').doc('platformSuper').get().catch(function () { return null; });
+      const pd = ps && ps.data; const pdoc = Array.isArray(pd) ? pd[0] : pd;
+      let hasAny = !!(pdoc && Array.isArray(pdoc.openids) && pdoc.openids.length > 0);
+      if (!hasAny) {
+        const su = await db.collection('users').where({ isSuper: true }).limit(1).get().catch(function () { return null; });
+        hasAny = !!(su && (su.data || []).length > 0);
+      }
+      // v1.6.19：只有整个系统唯一 admin 才兜底成超管
+      if (!hasAny) {
+        const allA = await db.collection('users').where({ role: 'admin' }).field({ _openid: true }).limit(50).get().catch(function () { return { data: [] }; });
+        const ids = (allA.data || []).map(function (u) { return u && u._openid; }).filter(Boolean);
+        if (ids.length === 1 && ids[0] === openid) isSuper = true;
+        else if (ids.length > 1 && ids.indexOf(openid) >= 0) {
+          // v1.6.60：公司级 platformAdmin 兜底已下线（平台管理员是个人身份，不再按公司认定超管）
+        }
+      }
+    } catch (e) { /* 忽略 */ }
+  }
   prof.role = role;
-  prof.isAdmin = role === 'admin';
+  prof.isAdmin = isSuper;
   // v1.5.99：公司管理员可保存赠品行，但定价档位（cost/dealer）仍按其用户档位，不放通管理员价
   prof.isCompanyAdmin = prof.isAdmin || (await isCompanyAdminOpenid(openid));
-  // 成本价可见 = 管理员 / 工程商 / 经销商 / 任一档价目授权（与前端 isCostAuthorized 一致）
-  prof.cost = prof.isAdmin || role === 'wholesaler' || role === 'dealer' || paWholesale || paDealer;
+  // 成本价可见 = 超管 / 工程商 / 经销商 / 任一档价目授权（与前端 isCostAuthorized 一致）
+  // v1.6.11：普通 admin 档按授权档来；从未配过授权的历史 admin 至少给成本价
+  prof.cost = prof.isAdmin || role === 'wholesaler' || role === 'dealer' || paWholesale || paDealer || (role === 'admin');
   prof.dealer = prof.isAdmin || role === 'dealer' || paDealer;
   prof.dealerBrands = Array.from(new Set(brands.filter(function (b) { return typeof b === 'string' && b; })));
   return prof;

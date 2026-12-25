@@ -15,7 +15,7 @@
   <view class="search card snow-top">
     <text class="s-icon">🔍</text>
     <input class="s-input" value="{{keyword}}" bindinput="onKeyword"
-           placeholder="搜索项目名称或型号" confirm-type="search" />
+           placeholder-class="input-ph" placeholder="搜索项目名称或型号" confirm-type="search" />
     <text wx:if="{{keyword}}" class="s-clear tap-scale" bindtap="clearKeyword" hover-stay-time="80" hover-class="tap-scale-pressed" aria-label="清空搜索">×</text>
   </view>
 

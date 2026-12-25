@@ -43,9 +43,15 @@
   border-radius: var(--radius-card) var(--radius-card) 0 0; padding: 32rpx 32rpx calc(32rpx + env(safe-area-inset-bottom));
 }
 .sheet-t { font-size: 32rpx; font-weight: 600; text-align: center; margin-bottom: 24rpx; }
+/* v1.6.59：地址编辑提醒（直发客户地址写订单备注，不要写进公司共享地址簿） */
+.tip { font-size: 24rpx; color: var(--t2); line-height: 1.6; margin-bottom: 20rpx; }
+.form-remind { font-size: 24rpx; color: #B91C1C; background: var(--color-dealer-bg); padding: 16rpx 20rpx; border-radius: var(--radius-sm); line-height: 1.5; margin-bottom: 16rpx; }
 .f-row { display: flex; align-items: center; gap: 20rpx; padding: 16rpx 0; border-bottom: 0rpx solid rgba(255, 255, 255, 0.56); }
 .f-label { width: 120rpx; font-size: 28rpx; color: var(--t2); }
-.f-input { flex: 1; font-size: 28rpx; }
+.f-input { flex: 1; font-size: 28rpx; color: var(--t1, #18191C); }
 .sheet-btns { display: flex; gap: 20rpx; margin-top: 32rpx; }
 .s-btn { flex: 1; font-size: 30rpx; border-radius: var(--radius-card); background: var(--glass-card); border: 2rpx solid var(--glass-border); color: var(--t1); }
 .s-main { background: #2563eb; color: #fff; }
+
+/* v1.6.9：输入框占位文字颜色（placeholder-class="input-ph"） */
+.input-ph { color: var(--t2, #4B5563); }

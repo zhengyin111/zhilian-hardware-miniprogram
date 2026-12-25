@@ -18,15 +18,24 @@
     <text class="diag-t">商品读取失败（云函数没通），下拉刷新或稍后再试。{{readErr}}</text>
   </view>
 
+  <!-- v1.5.162：库存快照 + 6 个批量工具收进「商品维护」折叠面板，默认收起，把屏幕还给列表。
+       展开后仍是原按钮，功能与事件完全不变；v1.5.162 起面板内容只受手动展开控制，
+       不再随列表滚动自动收起（旧的 toolsHidden 机制会让展开的面板变成空白，已移除）。 -->
+  <view class="maint-head tap-bg" bindtap="toggleMaint" hover-stay-time="80" hover-class="tap-bg-pressed">
+    <text class="mh-title">商品维护</text>
+    <text class="mh-hint">{{maintExpanded ? '点此收起' : '上传 / 改价 / 映射 / 传图 / 删除'}}</text>
+    <text class="mh-arrow">{{maintExpanded ? '▴' : '▾'}}</text>
+  </view>
+
+  <view wx:if="{{maintExpanded}}" class="maint-body">
   <!-- 库存状态条：口径与首页商品卡完全一致（未映射=红 / 有货=绿 / 0=黄 / 没取到=不显示）。
        这里的「刷新」会真的连一次管家婆（后台接力，不卡界面），不是读本地旧数字。 -->
-  <view class="stock-bar {{toolsHidden ? 'tools-off' : ''}}">
+  <view class="stock-bar">
     <text class="sbar-t">{{stockBarText || '库存：读取中…'}}</text>
     <view class="sbar-btn {{stockRefreshing ? 'sbar-off' : ''}}" catchtap="refreshStock">{{stockRefreshing ? '同步中…' : '刷新库存'}}</view>
   </view>
 
-  <!-- 顶部操作。「下载模板」与「上传商品」是同一个页面（上传页里自带模板下载），重复入口已移除 -->
-  <view class="actions {{toolsHidden ? 'tools-off' : ''}}">
+  <view class="actions">
     <view class="act tap-bg" bindtap="goUpload" hover-stay-time="80" hover-class="tap-bg-pressed">
       <text class="act-ico">⤒</text>
       <text class="act-t">上传商品</text>
@@ -48,15 +57,16 @@
       <text class="act-ico">▦</text>
       <text class="act-t">批量传图</text>
     </view>
-    <!-- 首页运营弹窗入口 v1.5.87 起移到「通知设置」页（运营配置不再和商品维护混在一起） -->
-    <view wx:if="{{isAdmin}}" class="act {{selectMode ? 'act-danger' : ''}} tap-bg" bindtap="toggleSelectMode" hover-stay-time="80" hover-class="tap-bg-pressed">
-      <text class="act-ico">{{selectMode ? '✕' : '☑'}}</text>
-      <text class="act-t">{{selectMode ? '退出多选' : '批量删除'}}</text>
+    <!-- v1.5.165：原「批量删除」入口改名为「多选」并移到筛选条下方的操作条；
+         「按型号删除」对调到这里（维护面板第 6 个按钮） -->
+    <view wx:if="{{isAdmin}}" class="act tap-bg" bindtap="openDelByModel" hover-stay-time="80" hover-class="tap-bg-pressed">
+      <text class="act-ico">✂</text>
+      <text class="act-t">按型号删除</text>
     </view>
-    <!-- 存量清理入口 v1.5.88 起已移除 -->
   </view>
+  </view><!-- /maint-body -->
   <!-- 批量映射进度 / 结果：常驻显示，失败原因能直接复制给技术 -->
-  <view wx:if="{{goodsSyncLog}}" class="sync-log {{toolsHidden ? 'tools-off' : ''}}">
+  <view wx:if="{{goodsSyncLog}}" class="sync-log">
     <text class="sl-b" user-select="true">{{goodsSyncLog}}</text>
     <text class="sl-copy tap-scale" bindtap="copyGoodsLog" hover-stay-time="80" hover-class="tap-scale-pressed">复制</text>
   </view>
@@ -64,7 +74,7 @@
   <!-- 搜索 -->
   <view class="search">
     <text class="search-ico">🔍</text>
-    <input class="search-input" placeholder="搜索型号 / 品牌 / 参数" value="{{keyword}}" bindinput="onKeyword" bindconfirm="onKeywordConfirm" confirm-type="search" />
+    <input class="search-input" placeholder-class="input-ph" placeholder="搜索型号 / 品牌 / 参数" value="{{keyword}}" bindinput="onKeyword" bindconfirm="onKeywordConfirm" confirm-type="search" />
     <text wx:if="{{keyword}}" class="search-clear tap-scale" catchtap="clearKeyword" hover-stay-time="80" hover-class="tap-scale-pressed" aria-label="清空搜索">✕</text>
   </view>
 
@@ -80,25 +90,27 @@
     <view class="seg-i {{erpFilter==='all' ? 'seg-on' : ''}} tap-bg" data-f="all" bindtap="setErp" hover-stay-time="80" hover-class="tap-bg-pressed">全部<text class="seg-n">{{products.length}}</text></view>
     <view class="seg-i {{erpFilter==='mapped' ? 'seg-on' : ''}} tap-bg" data-f="mapped" bindtap="setErp" hover-stay-time="80" hover-class="tap-bg-pressed">已映射<text class="seg-n">{{erpMappedCount}}</text></view>
     <view class="seg-i {{erpFilter==='unmapped' ? 'seg-on' : ''}} tap-bg" data-f="unmapped" bindtap="setErp" hover-stay-time="80" hover-class="tap-bg-pressed">未映射<text class="seg-n">{{erpUnmappedCount}}</text></view>
-    <view wx:if="{{erpMissingCount}}" class="seg-i {{erpFilter==='missing' ? 'seg-on' : ''}} tap-bg" data-f="missing" bindtap="setErp" hover-stay-time="80" hover-class="tap-bg-pressed">ERP无此商品<text class="seg-n">{{erpMissingCount}}</text></view>
+    <view wx:if="{{erpMissingCount}}" class="seg-i {{erpFilter==='missing' ? 'seg-on' : ''}} tap-bg" data-f="missing" bindtap="setErp" hover-stay-time="80" hover-class="tap-bg-pressed">无此商品<text class="seg-n">{{erpMissingCount}}</text></view>
     <view wx:if="{{hiddenCount}}" class="seg-i {{erpFilter==='hidden' ? 'seg-on' : ''}} tap-bg" data-f="hidden" bindtap="setErp" hover-stay-time="80" hover-class="tap-bg-pressed">已隐藏<text class="seg-n">{{hiddenCount}}</text></view>
   </view>
 
   <!-- v1.3.54 用户端可见性操作条：这两个入口放在筛选条正下方，
        因为它们都是**跨商品批量**动作（藏掉所有未映射 / 全部恢复），
        放在多选态里会让人误以为要先勾选。 -->
-  <view wx:if="{{isAdmin}}" class="vis-bar {{toolsHidden ? 'tools-off' : ''}}">
+  <view wx:if="{{isAdmin}}" class="vis-bar">
     <view class="vb-item tap-bg" bindtap="hideUnmapped" hover-stay-time="80" hover-class="tap-bg-pressed">
-      <text class="vb-t">隐藏未映射商品</text>
-      <text class="vb-s">用户端看不到这些</text>
+      <text class="vb-t">ERP未映射</text>
+      <text class="vb-s">用户端看不到</text>
     </view>
     <view class="vb-item tap-bg" bindtap="showAllHidden" hover-stay-time="80" hover-class="tap-bg-pressed">
       <text class="vb-t">恢复全部隐藏</text>
       <text class="vb-s">{{hiddenCount ? hiddenCount + ' 款待恢复' : '当前无隐藏'}}</text>
     </view>
-    <view class="vb-item tap-bg" bindtap="openDelByModel" hover-stay-time="80" hover-class="tap-bg-pressed">
-      <text class="vb-t">按型号删除</text>
-      <text class="vb-s">粘贴型号清单</text>
+    <!-- v1.5.165：多选入口（原「批量删除」）从维护面板移到这里，与「按型号删除」位置对调；
+         多选态下本按钮变成「退出多选」并显示已选数量 -->
+    <view class="vb-item tap-bg {{selectMode ? 'vb-on' : ''}}" bindtap="toggleSelectMode" hover-stay-time="80" hover-class="tap-bg-pressed">
+      <text class="vb-t">{{selectMode ? '退出多选' : '多选'}}</text>
+      <text class="vb-s">{{selectMode ? '已选 ' + selectedCount + ' 款' : '批量处理'}}</text>
     </view>
     <!-- v1.3.55 排序口径：管理员在这里定，全店用户按同一口径排，用户端不给排序入口。 -->
     <view class="vb-item tap-bg" bindtap="openSortSetting" hover-stay-time="80" hover-class="tap-bg-pressed">
@@ -157,7 +169,7 @@
     </view>
 
     <view class="content">
-      <scroll-view class="list {{selectMode ? 'list-select-pad' : ''}}" scroll-y="true" refresher-enabled="{{true}}" refresher-background="{{themeRefresherBg}}" refresher-default-style="{{themeRefresherStyle}}" refresher-triggered="{{refreshing}}" bindrefresherrefresh="onListRefresh" bindscroll="onListScroll" bindscrolltolower="onReachBottom">
+      <scroll-view class="list {{selectMode ? 'list-select-pad' : ''}}" scroll-y="true" refresher-enabled="{{true}}" refresher-background="{{themeRefresherBg}}" refresher-default-style="{{themeRefresherStyle}}" refresher-triggered="{{refreshing}}" bindrefresherrefresh="onListRefresh" bindscrolltolower="onReachBottom">
         <view wx:if="{{loading}}" class="loading">读取中…</view>
 
         <block wx:elif="{{list.length}}">
@@ -197,7 +209,9 @@
               </view>
             </view>
           </view>
-          <view class="foot-space"></view>
+          <!-- v1.5.160：多选态底部批量操作条是 fixed 的，scroll-view 的 padding 在真机上不一定计入滚动高度，
+               用一个真实占位元素把最后一张卡顶上来，避免被「删除」条盖住。 -->
+          <view class="foot-space {{selectMode ? 'foot-space-sel' : ''}}"></view>
         </block>
 
         <view wx:else class="empty">
@@ -208,16 +222,22 @@
     </view>
   </view>
 
-  <!-- 多选态底部批量操作条：全选 / 已选计数 / 置顶 / 取消置顶 / 隐藏 / 显示 / 删除 -->
-  <!-- 🚨 元素已到 7 个，必须横向可滚动 + 压字号：不能让「删除」被挤出屏幕看不见 -->
+  <!-- 多选态底部批量操作条：全选 / 已选计数 / 置顶 / 取消置顶 / 隐藏 / 显示 / 删除
+       v1.5.165：7 个元素原来硬挤在一行，窄屏上「置顶」等按钮互相遮挡。改为上下两行：
+       第一行 全选 · 已选计数 · 删除，第二行 置顶 / 取消置顶 / 隐藏 / 显示（四等分）。
+       置底遮挡由 .foot-space-sel 占位元素避让。 -->
   <view wx:if="{{selectMode}}" class="batch-bar safe-bottom">
-    <view class="bb-all {{selectAll ? 'bb-on' : ''}} tap-bg" catchtap="toggleSelectAll" hover-stay-time="80" hover-class="tap-bg-pressed">{{selectAll ? '取消全选' : '全选'}}</view>
-    <text class="bb-count">已选 {{selectedCount}} 款</text>
-    <view class="bb-pin tap-bg" catchtap="pinSelected" hover-stay-time="80" hover-class="tap-bg-pressed">置顶</view>
-    <view class="bb-unpin tap-bg" catchtap="unpinSelected" hover-stay-time="80" hover-class="tap-bg-pressed">取消置顶</view>
-    <view class="bb-hide tap-bg" catchtap="hideSelected" hover-stay-time="80" hover-class="tap-bg-pressed">隐藏</view>
-    <view class="bb-show tap-bg" catchtap="showSelected" hover-stay-time="80" hover-class="tap-bg-pressed">显示</view>
-    <view class="bb-del tap-bg" catchtap="batchDelete" hover-stay-time="80" hover-class="tap-bg-pressed">删除</view>
+    <view class="bb-row">
+      <view class="bb-all {{selectAll ? 'bb-on' : ''}} tap-bg" catchtap="toggleSelectAll" hover-stay-time="80" hover-class="tap-bg-pressed">{{selectAll ? '取消全选' : '全选'}}</view>
+      <text class="bb-count">已选 {{selectedCount}} 款</text>
+      <view class="bb-del tap-bg" catchtap="batchDelete" hover-stay-time="80" hover-class="tap-bg-pressed">删除</view>
+    </view>
+    <view class="bb-row bb-row-ops">
+      <view class="bb-pin tap-bg" catchtap="pinSelected" hover-stay-time="80" hover-class="tap-bg-pressed">置顶</view>
+      <view class="bb-unpin tap-bg" catchtap="unpinSelected" hover-stay-time="80" hover-class="tap-bg-pressed">取消置顶</view>
+      <view class="bb-hide tap-bg" catchtap="hideSelected" hover-stay-time="80" hover-class="tap-bg-pressed">隐藏</view>
+      <view class="bb-show tap-bg" catchtap="showSelected" hover-stay-time="80" hover-class="tap-bg-pressed">显示</view>
+    </view>
   </view>
 
   <!-- 按型号批量删除弹层（v1.3.54）：粘贴型号 → 匹配预览 → 二次确认 → 删除 -->
@@ -232,7 +252,7 @@
         <text class="field-l">型号清单</text>
         <!-- 🚨 高度用 height + 等值 line-height 定高（微信原生 input 内容高度固定），
              纵向 padding 会把文字裁掉 —— 这是项目里踩过的坑。 -->
-        <textarea class="field-ta" style="height:200rpx;line-height:200rpx" auto-height="{{false}}" placeholder="例如：&#10;AP-740&#10;S2910&#10;RG-S2910" value="{{delModelText}}" bindinput="onDelModelInput" maxlength="5000" />
+        <textarea class="field-ta" style="height:200rpx;line-height:200rpx" auto-height="{{false}}" placeholder-class="input-ph" placeholder="例如：&#10;AP-740&#10;S2910&#10;RG-S2910" value="{{delModelText}}" bindinput="onDelModelInput" maxlength="5000" />
       </view>
       <view class="delm-ops">
         <view class="delm-btn tap-bg" bindtap="matchDelModels" hover-stay-time="80" hover-class="tap-bg-pressed">匹配预览</view>
@@ -329,11 +349,11 @@
         </view>
         <view class="field">
           <text class="field-l">品牌名称</text>
-          <input class="field-i" placeholder="如：华为" value="{{brandEdit.name}}" bindinput="onBrandEditName" maxlength="20" />
+          <input class="field-i" placeholder-class="input-ph" placeholder="如：华为" value="{{brandEdit.name}}" bindinput="onBrandEditName" maxlength="20" />
         </view>
         <view class="field">
           <text class="field-l">一句话简介</text>
-          <input class="field-i" placeholder="如：网络设备 · 交换机" value="{{brandEdit.intro}}" bindinput="onBrandEditIntro" maxlength="40" />
+          <input class="field-i" placeholder-class="input-ph" placeholder="如：网络设备 · 交换机" value="{{brandEdit.intro}}" bindinput="onBrandEditIntro" maxlength="40" />
         </view>
         <view class="field">
           <text class="field-l">logo 底色</text>
@@ -410,7 +430,7 @@
         <view class="sheet-h">{{catEdit.mode==='add' ? '新增类别' : '编辑类别'}}</view>
         <view class="field">
           <text class="field-l">类别名称</text>
-          <input class="field-i" placeholder="如：交换机" value="{{catEdit.name}}" bindinput="onCatEditName" maxlength="30" />
+          <input class="field-i" placeholder-class="input-ph" placeholder="如：交换机" value="{{catEdit.name}}" bindinput="onCatEditName" maxlength="30" />
         </view>
         <view class="field">
           <text class="field-l">所属品牌</text>

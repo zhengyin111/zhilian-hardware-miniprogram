@@ -6,6 +6,9 @@
             background-text-style="{{themeBgText}}" />
 <view class="page">
   <view class="glass-bg"></view>
+  <!-- v1.6.59：公司共享地址簿由公司管理员维护，普通员工只读选用 -->
+  <view wx:if="{{isCompany && !canEdit}}" class="tip card snow-top">这是公司共享地址簿，由公司管理员维护；你只能选用，不能新增、修改或删除。</view>
+  <view wx:elif="{{isCompany}}" class="tip card snow-top">这是公司共享地址簿，公司内全体员工下单时都会调用；请只维护公司自己的收货/常用地址。</view>
   <!-- 搜索：地址攒多了靠翻找太慢，直接搜联系人 / 手机号 / 地址关键词 -->
   <view class="search-wrap">
     <input class="search" value="{{kw}}" bindinput="onKw" placeholder="搜联系人 / 手机号 / 地址关键词" placeholder-class="search-ph" />
@@ -13,7 +16,7 @@
   </view>
 
   <view wx:if="{{loading}}" class="empty">加载中…</view>
-  <view wx:elif="{{!list.length}}" class="empty">还没有收货地址，点下方按钮新增</view>
+  <view wx:elif="{{!list.length}}" class="empty">{{canEdit ? '还没有收货地址，点下方按钮新增' : '公司还没有共享地址，请联系公司管理员添加'}}</view>
   <view wx:elif="{{!rows.length}}" class="empty">没搜到匹配的地址</view>
 
   <view wx:for="{{rows}}" wx:key="_id" class="addr card {{index === 0 ? 'snow-top' : ''}} card-tap" hover-class="card-tap-pressed" hover-start-time="0" hover-stay-time="80">
@@ -26,13 +29,13 @@
       </view>
       <view class="addr-text">{{item.address}}</view>
     </view>
-    <view class="addr-ops">
+    <view wx:if="{{canEdit}}" class="addr-ops">
       <button class="mini {{item.isDefault ? 'mini-dis' : ''}}" disabled="{{item.isDefault}}" bindtap="setDefault" data-id="{{item._id}}">设默认</button>
       <button class="mini mini-del" bindtap="remove" data-id="{{item._id}}">删除</button>
     </view>
   </view>
 
-  <view class="foot">
+  <view wx:if="{{canEdit}}" class="foot">
     <button class="add-btn" bindtap="openAdd">＋ 新增地址</button>
   </view>
 
@@ -40,17 +43,18 @@
   <view wx:if="{{showForm}}" class="mask" bindtap="closeForm">
     <view class="sheet tap-bg" catchtap="stopBubble" hover-stay-time="80" hover-class="tap-bg-pressed">
       <view class="sheet-t">{{form.id ? '编辑地址' : '新增地址'}}</view>
+      <view class="form-remind">提醒：直发客户的地址写到订单备注，不要在此填写。</view>
       <view class="f-row">
         <text class="f-label">联系人</text>
-        <input class="f-input" value="{{form.name}}" data-field="name" bindinput="onField" placeholder="姓名" />
+        <input class="f-input" value="{{form.name}}" data-field="name" bindinput="onField" placeholder-class="input-ph" placeholder="姓名" />
       </view>
       <view class="f-row">
         <text class="f-label">电话</text>
-        <input class="f-input" type="number" value="{{form.phone}}" data-field="phone" bindinput="onField" placeholder="选填" />
+        <input class="f-input" type="number" value="{{form.phone}}" data-field="phone" bindinput="onField" placeholder-class="input-ph" placeholder="选填" />
       </view>
       <view class="f-row">
         <text class="f-label">地址</text>
-        <input class="f-input" value="{{form.address}}" data-field="address" bindinput="onField" placeholder="省市区 + 详细地址" />
+        <input class="f-input" value="{{form.address}}" data-field="address" bindinput="onField" placeholder-class="input-ph" placeholder="省市区 + 详细地址" />
       </view>
       <view class="sheet-btns">
         <button class="s-btn" bindtap="closeForm">取消</button>

@@ -1,0 +1,10 @@
+{
+  "timeout": 300,
+  "triggers": [
+    {
+      "name": "kbResumeTick",
+      "type": "timer",
+      "config": "0 * * * * *"
+    }
+  ]
+}

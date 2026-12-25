@@ -14,7 +14,7 @@
 .label { font-size: 28rpx; color: var(--t1, #18191C); }
 .req { color: #EF4444; }
 /* .input / .textarea 已在 app.wxss 统一定义，此处不再覆盖，避免样式冲突导致文字裁切 */
-.ph { color: #B0B3B8; }
+.ph { color: var(--t3, #8A8A93); }
 .contact { font-size: 24rpx; color: var(--t3, #8A8A93); }
 .submit { margin: 20rpx 0; }
 

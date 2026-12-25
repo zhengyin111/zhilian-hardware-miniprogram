@@ -1,3 +1,6 @@
 {
-  "navigationBarTitleText": "通用设置"
+  "navigationBarTitleText": "通用设置",
+  "usingComponents": {
+    "kb-panel": "./components/kb-panel/kb-panel"
+  }
 }

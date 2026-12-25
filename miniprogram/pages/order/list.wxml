@@ -11,7 +11,7 @@
   <view class="toolbar">
     <view class="search-bar2">
       <text class="s-ico">🔍</text>
-      <input class="s-input" placeholder="搜索订单号 / 型号" value="{{keyword}}" bindinput="onSearch" confirm-type="search" />
+      <input class="s-input" placeholder-class="input-ph" placeholder="搜索订单号 / 型号" value="{{keyword}}" bindinput="onSearch" confirm-type="search" />
       <view wx:if="{{keyword}}" class="s-clear tap-bg" catchtap="clearSearch" hover-stay-time="80" hover-class="tap-bg-pressed" aria-label="清空搜索">✕</view>
     </view>
     <view class="seg-bar">
@@ -49,9 +49,7 @@
       </view>
     </view>
     <view wx:if="{{!item.collapsed}}" class="day-body">
-      <!-- 点击整卡 = 进入订单详情（管理员与顾客同一口径）。
-           旧版「点卡片直接退回购物车」已下线：管理员点单通常是要开单/发货，
-           被塞进购物车等于打断动线；要改数量请在详情页点「退回购物车编辑」。 -->
+      <!-- 点击整卡 = 进入订单详情（管理员与顾客同一口径） -->
       <!-- v1.5.130：积雪只盖每页第一张卡 —— 同一个列表里后面的订单卡（哪怕第二张）不再积雪 -->
       <view
         wx:for="{{item.orders}}" wx:for-item="o" wx:for-index="oi" wx:key="orderId"

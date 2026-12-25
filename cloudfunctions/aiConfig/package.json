@@ -1,0 +1,9 @@
+{
+  "name": "aiConfig",
+  "version": "1.0.0",
+  "description": "AI 配单 · 模型配置 / 知识库 / 用量",
+  "main": "index.js",
+  "dependencies": {
+    "wx-server-sdk": "~2.6.3"
+  }
+}

@@ -140,7 +140,7 @@ async function makeCompany(owner) {
 async function join(comp, owner, openid) {
   CURRENT_OPENID = owner;
   const inv = await db.collection('companyInvites').add({
-    data: { companyId: comp._id, companyName: comp.company, toOpenid: openid, type: 'phone', status: 'pending' }
+    data: { companyId: comp._id, companyName: comp.company, toOpenid: openid, type: 'code', status: 'pending' } // v1.5.165：批准只适用于邀请码加入申请
   });
   return call('approveJoin', { id: inv._id });
 }
@@ -159,7 +159,7 @@ const V = PA(false, false, []);
   await addUser({ _openid: 'e4', role: 'dealer', pricesAuthorized: PA(true, true, ['X', 'Y', 'Z', 'W']) });
   await addUser({ _openid: 'wh3', role: 'wholesaler', pricesAuthorized: PA(true, false, []) });
   await addUser({ _openid: 'e3', role: 'admin', pricesAuthorized: PA(true, true, ['X']) });
-  await addUser({ _openid: 'adm', role: 'admin', pricesAuthorized: PA(true, true, ['X', 'Y']) });
+  await addUser({ _openid: 'adm', role: 'admin', isSuper: true, pricesAuthorized: PA(true, true, ['X', 'Y']) });   // v1.6.11：主账号是超管才不抄
   await addUser({ _openid: 'e5', role: 'visitor', pricesAuthorized: V });
   await addUser({ _openid: 'vo', role: 'visitor', pricesAuthorized: V });
   await addUser({ _openid: 'e6', role: 'visitor', pricesAuthorized: V });
@@ -208,15 +208,18 @@ const V = PA(false, false, []);
     ok((u.pricesAuthorized.dealerBrands || []).length === 0, '品牌清空');
   }
 
-  console.log('\nT4 成员是平台管理员 → 永不降级');
+  // v1.6.11 口径：平台管理员档（admin）不再等于超管 —— 成员是 admin 也照样归公司管（价目对齐），
+  // admin 只保留 role（后台身份）；超管（isSuper）才永不降级。
+  console.log('\nT4 成员是平台管理员档（非超管）→ 照样对齐公司档（价目可能被降级，role 保持 admin）');
   {
     const comp = await makeCompany('wh3');
     await join(comp, 'wh3', 'e3');
     const u = await userDoc('e3');
-    ok(u.role === 'admin' && u.pricesAuthorized.dealer === true, 'admin 原样保留（未被改成工程商）');
+    ok(u.role === 'admin', 'role 仍是 admin（后台身份未被改）');
+    ok(u.pricesAuthorized.dealer === false && u.pricesAuthorized.wholesale === true, '价目对齐为工程商档（成本价开、经销价关）');
   }
 
-  console.log('\nT5 主账号是 admin → 不抄（否则全员全品牌经销价）');
+  console.log('\nT5 超管主账号（isSuper）→ 不抄（否则全员全品牌经销价）；其成员仍按其他口径');
   {
     const comp = await makeCompany('adm');
     await join(comp, 'adm', 'e5');
@@ -282,7 +285,7 @@ const V = PA(false, false, []);
     const comp2 = await makeCompany('ownE');
     CURRENT_OPENID = 'ownE';
     await call('approveJoin', { id: (await db.collection('companyInvites').add({
-      data: { companyId: comp2._id, companyName: comp2.company, toOpenid: 'm2', type: 'phone', status: 'pending' }
+      data: { companyId: comp2._id, companyName: comp2.company, toOpenid: 'm2', type: 'code', status: 'pending' }
     }))._id });
     CURRENT_OPENID = 'ownE';
     const lv2 = await call('leaveCompany');
@@ -340,6 +343,32 @@ const V = PA(false, false, []);
     ok(og.role === 'dealer' && (og.pricesAuthorized.dealerBrands || []).join(',') === 'P,Q',
       '主账号也被拉成同一档（否则后台设了 perm、主账号还是访客）');
     ok(og.permSyncedFrom === 'archive', '主账号标记来源为 archive');
+  }
+
+  console.log('\nT14 公司管理员给成员手动设档（经销商/工程商）→ 不被「全员对齐主账号档」覆盖');
+  {
+    await addUser({ _openid: 'ownH', role: 'dealer', pricesAuthorized: PA(true, true, ['X', 'Y', 'Z']) });
+    await addUser({ _openid: 'm7', role: 'visitor', pricesAuthorized: V });
+    const comp = await makeCompany('ownH');
+    await join(comp, 'ownH', 'm7');
+    // 加入后成员先被对齐成 dealer（主账号档）
+    let m7 = await userDoc('m7');
+    ok(m7.role === 'dealer', '加入后先对齐成主账号的 dealer 档');
+    // 公司管理员给 m7 单独设成工程商（手动档）
+    CURRENT_OPENID = 'ownH';
+    const r = await call('setMemberPerm', { openid: 'm7', tier: 'wholesaler' });
+    ok(r && r.success, 'setMemberPerm 成功');
+    m7 = await userDoc('m7');
+    ok(m7.role === 'wholesaler' && m7.pricesAuthorized.wholesale === true && m7.pricesAuthorized.dealer === false, '手动档生效：工程商（成本价开、经销价关）');
+    ok(m7.permManualTier === 'wholesaler', '记录了手动档标记 permManualTier');
+    // 主账号再打开公司页触发全员对齐 → 不应把手动档覆盖回去
+    CURRENT_OPENID = 'ownH';
+    await call('myCompany');
+    // 等 60 秒节流外：直接打开第二次（permSyncAt 上一次可能已写；这里绕过：直接再调 myCompany 前清 permSyncAt）
+    await db.collection('customers').doc(comp._id).update({ data: { permSyncAt: 0 } }).catch(function () {});
+    await call('myCompany');
+    m7 = await userDoc('m7');
+    ok(m7.role === 'wholesaler' && m7.pricesAuthorized.dealer === false, '全员对齐后手动档仍在（未被覆盖回 dealer）');
   }
 
   console.log('\n结果：' + pass + ' 通过 / ' + fail + ' 失败');

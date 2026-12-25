@@ -138,6 +138,14 @@ input.f-v {
   padding: 0 16rpx;
   box-sizing: border-box;
 }
+/* v1.6.59：账套只读信息两行独立展示，标签与值左对齐，长公司名可折行不跑偏 */
+.field-stack { display: block; padding: 16rpx 0; }
+.field-stack .f-k { display: block; width: auto; margin-bottom: 12rpx; }
+.ro-box { background: var(--glass-card); border: 1px solid var(--glass-border); border-radius: var(--radius-sm); padding: 8rpx 16rpx; }
+.ro-line { display: flex; align-items: flex-start; padding: 10rpx 0; }
+.ro-line + .ro-line { border-top: 1px solid #F0F1F3; }
+.ro-k { width: 140rpx; flex-shrink: 0; font-size: 24rpx; color: var(--t3, #8A8A93); }
+.ro-v { flex: 1; font-size: 26rpx; color: var(--t1, #18191C); line-height: 1.5; word-break: break-all; }
 
 .hintline {
   margin-top: 20rpx;
@@ -305,8 +313,7 @@ input.f-v {
 }
 .s-input {
   flex: 1;
-  font-size: 26rpx;
-}
+  font-size: 26rpx; color: var(--t1, #18191C); }
 .s-btn {
   color: var(--color-primary);
   font-size: 26rpx;
@@ -621,3 +628,6 @@ input.f-v {
 
 /* 液态玻璃铺开（v1.5.88）：内容压在晕染底上 */
 .erp > view:not(.mask) { position: relative; z-index: 1; }
+
+/* v1.6.9：输入框占位文字颜色（placeholder-class="input-ph"） */
+.input-ph { color: var(--t2, #4B5563); }

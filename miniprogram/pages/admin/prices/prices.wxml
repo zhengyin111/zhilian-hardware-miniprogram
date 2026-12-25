@@ -13,7 +13,7 @@
     <block wx:if="{{step === 'idle'}}">
       <view class="hero">
         <text class="hero-t">价格维护</text>
-        <text class="hero-s">按型号批量改价。推荐动线：先导出当前价格表 → 在电脑上改 → 传回来。</text>
+        <text class="hero-s">按型号批量改价与维护参数。推荐动线：先导出当前价格表 → 在电脑上改价/改参数 → 传回来。</text>
       </view>
 
       <view class="card">
@@ -57,7 +57,7 @@
           class="paste-input"
           value="{{pasteText}}"
           bindinput="onPasteInput"
-          placeholder="型号&#9;零售价&#9;成本价&#9;经销商价"
+          placeholder-class="input-ph" placeholder="型号&#9;零售价&#9;成本价&#9;经销商价"
           maxlength="{{-1}}"
           auto-height
         />

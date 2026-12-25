@@ -13,7 +13,7 @@
   box-shadow: var(--glass-highlight); border-radius: var(--radius-card); padding: 0 28rpx;
   font-size: 26rpx; color: var(--t1, #18191C); box-sizing: border-box;
 }
-.ph { color: #B0B3B8; }
+.ph { color: var(--t3, #8A8A93); }
 .pick-list { flex: 1; min-height: 0; padding: 12rpx 24rpx 40rpx; box-sizing: border-box; }
 .g-title { font-size: 24rpx; color: var(--t3, #8A8A93); padding: 16rpx 4rpx 8rpx; }
 .g-item {

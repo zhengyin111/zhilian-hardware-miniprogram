@@ -3,6 +3,7 @@
 const cloud = require('wx-server-sdk');
 cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV });
 const db = cloud.database();
+const _ = db.command;
 
 // 🚨 角色优先级（2026-11-03 故障根因之一）
 // 同一个 openid 名下**可能有多条档案**：历史写入路径只存了业务字段 openid（没有 _openid），
@@ -11,6 +12,9 @@ const db = cloud.database();
 // 因此：身份一律取「权限最高的那条」，且**只升不降**。
 const ROLE_WEIGHT = { admin: 5, dealer: 4, wholesaler: 3, visitor: 1 };
 function weightOf(role) { return ROLE_WEIGHT[role] || 0; }
+
+// v1.6.60：平台管理员的口径改为「个人身份」—— roles 里的 admin 由超管在成员管理逐个授予/取消，
+// 登录态里不再有「超管公司员工自动共享 / 公司 platformAdmin 全员共享」的旁路。
 
 async function getAllBrands() {
   try {
@@ -35,10 +39,13 @@ function visitorPayload(openid) {
     hideDealerPrice: false,
     showStock: false,
     companyAdmin: false,
+    companyIsPlatformAdmin: false,
     certified: false,
     wxSynced: false,
     registered: false,
     hasAdmin: false,
+    isSuper: false,
+    superExists: false,
     dbReady: true
   };
 }
@@ -95,6 +102,17 @@ exports.main = async () => {
 
   let role = (best && best.role) || 'visitor';
   docs.forEach(function (d) { if (weightOf(d && d.role) > weightOf(role)) role = d.role; });
+
+  // v1.6.11：超管（平台所有者）= users.isSuper===true 或 config.platformSuper.openids 含本人。
+  // 只有超管能行使「超管专属」能力（平台模型 / 全局知识库 / 设超管）并保留 admin 的全品牌直通。
+  let isSuper = docs.some(function (d) { return d && d.isSuper === true; });
+  if (!isSuper && role === 'admin') {
+    try {
+      const r = await db.collection('config').doc('platformSuper').get().catch(function () { return null; });
+      const d = r && r.data; const doc = Array.isArray(d) ? d[0] : d;
+      if (doc && Array.isArray(doc.openids) && doc.openids.indexOf(OPENID) >= 0) isSuper = true;
+    } catch (e) { /* 无配置 */ }
+  }
   // v1.5.105：adminWhitelist 白名单机制退役 —— 角色只由 users 档案决定，掉档恢复去控制台改 users.role。
 
   if (!docs.length) {
@@ -102,8 +120,10 @@ exports.main = async () => {
       data: {
         _openid: OPENID,
         role: role,
+        // v1.6.11：admin 档不再默认写全品牌 —— 超管走下方兜底全品牌；普通 admin 至少给成本价（工程商档），
+        // 具体价目档由超管/公司管理员在 company/adminSetPerm 里设。
         pricesAuthorized: role === 'admin'
-          ? { wholesale: true, dealer: true, dealerBrands: await brandsOnce() }
+          ? (isSuper ? { wholesale: true, dealer: true, dealerBrands: await brandsOnce() } : { wholesale: true, dealer: false, dealerBrands: [] })
           : { wholesale: false, dealer: false, dealerBrands: [] },
         userInfo: null,
         hideDealerPrice: false,   // 账号级偏好：默认显示经销商价
@@ -153,11 +173,19 @@ exports.main = async () => {
   // 一旦两者不一致，工程商会被判成无权限 —— 首页挂出「仅看零售价 / 去认证」卡片、
   // 商品卡只剩零售价一档，整个页面看起来和普通访客一样。
   // 这里按角色补齐；已授权的权限绝不回收（只做 ||= 式的加法）。
+  // v1.6.11：只有超管（isSuper）享受 role='admin' 的全品牌直通；普通平台管理员档（admin）
+  // 的价目档与普通员工同口径走 pricesAuthorized（adminSetPerm / 公司页设的那一档），不再白拿全品牌。
+  // 保底：admin 档若一条 pricesAuthorized 都没配过（historic 数据），至少给成本价（工程商档），
+  // 避免「登录后三档价全无」；有配过的按配的档来。
   if (role === 'admin') {
-    const brands = await brandsOnce();
-    pa.wholesale = true;
-    pa.dealer = true;
-    pa.dealerBrands = brands;
+    if (isSuper) {
+      const brands = await brandsOnce();
+      pa.wholesale = true;
+      pa.dealer = true;
+      pa.dealerBrands = brands;
+    } else if (!pa.wholesale && !pa.dealer) {
+      pa.wholesale = true;
+    }
   } else if (role === 'wholesaler') {
     pa.wholesale = true;
   } else if (role === 'dealer') {
@@ -196,14 +224,65 @@ exports.main = async () => {
     hasAdmin = false;
   }
 
+  // v1.6.11 补：系统里是否已存在任何超管（名单或 users.isSuper）→ 前端据此决定「老口径兜底」是否生效。
+  // 一个超管都没有（新上线 / 名单配漏）时，前端把 role==='admin' 退回当超管用，避免管理员被锁在门外；
+  // 一旦有人认领 / 名单配好，superExists=true，兜底自动失效（普通 admin 档回到受公司管理）。
+  let superExists = false;
+  if (isSuper) {
+    superExists = true;
+  } else {
+    try {
+      const ps = await db.collection('config').doc('platformSuper').get().catch(function () { return null; });
+      const pd = ps && ps.data; const pdoc = Array.isArray(pd) ? pd[0] : pd;
+      if (pdoc && Array.isArray(pdoc.openids) && pdoc.openids.length > 0) superExists = true;
+    } catch (e) { /* 无配置 */ }
+    if (!superExists) {
+      try {
+        const su = await db.collection('users').where({ isSuper: true }).limit(1).get();
+        superExists = (su.data || []).length > 0;
+      } catch (e) { /* 忽略 */ }
+    }
+  }
+
   // 公司管理员（v1.5.99）：本人是某公司的创建者，或被创建者列入该公司 admins 名单。
   // 用于前端放通管理后台入口（与平台管理员 users.role==='admin' 正交，不动定价档位）。
+  // v1.5.165：同一条查询顺带算出「公司普通成员」(members 含本人但不是创建者) ——
+  // 这类账号即使在客户管理里被标成平台管理员档，在 ERP 对接页也按员工形态处理
+  // （只填自己的 ERP 账号，不露出「启用直连 / 下单自动开单」）。
+  // v1.6.11 补：系统里一个超管都没登记 → 老口径兜底：role==='admin' 本次登录按超管下发
+  //（前端 superExists=false 已同样兜底；这里让 login 的 isSuper 也一致，避免两端口径打架）
+  // v1.6.19：只有整个系统**只有一个 admin**才把他当超管；有多个 admin（你+员工）时不再兜底，
+  // 否则员工会全部显示成超管（v1.6.12 的兜底过宽）。
+  if (!superExists && role === 'admin') {
+    try {
+      const allA = await db.collection('users').where({ role: 'admin' }).field({ _openid: true, openid: true }).limit(50).get().catch(function () { return { data: [] }; });
+      const ids = (allA.data || []).map(function (u) { return u && (u._openid || u.openid); }).filter(Boolean);
+      if (ids.length === 1 && ids[0] === OPENID) isSuper = true;
+      // v1.6.60：公司级 platformAdmin 兜底已下线（平台管理员是个人身份，不再按公司认定超管）。
+      // 系统未登记超管且多 admin 时，只把「第一个 admin」留作老口径兜底已经够用 ——
+      // 不再从 customers.platformAdmin 反推超管，否则普通公司管理员会被误判成超管。
+    } catch (e) { /* 忽略 */ }
+  }
+
   let companyAdmin = false;
+  let companyStaff = false;
+  // v1.6.60：平台管理员改为**个人身份**（users.role==='admin'，仅超管在成员管理逐个授予 / 取消），
+  // 不再按「公司 platformAdmin=true / 超管公司的员工天然共享」放通 ——
+  // 取消某位员工的平台管理员后必须立刻失去管理入口与全站角标，不再被公司级开关兜着继续放通。
+  // 前端 companyIsPlatformAdmin 字段名沿用，语义收敛为「本人当前是平台管理员」。
+  const companyIsPlatformAdmin = (role === 'admin');
   try {
     const ca = await db.collection('customers').where(_.or([
-      { ownerOpenid: OPENID }, { admins: OPENID }
-    ])).limit(1).get();
-    companyAdmin = (ca.data || []).length > 0;
+      { ownerOpenid: OPENID }, { admins: OPENID }, { members: OPENID }
+    ])).field({ ownerOpenid: true, admins: true, members: true }).limit(100).get();
+    const docs = ca.data || [];
+    for (let i = 0; i < docs.length; i++) {
+      const doc = docs[i];
+      if (!doc) continue;
+      const isAdmin = (doc.admins || []).indexOf(OPENID) >= 0;
+      if (doc.ownerOpenid === OPENID || isAdmin) companyAdmin = true;
+      if (doc.ownerOpenid !== OPENID && (isAdmin || (doc.members || []).indexOf(OPENID) >= 0)) companyStaff = true;
+    }
   } catch (e) { companyAdmin = false; }
 
   return {
@@ -216,7 +295,7 @@ exports.main = async () => {
       showStock: !!pa.showStock
     },
     // 能否查看库存（管理员恒 true，授权客户在授权页由管理员开关）
-    showStock: role === 'admin' || !!pa.showStock,
+    showStock: isSuper || !!pa.showStock,   // v1.6.11：库存查看只给超管恒开；普通 admin 档看公司是否授权
     userInfo: pick('userInfo') || null,
     company: pick('company') || '',
     realName: pick('realName') || '',
@@ -226,7 +305,11 @@ exports.main = async () => {
     wxSynced: !!pick('wxSynced'),
     registered: !!pick('registered'),
     hasAdmin: hasAdmin,
+    superExists: superExists,
     companyAdmin: companyAdmin,
+    companyIsPlatformAdmin: companyIsPlatformAdmin,
+    companyStaff: companyStaff,   // v1.5.165 公司普通成员（非创建者）：ERP 页按员工形态展示
+    isSuper: isSuper,             // v1.6.11 超管（平台所有者）：只有超管保留 admin 全品牌直通与超管专属能力
     dbReady: true
   };
 };

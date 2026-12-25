@@ -244,3 +244,6 @@
 /* 液态玻璃铺开（v1.5.88）：内容压在晕染底上，弹层仍在 mask 内自带层级 */
 .page > view:not(.sheet-mask):not(.ps-mask):not(.mask):not(.foot) { position: relative; z-index: 1; }
 .foot { z-index: 1; }
+
+/* v1.6.9：输入框占位文字颜色（placeholder-class="input-ph"） */
+.input-ph { color: var(--t2, #4B5563); }

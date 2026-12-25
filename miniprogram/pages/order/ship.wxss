@@ -21,7 +21,7 @@
 .up-tip { font-size: 24rpx; }
 .form-item { display: flex; flex-direction: column; gap: 12rpx; }
 /* .input 已在 app.wxss 统一定义，此处不再覆盖 */
-.ph { color: #B0B3B8; }
+.ph { color: var(--t3, #8A8A93); }
 .hint { font-size: 24rpx; color: var(--t1); background: var(--color-cost-bg); }
 
 /* ── 收货信息：发货前核对「发给谁 / 发到哪」的主要依据 ── */

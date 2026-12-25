@@ -14,26 +14,31 @@
       <view class="edit-btn tap-bg" bindtap="goEditProduct" hover-stay-time="80" hover-class="tap-bg-pressed">编辑</view>
     </view>
 
-    <!-- 主图：点任意位置看大图（右下角留一个「查看大图」角标做提示，
-         否则用户不知道这张图能点开 —— 大图里的下载按钮就永远没机会被看见） -->
-    <view class="gallery" wx:if="{{product.images.length}}">
-      <swiper class="gallery-swiper" current="{{galleryIndex}}" bindchange="onGalleryChange" duration="240">
-        <swiper-item wx:for="{{product.images}}" wx:key="*this">
-          <image src="{{item}}" mode="aspectFill" class="gallery-img tap-scale" bindtap="openViewer" data-i="{{index}}"  hover-stay-time="80" hover-class="tap-scale-pressed" aria-label="查看商品大图"/>
-        </swiper-item>
-      </swiper>
-      <view wx:if="{{product.images.length > 1}}" class="gallery-count">{{galleryIndex + 1}}/{{product.images.length}}</view>
-      <view class="gallery-zoom tap-bg" bindtap="openViewer" data-i="{{galleryIndex}}" hover-stay-time="80" hover-class="tap-bg-pressed">
-        <view class="gz-ico"></view>
-        <text class="gz-txt">查看大图</text>
+    <!-- 主图（图片卡片）：圣诞彩带沿卡内沿缠绕 + 雪堆压卡顶。
+         彩带/雪堆用 ::before / ::after 挂在 .gallery-card 上：
+         .gallery 自带 overflow:hidden（裁图片），所以装饰挂在外层卡上，彩带露在主图边缘、雪丘不被裁。 -->
+    <view class="gallery-card snow-top">
+      <!-- 主图：点任意位置看大图（右下角留一个「查看大图」角标做提示，
+           否则用户不知道这张图能点开 —— 大图里的下载按钮就永远没机会被看见） -->
+      <view class="gallery" wx:if="{{product.images.length}}">
+        <swiper class="gallery-swiper" current="{{galleryIndex}}" bindchange="onGalleryChange" duration="240">
+          <swiper-item wx:for="{{product.images}}" wx:key="*this">
+            <image src="{{item}}" mode="aspectFill" class="gallery-img tap-scale" bindtap="openViewer" data-i="{{index}}"  hover-stay-time="80" hover-class="tap-scale-pressed" aria-label="查看商品大图"/>
+          </swiper-item>
+        </swiper>
+        <view wx:if="{{product.images.length > 1}}" class="gallery-count">{{galleryIndex + 1}}/{{product.images.length}}</view>
+        <view class="gallery-zoom tap-bg" bindtap="openViewer" data-i="{{galleryIndex}}" hover-stay-time="80" hover-class="tap-bg-pressed">
+          <view class="gz-ico"></view>
+          <text class="gz-txt">查看大图</text>
+        </view>
+      </view>
+      <view class="gallery" wx:else>
+        <view class="gallery-ph">{{product.model}}</view>
       </view>
     </view>
-    <view class="gallery" wx:else>
-      <view class="gallery-ph">{{product.model}}</view>
-    </view>
 
-    <!-- 型号 / 参数（原「简介」） / 价格 -->
-    <view class="info card snow-top">
+    <!-- 型号 / 参数（原「简介」） / 价格：普通玻璃卡，不再挂 snow-top（雪堆只在图片卡片） -->
+    <view class="info card">
       <view class="info-head">
         <text class="name">{{product.model}}</text>
         <view class="copy-chip tap-bg" bindtap="copyInfo" hover-stay-time="80" hover-class="tap-bg-pressed">复制型号+参数</view>

@@ -70,7 +70,7 @@ function identityKey() {
   return [role, a.wholesale ? 1 : 0, a.dealer ? 1 : 0, (a.dealerBrands || []).join(','), a.showStock ? 1 : 0].join('|');
 }
 
-// 🚨 内置示例兜底已移除（v1.0.123）：production 交付后首页不再展示 17 款 MOCK_PRODUCTS。
+// 🚨 内置示例兜底已移除：真实商品只来自云端 getProducts。
 //   库空（products 集合为空 / 云函数不可用）时直接返回空数组，前台显示空状态，
 //   由用户到「商品管理 → 上传商品」导入真实数据。这样避免「看着有数据其实不在库里」的假象。
 // 分页取（每页 100 款，5 页并行）。**只在主路径已经失败后才会被调用**，

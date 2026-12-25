@@ -1,4 +1,4 @@
-// Claw/check-version-display.js —— 通用设置页底部版本号守门（v1.5.158）
+// Claw/check-version-display.js —— 通用设置页底部版本号守门（v1.5.162）
 //
 // 守的是什么：
 //   1. utils/version.js 存在：优先取 wx.getAccountInfoSync().miniProgram.version，
@@ -29,14 +29,14 @@ function loadVersion(wxStub) {
   vm.runInContext(versionSrc, sandbox);
   return sandbox.module.exports;
 }
-const withOfficial = loadVersion({ getAccountInfoSync: () => ({ miniProgram: { version: '1.5.158' } }) });
+const withOfficial = loadVersion({ getAccountInfoSync: () => ({ miniProgram: { version: '1.5.162' } }) });
 const withEmpty = loadVersion({ getAccountInfoSync: () => ({ miniProgram: {} }) });
 const withNoApi = loadVersion({});
-ok(withOfficial.getVersion() === '1.5.158', '体验版/线上版取微信上传版本号');
-ok(withEmpty.getVersion() === '1.5.158', '开发版（miniProgram.version 为空）回落兜底常量');
-ok(withNoApi.getVersion() === '1.5.158', '老基础库无 getAccountInfoSync 时回落兜底不报错');
-ok(withOfficial.getVersionLabel() === 'v1.5.158', 'getVersionLabel 统一带 v 前缀');
-ok(/const FALLBACK = '1\.5\./.test(versionSrc), 'version.js 含 FALLBACK 常量（发版只改这一处）');
+ok(withOfficial.getVersion() === '1.5.162', '体验版/线上版取微信上传版本号');
+ok(withEmpty.getVersion() === require('../miniprogram/utils/version.js').FALLBACK, '开发版（miniProgram.version 为空）回落兜底常量');
+ok(withNoApi.getVersion() === require('../miniprogram/utils/version.js').FALLBACK, '老基础库无 getAccountInfoSync 时回落兜底不报错');
+ok(withOfficial.getVersionLabel() === 'v1.5.162', 'getVersionLabel 统一带 v 前缀');
+ok(/const FALLBACK = '\d+\.\d+\.\d+'/.test(versionSrc), 'version.js 含 FALLBACK 常量（发版只改这一处）');
 
 // ---------- settings.js 接线 ----------
 ok(/require\('\.\.\/\.\.\/utils\/version'\)/.test(js), 'settings.js 引入 version 工具');

@@ -59,9 +59,39 @@ async function loadProfile(openid) {
   });
   if (inWhitelist) role = 'admin';
 
+  // v1.6.11：profile.isAdmin 只给超管；普通 admin 档按 pricesAuthorized 档位计价
+  let isSuper = docs.some(function (u) { return u && u.isSuper === true; });
+  if (!isSuper && role === 'admin') {
+    try {
+      const sr = await db.collection('config').doc('platformSuper').get().catch(function () { return null; });
+      const sd = sr && sr.data; const sdoc = Array.isArray(sd) ? sd[0] : sd;
+      if (sdoc && Array.isArray(sdoc.openids) && sdoc.openids.indexOf(openid) >= 0) isSuper = true;
+    } catch (e) { /* 无配置 */ }
+  }
+  // v1.6.11 补：系统里一个超管都没登记 → 老口径兜底：role==='admin' 视为超管
+  if (!isSuper && role === 'admin') {
+    try {
+      const ps = await db.collection('config').doc('platformSuper').get().catch(function () { return null; });
+      const pd = ps && ps.data; const pdoc = Array.isArray(pd) ? pd[0] : pd;
+      let hasAny = !!(pdoc && Array.isArray(pdoc.openids) && pdoc.openids.length > 0);
+      if (!hasAny) {
+        const su = await db.collection('users').where({ isSuper: true }).limit(1).get().catch(function () { return null; });
+        hasAny = !!(su && (su.data || []).length > 0);
+      }
+      // v1.6.19：只有整个系统唯一 admin 才兜底成超管
+      if (!hasAny) {
+        const allA = await db.collection('users').where({ role: 'admin' }).field({ _openid: true }).limit(50).get().catch(function () { return { data: [] }; });
+        const ids = (allA.data || []).map(function (u) { return u && u._openid; }).filter(Boolean);
+        if (ids.length === 1 && ids[0] === openid) isSuper = true;
+        else if (ids.length > 1 && ids.indexOf(openid) >= 0) {
+          // v1.6.60：公司级 platformAdmin 兜底已下线（平台管理员是个人身份，不再按公司认定超管）
+        }
+      }
+    } catch (e) { /* 忽略 */ }
+  }
   prof.role = role;
-  prof.isAdmin = role === 'admin';
-  prof.cost = prof.isAdmin || role === 'wholesaler' || role === 'dealer' || paWholesale || paDealer;
+  prof.isAdmin = isSuper;
+  prof.cost = prof.isAdmin || role === 'wholesaler' || role === 'dealer' || paWholesale || paDealer || (role === 'admin');
   return prof;
 }
 

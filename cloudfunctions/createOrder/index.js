@@ -206,6 +206,46 @@ async function isCompanyAdminOpenid(openid) {
     return (b.data || []).length > 0;
   } catch (e) { return false; }
 }
+
+// v1.6.11：超管（平台所有者）= users.isSuper===true 或 config.platformSuper.openids 含本人。
+// 只有超管享受 role='admin' 的全品牌直通价；普通 admin 档按 pricesAuthorized 计价。
+async function isSuperOpenid(openid) {
+  if (!openid) return false;
+  try {
+    const r = await db.collection('config').doc('platformSuper').get().catch(function () { return null; });
+    const d = r && r.data; const doc = Array.isArray(d) ? d[0] : d;
+    if (doc && Array.isArray(doc.openids) && doc.openids.indexOf(openid) >= 0) return true;
+  } catch (e) {}
+  try {
+    const [a, b] = await Promise.all([
+      db.collection('users').where({ _openid: openid }).field({ isSuper: true }).get(),
+      db.collection('users').where({ openid: openid }).field({ isSuper: true }).get()
+    ]);
+    const hit = (arr) => (arr || []).some((u) => u && u.isSuper === true);
+    if (hit(a.data) || hit(b.data)) return true;
+  } catch (e) { /* 继续兜底 */ }
+  // v1.6.11 补：系统里一个超管都没登记 → 老口径兜底（role==='admin' 视为超管）
+  try {
+    try {
+      const ps = await db.collection('config').doc('platformSuper').get().catch(function () { return null; });
+      const pd = ps && ps.data; const pdoc = Array.isArray(pd) ? pd[0] : pd;
+      if (pdoc && Array.isArray(pdoc.openids) && pdoc.openids.length > 0) return false;
+    } catch (e2) {}
+    const su = await db.collection('users').where({ isSuper: true }).limit(1).get().catch(function () { return null; });
+    if (su && (su.data || []).length > 0) return false;
+    const [a2, b2] = await Promise.all([
+      db.collection('users').where({ _openid: openid }).field({ role: true }).get(),
+      db.collection('users').where({ openid: openid }).field({ role: true }).get()
+    ]);
+    // v1.6.19：只有整个系统唯一 admin 才兜底成超管（多 admin 时员工不再全被当超管）
+    const allA = await db.collection('users').where({ role: 'admin' }).field({ _openid: true }).limit(50).get().catch(function () { return { data: [] }; });
+    const ids = (allA.data || []).map(function (u) { return u && u._openid; }).filter(Boolean);
+    if (ids.length === 1) return ids[0] === openid;
+    if (ids.indexOf(openid) < 0) return false;
+    // v1.6.60：公司级 platformAdmin 兜底已下线（平台管理员是个人身份，不再按公司认定超管）
+    return false;
+  } catch (e3) { return false; }
+}
 exports.main = async (event) => {
   const { OPENID } = cloud.getWXContext();
   // 🚨 2026-11-03 安全修复（审计第 2 条）：原来写成
@@ -358,9 +398,17 @@ exports.main = async (event) => {
   //      · 页面（getProducts）按兜底下发经销价 → 客户看到的是经销价；
   //      · 下单（本函数）读库里的 false → 按零售价结算 → **客户被多收钱**。
   //    这里补上同一套「纯加法」兜底。绝不回收已有权限，只补。
-  if (myRole === 'admin' || myRole === 'dealer') {
+  // v1.6.11：普通 admin 档按自己的 pricesAuthorized 计价（adminSetPerm / 公司页设的档），
+  // 不再凭 role='admin' 白拿全品牌经销价；只有「超管」才直通（超管见下方 myRole==='admin' 分支）。
+  let callerIsSuper = false;
+  if (myRole === 'admin') {
+    try { callerIsSuper = (await isSuperOpenid(callerOpenid)); } catch (e) { callerIsSuper = false; }
+  }
+  if (callerIsSuper || myRole === 'dealer') {
     auth.wholesale = true;
     auth.dealer = true;
+  } else if (myRole === 'admin') {
+    if (!auth.wholesale && !auth.dealer) auth.wholesale = true;   // 历史未配授权的 admin 至少成本价
   } else if (myRole === 'wholesaler') {
     auth.wholesale = true;
   }

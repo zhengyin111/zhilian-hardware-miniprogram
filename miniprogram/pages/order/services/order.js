@@ -53,19 +53,18 @@ async function getOrders(status, page, scope) {
 }
 
 // 取单个订单详情（含服务端生成的发货单临时链接 shipImageUrl）。
-// 云函数未部署时回退本地演示订单（localOrders）。
 // 🚨 v1.5.78：orderNo 是「商户订单号」，orderId 是库主键。
 //    微信订单中心跳回小程序时只带订单号（Path 里的 `${商品订单号}` 占位符），
 //    所以两个都传：服务端按 orderId → orderNo 依次查。
+// 🚨 v1.5.164：订单只来自云端。云函数没通 / 订单不存在一律返回 null（不再回退本地演示订单）。
 async function getOrder(orderId, orderNo) {
   try {
     const res = await callFunction('getOrder', { orderId: orderId || '', orderNo: orderNo || '', viewAs: viewAsFlag() });
     if (res && res.success && res.order) return res.order;
   } catch (e) {
-    // 云函数未部署：走本地回退
+    // 云函数调用失败：交给页面显示「订单读取失败」，不造本地假单
   }
-  const local = wx.getStorageSync('localOrders') || [];
-  return local.find(o => o.orderId === orderId || o.orderNo === orderNo) || null;
+  return null;
 }
 
 // 管理员发货：上传发货单图片到云存储，回传 fileID

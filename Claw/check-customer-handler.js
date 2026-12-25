@@ -118,7 +118,7 @@ try {
   fs.writeFileSync(CLOUD_PATH, cloudRaw);
 }
 try {
-  let bad = pageRaw.replace("case 'nohandler': return !hasHandler(r);\n          case 'admin'", "case 'admin'");
+  let bad = pageRaw.replace("case 'nohandler': return !hasHandler(r);\n          default: return !r.isAdminRow;", "default: return !r.isAdminRow;");
   if (bad === pageRaw) throw new Error('注入B未命中');
   fs.writeFileSync(PAGE_PATH, bad);
   let f3 = 0;

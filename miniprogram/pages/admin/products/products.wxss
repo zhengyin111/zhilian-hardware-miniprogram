@@ -5,6 +5,20 @@
 page { height: 100%; overflow: hidden; }
 .page { position: relative; height: 100%; display: flex; flex-direction: column; background: transparent; box-sizing: border-box; overflow: hidden; }
 
+/* v1.5.160：商品维护折叠面板。头部一行常驻，展开才显示库存条+批量按钮，默认收起省出屏幕。 */
+.maint-head {
+  display: flex; align-items: center; gap: 12rpx; flex-shrink: 0;
+  background: var(--color-card); border-radius: var(--radius-card);
+  padding: 20rpx 24rpx; margin: 16rpx 16rpx 0;
+  box-shadow: 0 2rpx 8rpx rgba(0,0,0,0.04);
+}
+.mh-title { font-size: 28rpx; font-weight: 600; color: var(--t1, #18191C); flex-shrink: 0; }
+.mh-hint { flex: 1; min-width: 0; font-size: 22rpx; color: var(--t3, #9CA3AF); text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mh-arrow { font-size: 24rpx; color: var(--color-primary); flex-shrink: 0; }
+.maint-body { flex-shrink: 0; }
+/* 展开后库存条/操作区贴着头部，不再重复留顶部间距 */
+.maint-body .stock-bar, .maint-body .actions { margin-top: 12rpx; }
+
 /* 库存状态条：说明快照时间 + 覆盖范围，右侧是「真的去 ERP 拉一次」的按钮 */
 .stock-bar {
   display: flex; align-items: center; gap: 12rpx; flex-shrink: 0;
@@ -34,9 +48,7 @@ page { height: 100%; overflow: hidden; }
 .diag-warn .diag-t { color: var(--t1); }
 .diag-btn { flex-shrink: 0; font-size: 24rpx; color: #fff; background: #2563EB; padding: 8rpx 20rpx; border-radius: var(--radius-card); }
 
-/* 顶部操作 */
-/* 操作条：flex-wrap 允许换行 —— 管理员共有 7 个动作（上传/映射/新增/传图/批量删除/清理脏数据/清测试数据），
-   挤在一行时每个只有 ~103rpx，放不下「清理脏数据」这种 5 字标签，会挤压变形。改为每行 4 个。 */
+/* 顶部操作：flex-wrap 换行，每行 4 个 */
 .actions { display: flex; flex-wrap: wrap; gap: 16rpx; padding: 16rpx 16rpx 0; flex-shrink: 0; }
 .act {
   flex: 1 0 21%; height: 92rpx; background: var(--color-card); border-radius: var(--radius-card);
@@ -48,7 +60,7 @@ page { height: 100%; overflow: hidden; }
 .act-primary { background: #2563EB; }
 .act-primary .act-ico, .act-primary .act-t { color: #fff; }
 .act-off { opacity: .5; }
-/* 危险操作（清空测试数据）：白底浅红 + 红字红边，与「新增商品」蓝底主操作区分开 */
+/* 危险操作（退出多选态）：白底浅红 + 红字红边 */
 .act-danger { background: var(--color-dealer-bg); border: 1px solid #f3c4c4; }
 .act-danger .act-ico, .act-danger .act-t { color: #dc2626; }
 .act-warn { background: var(--color-cost-bg); border: 1px solid #f6d9a8; }
@@ -64,7 +76,7 @@ page { height: 100%; overflow: hidden; }
   padding: 0 20rpx; height: 76rpx; margin: 16rpx; flex-shrink: 0;
 }
 .search-ico { font-size: 24rpx; margin-right: 8rpx; opacity: 0.5; }
-.search-input { flex: 1; font-size: 26rpx; }
+.search-input { flex: 1; font-size: 26rpx; color: var(--t1, #18191C); }
 .search-clear { font-size: 24rpx; color: var(--t3, #9CA3AF); padding: 0 8rpx; }
 
 /* 品牌横列 */
@@ -80,12 +92,14 @@ page { height: 100%; overflow: hidden; }
 .seg {
   display: flex; background: var(--color-card); border-radius: var(--radius-card); padding: 8rpx; margin: 0 16rpx 12rpx; flex-shrink: 0;
 }
+/* v1.5.160：压低分段条高度——标签「ERP无此商品」缩为「无此商品」避免折行，
+   上下 padding 由 16rpx 收到 10rpx，字号不变，整条省约 12rpx。 */
 .seg-i {
-  flex: 1; text-align: center; font-size: 24rpx; color: var(--t2, #4B5563);
-  padding: 16rpx 0; border-radius: var(--radius-sm);
+  flex: 1; text-align: center; font-size: 22rpx; color: var(--t2, #4B5563);
+  padding: 10rpx 0; border-radius: var(--radius-sm); white-space: nowrap;
 }
 .seg-on { background: #2563EB; color: #fff; }
-.seg-n { font-size: 24rpx; opacity: 0.8; margin-left: 8rpx; }
+.seg-n { font-size: 22rpx; opacity: 0.8; margin-left: 6rpx; }
 
 /* 主体：左类别侧边栏 + 右列表 */
 .home { flex: 1; display: flex; min-height: 0; min-width: 0; overflow: hidden; }
@@ -181,6 +195,9 @@ page { height: 100%; overflow: hidden; }
 .empty-t { display: block; font-size: 28rpx; color: var(--t2, #4B5563); }
 .empty-s { display: block; font-size: 24rpx; color: var(--t3, #9CA3AF); margin-top: 8rpx; }
 .foot-space { height: 40rpx; }
+/* v1.5.160：多选态给真实占位元素足够高度，否则最后一张卡片会被底部批量条盖住。
+   v1.5.165：批量条改为上下两行（约 2×88rpx + 上下内边距 32rpx），占位同步加高。 */
+.foot-space-sel { height: calc(250rpx + env(safe-area-inset-bottom)); }
 
 /* 多选：卡片左侧勾选框 + 选中高亮（用 box-shadow 环，避免加 border 引起尺寸位移） */
 .cb-col { width: 0; overflow: hidden; flex-shrink: 0; display: flex; align-items: center; justify-content: center; }
@@ -191,20 +208,22 @@ page { height: 100%; overflow: hidden; }
 .card-on { box-shadow: 0 0 0 2rpx #2563EB, 0 2rpx 8rpx rgba(37,99,235,0.18); }
 
 /* 多选态底部批量操作条。
-   ⚠️ 元素已增至 5 个（全选/计数/置顶/取消置顶/删除），窄屏必然挤爆。
-   做法：计数器 flex-shrink:1 且不换行，四个按钮 flex-shrink:0，字号与内边距压到最小，
-        再给容器加 overflow-x:auto 兜底 —— 宁可横向可滑，也不能让「删除」被挤出屏幕看不见。 */
+   v1.5.165：全选 / 计数 / 置顶 / 取消置顶 / 隐藏 / 显示 / 删除 共 7 个元素，
+   原来挤在一行 + 横向滚动，窄屏上「置顶」会压住相邻按钮。改为上下两行、不横向滚动：
+   第一行 全选 · 已选计数（弹性占中）· 删除；第二行四个次级操作四等分。 */
 /* v1.5.111：多选操作条改为 fixed 底栏 —— 原来是 flex 流内元素，
    被页根 overflow:hidden 裁掉，真机上整条不可见（只有多选没有删除按钮的根因） */
 .batch-bar {
   position: fixed; left: 0; right: 0; bottom: 0;
-  display: flex; align-items: center; gap: 12rpx; flex-shrink: 0;
+  display: flex; flex-direction: column; align-items: stretch; gap: 12rpx;
   background: var(--color-card); padding: 16rpx 24rpx; padding-bottom: calc(16rpx + env(safe-area-inset-bottom));
   border-top: 2rpx solid #EDEFF2;
   box-shadow: 0 -4rpx 16rpx rgba(0,0,0,0.06);
-  overflow-x: auto; white-space: nowrap;
+  white-space: nowrap;
   z-index: 30;
 }
+.bb-row { display: flex; align-items: center; gap: 12rpx; }
+.bb-row-ops > view { flex: 1; min-width: 0; text-align: center; padding-left: 0; padding-right: 0; }
 .bb-all { font-size: 24rpx; color: var(--color-primary); padding: 16rpx 20rpx; border-radius: var(--radius-card); background: var(--color-primary-bg); flex-shrink: 0; }
 .bb-on { background: var(--color-primary-bg); color: var(--t2, #4B5563); }
 .bb-count { flex: 1; min-width: 0; font-size: 24rpx; color: var(--t2, #4B5563); }
@@ -237,17 +256,19 @@ page { height: 100%; overflow: hidden; }
 /* v1.5.140：夜间模式跟随主题变量（原先写死浅灰底，夜间会变成刺眼白色方块） */
 .vb-item {
   flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center;
-  justify-content: center; padding: 12rpx 4rpx; border-radius: var(--radius-sm);
+  justify-content: center; padding: 8rpx 4rpx; border-radius: var(--radius-sm);
   background: var(--color-bg-soft); border: 2rpx solid var(--color-border);
 }
-.vb-t { font-size: 24rpx; color: var(--t2, #374151); font-weight: 500; }
-.vb-s { font-size: 24rpx; color: var(--t3, #9CA3AF); margin-top: 0rpx; }
+.vb-t { font-size: 22rpx; color: var(--t2, #374151); font-weight: 500; }
+.vb-s { font-size: 22rpx; color: var(--t3, #9CA3AF); margin-top: 0rpx; }
+/* 多选入口的高亮态（v1.5.165）：进入多选后按钮保持选中外观，方便找到「退出多选」 */
+.vb-on { background: var(--color-primary-bg); border-color: var(--color-primary); }
+.vb-on .vb-t { color: var(--color-primary); }
 
 /* v1.3.54 按型号删除弹层 */
 .field-ta {
   width: 100%; background: var(--color-input-bg); border: 2rpx solid var(--color-border); border-radius: var(--radius-sm);
-  padding: 0 20rpx; font-size: 24rpx; box-sizing: border-box;
-}
+  padding: 0 20rpx; font-size: 24rpx; box-sizing: border-box; color: var(--t1, #18191C); }
 .delm-ops { padding: 0 24rpx 12rpx; flex-shrink: 0; }
 .delm-btn {
   text-align: center; font-size: 26rpx; color: #fff; background: #2563EB;
@@ -354,7 +375,7 @@ page { height: 100%; overflow: hidden; }
 
 .field { margin-bottom: 24rpx; }
 .field-l { display: block; font-size: 24rpx; color: var(--t2, #6B7280); margin-bottom: 12rpx; }
-.field-i { background: var(--color-bg-soft); border-radius: var(--radius-sm); height: 76rpx; padding: 0 20rpx; font-size: 24rpx; }
+.field-i { background: var(--color-bg-soft); border-radius: var(--radius-sm); height: 76rpx; padding: 0 20rpx; font-size: 24rpx; color: var(--t1, #18191C); }
 .palette { display: flex; flex-wrap: wrap; gap: 16rpx; }
 .swatch { width: 56rpx; height: 56rpx; border-radius: var(--radius-sm); }
 /* ── 品牌 LOGO 上传（v1.5.19）──
@@ -390,9 +411,18 @@ page { height: 100%; overflow: hidden; }
 
 /* v1.5.143：顶部操作区（库存条/操作大按钮/同步日志/可见性条）随列表下滑自动收起。
    锁了 page 高度后这些固定块占掉上半屏，收起来后列表可滑区从 ~354px 回到 ~610px。 */
-.stock-bar.tools-off, .actions.tools-off, .sync-log.tools-off, .vis-bar.tools-off { display: none !important; }
 
 /* 液态玻璃铺开（v1.5.88）：固定栏保持 fixed，只抬层级 */
 .page > .diag, .page > .stock-bar, .page > .actions, .page > .sync-log, .page > .search, .page > .brand-strip, .page > .seg, .page > .vis-bar, .page > .home { position: relative; z-index: 1; }
-.list-select-pad { padding-bottom: calc(120rpx + env(safe-area-inset-bottom)); }
+/* v1.5.163：折叠面板的「头」和「展开体」也必须压在 .glass-bg 之上。
+   .glass-bg 是 pointer-events:none 的 fixed 层（z-index:0），不吃点击但会盖住没抬层的元素 ——
+   表现正是「商品维护入口看着空白、点得到，展开后里面也空白」。其它固定块早就在这条规则里，
+   v1.5.160 新增面板时漏了这两个，才会修了 toolsHidden 仍然空白。 */
+.page > .maint-head, .page > .maint-body { position: relative; z-index: 1; }
+/* v1.5.160：底部留白改由列表内 .foot-space-sel 真实占位元素承担（scroll-view 的 padding 在真机上不一定计入滚动高度），
+   这里只保留一点基础内边距，避免和占位元素叠加出一大片空白。 */
+.list-select-pad { padding-bottom: 16rpx; }
 .batch-bar { z-index: 1; }
+
+/* v1.6.9：输入框占位文字颜色（placeholder-class="input-ph"），日间灰 / 夜间浅灰，跟随主题 */
+.input-ph { color: var(--t2, #4B5563); }

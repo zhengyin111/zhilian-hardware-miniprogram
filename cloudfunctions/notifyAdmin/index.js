@@ -370,15 +370,23 @@ function buildCustomerOrderMarkdown(p) {
 }
 
 // ---------- 主入口 ----------
-// 公司管理员（v1.5.99）：本人是某公司创建者，或被创建者列入该公司 admins 名单。
-// 只放通管理后台（订单/商品/客户/ERP 对接），不改定价档位；dbClean 等系统级功能不放通。
-async function isCompanyAdminOpenid(openid) {
+// v1.6.59：通知设置只开放给超级管理员（与前端 isStrictSuper 同口径）。
+// 严格口径：只认登记在册超管（config/platformSuper.openids 或 users.isSuper===true），
+// 不把公司管理员 / 平台管理员公司员工 / 普通 role==='admin' 兜底算超管。
+async function isVerifiedSuperOwner(openid) {
   if (!openid) return false;
   try {
-    const a = await db.collection('customers').where({ ownerOpenid: openid }).limit(1).get();
-    if ((a.data || []).length > 0) return true;
-    const b = await db.collection('customers').where({ admins: openid }).limit(1).get();
-    return (b.data || []).length > 0;
+    const r = await db.collection('config').doc('platformSuper').get().catch(function () { return null; });
+    const d = r && r.data; const doc = Array.isArray(d) ? d[0] : d;
+    if (doc && Array.isArray(doc.openids) && doc.openids.indexOf(openid) >= 0) return true;
+  } catch (e) { /* 名单未配 */ }
+  try {
+    const [a, b] = await Promise.all([
+      db.collection('users').where({ _openid: openid }).field({ isSuper: true }).get(),
+      db.collection('users').where({ openid: openid }).field({ isSuper: true }).get()
+    ]);
+    const hit = (arr) => (arr || []).some(function (u) { return u && u.isSuper === true; });
+    return hit(a.data) || hit(b.data);
   } catch (e) { return false; }
 }
 exports.main = async (event) => {
@@ -386,10 +394,9 @@ exports.main = async (event) => {
   const action = event.action || 'get';
   const cfg = await getConfig();
 
-  // 管理员校验（pushOrder 由 createOrder 内部调用，不校验调用者）
+  // 超管校验（pushOrder / pushCert 等由其他云函数内部调用，不经过这里）
   async function requireAdmin() {
-    const me = (await db.collection('users').where({ _openid: OPENID }).get()).data[0];
-    if (!me || (me.role !== 'admin' && !(await isCompanyAdminOpenid(OPENID)))) throw new Error('无权限：仅管理员可操作通知设置');
+    if (!(await isVerifiedSuperOwner(OPENID))) throw new Error('无权限：仅超级管理员可操作通知设置');
   }
 
   // ---------- 用户提交日志（v1.5.114：合并原问题反馈）----------

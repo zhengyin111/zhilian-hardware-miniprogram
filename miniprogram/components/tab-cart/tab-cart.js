@@ -2,7 +2,7 @@
 const tabComponent = require('../../utils/tab-component');
 const tabHost = require('../../utils/tab-host');
 // pages/cart/cart.js
-const { decorateCartItem, saveCart, syncCartBadge, getQuoteEdit, clearQuoteEdit, markGift } = require('../../utils/cart');
+const { decorateCartItem, getCart, saveCart, syncCartBadge, getQuoteEdit, clearQuoteEdit, markGift } = require('../../utils/cart');
 const { getAllProducts } = require('../../services/product');
 const { waitReady, isCostAuthorized, isDealerAuthorized, isAdmin, canSeeDealerPrice } = require('../../utils/auth');
 
@@ -55,7 +55,7 @@ const __pageCfg = ({
     // 液态玻璃底部 Tab Bar（custom-tab-bar）：同步当前选中项（1=购物车）+ 水滴滑动 + 角标
     if (typeof this.getTabBar === 'function' && this.getTabBar()) {
       const tb = this.getTabBar();
-      tb.selectTab(1);
+      tb.selectTab(2);  // v1.6.2：四栏后购物车索引 1→2（0 产品 / 1 AI配单 / 2 购物车 / 3 我的）
       if (typeof tb.refreshBadge === 'function') tb.refreshBadge();
     }
     // 页面进场动画按当前开关决定是否播放（v1.5.87 起暂关，只保留链路）
@@ -195,7 +195,7 @@ const __pageCfg = ({
     //    只要回源稍慢或异常，setData 永远执行不到，购物车就显示成空 —— 原商品看不到。
     //    现在不管补价成功与否，购物车里的商品都先出来，补价只是增强。
     const seq = (this._refreshSeq = (this._refreshSeq || 0) + 1);
-    const raw = wx.getStorageSync('cart') || [];
+    const raw = getCart();
     this._renderCart(raw.map(decorateCartItem));
     try {
       // 等登录态落地：否则首帧按访客渲染，成本价 / 经销商价会缺档
@@ -269,7 +269,7 @@ const __pageCfg = ({
   changeQty(e) {
     const key = e.currentTarget.dataset.key;
     const delta = Number(e.currentTarget.dataset.delta);
-    const items = wx.getStorageSync('cart') || [];
+    const items = getCart();
     const it = items.find(i => i.key === key);
     if (!it) return;
     // 数量下限为 1：减到 1 后不再减，避免误触把商品直接清空；
@@ -284,7 +284,7 @@ const __pageCfg = ({
     const key = e.currentTarget.dataset.key;
     let n = parseInt(e.detail.value, 10);
     if (isNaN(n) || n < 1) n = 1;
-    const items = wx.getStorageSync('cart') || [];
+    const items = getCart();
     const it = items.find(i => i.key === key);
     if (!it) return;
     it.quantity = n;
@@ -306,7 +306,7 @@ const __pageCfg = ({
 
   removeItem(e) {
     const key = e.currentTarget.dataset.key;
-    const items = (wx.getStorageSync('cart') || []).filter(i => i.key !== key);
+    const items = getCart().filter(i => i.key !== key);
     saveCart(items);
     this.refresh();
   },
