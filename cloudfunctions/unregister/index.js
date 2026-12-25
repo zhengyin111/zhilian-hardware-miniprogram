@@ -19,7 +19,17 @@ exports.main = async () => {
     archivesKept = ((await db.collection('customers').where({ linkedOpenid: OPENID }).get()).data || []).length;
   } catch (e) { /* 统计失败不阻断注销 */ }
 
-  const u = (await db.collection('users').where({ _openid: OPENID }).get()).data[0];
+  // v1.8.64：双主键并集（老档案可能只有业务字段 openid）——管理员保护不能因主键漏查而失效
+  let u = null;
+  try {
+    const [r1, r2] = await Promise.all([
+      db.collection('users').where({ _openid: OPENID }).get(),
+      db.collection('users').where({ openid: OPENID }).get()
+    ]);
+    const docs = (r1.data || []).concat(r2.data || []);
+    const W = { admin: 5, dealer: 4, wholesaler: 3, visitor: 1 };
+    docs.forEach(function (d) { if (d && (!u || (W[d.role] || 0) > (W[u.role] || 0))) u = d; });
+  } catch (e) { u = null; }
   // 管理员账号不支持自助注销（避免锁死后台），请在管理后台处理
   if (u && u.role === 'admin') {
     return { success: false, errMsg: '管理员账号不支持自助注销，请在管理后台处理' };
@@ -29,7 +39,14 @@ exports.main = async () => {
     return { success: true, removed: 0, archivesKept, already: true };
   }
 
-  const rm = await db.collection('users').where({ _openid: OPENID }).remove();
+  let rm = await db.collection('users').where({ _openid: OPENID }).remove();
+  // 双主键：只带业务字段 openid 的老档案也要注销掉
+  try {
+    const rm2 = await db.collection('users').where({ openid: OPENID }).remove();
+    const n1 = (rm && rm.stats && rm.stats.removed) || 0;
+    const n2 = (rm2 && rm2.stats && rm2.stats.removed) || 0;
+    rm = { stats: { removed: n1 + n2 } };
+  } catch (e) { /* 补删失败不影响主结果 */ }
   if (!(rm && rm.stats && rm.stats.removed)) {
     return { success: false, errMsg: '注销未生效（没有匹配到记录），请重试' };
   }
