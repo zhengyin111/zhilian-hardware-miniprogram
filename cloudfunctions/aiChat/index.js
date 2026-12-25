@@ -1025,6 +1025,46 @@ async function autoWriteSkill(openid, opts) {
     if (!name || !content) return null;
     const isSuper = await isSuperAdmin(openid).catch(function () { return false; });
     const now = Date.now();
+    // v1.8.69：★ 并入正在调用的技能 —— 用户说「记住这条规则」时，规则应进【当前在用的那个技能】，
+    //   而不是新建一条名字带「配单规则：xxx」的怪技能（线上实证：技能库被一堆「配单规则：…」刷屏，
+    //   调用技能时规则也根本没跟进去）。
+    //   命中条件：o.intoSkillId（选技能模式）或 o.intoSkillName（名字兜底）→ 找到该技能，把规则追加进它的 content；
+    //   找不到技能才退回原来的「新建 / 写候选」路径。
+    const _targetId = String(o.intoSkillId || '').trim();
+    const _targetName = String(o.intoSkillName || '').trim();
+    if (_targetId || _targetName) {
+      let target = null;
+      try {
+        if (_targetId) {
+          const rT = await db.collection(SKILLS_COL).doc(_targetId).get();
+          const dT = rT && rT.data;
+          target = Array.isArray(dT) ? dT[0] : dT;
+        }
+        if (!target && _targetName) {
+          const rT2 = await db.collection(SKILLS_COL).where({ name: _targetName }).limit(1).get();
+          target = rT2 && rT2.data && rT2.data[0];
+        }
+      } catch (eTg) {}
+      if (target && target._id) {
+        const tName = String(target.name || _targetName || '');
+        const tContent = String(target.content || '');
+        // 幂等：规则文本已在技能 content 里 → 不重复追加，只刷新 updatedAt
+        const ruleTxt = String(content || '').trim();
+        const already = ruleTxt && tContent.indexOf(ruleTxt) >= 0;
+        if (!already) {
+          const appended = (tContent ? (tContent.replace(/\s+$/, '') + '\n\n') : '') + '【补充规则 · AI 自动记录】\n' + ruleTxt;
+          try {
+            await db.collection(SKILLS_COL).doc(target._id).update({ data: { content: appended.slice(0, 20000), updatedAt: now } });
+            return { mode: 'append', id: target._id, name: tName, skillName: tName, appended: true };
+          } catch (eApp) {
+            // 更新失败（如集合写权限）→ 落回新建/候选路径（不静默丢规则）
+          }
+        } else {
+          try { await db.collection(SKILLS_COL).doc(target._id).update({ data: { updatedAt: now } }); } catch (eUpd) {}
+          return { mode: 'append', id: target._id, name: tName, skillName: tName, existed: true };
+        }
+      }
+    }
     if (isSuper) {
       // 超管：先查有没有同名/同 content 的技能（避免每次对话都新增一条）
       let exist = null;
@@ -5143,19 +5183,35 @@ async function runTask(taskId, payload, openid, preHost) {
       } catch (eRuleW) {}
       await pushStep(taskId, 'think', '意图识别', '识别为「配单规则」 → 直接写入配单规则库（以后每次配单自动遵守）', 'done');
       if (_ruleSaved) await pushStep(taskId, 'kb', '写入配单规则库', _rp.slice(0, 80), 'done');
-      // v1.8.56：★ 规则也是「可成技能」的知识 —— 超管说的直接写进技能库（source:'auto'），
-      //   普通用户说的进 aiSkillCandidates 待超管审批（不污染技能库）
+      // v1.8.69：★ 规则优先并入「正在调用的技能」；只有没选技能（或找不到该技能）时才退回
+      //   原来的路径：超管写 aiSkills（source:'auto'）/ 普通用户写 aiSkillCandidates 待审。
       let _ruleSkill = null;
       try {
+        // v1.8.69：★ 规则要进「正在调用的技能」—— 本次选了技能（_skillHit）→ 把这条规则追加进该技能的 content，
+        //   而不是再新建一条名字带「配单规则：…」的技能（线上实证：技能库被刷屏且规则没生效）。
+        //   没选技能（或技能找不到）才退回原来的新建 / 写候选路径。
+        const _curSkillId = (_skillHit && _skillHit._id) ? String(_skillHit._id) : '';
+        const _curSkillName = (_skillHit && _skillHit.name) ? String(_skillHit.name) : '';
         _ruleSkill = await autoWriteSkill(openid, {
+          intoSkillId: _curSkillId, intoSkillName: _curSkillName,
           name: ('配单规则：' + _rp.slice(0, 30)).slice(0, 60),
           desc: 'AI 自动从规则对话抓取，直接写入技能库',
           content: _rp, tags: ['配单规则'],
           question: payload.message, originLabel: (profile && profile.role === 'admin') ? '管理员' : '用户'
         });
-        if (_ruleSkill) await pushStep(taskId, 'kb', '写入技能库', _ruleSkill.mode === 'skill' ? '已写入技能库（超管自动写入）' : '已推送技能候选，待超管审批', 'done');
+        if (_ruleSkill) {
+          const _ruleModeTxt = _ruleSkill.mode === 'append'
+            ? ('已并入正在调用的技能「' + String(_ruleSkill.skillName || _curSkillName || '') + '」')
+            : (_ruleSkill.mode === 'skill' ? '已写入技能库（超管自动写入）' : '已推送技能候选，待超管审批');
+          await pushStep(taskId, 'kb', '写入技能库', _ruleModeTxt, 'done');
+        }
       } catch (eRS) {}
-      const _ruleReply = '**规则已理解：**' + _rp + '\n' + (_ruleSaved ? '已直接写入「配单规则库」，以后每次配单都会自动遵守；想查看/修改可到「通用设置 → AI 知识库 → 配单规则库」。' : '识别为配单规则，但写入规则库失败，请到「配单规则库」手动补一条。') + (_ruleSkill ? ('\n已同步写入「技能库」' + (_ruleSkill.mode === 'skill' ? '（超管自动写入）' : '候选，待超管审批后生效') + '。') : '');
+      const _ruleSkillNote = _ruleSkill
+        ? (_ruleSkill.mode === 'append'
+          ? ('\n已并入正在调用的技能「' + String(_ruleSkill.skillName || '') + '」的规则里（下次调用该技能自动带上这条）。')
+          : ('\n已同步写入「技能库」' + (_ruleSkill.mode === 'skill' ? '（超管自动写入）' : '候选，待超管审批后生效') + '。'))
+        : '';
+      const _ruleReply = '**规则已理解：**' + _rp + '\n' + (_ruleSaved ? '已直接写入「配单规则库」，以后每次配单都会自动遵守；想查看/修改可到「通用设置 → AI 知识库 → 配单规则库」。' : '识别为配单规则，但写入规则库失败，请到「配单规则库」手动补一条。') + _ruleSkillNote;
       try { await setTask(taskId, { attemptReason: '', attemptStartedAt: 0, ckpt: null }); } catch (eRA2) {}
       await setTask(taskId, { status: 'done', result: { reply: _ruleReply, notice: '', items: [], kbSources: [], kbUsed: 0, embUsed: false, modelSource: '', modelName: '', thinking: '', followUps: [], routeKind: 'rule', ruleAsk: true, ruleText: _rp.slice(0, 600), rulePrinciple: _rp.slice(0, 400), ruleAutoSaved: _ruleSaved, ruleSkill: _ruleSkill, skillsUsed: _skillsUsed, costMs: Math.max(0, Date.now() - _tStart), stepsCount: 1 }, finishedAt: Date.now() });
       return;

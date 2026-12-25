@@ -3419,6 +3419,17 @@ const _runtimeGuard = (async () => {
   ok(line168.indexOf('GW-1') >= 0 && line168.indexOf('[网关]') >= 0 && line168.length <= lineOld168.length, 'v1.8.68：紧凑行保留 型号+[类别]+品牌+名称摘要并用短参数（比旧行短，全库塞得下）');
 }
 
+// ── v1.8.69：规则写入 → 优先并入「正在调用的技能」（不再把规则新建成一堆「配单规则：…」技能）──
+{
+  const ac169 = read('cloudfunctions/aiChat/index.js');
+  ok(/async function autoWriteSkill\(openid, opts\)/.test(ac169) && /intoSkillId|intoSkillName/.test(ac169), 'v1.8.69：autoWriteSkill 支持 intoSkillId / intoSkillName（并入当前技能）');
+  ok(/v1\.8\.69：★ 规则要进「正在调用的技能」/.test(ac169) && /intoSkillId: _curSkillId, intoSkillName: _curSkillName/.test(ac169), 'v1.8.69：规则路由调用 autoWriteSkill 时传当前技能（_skillHit）');
+  ok(/mode: 'append', id: target\._id, name: tName, skillName: tName/.test(ac169), 'v1.8.69：命中技能 → 把规则追加进该技能 content 并返回 mode:append');
+  ok(/【补充规则 · AI 自动记录】/.test(ac169) && /already = ruleTxt && tContent\.indexOf\(ruleTxt\) >= 0/.test(ac169), 'v1.8.69：追加带小标题 + 幂等（规则文本已在技能里不重复追加）');
+  ok(/已并入正在调用的技能「' \+ String\(_ruleSkill\.skillName \|\| ''\) \+ '」的规则里/.test(ac169), 'v1.8.69：回复/步骤明确「已并入技能 X」');
+  ok(/if \(_targetId \|\| _targetName\)/.test(ac169) && /if \(!target && _targetName\)/.test(ac169), 'v1.8.69：按 id 查技能失败可退回按 name 查（技能 id 变过也能命中）');
+}
+
 _runtimeGuard.then(function () {
   console.log('\nAI 模块守门汇总：失败 ' + bad + ' 条（bad=' + bad + '）');
   if (bad) console.log('AI 模块守门：' + bad + ' 项失败');
