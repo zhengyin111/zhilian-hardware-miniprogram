@@ -4240,7 +4240,7 @@ async function runAgentLoop(cfg, msgs, opts) {
         if (_rb) _recheck += '\n【规则库要点 · 出清单前逐条对一遍，违反任一不得输出】\n' + _rb;
         if (_tb) _recheck += '\n【训练沉淀要点 · 适用场景命中就必须照做；与通用原则冲突时以沉淀为准】\n' + _tb;
       } catch (eRC) {}
-      msgs.push({ role: 'system', content: '【核对已完成 · 立即收束】选型已全部核对通过，禁止再调用任何工具，也不要重新理解需求。请直接根据上面工具返回的型号与数量，现在输出最终回复和一个完整的 ```json 代码块清单（含 reply/strategy/items/alternatives/followUps）。' + (_recheck ? ('\n⚠️ 但出 JSON 之前，必须先对照下面的规则/沉淀复检清单，逐条确认你的选型与数量都符合；不符合就改掉再输出：' + _recheck) : '') });
+      msgs.push({ role: 'system', content: '【核对已完成 · 立即收束】选型已全部核对通过，禁止再调用任何工具，也不要重新理解需求。请直接根据上面工具返回的型号与数量，现在输出最终回复和一个完整的 ```json 代码块清单（含 reply/strategy/items/alternatives/followUps）。\n⚠️ 你在上一轮思考里已经确定了最终清单，**items 必须与那段思考结论逐行一致**（型号、数量、顺序都照它）；如果这次要改，说明思考结论为什么错了。不要在输出时悄悄换一版。' + (_recheck ? ('\n⚠️ 但出 JSON 之前，必须先对照下面的规则/沉淀复检清单，逐条确认你的选型与数量都符合；不符合就改掉再输出。若真要改上一轮的选型，在 strategy 里写明「为什么改」，不要让思考写 A、清单给 B：' + _recheck) : '') });
     }
     let out;
     try {
@@ -4339,13 +4339,55 @@ async function runAgentLoop(cfg, msgs, opts) {
     }
   }
   // v1.8.23：把每次工具调用的结果也带出去（不含价格/身份，只给学习侧看），用于配单后自动学习（别名 / 沉淀纠偏）
-  return { final: lastMsg, toolTrace: trace, toolResults: toolResults, msgs: msgs, loops: maxLoops, ranLoops: ranLoops || maxLoops, verifyPassCount: verifyPassCount, forceToolFree: forceToolFree, pendingConfirms: opts.pendingConfirms || [] };
+  // v1.8.78：★ 把「产出最终清单那一轮」的思考原文带出循环 —— 线上现象：前几轮思考的草稿/试算被拼进思考流水，
+  //   用户看到思考里已定过 A 方案，最终清单却是 B → 以为「思考与结果不一致」。这里只认最后一轮的 reasoning。
+  let _thinkingOut = '';
+  try {
+    const _thinkOf = function (o) { return String((o && (o.reasoning_content || o.reasoning)) || '').trim(); };
+    if (_thinkOf(lastMsg)) _thinkingOut = _thinkOf(lastMsg);
+    else if (typeof opts.lastTurnReasoning === 'function') _thinkingOut = String(opts.lastTurnReasoning() || '').trim();
+    // v1.8.78：★ 思考结论 vs 最终输出 一致性诊断 —— 思考里写了型号 A…、输出 JSON 却是 B… 时记一条（不私自改，只 log + 随结果带回）
+    const _outTxt = String((lastMsg && lastMsg.content) || '');
+    if (_thinkingOut && /```json|"items"\s*:/.test(_outTxt)) {
+      const _extractModels = function (txt) {
+        // JSON items 里的型号：优先 parseModelOutput 口径，这里只做粗抽 { "model": "XXX" }
+        const out = []; const re = /"model"\s*:\s*"([^"]+)"/g; let m;
+        while ((m = re.exec(txt))) out.push(String(m[1] || '').trim().toUpperCase());
+        return out;
+      };
+      const _outModels = _extractModels(_outTxt);
+      if (_outModels.length) {
+        // 只诊断「思考里**最终选定**的型号、输出里却没有它」这一侧：
+        //   从「结论/最终/确定/就选/清单」等关键词附近抽型号（思考里出现过但没被选中的候选不算）
+        const _finalModels = function (txt) {
+          const res = [];
+          const marks = /(最终|结论|定稿|确定|就选|选用|清单|方案如下|就用|推荐)[^\n]{0,80}/g;
+          let mm;
+          // v1.8.78：字符类里 '-' 放末尾（中间会被当区间）；用 [A-Z0-9._/-]，不写 '\\/-'
+          const tokRe = /[A-Z]{1,4}-[A-Z0-9]+(?:[._-][A-Z0-9]+)*/g;
+          // 简化：取思考文本里「最后一次出现某型号」之后的 200 字内的其它型号？直接收集所有大写型号 token 做集合，再过滤只出现在输出里的
+          const all = []; let tm;
+          while ((tm = tokRe.exec(txt))) { const v = String(tm[0] || '').toUpperCase(); if (v.length >= 4 && !/^(HTTPS?|HTTP|WWW|JSON|TRUE|FALSE|UTF)$/.test(v)) all.push(v); }
+          return all;
+        };
+        const _thkModels = _finalModels(_thinkingOut);
+        const thkSet = {}; _thkModels.forEach(function (v) { thkSet[v] = 1; });
+        const outSet = {}; _outModels.forEach(function (v) { outSet[v] = 1; });
+        // 只取「思考里出现过、输出里没有」的，且数量不多（<=6）才算疑似漏选，避免误报
+        const _inThkNotOut = Object.keys(thkSet).filter(function (v) { return !outSet[v]; });
+        try { console.log('[think-mismatch] inThinking=' + _inThkNotOut.slice(0, 8).join(',') + ' inOutput=' + _outModels.slice(0, 8).join(',')); } catch (eTM1) {}
+        if (_inThkNotOut.length && _inThkNotOut.length <= 6) ctx._thinkMismatch = { inThinking: _inThkNotOut.slice(0, 8), inOutput: _outModels.slice(0, 8) };
+      }
+    }
+  } catch (eTh0) {}
+  return { final: lastMsg, toolTrace: trace, toolResults: toolResults, msgs: msgs, loops: maxLoops, ranLoops: ranLoops || maxLoops, verifyPassCount: verifyPassCount, forceToolFree: forceToolFree, pendingConfirms: opts.pendingConfirms || [], thinking: _thinkingOut, thinkMismatch: (ctx && ctx._thinkMismatch) || null };
 }
 
 // v1.6.151：流式 agent 工具循环 —— 每一轮模型调用都走 SSE：
 //   reasoning 原文实时回调（onDelta）、tool_calls 增量累积；带 tools 走 native tool calling；无工具时直接给正文。
 async function runAgentLoopStream(cfg, msgs, opts) {
   opts = opts || {};
+  // v1.8.78：流式路径没有「最后一轮 reasoning 原文」的入参 → 让调用方传 lastTurnReasoning()（按 _turnStarts 切片）
   return runAgentLoop(cfg, msgs, Object.assign({}, opts, { stream: callChatModelStream }));
 }
 
@@ -5477,7 +5519,7 @@ async function runTask(taskId, payload, openid, preHost) {
         // 给系统提示追加 agent 工作方式（工具调用规则）
         // v1.6.151：补充「复杂方案整体规划」—— 先通盘规划（层级拓扑/数量口径/配套关系），再逐类查库，
         //   最后一次性给出完整方案（一个清单、统一口径），不要零碎拼凑、不要遗漏配套设备。
-        _agMsgs.unshift({ role: 'system', content: '【工具使用】你可以调用工具查询商品库（search_products / get_product_detail / match_product / list_categories / check_duplicate / verify_quote）。**如果本次开启了调用技能的技能说明，技能内容同样是选型依据，与本段【训练沉淀优先】一起按优先级执行。**需要查库/核对型号时先调工具，拿到结果再回答；能一次答完就别调。工具返回的参考价是商品库给出的参考价，直接引用真实数字，不要自己编价。\n【第 1 步 · 需求理解（必做，写在思考最前面）】回答前先把你从用户原话里读到的要求逐条写下来：① 要什么品类（实体品类词，如 交换机 / AP / 切换器 / OLT）；② 品牌（没点名就写不限）；③ 数量 / 计算依据；④ 安装方式或使用场景（如 客房内→面板式、大厅/会议室→吸顶式）；⑤ 规格/尺寸；⑥ 预算高低；⑦ 特别要求（如 最便宜、以旧换新、必须是某型号）。**这一份「需求理解」就是后面选型与核对的唯一依据**：每推荐一款，都要逐条对照它——不符合就不要选，不能只满足其中一条就下结论。用户只说「预算低一些」这类短追问时，要结合上一轮清单理解他在改哪一项。\n【品类别称 · 按用途理解（v1.8.22 新增）】用户说的品类词未必等于商品库里的名称写法：用户叫法 / 俗名 / 同义词 / 通俗说法可能和库里不一致（如用户说「分光器」，库里商品名是「光分路器」；说「切换器」，库里可能叫「HDMI切换器」；说「光猫」，库里可能叫「ONU」）。不要因为字面查不到就下结论「库里没有」：先把用户要的品类还原成「这东西是干什么用、装在哪、起什么作用」——照着产品的用途与使用场景（产品介绍 summary / 参数 / 品类名）去理解，再拿多个叫法去 search_products 查（例如「分光器」查不到就再试「光分路器」「分路器」「分光盒」）；一次查不到就按用途/场景换 2~3 种叫法再查，仍查不到再看 list_categories 看看品类里有没有近义品类。判断是不是这个产品，看它的用途/场景/参数是否对得上用户需求，而不是看名字是否字面一样；反过来「切换器/分配器/矩阵」这类方向不同的品类不能互相顶替（见下条）。\n【训练沉淀优先 · 必做（v1.8.23 新增）】下方【训练沉淀 · 配单选型最高优先级】里是管理员确认写入或系统从历史替换中沉淀的经验。**它优先级高于通用原则与知识库摘录**：每次配单先逐条检查「这次需求是否命中某条沉淀的适用场景」，命中就按沉淀的判断原则做选型与排除；不命中才按通用原则。如果最后选出的型号/结论与适用的沉淀不一致，必须先对照沉淀自查（verify_quote 核对）再出清单，**绝不能一边列着沉淀说不该选的型号一边出清单**。如果发现沉淀写的已经不适用（例如沉淀说 A 类需求该选 X，但本次需求依据充分应选 Y），**在最终回复末尾另起一行写：『纠偏建议：原沉淀《标题》→ 建议改为…（理由）』**，系统会让管理员确认，你不要自己改沉淀。\n【品类不能互相顶替 · 事实判断】切换器 / 分配器 / 分线器 / 矩阵 是**不同品类**，规格相同（都写「1进8出」）也不能互相顶替：切换器 = 多路输入选一路输出（2进1出 / 4进1出 / 8进1出，方向是「多进少出」）；分配器 = 一路输入分多路输出（1进8出，方向是「一进多出」），不是切换器；矩阵 = 多进多出。用户点名「切换器」→ 只用类别名/名称里是「切换器」的型号，分配器/分线器/矩阵一律不能当答案；用户点名「分配器」同理。若库里没有用户点名的那个品类（或规格），就说明「商品库暂无 1进8出 的 HDMI 切换器」，可以列出库里相关的真实型号并注明它们分别是「分配器 / 8进1出 KVM 切换器」、方向相反，让用户自己判断——但不要把它们填进 items 主清单当「满足需求的切换器」。\n\n【第 2 步 · 检索】摘要只是按需求召回的一部分候选，不是全库全量；摘要里没有某个品类/型号时，必须用 search_products（可带 category/brand）查全库，或用 list_categories 先看类别；工具也查不到才说「商品库暂无，可到商品管理添加」。\n【第 3 步 · 自校验（必做）】给出清单前，把你选好的型号数组传进 verify_quote，它会返回每行在商品库里的真实信息（名称/类别/品牌/安装方式/参考价）。**你自己对照第 1 步的「需求理解」逐行判断**：品类不对（如用户要切换器却给了分配器）、安装方式不对（客房给了吸顶）、品牌不对、超预算的，就用 search_products 找一个更合适的换掉，再整体过一遍 verify_quote 确认无误。核对通过的才输出最终清单。\n【复杂方案】多层楼/多系统/整套方案：先通盘规划（分层拓扑、每类设备数量怎么算、哪些必须配套），再按品类逐类查库核对，最后一次性输出完整方案（一段说明 + 一个完整清单），写明数量计算过程，不要分块各说各的、不要同一型号重复列。' + (useVision ? ('\n【本次带图片】用户上传了图片：仔细看每行内容，**以「图片两次识别结果」为底稿对照商品库找我们的型号**；看不清的字不要瞎编（写「?」或问用户）；两次识别不一致的项要说明。') : '') + (_brandFilter.length ? ('\n【品牌约束】用户点名了品牌「' + _brandFilter.join('、') + '」，整张清单和回答里只能出现这些品牌的型号；该品牌没有的品类就说明暂无，不要拿别的品牌凑。') : '') + '\n【输出格式 · 必须是一个 json 代码块】只要本次是配单需求，**你的最终回复必须是一个完整的 ```json 代码块**（不能只写一段分析文字、不能用 Markdown 表格代替）。JSON 里要有 reply/items/followUps，还要给 "strategy"（配单思路：怎么拆需求/数量怎么算/为什么这么选）、每行 items 的 "note"（备注：数量计算方式/安装位置/供电）、"alternatives"（每类 0~2 个同品牌同档位备选型号 + 什么情况改选它）。verify_quote 的结果用于你判断，不要在最终回复里只贴它的返回。\n【思考与清单必须一致】items 只能是你思考/查库/自校验后最终确定的那一版；思考里只写判断与结论，不要先拟一版草稿再换成另一版。【摘要参数 ≠ 完整参数】摘要（商品库型号摘要）是压缩展示：行尾带「…」的参数没显示全，**要核对端口/速率/供电/尺寸等关键规格就调 get_product_detail 查完整参数**（或 verify_quote 复核）；不要因为摘要里参数写着半句就判定「参数被截断/缺数据」。\n【先完整读懂用户问题】用户话里每个限制（品牌/品类/数量/安装方式/场景/规格/预算/地域）都不能漏，用户没说的不要擅自改。' });
+        _agMsgs.unshift({ role: 'system', content: '【工具使用】你可以调用工具查询商品库（search_products / get_product_detail / match_product / list_categories / check_duplicate / verify_quote）。**如果本次开启了调用技能的技能说明，技能内容同样是选型依据，与本段【训练沉淀优先】一起按优先级执行。**需要查库/核对型号时先调工具，拿到结果再回答；能一次答完就别调。工具返回的参考价是商品库给出的参考价，直接引用真实数字，不要自己编价。\n【第 1 步 · 需求理解（必做，写在思考最前面）】回答前先把你从用户原话里读到的要求逐条写下来：① 要什么品类（实体品类词，如 交换机 / AP / 切换器 / OLT）；② 品牌（没点名就写不限）；③ 数量 / 计算依据；④ 安装方式或使用场景（如 客房内→面板式、大厅/会议室→吸顶式）；⑤ 规格/尺寸；⑥ 预算高低；⑦ 特别要求（如 最便宜、以旧换新、必须是某型号）。**这一份「需求理解」就是后面选型与核对的唯一依据**：每推荐一款，都要逐条对照它——不符合就不要选，不能只满足其中一条就下结论。用户只说「预算低一些」这类短追问时，要结合上一轮清单理解他在改哪一项。\n【品类别称 · 按用途理解（v1.8.22 新增）】用户说的品类词未必等于商品库里的名称写法：用户叫法 / 俗名 / 同义词 / 通俗说法可能和库里不一致（如用户说「分光器」，库里商品名是「光分路器」；说「切换器」，库里可能叫「HDMI切换器」；说「光猫」，库里可能叫「ONU」）。不要因为字面查不到就下结论「库里没有」：先把用户要的品类还原成「这东西是干什么用、装在哪、起什么作用」——照着产品的用途与使用场景（产品介绍 summary / 参数 / 品类名）去理解，再拿多个叫法去 search_products 查（例如「分光器」查不到就再试「光分路器」「分路器」「分光盒」）；一次查不到就按用途/场景换 2~3 种叫法再查，仍查不到再看 list_categories 看看品类里有没有近义品类。判断是不是这个产品，看它的用途/场景/参数是否对得上用户需求，而不是看名字是否字面一样；反过来「切换器/分配器/矩阵」这类方向不同的品类不能互相顶替（见下条）。\n【训练沉淀优先 · 必做（v1.8.23 新增）】下方【训练沉淀 · 配单选型最高优先级】里是管理员确认写入或系统从历史替换中沉淀的经验。**它优先级高于通用原则与知识库摘录**：每次配单先逐条检查「这次需求是否命中某条沉淀的适用场景」，命中就按沉淀的判断原则做选型与排除；不命中才按通用原则。如果最后选出的型号/结论与适用的沉淀不一致，必须先对照沉淀自查（verify_quote 核对）再出清单，**绝不能一边列着沉淀说不该选的型号一边出清单**。如果发现沉淀写的已经不适用（例如沉淀说 A 类需求该选 X，但本次需求依据充分应选 Y），**在最终回复末尾另起一行写：『纠偏建议：原沉淀《标题》→ 建议改为…（理由）』**，系统会让管理员确认，你不要自己改沉淀。\n【品类不能互相顶替 · 事实判断】切换器 / 分配器 / 分线器 / 矩阵 是**不同品类**，规格相同（都写「1进8出」）也不能互相顶替：切换器 = 多路输入选一路输出（2进1出 / 4进1出 / 8进1出，方向是「多进少出」）；分配器 = 一路输入分多路输出（1进8出，方向是「一进多出」），不是切换器；矩阵 = 多进多出。用户点名「切换器」→ 只用类别名/名称里是「切换器」的型号，分配器/分线器/矩阵一律不能当答案；用户点名「分配器」同理。若库里没有用户点名的那个品类（或规格），就说明「商品库暂无 1进8出 的 HDMI 切换器」，可以列出库里相关的真实型号并注明它们分别是「分配器 / 8进1出 KVM 切换器」、方向相反，让用户自己判断——但不要把它们填进 items 主清单当「满足需求的切换器」。\n\n【第 2 步 · 检索】摘要只是按需求召回的一部分候选，不是全库全量；摘要里没有某个品类/型号时，必须用 search_products（可带 category/brand）查全库，或用 list_categories 先看类别；工具也查不到才说「商品库暂无，可到商品管理添加」。\n【第 3 步 · 自校验（必做）】给出清单前，把你选好的型号数组传进 verify_quote，它会返回每行在商品库里的真实信息（名称/类别/品牌/安装方式/参考价）。**你自己对照第 1 步的「需求理解」逐行判断**：品类不对（如用户要切换器却给了分配器）、安装方式不对（客房给了吸顶）、品牌不对、超预算的，就用 search_products 找一个更合适的换掉，再整体过一遍 verify_quote 确认无误。核对通过的才输出最终清单。\n【复杂方案】多层楼/多系统/整套方案：先通盘规划（分层拓扑、每类设备数量怎么算、哪些必须配套），再按品类逐类查库核对，最后一次性输出完整方案（一段说明 + 一个完整清单），写明数量计算过程，不要分块各说各的、不要同一型号重复列。' + (useVision ? ('\n【本次带图片】用户上传了图片：仔细看每行内容，**以「图片两次识别结果」为底稿对照商品库找我们的型号**；看不清的字不要瞎编（写「?」或问用户）；两次识别不一致的项要说明。') : '') + (_brandFilter.length ? ('\n【品牌约束】用户点名了品牌「' + _brandFilter.join('、') + '」，整张清单和回答里只能出现这些品牌的型号；该品牌没有的品类就说明暂无，不要拿别的品牌凑。') : '') + '\n【输出格式 · 必须是一个 json 代码块】只要本次是配单需求，**你的最终回复必须是一个完整的 ```json 代码块**（不能只写一段分析文字、不能用 Markdown 表格代替）。JSON 里要有 reply/items/followUps，还要给 "strategy"（配单思路：怎么拆需求/数量怎么算/为什么这么选）、每行 items 的 "note"（备注：数量计算方式/安装位置/供电）、"alternatives"（每类 0~2 个同品牌同档位备选型号 + 什么情况改选它）。verify_quote 的结果用于你判断，不要在最终回复里只贴它的返回。\n【思考与清单必须一致 · 最重要】**你在思考里最后确定的那份清单，就是你要输出的 items**：型号、数量、顺序逐行照它落进 JSON，不要在写 JSON 时再换一版；思考里只写判断与结论，不要先拟一版草稿再换成另一版。如果思考的结论确实有错，就在思考里改好并说明理由，再输出与之一致的 JSON——绝不能思考写了 A、清单给了 B。【摘要参数 ≠ 完整参数】摘要（商品库型号摘要）是压缩展示：行尾带「…」的参数没显示全，**要核对端口/速率/供电/尺寸等关键规格就调 get_product_detail 查完整参数**（或 verify_quote 复核）；不要因为摘要里参数写着半句就判定「参数被截断/缺数据」。\n【先完整读懂用户问题】用户话里每个限制（品牌/品类/数量/安装方式/场景/规格/预算/地域）都不能漏，用户没说的不要擅自改。' });
         // v1.8.46：技能模式 —— 工具提示追加「不要用配单工具 / 输出技能交付物」
         if (_isSkillMode && _skillHit) { try { const _addon = SKILLRUN.skillToolHintAddon(_skillHit); if (_addon) _agMsgs[0].content += _addon; } catch (eSkA) {} }
         // v1.6.151：agent 开始前先建好「模型思考」步骤（running），思考原文一出来就原地刷新
@@ -5520,11 +5562,22 @@ async function runTask(taskId, payload, openid, preHost) {
         };
         const _resumeIn = (_ckptIn && _ckptIn.turns && Array.isArray(_ckptIn.turns.msgs) && _ckptIn.turns.msgs.length > 2 && !_isTruncated(_ckptIn.turns.msgs)) ? _ckptIn.turns : null;
         if (_resumeIn) await pushStep(taskId, 'think', '续接上次进度', '已完成的 ' + (Number(_resumeIn.ranLoops) || 0) + ' 轮查库直接沿用，继续往下算');
+        // v1.8.78：按轮记录所选 AI 思考（起点 + 上一轮结束位置），供「只展示产出最终清单那一轮的思考」
+        const _turnEndSep = {};
         const _agRes = await runAgentLoopStream(cfg, _agMsgs, {
           model: modelToUse, tools: (_isSkillMode ? [] : _tools), toolChoice: 'auto',
           maxLoops: (_isSkillMode ? 1 : _maxLoops),
           maxTokens: (_isSkillMode ? 4096 : undefined),
           resume: _resumeIn || undefined,
+          lastTurnReasoning: function () {
+            // v1.8.78：产出最终清单那一轮的思考（上一轮结束时登记；还没轮 = 当前轮从起点到现在）
+            try {
+              const li = Number(_agentTurn) || 0;
+              const st = _turnStarts[li]; if (st == null) return '';
+              const en = _turnEndSep[li];
+              return String(streamedReasoning || '').slice(st, en != null ? en : undefined).trim();
+            } catch (eLR) { return ''; }
+          },
           onCheckpoint: function (cp) {
             // 没有上次轮次时，第一次断点的 msgs 起点 = 原始 agent 消息（_agMsgs 的前缀不含本轮 tool 轮次）
             try {
@@ -5562,6 +5615,8 @@ async function runTask(taskId, payload, openid, preHost) {
             try { renewTaskLease(taskId, host, CHAT_LEASE_MS); } catch (eHT) {}
             // v1.6.156：记录每轮 reasoning 的起点（最后只以「产出最终清单的那一轮」的思考为准）
             _turnStarts[loopN] = streamedReasoning.length;
+            // v1.8.78：★ 新一轮开始 = 上一轮的思考已经结束，把它从 streamedReasoning 切成「已完成轮的思考」（sep 对账）
+            if (loopN > 0) _turnEndSep[loopN - 1] = streamedReasoning.length;
             // 把上一轮 reasoning 收进 streamedReasoning（保留全文供前端「思考过程」）
             if (loopN > 0) { streamedReasoning += '\n'; }
             // v1.6.153：每轮开一批思考流水；新批开始时把上一批收尾（status done）
@@ -5620,6 +5675,7 @@ async function runTask(taskId, payload, openid, preHost) {
         _agentTrace = (_agRes && _agRes.toolTrace) || [];
         // v1.8.23：★ 配单结束 → 自动学习落库（同义叫法 / 沉淀使用日志 / 纠偏建议）
         try { await runAutoLearn({ taskId: taskId, payload: payload, trace: _agentTrace, learned: _kbLearnedBuf, trainings: _trainings, profile: profile, openid: openid }); } catch (eAL) { console.log('[autolearn] ' + String((eAL && eAL.message) || eAL).slice(0, 120)); }
+        try { if (_agRes && _agRes.thinkMismatch) await db.collection('aiLearnLog').add({ data: { openid: openid, kind: 'thinkMismatch', at: Date.now(), inThinking: (_agRes.thinkMismatch.inThinking || []).slice(0, 6), inOutput: (_agRes.thinkMismatch.inOutput || []).slice(0, 6) } }); } catch (eTM2) {}
         // v1.6.153：agent 跑完 → 最后一批收尾 + 记一条「匹配商品库/整理方案」的 fixed 批
         _thinkLog.forEach(function (b) { if (b.status === 'running') b.status = 'done'; });
         // v1.6.157：收尾时把每批 text 换成清洗后的版本（剥掉思考里的表格/JSON 草稿）
@@ -5664,7 +5720,7 @@ async function runTask(taskId, payload, openid, preHost) {
               const _ts = _agMsgs.filter(function (m) { return m && m.role === 'tool'; }).slice(-4);
               _toolHint = _ts.map(function (m) { return String(m.content || '').slice(0, 400); }).join('\n').slice(0, 1500);
             } catch (eTH) {}
-            _forceMsgs.push({ role: 'user', content: '系统提示：工具查询已经结束。现在不要再调用任何工具，直接输出最终回答 + 一个完整清单 JSON（至少包含必配型号与数量）；如果确实信息不足，就在 reply 里说明还缺什么。' + (_toolHint ? ('\n【已查到的工具结果片段】\n' + _toolHint) : '') });
+            _forceMsgs.push({ role: 'user', content: '系统提示：工具查询已经结束。现在不要再调用任何工具，直接输出最终回答 + 一个完整清单 JSON（至少包含必配型号与数量）；如果确实信息不足，就在 reply 里说明还缺什么。\n【思考与清单必须一致 · 最重要】你前面思考里已经定好的那份清单就是最终答案：items 的型号、数量、顺序逐行照它输出，不要再换一版；确实要改就在 reply/strategy 里说明为什么改。' + (_toolHint ? ('\n【已查到的工具结果片段】\n' + _toolHint) : '') });
             const _forceOut = await callChatModel(cfg, _forceMsgs, { model: modelToUse, maxTokens: 3072, temperature: 0.2, thinking: false, timeout: Math.max(20000, Math.min(90000, __leftMs() - 30000)), idleMs: 30000 });
             const _forceText = String((_forceOut && _forceOut.content) || '').trim();
             if (_forceText) {
@@ -5749,7 +5805,7 @@ async function runTask(taskId, payload, openid, preHost) {
     }
     // 关闭「模型思考」流水步骤（置为 done），带上本段思考原文
     try {
-      if (_liveThinkStepId) await pushStep(taskId, 'think-live', '模型思考', String(streamedReasoning || (out && (out.reasoning_content || out.reasoning)) || '').replace(/\s+/g, ' ').trim().slice(-4000), 'done', _liveThinkStepId);
+      if (_liveThinkStepId) await pushStep(taskId, 'think-live', '模型思考', String(_lastTurnThkOut || streamedReasoning || (out && (out.reasoning_content || out.reasoning)) || '').replace(/\s+/g, ' ').trim().slice(-4000), 'done', _liveThinkStepId);
       // v1.6.151：诊断日志 —— 流式 reasoning 与最终 out.reasoning 各有多少字（排查「思考过程为空」）
       const _dbgS = String(streamedReasoning || '').length, _dbgO = String((out && (out.reasoning_content || out.reasoning)) || '').length;
       console.log('[think] done streamed=' + _dbgS + ' outReasoning=' + _dbgO + ' content=' + String((out && out.content) || '').length);
@@ -5827,7 +5883,9 @@ async function runTask(taskId, payload, openid, preHost) {
     // v1.6.39：模型返回的 reasoning（思考过程，若模型提供）
     // v1.6.62：思考过程 / 回答里的「内部口径」一律清洗掉
     // v1.6.151：思考原文是用户明确要看的内容 —— 不再截成 1500 字，最多保留 6000 字；清洗后保留
-    thinking = String((out && (out.reasoning_content || out.reasoning)) || '').trim();
+    // v1.8.78：★ 展示的思考只取「产出最终清单那一轮」的原文（_agRes.thinking），不再拿整段累积流（前几轮的草稿会让人以为思考定了 A、清单却给了 B）
+    let _lastTurnThkOut = String((_agRes && _agRes.thinking) || '').trim();
+    thinking = String(_lastTurnThkOut || (out && (out.reasoning_content || out.reasoning)) || '').trim();
     // v1.6.157：先剥掉思考里的 Markdown 表格/JSON 草稿再清洗（展开不再像乱码）
     thinking = cleanThoughtNoise(thinking);
     thinking = cleanSensitiveText(thinking).slice(0, 6000);
@@ -6538,6 +6596,8 @@ async function runTask(taskId, payload, openid, preHost) {
         modelSource: cfg.source,
         modelName: cfg.model,
         thinking: thinking,
+        // v1.8.78：诊断 —— 选型思考里写到的型号和最终清单不一致时带出（前端/排查用，不改清单）
+        thinkMismatch: (_agRes && _agRes.thinkMismatch) || null,
         followUps: followUps,
         ruleAsk: !!_isRuleAsk,
         ruleText: _isRuleAsk ? String(payload.message || '').trim().slice(0, 600) : '',

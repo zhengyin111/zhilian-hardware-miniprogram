@@ -1900,7 +1900,7 @@ const RI137 = require('../miniprogram/utils/rules-import.js');
   const taW153 = read('miniprogram/components/tab-ai/tab-ai.wxml');
   const taC153 = read('miniprogram/components/tab-ai/tab-ai.wxss');
   ok(/let _thinkLog = \(_prevThinkLog \|\| \[\]\)\.slice\(\);/.test(ac153) && /const _newBatch = function \(kind, title\)/.test(ac153) && /const _toolSummaryOf = function \(nm, args\)/.test(ac153) && /_batchSeq\+\+/.test(ac153), 'v1.6.153/162：后端 thinkLog 分批（每批 kind/title/text/tools/status；批 id 递增、重跑保留历史批）');
-  ok(/onTurn: function \(loopN\)[\s\S]{0,700}_newBatch\('think'/.test(ac153) && /_thinkLog\.forEach\(function \(b\) \{ if \(b\.status === 'running'\) b\.status = 'done'; \}\);/.test(ac153), 'v1.6.152：每轮 agent 开新批并把上一批收尾（running→done）');
+  ok(/onTurn: function \(loopN\)[\s\S]{0,1100}_newBatch\('think'/.test(ac153) && /_thinkLog\.forEach\(function \(b\) \{ if \(b\.status === 'running'\) b\.status = 'done'; \}\);/.test(ac153), 'v1.6.152：每轮 agent 开新批并把上一批收尾（running→done）');
   ok(/_cb\.tools\.push\(_toolSummaryOf\(nm, args\)\)/.test(ac153) && /检索商品库：/.test(ac153) && /查商品详情：/.test(ac153), 'v1.6.153：工具调用按批汇成概括（检索商品库：OLT），不把完整参数展示给用户');
   ok(/thinkLog: Array\.isArray\(t\.thinkLog\) \? t\.thinkLog\.slice\(-16\)/.test(ac153) && /thinkLog: Array\.isArray\(_thinkLog\) && _thinkLog\.length \? _thinkLog\.slice\(-16\) : \[\]/.test(ac153), 'v1.6.153：poll 与 result 都下发 thinkLog');
   ok(/function normalizeLiveBatches\(raw\)/.test(taJ153) && /function batchSummaryOf\(b\)/.test(taJ153) && /function batchTitleOf\(b, i\)/.test(taJ153) && /\.slice\(0, 3\)/.test(taJ153), 'v1.6.153：前端把 thinkLog 归一化成展示批（含 summary、按内容起的短标题、tools 最多 3 条）');
@@ -2064,7 +2064,7 @@ const RI137 = require('../miniprogram/utils/rules-import.js');
   ok(/function paramColTextOf\(p\)/.test(ac163) && /params: p \? paramColTextOf\(/.test(ac163), 'v1.6.163：清单/导出参数列改走 paramColTextOf（简介 > 参数）');
   ok(/v1\.8\.18：⭐ 清单「参数」列改用后端下发的完整 params/.test(taJ163) && !/if \(_sm\) return _sm\.slice\(0, 120\);/.test(taJ163), 'v1.8.18：前端 itemParamText 改为完整 params 优先（不再 summary 120 字截断）');
   ok(/【用户原话 · 必须逐字完整理解（每个限制都不能漏，别只抓一个词）】/.test(ac163), 'v1.6.163：prompt 标出用户原话必须完整读取（每个限制不能漏）');
-  ok(/【思考与清单必须一致】/.test(ac163) && /【先完整读懂用户问题】/.test(ac163) && /【第 1 步 · 需求理解（必做/.test(ac163), 'v1.7.0：agent 提示保留「思考与清单必须一致」「先完整读懂用户问题」，并新增「第 1 步·需求理解」');
+  ok(/【思考与清单必须一致/.test(ac163) && /【先完整读懂用户问题】/.test(ac163) && /【第 1 步 · 需求理解（必做/.test(ac163), 'v1.7.0/78：agent 提示保留「思考与清单必须一致」（标题已强化为 · 最重要）「先完整读懂用户问题」，并新增「第 1 步·需求理解」');
 }
 
 // ── 151. v1.6.164：切换器/分配器同族互斥（问切换器选了分配器）──
@@ -3538,6 +3538,33 @@ const _runtimeGuard = (async () => {
   ok(hit174.indexOf('吸顶AP') >= 0, 'v1.8.74 运行期：规则「禁止使用吸顶AP」+ 清单含吸顶AP → 命中');
   const miss174 = rcRun([{ title: '客房不要用吸顶AP', content: '客房区域禁止使用吸顶AP，必须用面板AP' }], [{ model: 'RG-AP120', name: '面板AP', brand: '锐捷', categoryName: '无线AP', summary: '面板AP', params: '入墙86' }]);
   ok(miss174.length === 0, 'v1.8.74 运行期：清单全是面板AP → 不误报');
+}
+
+// ── v1.8.78：思考结论 vs 最终清单不一致 → 只展示最后一轮思考 + 收束要求一致 + 诊断 ──
+{
+  const ac178 = read('cloudfunctions/aiChat/index.js');
+  ok(/v1\.8\.78：★ 把「产出最终清单那一轮」的思考原文带出循环/.test(ac178) && /thinking: _thinkingOut, thinkMismatch/.test(ac178), 'v1.8.78：agent loop 带出最后一轮 thinking + thinkMismatch');
+  ok(/items 必须与那段思考结论逐行一致/.test(ac178), 'v1.8.78：收束提示要求 items 与上一轮思考结论逐行一致');
+  ok(/你前面思考里已经定好的那份清单就是最终答案：items 的型号、数量、顺序逐行照它输出/.test(ac178), 'v1.8.78：强制收尾消息同样要求与思考一致');
+  ok(/【思考与清单必须一致 · 最重要】/.test(ac178) && /绝不能思考写了 A、清单给了 B/.test(ac178), 'v1.8.78：主 system 把「思考=清单」升为最重要');
+  ok(/v1\.8\.78：★ 展示的思考只取「产出最终清单那一轮」的原文/.test(ac178) && /_lastTurnThkOut/.test(ac178), 'v1.8.78：展示 think 只取最后一轮（不再用整段累积流）');
+  ok(/v1\.8\.78：★ 思考结论 vs 最终输出 一致性诊断/.test(ac178) && /thinkMismatch: \(_agRes && _agRes\.thinkMismatch\)/.test(ac178), 'v1.8.78：思考结论与输出不一致 → thinkMismatch 诊断随结果带回');
+  ok(/kind: 'thinkMismatch'/.test(ac178), 'v1.8.78：thinkMismatch 记入 aiLearnLog');
+  // 运行期：模拟 2 轮 —— 第 1 轮思考定 A、第 2 轮输出 B
+  const T178 = require('../cloudfunctions/aiChat/index.js')._test;
+  (async function () {})();
+  var _t178 = (async function () {
+    const calls = [];
+    const chat = async function () {
+      calls.push(1);
+      if (calls.length === 1) return { content: '', reasoning_content: 'x', tool_calls: [{ id: 't1', function: { name: 'nope_tool', arguments: '{}' } }] };
+      return { content: '```json\n{"reply":"ok","items":[{"model":"RG-B","qty":1}]}\n```', reasoning_content: '' };
+    };
+    const r = await T178.runAgentLoop({ apiKey: 'x', baseUrl: 'http://x', model: 'm' }, [{ role: 'system', content: 's' }, { role: 'user', content: 'u' }], { chat: chat, model: 'm', tools: [], ctx: {}, lastTurnReasoning: function () { return '思考：最终结论用 RG-APF1250 连接'; } });
+    ok(r.thinking === '思考：最终结论用 RG-APF1250 连接', 'v1.8.78 运行期：没有自带的 reasoning 时用 lastTurnReasoning（最后一轮）');
+    ok(r.thinkMismatch && r.thinkMismatch.inThinking.indexOf('RG-APF1250') >= 0 && r.thinkMismatch.inOutput.indexOf('RG-B') >= 0, 'v1.8.78 运行期：思考定 RG-APF1250、清单出 RG-B → thinkMismatch 命中');
+  })();
+  _runtimeGuard.then(function () { return _t178; }).then(function () {}, function (e) { ok(false, 'v1.8.78 运行期用例异常：' + (e && e.message)); });
 }
 
 // ── v1.8.77：摘要参数是「展示压缩」不是数据缺失 → 行尾「…」+ 数据说明 + prompt 口径 ──
