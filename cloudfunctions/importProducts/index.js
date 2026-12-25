@@ -103,21 +103,10 @@ async function fetchModelIndex(col, models) {
   return out;
 }
 
-// 公司管理员（v1.5.99）：本人是某公司创建者，或被创建者列入该公司 admins 名单。
-// 只放通管理后台（订单/商品/客户/ERP 对接），不改定价档位；dbClean 等系统级功能不放通。
-async function isCompanyAdminOpenid(openid) {
-  if (!openid) return false;
-  try {
-    const a = await db.collection('customers').where({ ownerOpenid: openid }).limit(1).get();
-    if ((a.data || []).length > 0) return true;
-    const b = await db.collection('customers').where({ admins: openid }).limit(1).get();
-    return (b.data || []).length > 0;
-  } catch (e) { return false; }
-}
 exports.main = async (event) => {
   const { OPENID } = cloud.getWXContext();
   const me = (await db.collection('users').where({ _openid: OPENID }).get()).data[0];
-  if (!me || (me.role !== 'admin' && !(await isCompanyAdminOpenid(OPENID)))) return { success: false, errMsg: '无权限' };
+  if (!me || me.role !== 'admin') return { success: false, errMsg: '无权限' };
 
   const { mode, products: rawProducts } = event;
   if (!Array.isArray(rawProducts) || rawProducts.length === 0) return { success: false, errMsg: '无数据' };

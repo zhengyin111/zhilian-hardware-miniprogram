@@ -9,7 +9,7 @@ const { copySimple } = require('../../../utils/clipboard');
 // 🚨 管理页必须用 getRealProducts（不回落到示例数据）：真实商品只在数据库里。
 const { getRealProducts, invalidateProducts, getLastErrorText } = require('../../../services/product');
 const { callFunction } = require('../../../utils/cloud');
-const { isAdmin, isRealAdmin, getRole, getRealRole, getViewAs, setViewAs } = require('../../../utils/auth');
+const { isAdmin, isRealAdmin, getRole, getRealRole, getViewAs, setViewAs, isPlatformManager } = require('../../../utils/auth');
 const { writeCatNameMap } = require('../../../utils/constants');
 const { confirm } = require('../../../utils/modal');
 // 🚨 连 ERP 的动作一律走 driveJob（后台接力），不能同步直调 —— 见 services/erp.js 顶部注释
@@ -349,9 +349,13 @@ Page(themed({
         if (p && p.pinned === 1 && n > pinMax) pinMax = n;
       });
       this._pinMax = pinMax;
+      // v1.8.63：库存数字只给超管/平台管理员。公司管理员等其他管理员（能进本页但不是平台管理员）
+      //   调不到 stockAll → 这里明确说「看不了数字」，而不是含糊的「库存未取到」让人以为故障。
+      const _pm = isPlatformManager();
+      const stockDenied = !stockRes && !_pm;
       const stockBarText = stockRes
         ? ('库存快照 ' + (stockTimeText(stockRes.updatedAt) || '未知时间') + ' · 覆盖 ' + gotStock + ' 款')
-        : '库存未取到（先不显示库存）；点右侧「刷新库存」从 ERP 拉一次';
+        : (stockDenied ? '库存详细数量仅超管 / 平台管理员可见' : '库存未取到（先不显示库存）；点右侧「刷新库存」从 ERP 拉一次');
 
       this.setData({
         brands: names,

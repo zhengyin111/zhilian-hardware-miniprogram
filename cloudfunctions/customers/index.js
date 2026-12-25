@@ -49,17 +49,6 @@ function etypeCheckSync(etypeid) {
   return { ok: true, name: hit.etypeName };
 }
 
-// 公司管理员（v1.5.99）：本人是某公司创建者，或被创建者列入该公司 admins 名单。
-// 只放通管理后台（订单/商品/客户/ERP 对接），不改定价档位；dbClean 等系统级功能不放通。
-async function isCompanyAdminOpenid(openid) {
-  if (!openid) return false;
-  try {
-    const a = await db.collection('customers').where({ ownerOpenid: openid }).limit(1).get();
-    if ((a.data || []).length > 0) return true;
-    const b = await db.collection('customers').where({ admins: openid }).limit(1).get();
-    return (b.data || []).length > 0;
-  } catch (e) { return false; }
-}
 /* ══════════ 超管（v1.6.11）══════════
    口径调整：users.role==='admin' 只是「平台管理后台」身份，不再等于豁免公司管理的超级身份。
    公司员工被标成平台管理员档后，与普通员工一样受本公司管理（价目档 / 公司管理员身份 / 不可被改的
@@ -95,7 +84,7 @@ async function isSuperOpenid(openid) {
 // v1.6.60：平台管理员是个人身份（users.role==='admin'），不存在「公司持有平台管理员权限、员工共享」。
 // 管理后台入口 = 个人平台管理员（含超管）或公司管理员（仅本公司管理）；旧 isInPlatformAdminCompany 已删除。
 async function isAdminOpenid(openid) {
-  if (await isCompanyAdminOpenid(openid)) return true; // v1.5.99 公司管理员放通管理后台
+  // v1.8.64：公司管理员不再放通平台级客户管理（成员/邀请走 handleUserCompany 分支）
   if (!openid) return false;
   // ① 白名单：doc().get() 返回**对象**，老代码写 res.data[0] 恒 undefined —— 白名单从来没生效过。
   //    这里的 openids 是「掉档自救」的兜底：role 被任何路径写乱，白名单仍把他认成管理员。

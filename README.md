@@ -53,15 +53,6 @@ zhilian-hardware-miniprogram/        # ← 用开发者工具「导入项目」�
 6. **设初始管理员**：在云开发控制台手动把某个 `users` 记录 `role` 设为 `admin`（首次需手动，后续可在「授权管理」页互转）。管理员才能在「我的 → 授权管理」里给其他人按品牌放通价格权限。
 7. **隐私协议**：公众平台 → 设置 → 服务内容声明 → 配置《隐私保护指引》并发布；代码中已在授权申请页调用 `wx.requirePrivacyAuthorize`。
 8. **订阅消息（可选）**：申请「订单创建 / 发货」模板，把模板 ID 填入 `order/confirm.js` 的 `tmplIds`。
-9. **管理后台 admin-web（可选，但推荐）**：本地 `admin-web/` 是纯前端管理页，通过 HTTP 触发调 `adminApi` 云函数。
-   - ⚠️ **本环境（老版微信云开发）控制台 UI 不支持 HTTP 触发**：在「云函数触发器配置」编辑器里手动写 `{"triggers":[{"type":"http",...}]}` 会报「触发器类型，目前仅支持 timer」。不要在控制台配，直接改代码：`cloudfunctions/adminApi/config.json` 的 `triggers` 里加一条 `type:"http"`（与 `erpApi` 定时器同款字符串 `config` 写法，`path:"/admin-api"`、`method:"ANY"`），再用 CLI 部署：
-     ```bash
-     wechatidecli cloud functions deploy --names adminApi --project <工程根绝对路径> --env cloudbase-d9gsgg7pqde507163
-     ```
-     CLI 走的是后端部署接口，能绕过控制台 UI 的限制把 HTTP 触发真正建出来（已实测：`adminApi` 部署成功后端点 `https://cloudbase-d9gsgg7pqde507163.service.tcloudbase.com/admin-api` 可正常登录路由、CORS 头已内置）。
-   - **设初始化口令**：控制台 → `adminApi` → 配置 → 环境变量，新增 `ADMIN_WEB_INIT_PWD`（自定 ≥10 位强口令），**保存后必须重新部署 adminApi 才生效**。旧版本若数据库 `config/adminWeb` 已存旧口令 hash，环境变量不会生效、旧口令仍能登录 → 最干净的做法是删掉该文档并重启 adminApi，它会用新口令重建。
-   - **接前端**：把端点地址填进 `admin-web/config.js` 的 `window.ZL_API_BASE`（或临时用 `index.html?api=...` 先试）。双击打开 `admin-web/index.html`，用 `admin` + 你设的 `ADMIN_WEB_INIT_PWD` 登录，**登录后立刻点右上角「修改口令」换掉它**（环境变量只是初始化用，改完即与它无关）。
-
 ## 本地预览（未部署也能看界面）
 - `project.config.json` 的 `appid` 可先用 `touristappid`（游客模式），但云能力不可用。
 - 前端已内置示例数据兜底：未部署云函数时，首页/详情/购物车/报价单用 `utils/constants.js` 的示例商品；下单与订单列表走本地 Storage，整条链路可点击演示。

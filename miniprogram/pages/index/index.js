@@ -4,7 +4,7 @@ const { getAllProducts, loadProductsInc, getLastLoadMode, peekProducts, peekProd
 const { copySimple } = require('../../utils/clipboard');
 const { writeCatNameMap } = require('../../utils/constants');
 // 身份切换入口只在「我的」页（首页那条身份条已在 v1.0.106 移除）
-const { isB2BAuthorized, waitReady, isAdmin, getViewAs, isDealerAuthorized, isRegistered } = require('../../utils/auth');
+const { isB2BAuthorized, waitReady, isAdmin, isPlatformManager, getViewAs, isDealerAuthorized, isRegistered } = require('../../utils/auth');
 const { callFunction } = require('../../utils/cloud');
 const { buildSearchText, fuzzyMatch, sortByMatchPriority, filterHit, searchSorted, fastFilter, topSorted, topFromMemo, pageSorted, diffPages } = require('../../utils/search');
 const { erpApiStockAll, erpEnsureStock, driveJob } = require('../../services/erp');
@@ -267,6 +267,8 @@ Page(themed({
     build: 'v34',
     catDiag: '',          // 底部诊断行：目录 N 类 · 覆盖品牌，便于一眼看出云端类别到底有哪些
     isAdmin: false,
+    // v1.8.63：库存「详细数量」只给超管 + 平台管理员（其他人只看有货/无货）
+    canSeeStockNum: false,
     // 库存（仅管理员可见）：stockMap = 归一化型号 → 库存数量，合并进 products 后交给商品卡展示
     stockMap: {},
     stockOnly: false,      // 「只看有货」筛选开关（v1.5.48）：所有人可见，数据源按权限切换
@@ -668,7 +670,7 @@ Page(themed({
   // 库存是服务端按权限裁剪下发的，所以「有没有 stockMap」就是权限的真实体现 ——
   // 比再查一次 users 表可靠，也不会因为权限刚变更而拿到过期判断。
   _canStockSort() {
-    if (this.data.isAdmin) return true;
+    if (this.data.canSeeStockNum) return true;
     const m = this.data.stockMap;
     return !!(m && Object.keys(m).length);
   },
@@ -721,7 +723,7 @@ Page(themed({
     const tWait0 = Date.now();
     await waitReady();
     const waitReadyMs = Date.now() - tWait0;
-    this.setData({ authorized: isB2BAuthorized(), isAdmin: isAdmin() });
+    this.setData({ authorized: isB2BAuthorized(), isAdmin: isAdmin(), canSeeStockNum: isPlatformManager() });
 
     // ② 快数据（~0.6s）：类别/品牌筛选条**不等商品**，先把入口摆出来。
     //    categoryMeta 与商品请求一直是并行的，这里只等它自己那一趟往返（通常 <800ms）。
@@ -815,7 +817,7 @@ Page(themed({
     // 商品：静默增量（服务端有变化才会通知订阅 → 订阅回调里 applyFilter）
     safe(() => this.loadProducts());
     // 库存：只读快照（毫秒级）
-    safe(() => { if (this.data.isAdmin) return this.loadStock({ silent: true }); });
+    safe(() => { if (this.data.canSeeStockNum) return this.loadStock({ silent: true }); });
   },
 
   // ── 商品数据完整性自检（v1.5.5）──────────────────────────────────
@@ -1092,7 +1094,7 @@ const sortBy = this.data.sortBy || 'default';
   toggleStockOnly() {
     if (!this.data.stockOnly && !this._stockFilterReady()) {
       wx.showToast({
-        title: isAdmin() ? '还没有库存数据，先点上方「刷新」' : '开通库存权限后可筛选有货',
+        title: this.data.canSeeStockNum ? '还没有库存数据，先点上方「刷新」' : '暂无库存信息，稍后再试',
         icon: 'none'
       });
       return;
@@ -1130,7 +1132,8 @@ const sortBy = this.data.sortBy || 'default';
 // opts.silent（v1.5.7）：后台自动对齐用 —— 不显示「读取中」、失败不留红字、数据没变不重排。
 async loadStock(opts) {
     const silent = !!(opts && opts.silent);
-    if (!this.data.isAdmin) return false;
+    // v1.8.63：数字库存只给超管 / 平台管理员；其他人不拉（只看 stockStatus 有货/无货）
+    if (!this.data.canSeeStockNum) return false;
     if (this._stockLoading) return false;
     this._stockLoading = true;
     // 非静默（首屏 / 手动刷新后）无论成败都要重排一次：管理员可能把口径设成「库存」，
@@ -1207,7 +1210,7 @@ async loadStock(opts) {
           只读快照（不连 ERP，毫秒级），后台整点刷新一定会在 5 分钟内反映到状态条。 */
   startStockAutoAlign() {
     this.stopStockAutoAlign();
-    if (!this.data.isAdmin) return;
+    if (!this.data.canSeeStockNum) return;
     const self = this;
     // 回到首页立即补一次：后台若已整点刷新，回来就能看到最新时间，不必等下一个周期
     if (!this._stockLastSilentAt || (Date.now() - this._stockLastSilentAt) >= 60 * 1000) {
@@ -1226,7 +1229,7 @@ async loadStock(opts) {
   },
 
   tickStockAutoAlign() {
-    if (!this.data.isAdmin) return;
+    if (!this.data.canSeeStockNum) return;
 
     // 相对时间始终跟着走（纯本地，零请求）：页面停着不动也不会凝固在「刚刚」
     if (this.data.stockAt) {
@@ -1285,7 +1288,7 @@ async loadStock(opts) {
   //   · 成功与否由服务端写进 config/stockEnsure，下一次 tick 读 stockAll 就能看到；
   //   · 多台设备同时打开 → 服务端租约挡住，只有一轮真的在跑。
   async ensureStock() {
-    if (!this.data.isAdmin) return;
+    if (!this.data.canSeeStockNum) return;
     // 与 tick 共用同一个冷却戳：30 分钟内最多发一次（服务端另有 20 分钟 TTL + 租约）。
     // 🚨 这里只「挡请求」不「挡读数」—— 冷却期内的 tick 要照常落到 loadStock 把
     //    刚补上来的快照读进来，否则补成功了界面还要再等半小时才显示。
@@ -1407,7 +1410,7 @@ async loadStock(opts) {
   //   ② 现在改成「一次点一下、后台自己推进完」，遮罩没有任何必要，还会挡住状态条。
   //   用户要求「静默刷新、告诉我结果就行」——所以全程不弹遮罩、不打断操作。
   async refreshStock() {
-    if (!this.data.isAdmin || this._stockRefreshing) return;
+    if (!this.data.canSeeStockNum || this._stockRefreshing) return;
     this._stockRefreshing = true;
     this.setData({
       stockRefreshing: true,

@@ -41,17 +41,6 @@ function normDiscount(v) {
   return Math.round(d * 10000) / 10000;
 }
 
-// 公司管理员（v1.5.99）：本人是某公司创建者，或被创建者列入该公司 admins 名单。
-// 只放通管理后台（订单/商品/客户/ERP 对接），不改定价档位；dbClean 等系统级功能不放通。
-async function isCompanyAdminOpenid(openid) {
-  if (!openid) return false;
-  try {
-    const a = await db.collection('customers').where({ ownerOpenid: openid }).limit(1).get();
-    if ((a.data || []).length > 0) return true;
-    const b = await db.collection('customers').where({ admins: openid }).limit(1).get();
-    return (b.data || []).length > 0;
-  } catch (e) { return false; }
-}
 exports.main = async (event) => {
   const { OPENID } = cloud.getWXContext();
   const { orderId, items, billDiscount, remark } = event;
@@ -60,7 +49,7 @@ exports.main = async (event) => {
   }
 
   const u = (await db.collection('users').where({ _openid: OPENID }).get()).data[0] || {};
-  const isAdmin = u.isAdmin === true || u.role === 'admin' || (await isCompanyAdminOpenid(OPENID));
+  const isAdmin = u.isAdmin === true || u.role === 'admin';   // v1.8.64：改价/折扣/备注只给平台管理员，公司管理员不再放通
 
   const order = (await db.collection('orders').doc(orderId).get()).data;
   if (!order) return { success: false, errMsg: '订单不存在' };

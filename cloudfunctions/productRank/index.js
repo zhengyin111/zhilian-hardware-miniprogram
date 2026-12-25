@@ -47,7 +47,7 @@ function sanitizeId(x) {
 //    ② 同一人两条档案时 data[0] 取到的可能是 visitor 那条。
 //    本文件里这段代码曾经**重复定义了两次**（第二个覆盖第一个），一并收敛成一份。
 const createGuard = require('./_guard');
-const isAdminOpenid = createGuard(db, { allowCompanyAdmin: true });
+const isAdminOpenid = createGuard(db);
 
 // ── 全局排序口径（v1.3.55）──
 // 用户端**不再提供排序入口**：排序是老板对货架的主观决定，不是每个用户的个人偏好。

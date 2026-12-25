@@ -1770,15 +1770,21 @@ function pdfToText(buf, maxChars) {
 }
 
 // ── 库存提示文本（注入 prompt）───────────────────────────────
-function stockHintOf(model, stockMap) {
+// v1.863：库存「详细数量」只给超管 / 平台管理员（canSeeNum=true）。
+//   其他人一律只给「有货 / 无货」—— 原来这里返回 '有货 123'，非管理员配单结果里也能看到具体数字。
+function stockHintOf(model, stockMap, canSeeNum) {
   // v1.8.52：防御 —— stockMap 缺失/非对象（旧断点 ckpt 里 stock 可能没有 map）时直接当无库存信息，绝不抛 TypeError
   if (!stockMap || typeof stockMap !== 'object') return '';
   const rec = stockMap[normModel(model)];
   if (!rec) return '';
   const qty = Number(rec.qty != null ? rec.qty : rec);
   if (!isFinite(qty)) return '';
-  if (qty > 0) return '有货 ' + qty;
-  return '参考库存 0（无货，可替代时再换）';
+  if (canSeeNum) {
+    if (qty > 0) return '有货 ' + qty;
+    return '参考库存 0（无货，可替代时再换）';
+  }
+  // 非管理员：只说有货/无货，不暴露数量
+  return qty > 0 ? '有货' : '无货';
 }
 
 // ── 任务处理 ─────────────────────────────────────────────────
@@ -4555,6 +4561,8 @@ async function runTask(taskId, payload, openid, preHost) {
     const co = await myCompany(openid);
     const profile = await loadUserProfile(openid);
     if (isAdmin) profile.isAdmin = true;        // 超管：全品牌底价直通
+    // v1.8.63：库存详细数量只给超管 + 平台管理员（role==='admin'）；其余人只看「有货/无货」
+    const _canSeeStockNum = isAdmin || String(profile.role || '') === 'admin';
     // v1.6.135：类别名映射只读一次，摘要与清单项共用（确保清单行也带中文类别名，不依赖前端本地缓存）
     const catMap = await loadCategoryNames();
     // v1.6.135：读取平台 + 本公司「配单规则库」，注入 prompt（规则库为空自动回退内置规则）
@@ -5726,7 +5734,7 @@ async function runTask(taskId, payload, openid, preHost) {
       quoteItems = parsed.items.map(function (it) {
         const p = matched[normModel(it.model)] || null;
         const price = p ? priceOfProduct(p, profile) : null;
-        const st = stockHintOf((p && p.model) || it.model, stock.map);
+        const st = stockHintOf((p && p.model) || it.model, stock.map, _canSeeStockNum);
         return {
           model: it.model,
           qty: it.qty,
@@ -5815,8 +5823,8 @@ async function runTask(taskId, payload, openid, preHost) {
             image: p && p.images && p.images[0] ? p.images[0] : '', categoryId: p ? (p.categoryId || '') : '',
             categoryName: p ? (catMap[p.categoryId] || p.categoryId || '') : '',
             price: p ? priceOfProduct(p, profile) : null,
-            stockText: stockHintOf((p && p.model) || li.model, stock.map) || '',
-            hasStock: !!(stockHintOf((p && p.model) || li.model, stock.map) || '').startsWith('有货')
+            stockText: stockHintOf((p && p.model) || li.model, stock.map, _canSeeStockNum) || '',
+            hasStock: !!(stockHintOf((p && p.model) || li.model, stock.map, _canSeeStockNum) || '').startsWith('有货')
           });
         });
       }

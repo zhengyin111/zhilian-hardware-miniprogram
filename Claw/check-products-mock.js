@@ -26,6 +26,8 @@ const stubs = {
   '../../../utils/auth': {
     isAdmin: () => true, isRealAdmin: () => true, getRole: () => 'admin',
     getRealRole: () => 'admin', getViewAs: () => '', setViewAs: () => {}
+,
+    isPlatformManager: () => true, isSuper: () => true
   },
   '../../../utils/constants': {
     BRAND_META: { 锐捷: { color: '#1D4ED8' } },

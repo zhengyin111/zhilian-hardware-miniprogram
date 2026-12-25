@@ -75,3 +75,29 @@
 .gr-tool-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2rpx; }
 .gr-tool-desc { font-size: 22rpx; line-height: 1.5; color: var(--t3, #9CA3AF); word-break: break-all; }
 .gr-tool-code { font-size: 22rpx; line-height: 1.4; color: var(--t3, #9CA3AF); opacity: .75; }
+
+/* ── v1.8.61：冲突复审 · 修改弹层 + 卡片「修改」按钮 ── */
+.gr-pick-btn.edit { color: #1D4ED8; background: #DBEAFE; }
+.gr-mask { position: fixed; left: 0; right: 0; top: 0; bottom: 0; background: rgba(0, 0, 0, 0.45); z-index: 60; display: flex; flex-direction: column; justify-content: flex-end; }
+.gr-sheet { background: #fff; border-radius: var(--radius-card) var(--radius-card) 0 0; padding: 24rpx 28rpx 44rpx; display: flex; flex-direction: column; gap: 16rpx; max-height: 86vh; overflow-y: auto; }
+.gr-sheet-h { display: flex; align-items: center; justify-content: space-between; }
+.gr-sheet-title { font-size: 32rpx; font-weight: 700; color: var(--t1, #18191C); }
+.gr-sheet-x { font-size: 28rpx; color: var(--t3, #9CA3AF); padding: 8rpx; }
+.gr-sheet-tip { font-size: 22rpx; line-height: 1.5; color: var(--t3, #9CA3AF); }
+.gr-ta { width: 100%; height: 300rpx; box-sizing: border-box; background: var(--color-bg-soft, #F4F6FA); border-radius: var(--radius-sm); padding: 16rpx; font-size: 24rpx; line-height: 1.6; color: var(--t1, #18191C); }
+.gr-sheet-btns { display: flex; gap: 16rpx; }
+.gr-btn2 { flex: 1; height: 84rpx; border-radius: var(--radius-sm); display: flex; align-items: center; justify-content: center; font-size: 28rpx; font-weight: 600; }
+.gr-btn-ghost { background: var(--color-bg-soft, #F4F6FA); color: var(--t2, #374151); }
+.gr-btn-primary { background: var(--color-primary); color: #fff; }
+.gr-btn-dis { opacity: .45; }
+
+/* ── v1.8.62：复审标签（已保留 / 已停用 / 已复审）+ 近期处理列表 ── */
+.gr-op-tag { flex-shrink: 0; font-size: 22rpx; font-weight: 700; padding: 4rpx 12rpx; border-radius: var(--radius-pill); white-space: nowrap; }
+.gr-op-keep { color: #166534; background: #DCFCE7; }
+.gr-op-off { color: #991B1B; background: #FEE2E2; }
+.gr-op-touch { color: #92400E; background: #FEF3C7; }
+.gr-pick-tt { display: flex; align-items: flex-start; gap: 8rpx; min-width: 0; }
+.gr-pick-kept { background: #F0FDF4; }
+.gr-pick-off { background: #FEF2F2; opacity: .78; }
+.gr-bar-sub { margin-top: 8rpx; }
+.gr-card-done { padding: 14rpx 20rpx; gap: 6rpx; }

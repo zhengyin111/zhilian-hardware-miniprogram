@@ -176,6 +176,8 @@ async function handle(event) {
   let isAdmin = false;
   let dealerAll = false;   // 经销商已授权但未放通具体品牌 → 按全品牌下发
   let showStock = false;   // 需求③：仅授权用户下发库存状态（有货/无货）
+  // v1.8.63：库存「详细数量」只给超管 + 平台管理员（其他人只给 有货/无货）
+  let canSeeStockNum = false;
   let dbReady = true;
   let usersErr = '';       // 身份读失败原因（诊断用；不影响商品下发）
   try {
@@ -217,6 +219,10 @@ async function handle(event) {
         } catch (e) { /* 忽略 */ }
       }
       isAdmin = isSuper;
+      // v1.8.63：库存数量可见 = 超管（isSuper）或 平台管理员（users.role === 'admin'）。
+      //   平台管理员不是 isSuper，但需求口径里和超管一起能看详细数量。
+      const _isPlatformAdmin = !isSuper && String(u.role || '') === 'admin';
+      canSeeStockNum = isSuper || _isPlatformAdmin;
       showStock = isSuper || !!auth.showStock;   // 超管恒可见；其他按授权看 pricesAuthorized.showStock
 
       // 🚨 角色即权限（与 login 云函数同口径，纯加法）：
@@ -263,7 +269,10 @@ async function handle(event) {
   //       页面显示的「库存快照 15:08」来自前端 loadStock()，与 stockUpdatedAt 无关（全项目无人读它）。
   let stockMap = null;
   let stockUpdatedAt = 0;
-  if (showStock && dbReady && !isAdmin) {
+  // v1.8.63：有货/无货 对所有人下发（原来只有 showStock 授权用户才有）。
+  //   非管理员（含访客、工程商、经销商、公司管理员等）都需要读快照 → 加载条件改为 !isAdmin。
+  //   超管不读快照（走首页 loadStock 数字库存）；平台管理员也不读（他也要看数字）。
+  if (dbReady && !isAdmin && !canSeeStockNum) {
     try {
       const snap = (await db.collection('erpStock').doc('snapshot').get().catch(() => null));
       stockMap = (snap && snap.data && snap.data.map) || {};
@@ -285,7 +294,8 @@ async function handle(event) {
   //   行格式（定死，前端按位置读）：[主键, 成本价|null, 经销商价|null, 库存标识''|'in'|'out']
   const bandNeedCost = !!auth.wholesale;
   const bandNeedDealer = !!(isAdmin || dealerAll || (auth.dealer && dealerBrands.length));
-  const bandNeedStock = !!(showStock && !isAdmin);
+  // v1.8.63：价档窄带里的库存标识（in/out）现在对所有人下发（原来只给 showStock 授权用户）
+  const bandNeedStock = !isAdmin;
   const needBand = bandNeedCost || bandNeedDealer || bandNeedStock;
   const fetchTierBand = async function () {
     // 🚨 v1.5.72：这里是读请求爆炸的第二处。原来**每次增量**都扫一遍 products 全表（31 次读）。
@@ -327,7 +337,9 @@ async function handle(event) {
       brand: p.brand || '',
       summary: p.summary,
       unit: p.unit || '',
-      stock: p.stock || 0,
+      // v1.8.63：库存数量只给「超管 / 平台管理员」（canSeeStockNum）；其他人不下发数字
+      //   （原来 stock: p.stock || 0 对所有人返回，等于把详细库存明晃晃发给了访客）。
+      stock: canSeeStockNum ? (p.stock || 0) : undefined,
       retailPrice: p.retailPrice,
       pinned: p.pinned === 1 ? 1 : 0,
       pinOrder: Number(p.pinOrder) || 0,
@@ -398,8 +410,7 @@ async function handle(event) {
           //
           // 🚨 deletedAt **不再单独查**：它是数字 1（软删标记），不是时间戳，
           //    `_.gt(sinceEff)` 永不命中，写上去只是自欺欺人。
-          //    删除的传播靠**删除动作同时 bump updatedAt**（deleteProduct / adminApi.products.delete
-          //    都写 db.serverDate()）→ 删除商品会作为墓碑出现在增量里，前端据此剔除本地缓存。
+          //    删除的传播靠**删除动作同时 bump updatedAt**（deleteProduct 写 db.serverDate()）→ 删除商品会作为墓碑出现在增量里，前端据此剔除本地缓存。
           const sinceEff = Math.max(0, since - SYNC_SLACK);
           const ILIM = 100;
           const seen = {};
@@ -651,9 +662,9 @@ async function handle(event) {
   list = list.map((p) => {
     // 删除标记（deletedAt）不参与库存状态，直接透传
     if (p && p.deletedAt) return p;
-    // 管理员不挂 stockStatus：他们走页面上更详细的数字库存（stock/stockMapped），
-    // 避免与「有货/无货」小标双显示。
-    if (!stockMap || isAdmin) return p;
+    // v1.8.63：能看数字的人（超管/平台管理员）不挂 stockStatus（他们看数字库存），
+    //   避免「有货/无货」小标与数字双显示；其他人一律挂 stockStatus（有货 in / 无货 out）。
+    if (!stockMap || canSeeStockNum) return p;
     const rec = stockMap[normKey(p.model)];
     p.stockStatus = (rec && Number(rec.qty) > 0) ? 'in' : 'out';
     return p;

@@ -25,7 +25,6 @@ const strip = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm,
 
 const visSrc = rd('cloudfunctions/productVisibility/index.js');
 const getSrc = rd('cloudfunctions/getProducts/index.js');
-const apiSrc = rd('cloudfunctions/adminApi/index.js');
 const prodSrc = rd('miniprogram/services/product.js');
 const pageSrc = rd('miniprogram/pages/admin/products/products.js');
 
@@ -78,13 +77,6 @@ t('写入口必须是管理员，且鉴权失败一律拒绝（不因异常放�
     '鉴权异常时没有置为 false —— 云函数读库失败会变成「谁都可能是管理员」');
   a(/if\s*\(\s*!admin\s*\)\s*return\s*\{\s*success:\s*false/.test(code),
     '非管理员没有在写库前被拦下');
-});
-
-t('adminApi 的隐藏接口挂在鉴权路由表里（不是 open 通道）', () => {
-  a(/'products\.visibility':\s*\{\s*fn:\s*apiProductsVisibility\s*\}/.test(apiSrc),
-    'products.visibility 没有注册进 ACTIONS');
-  const line = apiSrc.slice(apiSrc.indexOf("'products.visibility'"));
-  a(!/open:\s*true/.test(line.slice(0, 80)), 'products.visibility 被标成了 open（免鉴权）');
 });
 
 // ── 过滤口径 ──

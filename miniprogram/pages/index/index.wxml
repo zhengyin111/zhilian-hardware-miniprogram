@@ -184,7 +184,7 @@
       <!-- 库存状态条（仅管理员）：库存是判断能不能接单的关键信息。
            读的是云端快照（不是实时），所以必须写明更新时间 —— 不然会被当成实时库存。
            取不到时也要说出来，绝不能让列表看起来像「库存都很足」。 -->
-      <view wx:if="{{isAdmin}}" class="stock-bar {{stockRefreshing ? 'is-busy' : ''}}">
+      <view wx:if="{{canSeeStockNum}}" class="stock-bar {{stockRefreshing ? 'is-busy' : ''}}">
         <view class="stock-bar-l">
           <!-- 后台静默刷新中：进度写在状态条上，界面不遮罩、可继续浏览 -->
           <block wx:if="{{stockRefreshing}}">
@@ -256,7 +256,7 @@
             <view class="list-sep-line"></view>
           </view>
           <!-- ⚠️ 监听 open 而不是 tap：见 product-card.js onTap 的说明（tap 会被原生冒泡二次触发） -->
-          <product-card product="{{item}}" qty-nonce="{{qtyNonce}}" show-stock="{{isAdmin}}" stock-loading="{{stockLoading}}" bind:open="goDetail" bind:cartchange="onCartChange"></product-card>
+          <product-card product="{{item}}" qty-nonce="{{qtyNonce}}" show-stock="{{canSeeStockNum}}" stock-loading="{{stockLoading}}" bind:open="goDetail" bind:cartchange="onCartChange"></product-card>
         </view>
         <view wx:if="{{!loading && products.length === 0}}" class="empty">
           <!-- 空态文案：仅在有搜索词、或库中已有商品（只是当前分类为空）时提示；库为空时不再弹导入引导 -->

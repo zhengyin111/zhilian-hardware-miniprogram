@@ -19,7 +19,7 @@ const JSZip = require('jszip');
 cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV });
 const db = cloud.database();
 // 管理员判定：唯一口径见同目录 _guard.js（白名单 ∪ users 双主键取最高）
-const isAdminOpenid = require('./_guard')(db, { allowCompanyAdmin: true });
+const isAdminOpenid = require('./_guard')(db);
 
 const JOB_COLL = 'zipJobs';
 const JOB_TTL = 30 * 60 * 1000;        // 30 分钟没进展就作废

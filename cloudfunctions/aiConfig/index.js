@@ -2864,9 +2864,16 @@ async function handleGrowth(ev, OPENID) {
     const kb = await _listCol('aiKnowledge', null, 'updatedAt', 200);
     // v1.8.56：每条冲突带出「双方」可选项（a/b：id + 标题 + 当前状态），让超管能选「停用哪条 / 保留哪条」
     //   原来只有「停用其一」且只停第一条 → 用户分了清哪条该留、没法自选
+    // v1.8.62：a/b 带出 conflictOp（keep=已保留 / disable=已停用 / touch=已复审）—— 复审后卡片上显示标签
+    const OP_TEXT = { keep: '已保留', disable: '已停用', touch: '已复审' };
+    const opOf = function (x) {
+      if (!x) return '';
+      const op = String(x.conflictOp || '');
+      return OP_TEXT[op] ? op : '';
+    };
     const conflictRow = function (kind, left, right, c) {
-      const L = { id: String(left._id || ''), title: String(left.title || ''), content: String(left.content || '').slice(0, 120) };
-      const R = { id: String(right._id || right.id || ''), title: String(right.title || c.title || ''), content: String(right.content || '').slice(0, 120) };
+      const L = { id: String(left._id || ''), title: String(left.title || ''), content: String(left.content || '').slice(0, 120), op: opOf(left), opText: OP_TEXT[opOf(left)] || '' };
+      const R = { id: String(right._id || right.id || ''), title: String(right.title || c.title || ''), content: String(right.content || '').slice(0, 120), op: opOf(right), opText: OP_TEXT[opOf(right)] || '' };
       return { kind: kind, id: L.id, title: L.title, otherId: R.id, otherTitle: R.title, type: c.type, detail: c.detail, a: L, b: R, key: String(L.id) + '__' + String(R.id) + '__' + kind };
     };
     const conflicts = [];
@@ -2885,11 +2892,22 @@ async function handleGrowth(ev, OPENID) {
         conflicts.push(conflictRow('kb', kbScan[i], other, c));
       });
     }
+    // v1.8.62：复审记录 —— 最近处理过的条目（停用/保留/复审）即使已不在冲突列表，也列出来带标签
+    //   数据源：条目文档上的 conflictOp / conflictAt（conflictResolve 写入），按时间倒序取 40 条
+    const recentAll = []
+      .concat(rules.map(function (x) { return { kind: 'rule', x: x }; }))
+      .concat(kb.map(function (x) { return { kind: 'kb', x: x }; }))
+      .filter(function (o) { return opOf(o.x) && Number(o.x.conflictAt || 0) > 0; });
+    const recent = recentAll.sort(function (p, q) { return (Number(q.x.conflictAt) || 0) - (Number(p.x.conflictAt) || 0); }).slice(0, 40)
+      .map(function (o) {
+        const op = opOf(o.x);
+        return { kind: o.kind, id: String(o.x._id || ''), title: String(o.x.title || ''), op: op, opText: OP_TEXT[op] || '', at: Number(o.x.conflictAt || 0), by: String(o.x.conflictBy || '') };
+      });
     const staleDays = Math.max(30, Number(ev.staleDays) || 90);
     const cutoff = now - staleDays * 86400000;
     const stale = kb.filter(function (x) { return x && Number(x.updatedAt || x.createdAt) < cutoff; }).slice(0, 40)
       .map(function (x) { return { id: x._id, title: x.title, updatedAt: x.updatedAt || x.createdAt, days: Math.round((now - Number(x.updatedAt || x.createdAt)) / 86400000) }; });
-    return { success: true, conflicts: conflicts.slice(0, 40), stale: stale, staleDays: staleDays };
+    return { success: true, conflicts: conflicts.slice(0, 40), stale: stale, staleDays: staleDays, recent: recent };
   }
   if (action === 'conflictResolve') {
     if (!isSuper) return { success: false, errMsg: '仅超级管理员可处理复审' };
@@ -2900,28 +2918,49 @@ async function handleGrowth(ev, OPENID) {
     if (!id) return { success: false, errMsg: '缺少条目 ID' };
     // v1.8.56：支持「按选择处理」——停用指定条目 / 保留指定条目；一次可传多条 ids
     const ids = (Array.isArray(ev.ids) ? ev.ids : [id]).map(function (x) { return String(x || '').trim(); }).filter(Boolean).slice(0, 20);
+    // v1.8.61：返回每条被处理条目的标题 + 生效后状态，前端据此明确提示「哪条生效了」
+    const touched = [];
+    const readTitle = async function (xid) {
+      try { const r = await db.collection(col).doc(xid).get(); return (r && r.data && String(r.data.title || '')) || ''; } catch (e) { return ''; }
+    };
+    // v1.8.62：把复审结论写进条目本身（conflictOp / conflictAt / conflictBy）→ 卡片上能显示「已保留 / 已停用」标签
+    const stamp = function (xid) {
+      return { conflictOp: op, conflictAt: now, conflictBy: String(OPENID || ''), reviewedAt: now, updatedAt: now };
+    };
     if (op === 'disable') {
       for (let i = 0; i < ids.length; i++) {
-        await db.collection(col).doc(ids[i]).update({ data: kind === 'rule' ? { enabled: false, updatedAt: now } : { stale: true, updatedAt: now } }).catch(function () {});
+        const t = await readTitle(ids[i]);
+        const d1 = stamp(ids[i]);
+        if (kind === 'rule') d1.enabled = false; else d1.stale = true;
+        await db.collection(col).doc(ids[i]).update({ data: d1 }).catch(function () {});
+        touched.push({ id: ids[i], title: t, state: 'disabled' });
       }
     } else if (op === 'keep') {
       // 保留 = 确认「以它为准」：规则重新启用；知识库清掉 stale 标记并记 reviewedAt
       for (let i = 0; i < ids.length; i++) {
-        await db.collection(col).doc(ids[i]).update({ data: kind === 'rule' ? { enabled: true, reviewedAt: now, updatedAt: now } : { stale: false, reviewedAt: now, updatedAt: now } }).catch(function () {});
+        const t = await readTitle(ids[i]);
+        const d2 = stamp(ids[i]);
+        if (kind === 'rule') d2.enabled = true; else d2.stale = false;
+        await db.collection(col).doc(ids[i]).update({ data: d2 }).catch(function () {});
+        touched.push({ id: ids[i], title: t, state: 'kept' });
       }
     } else if (op === 'touch') {
-      await db.collection(col).doc(id).update({ data: { reviewedAt: now, updatedAt: now } }).catch(function () {});
+      const t = await readTitle(id);
+      await db.collection(col).doc(id).update({ data: stamp(id) }).catch(function () {});
+      touched.push({ id: id, title: t, state: 'touched' });
     } else if (op === 'delete' && kind === 'kb') {
+      const t = await readTitle(id);
       await db.collection(col).doc(id).remove().catch(function () {});
+      touched.push({ id: id, title: t, state: 'deleted' });
     } else return { success: false, errMsg: '未知操作' };
     // 记一笔复审留痕（哪条被停用/保留），便于回溯
     try {
-      await addWithEnsure('aiConflictLog', { kind: kind, op: op, ids: ids, by: OPENID, createdAt: now });
+      await addWithEnsure('aiConflictLog', { kind: kind, op: op, ids: ids, titles: touched.map(function (x) { return x.title; }), by: OPENID, createdAt: now });
     } catch (eLog) {}
     // v1.8.60：知识库被停用/保留后必须 bump 缓存版本 —— 否则 aiChat 的 aiKbCache 聚合缓存/内存缓存
     //   仍是旧内容（含已停用条目），停用不立刻生效。
     try { if (kind === 'kb' && (op === 'disable' || op === 'keep')) await bumpKbVersion(); } catch (eBV3) {}
-    return { success: true, handled: ids.length };
+    return { success: true, handled: ids.length, kind: kind, touched: touched };
   }
 
   // ── 工具策略（动态启停既有白名单工具，无需改代码）────────────────

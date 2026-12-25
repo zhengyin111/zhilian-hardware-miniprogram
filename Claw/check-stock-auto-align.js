@@ -109,7 +109,7 @@ function makePage(opt) {
     return orig.apply(this, arguments);
   };
   global.Page = (def) => { pageDef = def; };
-  global.getApp = () => ({ globalData: { role: 'admin', pricesAuthorized: {} } });
+  global.getApp = () => ({ globalData: { role: 'admin', pricesAuthorized: {}, isSuper: true } });
   global.wx = {
     getStorageSync: () => null, setStorageSync: () => {}, removeStorageSync: () => {},
     showToast: () => {}, showModal: () => {}, showLoading: () => {}, hideLoading: () => {},
@@ -128,6 +128,8 @@ function makePage(opt) {
   page.all = [{ id: 'p1', model: 'A', categoryId: 'c1' }];
   page._cats = [{ id: 'c1', name: '交换机' }];
   page.data.isAdmin = o.isAdmin !== false;
+  // v1.8.63：库存数字只给超管/平台管理员 —— 本组用例全按「管理员」口径造数据，同步置 canSeeStockNum
+  page.data.canSeeStockNum = o.isAdmin !== false;
   page.data.stockOk = o.stockOk !== false;
   page.data.stockAt = o.stockAt != null ? o.stockAt : ts(2026, 10, 30, 8, 30);
   page.data.stockAtText = '昨天 08:30';

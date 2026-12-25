@@ -670,17 +670,6 @@ async function getConfigFor(openid) {
   return cfg;
 }
 
-// 公司管理员（v1.5.99）：本人是某公司创建者，或被创建者列入该公司 admins 名单。
-// 只放通管理后台（订单/商品/客户/ERP 对接），不改定价档位；dbClean 等系统级功能不放通。
-async function isCompanyAdminOpenid(openid) {
-  if (!openid) return false;
-  try {
-    const a = await db.collection('customers').where({ ownerOpenid: openid }).limit(1).get();
-    if ((a.data || []).length > 0) return true;
-    const b = await db.collection('customers').where({ admins: openid }).limit(1).get();
-    return (b.data || []).length > 0;
-  } catch (e) { return false; }
-}
 // 平台管理员（原 resolveIsAdmin 本体）：白名单 或 users.role==='admin'
 async function isPlatformAdminOpenid(openid) {
   if (!openid) return false;
@@ -699,10 +688,13 @@ async function isPlatformAdminOpenid(openid) {
 
 }
 
-// v1.5.99：管理后台门禁 = 平台管理员 或 公司管理员（公司创建者 / admins 名单成员）
+// v1.8.64：门禁只认平台管理员（超管 / users.role==='admin'）。
+// 公司管理员（公司创建者 / admins 名单）不再是平台管理员：账套、映射、开单、撤销、库存等
+// 一律拒绝；其唯一保留能力是「我的 ERP 账号」（saveConfig personal:true），入口另行放行。
 async function resolveIsAdmin(openid) {
+  if (!openid) return false;
   if (await isPlatformAdminOpenid(openid)) return true;
-  return await isCompanyAdminOpenid(openid);
+  return false;
 }
 
 /* ---------------- 开单 ---------------- */
@@ -5814,7 +5806,15 @@ exports.main = async (event) => {
   }
   if (!scheduled) {
     const isAdmin = await resolveIsAdmin(OPENID);
-    if (!isAdmin) {
+    // v1.8.64：非平台管理员（含公司管理员）只保留「我的 ERP 账号」通道：
+    //   · getConfig：当前用户读自己的配置状态（只返回个人账号状态 + 账套公共字段）
+    //   · saveConfig personal:true：把 user/password 存进 erpAccounts（本人名下）
+    // 其它 action 一律拒（账套设置 / 映射 / 开单 / 撤销 / 库存 / 同步）。
+    const personalOnly = !isAdmin && (
+      ev.action === 'getConfig' ||
+      (ev.action === 'saveConfig' && ev.personal === true)
+    );
+    if (!isAdmin && !personalOnly) {
       // 非管理员只剩一条合法通道：带一次性凭据的 pushOrder（createOrder 内部调用）。
       // 没有凭据的 pushOrder = 客户/游客想直接推别人的单 → 拒。
       const canTryToken = (ev.action === 'pushOrder') && !!ev.erpPushToken;
@@ -5874,15 +5874,28 @@ exports.main = async (event) => {
 
   try {
     const cfg = await getConfigFor(OPENID);   // v1.5.99：个人 ERP 账号优先
+    // v1.8.63：库存「详细数量」只给超管 + 平台管理员（其他人只给 有货/无货 —— 见 getProducts 的 stockStatus）。
+    //   erpApi 的入口鉴权 resolveIsAdmin 含「公司管理员」，所以公司管理员能调到 stockAll / stock 拿到
+    //   全库库存数字 → 这里把这两个 action 单独收紧到平台管理员（超管 + users.role==='admin'）。
+    if (ev.action === 'stockAll' || ev.action === 'stock') {
+      // scheduled = 定时触发（无 OPENID），不走这条；只有前端调用才会到这里
+      const _plat = scheduled || (await isPlatformAdminOpenid(OPENID));
+      if (!_plat) {
+        return { success: false, errMsg: '库存详细数量仅超管/平台管理员可见（其他账号请查看商品卡上的「有货/无货」）' };
+      }
+    }
     switch (ev.action) {
       case 'getConfig': {
         // v1.5.99：回显 = 全局账套 + 个人账号（hasPassword/personal 反映「我的 ERP 账号」状态）
         const p = await getPersonalErp(OPENID);
+        const _isPlat = await isPlatformAdminOpenid(OPENID);
+        // v1.8.64：非平台管理员（含公司管理员）走「我的 ERP 账号」通道时，
+        //   只回显账套公共字段 + 自己的个人账号状态，不暴露全局账号名（user）。
         return { success: true, config: {
-          company: cfg.company || '', user: cfg.user || '', dbName: cfg.dbName || '',
+          company: cfg.company || '', user: _isPlat ? (cfg.user || '') : '', dbName: cfg.dbName || '',
           ktypeid: cfg.ktypeid || '00001', etypeid: cfg.etypeid || '', etypeName: cfg.etypeName || '',
           billPrefix: cfg.billPrefix || '', autoPush: !!cfg.autoPush,
-          hasPassword: !!(p ? p.password : cfg.password), enabled: !!cfg.enabled,
+          hasPassword: _isPlat ? !!(cfg.password) : !!(p && p.password), enabled: !!cfg.enabled,
           personal: !!p
         } };
       }

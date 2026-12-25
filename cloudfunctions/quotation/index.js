@@ -98,8 +98,8 @@ async function loadProfile(openid) {
   }
   prof.role = role;
   prof.isAdmin = isSuper;
-  // v1.5.99：公司管理员可保存赠品行，但定价档位（cost/dealer）仍按其用户档位，不放通管理员价
-  prof.isCompanyAdmin = prof.isAdmin || (await isCompanyAdminOpenid(openid));
+  // v1.8.64：赠品行只给平台管理员（prof.isAdmin）；公司管理员不再放通平台级能力
+  prof.isCompanyAdmin = prof.isAdmin;
   // 成本价可见 = 超管 / 工程商 / 经销商 / 任一档价目授权（与前端 isCostAuthorized 一致）
   // v1.6.11：普通 admin 档按授权档来；从未配过授权的历史 admin 至少给成本价
   prof.cost = prof.isAdmin || role === 'wholesaler' || role === 'dealer' || paWholesale || paDealer || (role === 'admin');
@@ -292,17 +292,6 @@ async function ensureCollection(name) {
   try { await db.createCollection(name); } catch (e) { /* 已存在 */ }
 }
 
-// 公司管理员（v1.5.99）：本人是某公司创建者，或被创建者列入该公司 admins 名单。
-// 只放通管理后台（订单/商品/客户/ERP 对接），不改定价档位；dbClean 等系统级功能不放通。
-async function isCompanyAdminOpenid(openid) {
-  if (!openid) return false;
-  try {
-    const a = await db.collection('customers').where({ ownerOpenid: openid }).limit(1).get();
-    if ((a.data || []).length > 0) return true;
-    const b = await db.collection('customers').where({ admins: openid }).limit(1).get();
-    return (b.data || []).length > 0;
-  } catch (e) { return false; }
-}
 exports.main = async (event) => {
   const { OPENID } = cloud.getWXContext();
   if (!OPENID) return { success: false, errMsg: '未登录' };

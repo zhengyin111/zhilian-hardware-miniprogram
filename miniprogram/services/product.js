@@ -64,7 +64,7 @@ function identityKey() {
     //    用 getRole 会让每次切视角整包商品缓存（3000+ 款）失效重拉 —— 回源期间首页/购物车
     //    依赖商品列表补齐的项拿不到数据，表现为「原购物车/货架的商品看不到了」。
     role = auth.getRealRole() || 'visitor';
-    if (typeof auth.isCompanyAdmin === 'function' && auth.isCompanyAdmin()) role = 'admin';
+    // v1.8.64：公司管理员不再是管理员 —— 身份指纹只按真实 role（平台管理员才是 admin）
     a = auth.getPricesAuthorized();
   } catch (e) { /* 启动早期 getApp 未就绪，按访客算 */ }
   return [role, a.wholesale ? 1 : 0, a.dealer ? 1 : 0, (a.dealerBrands || []).join(','), a.showStock ? 1 : 0].join('|');
@@ -415,7 +415,7 @@ function dropHidden(list) {
   //    下发隐藏商品，若这里按生效视角（isAdmin()=false）剔除，会把隐藏商品从内存/磁盘缓存里删掉
   //    （还会以视角指纹落盘污染基线），导致管理员藏过的商品在货架上彻底「消失」。
   let admin = false;
-  try { admin = !!auth.isRealAdmin() || !!(typeof auth.isCompanyAdmin === 'function' && auth.isCompanyAdmin()); } catch (e) { admin = false; }
+  try { admin = !!auth.isRealAdmin(); } catch (e) { admin = false; }   // v1.8.64：公司管理员不再放通管理员可见性
   if (admin) return arr;
   return arr.filter(function (p) { return Number(p && p.visHidden) !== 1; });
 }

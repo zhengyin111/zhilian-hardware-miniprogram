@@ -49,7 +49,7 @@ const gateFiles = ['addresses','cancelShipOrder','customers','deleteOrder','getO
   .map((d) => read('cloudfunctions/' + d + '/index.js'));
 // v1.6.59：notifyAdmin 从公司管理员放通名单移除 —— 通知设置只开放给超级管理员，
 // 由 Claw/check-role-matrix.js R7 独立守门（isVerifiedSuperOwner）。
-const meRoleFiles = ['adminGetUsers','importProducts','updatePrices','genThumbs',
+const meRoleFiles = ['importProducts','updatePrices','genThumbs',
   'reviewCert','saveProduct','updateProduct','createOrder','updateOrderItems','quotation']
   .map((d) => read('cloudfunctions/' + d + '/index.js'));
 
@@ -88,18 +88,21 @@ t('B2 前端 isCompanyAdmin + isAdmin 放通', () => {
   // v1.6.11 补：isAdmin() = (getRole()==='admin' && isPlatformManager()) || isCompanyAdmin()；
   // isPlatformManager = isSuper() 或（系统没登记超管时的 admin 兜底）
   assert.ok(/function isPlatformManager\(\)/.test(authJs), 'isPlatformManager 未定义');
-  // v1.6.60：平台管理员恢复个人身份 —— isAdmin = 生效角色 admin（经销商视角下为 false）或公司管理员
-  assert.ok(/if \(isDealerView\(\)\) return false;[\s\S]{0,80}if \(getRole\(\) === 'admin'\) return true;[\s\S]{0,40}return isCompanyAdmin\(\);/.test(authJs), 'isAdmin 未按生效角色 admin / 公司管理员放通');
+  // v1.8.64：公司管理员不再是「管理员」—— isAdmin 只认生效角色 admin（经销商视角下为 false）
+  assert.ok(/if \(isDealerView\(\)\) return false;[\s\S]{0,200}return getRole\(\) === 'admin';/.test(authJs), 'isAdmin 应收紧为仅生效角色 admin');
+  assert.ok(!/return isCompanyAdmin\(\);\s*\n\}/.test(authJs), 'isAdmin 不应再放通公司管理员');
   assert.ok(/\n  isCompanyAdmin,/.test(authJs), 'isCompanyAdmin 未导出');
   assert.ok(/\n  isSuper,/.test(authJs), 'isSuper 未导出');
-  // 反向注入：isAdmin 去掉公司管理员后判据必须失效
-  const injected = authJs.replace("if (getRole() === 'admin') return true;\n  return isCompanyAdmin();", "if (getRole() === 'admin') return true;\n  return false;");
-  assert.ok(injected !== authJs && !/return isCompanyAdmin\(\);/.test(injected), '反向注入未生效');
+  // 反向注入：isAdmin 重新放通公司管理员必须被 B2 抓到
+  const injected = authJs.replace("return getRole() === 'admin';", "return getRole() === 'admin' || isCompanyAdmin();");
+  assert.ok(/isCompanyAdmin\(\)/.test(injected.slice(injected.indexOf('function isAdmin'))), '反向注入未生效');
 });
 
 t('C1 erpApi 门禁组合与全局账套平台专属', () => {
   assert.ok(/async function isPlatformAdminOpenid\(openid\)/.test(erpApi), 'isPlatformAdminOpenid 缺失');
-  assert.ok(/async function resolveIsAdmin\(openid\) \{\s*\n\s*if \(await isPlatformAdminOpenid\(openid\)\) return true;\s*\n\s*return await isCompanyAdminOpenid\(openid\);/.test(erpApi), 'resolveIsAdmin 组合不完整');
+  // v1.8.64：公司管理员不再是平台管理员 —— resolveIsAdmin 只认平台管理员，恒不返回 isCompanyAdminOpenid
+  assert.ok(/async function resolveIsAdmin\(openid\) \{\s*\n\s*if \(!openid\) return false;/.test(erpApi), 'resolveIsAdmin 门禁结构不对');
+  assert.ok(/if \(await isPlatformAdminOpenid\(openid\)\) return true;/.test(erpApi.slice(erpApi.indexOf('async function resolveIsAdmin'))), 'resolveIsAdmin 未只认平台管理员');
   assert.ok(/账套设置仅平台管理员可改/.test(erpApi), '全局 saveConfig 未限定平台管理员');
 });
 
@@ -131,15 +134,17 @@ t('D3 会话/锁/页面实例按账号分槽', () => {
 t('E1 _guard.js 四份一致 + 开关只在业务函数启用', () => {
   const norm = guards.map((g) => g.replace(/\r/g, ''));
   assert.ok(norm[0] === norm[1] && norm[1] === norm[2] && norm[2] === norm[3], '四份 _guard.js 不一致');
-  assert.ok(/opts && opts\.allowCompanyAdmin/.test(norm[0]), 'guard 没有 allowCompanyAdmin 开关');
-  assert.ok(/if \(hit\(a\.data\) \|\| hit\(b\.data\)\) return true;/.test(norm[0]), 'users 命中才提前返回（未命中要落空走公司判定）');
-  assert.ok(/allowCompanyAdmin: true/.test(shipOrderJs), 'shipOrder 未启用');
-  assert.ok(/allowCompanyAdmin: true/.test(productRankJs), 'productRank 未启用');
-  assert.ok(/allowCompanyAdmin: true/.test(zipImagesJs), 'zipImages 未启用');
+  // v1.8.64：allowCompanyAdmin 开关已下线，_guard 恒只认 users.role==='admin'
+  assert.ok(!/allowCompanyAdmin\s*&&/.test(norm[0]), '_guard 仍保留 allowCompanyAdmin 逻辑分支（公司管理员不应再被放行）');
+  assert.ok(/const hit = \(arr\) => \(arr \|\| \[\]\)\.some\(\(u\) => u && u\.role === 'admin'\);/.test(norm[0]), '_guard 未按 users.role===admin 判定');
+  assert.ok(/return hit\(a\.data\) \|\| hit\(b\.data\);/.test(norm[0]), '_guard 应直接返回双主键判定结果');
+  assert.ok(!/allowCompanyAdmin: true/.test(shipOrderJs), 'v1.8.64：shipOrder 不应再放通公司管理员');
+  assert.ok(!/allowCompanyAdmin: true/.test(productRankJs), 'v1.8.64：productRank 不应再放通公司管理员');
+  assert.ok(!/allowCompanyAdmin: true/.test(zipImagesJs), 'v1.8.64：zipImages 不应再放通公司管理员');
   assert.ok(!/allowCompanyAdmin/.test(dbCleanJs), 'dbClean 必须保持仅平台管理员');
 });
 
-t('C2 业务云函数门禁均已扩展公司管理员', () => {
+t('C2 业务云函数门禁均已收紧（不再放通公司管理员）', () => {
   // v1.6.60：pendingCounts 改为全站角标只给超管 / 个人平台管理员（resolveIsAdmin → isPlatformAdminOpenid），
   // 不再放通公司管理员（否则取消平台管理员后员工仍挂着 99+ 角标）。
   for (let i = 0; i < gateFiles.length; i++) {
@@ -148,12 +153,10 @@ t('C2 业务云函数门禁均已扩展公司管理员', () => {
       assert.ok(/async function resolveIsAdmin\(openid\)/.test(gateFiles[i]), 'gateFiles[6] 缺 resolveIsAdmin');
       continue;
     }
-    assert.ok(/async function isCompanyAdminOpenid\(openid\)/.test(gateFiles[i]), 'gateFiles[' + i + '] 缺 isCompanyAdminOpenid');
-    assert.ok(/if \(await isCompanyAdminOpenid\(openid\)\) return true;/.test(gateFiles[i]), 'gateFiles[' + i + '] 判定未插进门禁函数');
+    assert.ok(!/if \(await isCompanyAdminOpenid\(openid\)\) return true;/.test(gateFiles[i]), 'v1.8.64：gateFiles[' + i + '] 仍在放通公司管理员');
   }
   for (let i = 0; i < meRoleFiles.length; i++) {
-    // quotation 在 loadProfile(openid) 里判定，参数名是小写 openid；其余都是 OPENID
-    assert.ok(/isCompanyAdminOpenid\((OPENID|openid)\)/.test(meRoleFiles[i]), 'meRoleFiles[' + i + '] 未扩展公司管理员');
+    assert.ok(!/isCompanyAdminOpenid\((OPENID|openid)\)/.test(meRoleFiles[i]), 'v1.8.64：meRoleFiles[' + i + '] 仍在放通公司管理员');
   }
 });
 
@@ -207,9 +210,9 @@ t('反向注入：erpApi 去掉 personal 分支必须失败', () => {
   assert.ok(!/if \(ev\.personal\) \{/.test(injected), '反向注入未生效');
 });
 
-t('反向注入：guard 摘掉 allowCompanyAdmin 必须失败', () => {
-  const injected = guards[0].replace(/opts && opts\.allowCompanyAdmin/, 'false');
-  assert.ok(!/opts && opts\.allowCompanyAdmin/.test(injected), '反向注入未生效');
+t('反向注入：guard 重新加回 allowCompanyAdmin 放行必须被 E1 抓到', () => {
+  const injected = guards[0].replace("return hit(a.data) || hit(b.data);", "if (hit(a.data) || hit(b.data)) return true;\n      if (opts && opts.allowCompanyAdmin) return true;\n      return false;");
+  assert.ok(/opts && opts\.allowCompanyAdmin/.test(injected), '反向注入未生效');
 });
 
 if (process.exitCode) { console.log('\n公司管理员守门：存在失败项'); }

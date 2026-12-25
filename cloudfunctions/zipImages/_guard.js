@@ -11,38 +11,28 @@
 //   const isAdminOpenid = createGuard(db);
 //   if (!(await isAdminOpenid(OPENID))) return { success:false, errMsg:'无权限（仅管理员）' };
 //
-// 判定顺序（任一命中即管理员）：
-//   ① users 集合里 role === 'admin'（v1.5.105 起 adminWhitelist 白名单机制已退役，只有这一条腿）
-//      —— 🚨 必须 _openid ∪ openid **双主键并集**。本项目历史上两套写入路径并存：
-//         云函数写的档案带 _openid，早期手工/脚本写的只有业务字段 openid。
-//         只查 _openid → 老档案的管理员被判成访客；而且同一人可能两条档案
-//         （一条 admin、一条 visitor），必须取「最高」而不是 data[0]。
+// v1.8.64：公司管理员（公司创建者 / admins 名单）**不再当作平台管理员**。
+//   管理后台门禁只认 users.role === 'admin'（平台管理员 / 超管）。公司管理员的
+//   合法能力只有公司页里的成员/邀请/地址簿（customers 的 handleUserCompany 分支）
+//   与自己的 ERP 账号（erpApi personal 通道），一律不走这里的平台管理员判定。
+//
+// 判定顺序：
+//   users 集合里 role === 'admin'（v1.5.105 起 adminWhitelist 白名单机制已退役，只有这一条腿）
+//   —— 🚨 必须 _openid ∪ openid **双主键并集**。本项目历史上两套写入路径并存：
+//      云函数写的档案带 _openid，早期手工/脚本写的只有业务字段 openid。
+//      只查 _openid → 老档案的管理员被判成访客；而且同一人可能两条档案
+//      （一条 admin、一条 visitor），必须取「最高」而不是 data[0]。
 module.exports = function createGuard(db, opts) {
-  // v1.5.99：传 { allowCompanyAdmin: true } 的调用方（shipOrder/productRank/zipImages 等业务函数）
-  // 同时放行「公司管理员」（公司创建者或 admins 名单成员）；dbClean 等系统级函数不传参，保持仅平台管理员。
-  async function isCompanyAdminOpenid(openid) {
-    if (!openid) return false;
-    try {
-      const a = await db.collection('customers').where({ ownerOpenid: openid }).limit(1).get();
-      if ((a.data || []).length > 0) return true;
-      const b = await db.collection('customers').where({ admins: openid }).limit(1).get();
-      return (b.data || []).length > 0;
-    } catch (e) { return false; }
-  }
+  // opts 仅保留为兼容参数签名；allowCompanyAdmin 已随 v1.8.64 下线（恒不放行公司管理员）
   return async function isAdminOpenid(openid) {
     if (!openid || typeof openid !== 'string') return false;
-
-
     try {
       const [a, b] = await Promise.all([
         db.collection('users').where({ _openid: openid }).field({ role: true }).get(),
         db.collection('users').where({ openid: openid }).field({ role: true }).get()
       ]);
       const hit = (arr) => (arr || []).some((u) => u && u.role === 'admin');
-      // 🚨 v1.5.99：命中才提前返回；未命中必须落空继续走公司管理员判定（否则公司创建者永远 false）
-      if (hit(a.data) || hit(b.data)) return true;
-    } catch (e) { /* 查询失败：继续走公司管理员判定（其内部自带 try/catch，安全侧失败） */ }
-    if (opts && opts.allowCompanyAdmin && (await isCompanyAdminOpenid(openid))) return true; // v1.5.99
-    return false;   // 白名单 / role / 公司管理员都未命中 = 不放行
+      return hit(a.data) || hit(b.data);
+    } catch (e) { return false; /* 查询失败=不放行（安全侧失败） */ }
   };
 };

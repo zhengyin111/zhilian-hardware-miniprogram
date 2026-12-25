@@ -7,7 +7,7 @@ const {
   erpApiGetConfig, erpApiSaveConfig, erpApiTest, erpApiDiag, erpApiAccounts,
   driveJob
 } = require('../../services/erp');
-const { isAdmin, isSuper, isCompanyStaff } = require('../../utils/auth');
+const { isAdmin, isSuper, isCompanyStaff, isCompanyAdmin } = require('../../utils/auth');
 
 function failMsg(e, fallback) {
   return String((e && e.message) || e || fallback);
@@ -58,20 +58,23 @@ Page(themed({
     stats: { custCount: 0, goodsCount: 0 }
   },
 
+  // v1.8.64：进页许可 = 平台管理员 或 公司管理员（公司管理员只显示「我的 ERP 账号」形态）
+  _canEnter() { return isAdmin() || isCompanyAdmin(); },
   onLoad() {
-    this.setData({ isAdmin: isAdmin() });
+    this.setData({ isAdmin: this._canEnter() });
   },
 
   onShow() {
     // 兜底：历史版本可能把 showLoading 漏在原地，那层 mask 盖在最上面，
     // 整个页面点哪都没反应（用户报的「对话框无法消除」）。每次进本页先收一次。
     wx.hideLoading();
-    this.setData({ isAdmin: isAdmin() });
-    if (isAdmin()) this.loadAll();
+    const canEnter = this._canEnter();
+    this.setData({ isAdmin: canEnter });
+    if (canEnter) this.loadAll();
   },
 
   onPullDownRefresh() {
-    if (!isAdmin()) { wx.stopPullDownRefresh(); return; }
+    if (!this._canEnter()) { wx.stopPullDownRefresh(); return; }
     this.loadAll(() => wx.stopPullDownRefresh());
   },
 

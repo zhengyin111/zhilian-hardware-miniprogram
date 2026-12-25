@@ -261,5 +261,41 @@ ok(/if \(kind === 'kb' && \(op === 'disable' \|\| op === 'keep'\)\) await bumpKb
 ok(!/out\.push\(\{ role: 'assistant', content: String\(_lastA\.content/.test(chat),
   'v1.8.60：折叠区不再把上一轮 AI 答拼到本轮用户句尾（配对错位）');
 
+// ── 10. v1.8.61：冲突复审「修改」→ 保存后自动重检（不冲突即消失）+ 停用/启用明确「哪条生效」──
+ok(/if \(action === 'conflictResolve'\)/.test(cfg) && /touched\.push\(\{ id: ids\[i\], title: t, state: 'disabled' \}\)/.test(cfg) && /touched\.push\(\{ id: ids\[i\], title: t, state: 'kept' \}\)/.test(cfg) && /return \{ success: true, handled: ids\.length, kind: kind, touched: touched \}/.test(cfg),
+  'v1.8.61：conflictResolve 返回被处理条目的 title + state（前端能说清「哪条生效了」）');
+ok(/readTitle/.test(cfg) && /const touched = \[\];/.test(cfg),
+  'v1.8.61：conflictResolve 先读标题再写状态，touched 逐条带出');
+ok(/resolveConflict\(e\)/.test(grJs) && /const t = \(r\.touched && r\.touched\[0\] && r\.touched\[0\]\.title\)/.test(grJs) && /act \+ '：' \+ t/.test(grJs),
+  'v1.8.61：操作完 toast 「已停用/已保留：标题」，明确作用在哪条');
+ok(/openConflictEdit/.test(grJs) && /saveConflictEdit/.test(grJs) && /onCeInput/.test(grJs) && /closeConflictEdit/.test(grJs) && /ceOpen:\s*false/.test(grJs),
+  'v1.8.61：冲突卡片支持「修改」弹层（打开/输入/保存/关闭）');
+ok(/openConflictEdit/.test(grWxml) && /修改/.test(grWxml) && /gr-pick-btn edit/.test(grWxml) && /ceOpen/.test(grWxml) && /saveConflictEdit/.test(grWxml),
+  'v1.8.61：冲突卡片每条（a/b）都有「修改」按钮 + 编辑弹层 WXML');
+ok(/\.gr-mask/.test(grWxss) && /\.gr-sheet\b/.test(grWxss) && /\.gr-pick-btn\.edit/.test(grWxss) && /\.gr-ta\b/.test(grWxss),
+  'v1.8.61：修改弹层与「修改」按钮样式齐全');
+ok(/await this\.loadConflict\(\)/.test(grJs) && /已修改 · 该条不再冲突/.test(grJs),
+  'v1.8.61：保存后自动重跑冲突检测，不冲突的条目不显示');
+ok(/ai\.rulesUpdate\(\{ id: this\.data\.ceId, title: title, content: content \}\)/.test(grJs) && /ai\.kbUpdate\(this\.data\.ceId, \{ title: title, content: content \}\)/.test(grJs),
+  'v1.8.61：规则走 rulesUpdate / 知识走 kbUpdate（按 kind 分流）');
+ok(/const FALLBACK = '1\.8\.6[1-9]'/.test(ver), 'v1.8.61：版本号 FALLBACK 已升');
+
+// ── 11. v1.8.62：复审后卡片/条目显示「已保留 / 已停用」标签 ──
+ok(/const OP_TEXT = \{ keep: '已保留', disable: '已停用', touch: '已复审' \}/.test(cfg) && /op: opOf\(left\), opText: OP_TEXT\[opOf\(left\)\]/.test(cfg) && /op: opOf\(right\), opText: OP_TEXT\[opOf\(right\)\]/.test(cfg),
+  'v1.8.62：conflictReview 给 a/b 带 conflictOp + opText（已保留/已停用/已复审）');
+ok(/const stamp = function \(xid\)/.test(cfg) && /conflictOp: op, conflictAt: now, conflictBy: String\(OPENID \|\| ''\)/.test(cfg) && /d1\.enabled = false/.test(cfg) && /d2\.enabled = true/.test(cfg),
+  'v1.8.62：conflictResolve 把复审结论（conflictOp/At/By）写进条目本身');
+ok(/const recentAll = \[\]/.test(cfg) && /conflictAt/.test(cfg) && /recent: recent/.test(cfg) && /opText: OP_TEXT\[op\]/.test(cfg),
+  'v1.8.62：conflictReview 返回 recent（近期已处理条目，带 op/opText/at）');
+ok(/c\.a\.opText/.test(grWxml) && /c\.b\.opText/.test(grWxml) && /gr-op-tag/.test(grWxml) && /wx:if="\{\{!c\.a\.op\}\}"/.test(grWxml) && /wx:if="\{\{!c\.b\.op\}\}"/.test(grWxml),
+  'v1.8.62：冲突卡片显示标签；已处理侧不再显示停用/保留按钮（防重复点）');
+ok(/conflictRecentV\.length/.test(grWxml) && /gr-bar-sub/.test(grWxml) && /近期处理/.test(grWxml) && /gr-card-done/.test(grWxml),
+  'v1.8.62：「近期处理」区列出已保留/已停用条目（带标签+时间）');
+ok(/\.gr-op-tag/.test(grWxss) && /\.gr-op-keep/.test(grWxss) && /\.gr-op-off/.test(grWxss) && /\.gr-pick-kept/.test(grWxss) && /\.gr-pick-off/.test(grWxss),
+  'v1.8.62：标签与已处理行样式（绿=已保留 / 红=已停用）');
+ok(/conflictRecent: 'conflictRecentV'/.test(grJs) && /conflictRecent: recent/.test(grJs) && /timeText: fmtTime\(x\.at\)/.test(grJs),
+  'v1.8.62：前端接 conflictReview.recent（带 key + 时间文本）');
+ok(/const FALLBACK = '1\.8\.6[2-9]'/.test(ver), 'v1.8.62：版本号 FALLBACK 已升');
+
 console.log('\n成长闭环守门汇总：失败 ' + bad + ' 条');
 process.exitCode = bad ? 1 : 0;

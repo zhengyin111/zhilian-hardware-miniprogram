@@ -103,6 +103,8 @@ const stubs = {
   '../../../utils/auth': {
     isAdmin: () => S.isAdmin, isRealAdmin: () => S.isAdmin, getRole: () => 'admin',
     getRealRole: () => 'admin', getViewAs: () => S.viewAs, setViewAs: () => {}
+,
+    isPlatformManager: () => true, isSuper: () => true
   },
   '../../../utils/modal': { confirm: async () => ({ ok: true }) },
   '../../../services/erp': { driveJob: async () => ({ ok: true }) },

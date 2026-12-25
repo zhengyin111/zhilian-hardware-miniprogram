@@ -1,9 +1,0 @@
-{
-  "name": "adminApi",
-  "version": "1.0.0",
-  "description": "网页管理后台后端：口令白名单会话 + 商品/价格/客户批量维护",
-  "main": "index.js",
-  "dependencies": {
-    "wx-server-sdk": "~2.6.3"
-  }
-}

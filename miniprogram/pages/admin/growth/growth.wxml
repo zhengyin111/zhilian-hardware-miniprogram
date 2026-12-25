@@ -138,29 +138,65 @@
         <view class="gr-card-h"><text class="gr-tag">{{c.type === 'contradiction' ? '⚠️ 口径冲突' : '🔁 疑似重复'}}</text><text class="gr-meta">{{c.kind === 'rule' ? '配单规则' : '知识库'}}</text></view>
         <view class="gr-attr-s">{{c.detail}}</view>
         <view class="gr-pick">
-          <view class="gr-pick-row">
-            <view class="gr-pick-main"><text class="gr-pick-t">{{c.a.title}}</text><text wx:if="{{c.a.content}}" class="gr-pick-s">{{c.a.content}}</text></view>
+          <view class="gr-pick-row {{c.a.op === 'keep' ? 'gr-pick-kept' : (c.a.op === 'disable' ? 'gr-pick-off' : '')}}">
+            <view class="gr-pick-main">
+              <view class="gr-pick-tt"><text class="gr-pick-t">{{c.a.title}}</text><text wx:if="{{c.a.opText}}" class="gr-op-tag {{c.a.op === 'keep' ? 'gr-op-keep' : 'gr-op-off'}}">{{c.a.opText}}</text></view>
+              <text wx:if="{{c.a.content}}" class="gr-pick-s">{{c.a.content}}</text>
+            </view>
             <view class="gr-pick-btns">
-              <text class="gr-pick-btn off tap-bg" hover-stay-time="80" hover-class="tap-bg-pressed" data-kind="{{c.kind}}" data-id="{{c.a.id}}" data-op="disable" bindtap="resolveConflict">停用</text>
-              <text class="gr-pick-btn on tap-bg" hover-stay-time="80" hover-class="tap-bg-pressed" data-kind="{{c.kind}}" data-id="{{c.a.id}}" data-op="keep" bindtap="resolveConflict">保留</text>
+              <text wx:if="{{!c.a.op}}" class="gr-pick-btn off tap-bg" hover-stay-time="80" hover-class="tap-bg-pressed" data-kind="{{c.kind}}" data-id="{{c.a.id}}" data-op="disable" bindtap="resolveConflict">停用</text>
+              <text wx:if="{{!c.a.op}}" class="gr-pick-btn on tap-bg" hover-stay-time="80" hover-class="tap-bg-pressed" data-kind="{{c.kind}}" data-id="{{c.a.id}}" data-op="keep" bindtap="resolveConflict">保留</text>
+              <text class="gr-pick-btn edit tap-bg" hover-stay-time="80" hover-class="tap-bg-pressed" data-kind="{{c.kind}}" data-id="{{c.a.id}}" data-title="{{c.a.title}}" bindtap="openConflictEdit">修改</text>
             </view>
           </view>
-          <view class="gr-pick-row">
-            <view class="gr-pick-main"><text class="gr-pick-t">{{c.b.title}}</text><text wx:if="{{c.b.content}}" class="gr-pick-s">{{c.b.content}}</text></view>
+          <view class="gr-pick-row {{c.b.op === 'keep' ? 'gr-pick-kept' : (c.b.op === 'disable' ? 'gr-pick-off' : '')}}">
+            <view class="gr-pick-main">
+              <view class="gr-pick-tt"><text class="gr-pick-t">{{c.b.title}}</text><text wx:if="{{c.b.opText}}" class="gr-op-tag {{c.b.op === 'keep' ? 'gr-op-keep' : 'gr-op-off'}}">{{c.b.opText}}</text></view>
+              <text wx:if="{{c.b.content}}" class="gr-pick-s">{{c.b.content}}</text>
+            </view>
             <view class="gr-pick-btns">
-              <text class="gr-pick-btn off tap-bg" hover-stay-time="80" hover-class="tap-bg-pressed" data-kind="{{c.kind}}" data-id="{{c.b.id}}" data-op="disable" bindtap="resolveConflict">停用</text>
-              <text class="gr-pick-btn on tap-bg" hover-stay-time="80" hover-class="tap-bg-pressed" data-kind="{{c.kind}}" data-id="{{c.b.id}}" data-op="keep" bindtap="resolveConflict">保留</text>
+              <text wx:if="{{!c.b.op}}" class="gr-pick-btn off tap-bg" hover-stay-time="80" hover-class="tap-bg-pressed" data-kind="{{c.kind}}" data-id="{{c.b.id}}" data-op="disable" bindtap="resolveConflict">停用</text>
+              <text wx:if="{{!c.b.op}}" class="gr-pick-btn on tap-bg" hover-stay-time="80" hover-class="tap-bg-pressed" data-kind="{{c.kind}}" data-id="{{c.b.id}}" data-op="keep" bindtap="resolveConflict">保留</text>
+              <text class="gr-pick-btn edit tap-bg" hover-stay-time="80" hover-class="tap-bg-pressed" data-kind="{{c.kind}}" data-id="{{c.b.id}}" data-title="{{c.b.title}}" bindtap="openConflictEdit">修改</text>
             </view>
           </view>
         </view>
-        <view class="gr-card-f"><text class="gr-meta">选「保留」= 确认以它为准；选「停用」= 该条不再参与配单</text></view>
+        <view class="gr-card-f"><text class="gr-meta">选「保留」= 确认以它为准；选「停用」= 该条不再参与配单；选「修改」= 改内容后自动重检，不再冲突就不显示</text></view>
       </view>
+      <!-- v1.8.62：复审记录 —— 处理过的条目带「已保留 / 已停用 / 已复审」标签，处理完不在冲突列表里也能看到状态 -->
+      <block wx:if="{{conflictRecentV.length}}">
+        <view class="gr-bar gr-bar-sub"><text class="gr-bar-t">🕘 近期处理 {{conflictRecentV.length}} 条</text></view>
+        <view wx:for="{{conflictRecentV}}" wx:for-item="r" wx:key="key" class="gr-card gr-card-done">
+          <view class="gr-card-h">
+            <text class="gr-pick-t">{{r.title}}</text>
+            <text class="gr-op-tag {{r.op === 'keep' ? 'gr-op-keep' : (r.op === 'disable' ? 'gr-op-off' : 'gr-op-touch')}}">{{r.opText}}</text>
+          </view>
+          <view class="gr-card-f"><text class="gr-meta">{{r.kind === 'rule' ? '配单规则' : '知识库'}} · {{r.timeText}}</text><text class="gr-meta">{{r.op === 'keep' ? '保留 = 确认以它为准' : (r.op === 'disable' ? '停用 = 不再参与配单' : '已复审')}}</text></view>
+        </view>
+      </block>
       <view wx:for="{{staleV}}" wx:for-item="s" wx:key="id" class="gr-card">
         <view class="gr-card-h"><text class="gr-tag">🕒 {{s.days}} 天未更新</text></view>
         <view class="gr-q">{{s.title}}</view>
         <view class="gr-card-f"><text class="gr-btn tap-bg" hover-stay-time="80" hover-class="tap-bg-pressed" data-kind="kb" data-id="{{s.id}}" data-op="touch" bindtap="resolveConflict">标记已复审</text></view>
       </view>
     </block>
+
+    <!-- v1.8.61：冲突复审 · 修改弹层（规则/知识库）—— 保存后自动重检，不冲突即从列表消失 -->
+    <view wx:if="{{ceOpen}}" class="gr-mask" bindtap="closeConflictEdit">
+      <view class="gr-sheet" catchtap="noop">
+        <view class="gr-sheet-h">
+          <text class="gr-sheet-title">{{ceKind === 'rule' ? '修改配单规则' : '修改知识条目'}}</text>
+          <text class="gr-sheet-x tap-bg" bindtap="closeConflictEdit" hover-stay-time="80" hover-class="tap-bg-pressed" aria-label="关闭">✕</text>
+        </view>
+        <text class="gr-sheet-tip">改完保存后会自动重新检测冲突；若不再冲突，这条就不会再出现在冲突列表里。</text>
+        <input class="gr-input gr-field" placeholder-class="input-ph" placeholder="标题" value="{{ceTitle}}" data-f="title" bindinput="onCeInput" />
+        <textarea class="gr-ta" placeholder-class="input-ph" placeholder="内容（配单规则 / 知识点正文）" value="{{ceContent}}" data-f="content" bindinput="onCeInput" maxlength="20000" />
+        <view class="gr-sheet-btns">
+          <view class="gr-btn2 gr-btn-ghost tap-bg" bindtap="closeConflictEdit" hover-stay-time="80" hover-class="tap-bg-pressed">取消</view>
+          <view class="gr-btn2 gr-btn-primary tap-bg {{ceSaving ? 'gr-btn-dis' : ''}}" bindtap="saveConflictEdit" hover-stay-time="80" hover-class="tap-bg-pressed">{{ceSaving ? '保存中…' : '保存并重检'}}</view>
+        </view>
+      </view>
+    </view>
 
     <!-- ⑥ 技能与工具 -->
     <block wx:elif="{{tab === 'skill' && canReview}}">

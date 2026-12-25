@@ -1,6 +1,6 @@
 // cloudfunctions/updatePrices/priceCore.js
 // 🚨 唯一真源：**禁止**在别处复制或重写这份批量改价的逻辑。
-//    小程序端（updatePrices/index.js）与网页后台端（adminApi/index.js）都 require 它，
+//    小程序端（updatePrices/index.js）require 它，
 //    且两份物理文件由 `Claw/check-price-core-sync.js` 做字节级比对，
 //    一旦有人只改了一边，守门立刻红。
 //
@@ -9,7 +9,7 @@
 //    一旦出现两个实现，迟早有一边漏掉一条，然后有人在毫不知情的情况下把成本价清零。
 //
 // 本模块只负责「算」，不负责鉴权、不认识 openid：
-//    调用方先自己判权限（小程序看 users.role，网页看会话 + 白名单），再传 ctx 进来做审计。
+//    调用方先自己判权限（看 users.role），再传 ctx 进来做审计。
 const PRICE_KEYS = ['retailPrice', 'wholesalePrice', 'dealerPrice'];
 // v1.5.153：价格维护页同时维护「参数」（卡片显示的一行参数 = product.summary）。
 // 与三档价同口径：空 = 不改；只写白名单字段，不碰库存/类别/品牌/图片。

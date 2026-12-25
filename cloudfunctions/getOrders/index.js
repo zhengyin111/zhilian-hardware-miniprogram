@@ -46,19 +46,8 @@ async function scanCollection(col, fieldObj, cap) {
   return out;
 }
 
-// 公司管理员（v1.5.99）：本人是某公司创建者，或被创建者列入该公司 admins 名单。
-// 只放通管理后台（订单/商品/客户/ERP 对接），不改定价档位；dbClean 等系统级功能不放通。
-async function isCompanyAdminOpenid(openid) {
-  if (!openid) return false;
-  try {
-    const a = await db.collection('customers').where({ ownerOpenid: openid }).limit(1).get();
-    if ((a.data || []).length > 0) return true;
-    const b = await db.collection('customers').where({ admins: openid }).limit(1).get();
-    return (b.data || []).length > 0;
-  } catch (e) { return false; }
-}
 async function resolveIsAdmin(openid) {
-  if (await isCompanyAdminOpenid(openid)) return true; // v1.5.99 公司管理员放通管理后台
+  // v1.8.64：公司管理员不再放通平台级管理（只保留公司页的成员/邀请/地址簿管理）
   if (!openid) return false;
   // ① 白名单：doc().get() 返回**对象**，老代码写 res.data[0] 恒 undefined —— 白名单从来没生效过。
   //    这里的 openids 是「掉档自救」的兜底：role 被任何路径写乱，白名单仍把他认成管理员。
@@ -78,7 +67,7 @@ async function resolveIsAdmin(openid) {
 // v1.6.60：平台管理员是**个人身份**（users.role==='admin'），由超管在成员管理逐个授予 / 取消。
 // 🚨 不再按「公司 platformAdmin=true / 超管公司员工天然共享」判全站管理员：
 //    取消某位员工的平台管理员后必须立刻失去全站订单 / 角标 / 后台入口；
-//    普通公司创建者（仅 isCompanyAdminOpenid 命中）也绝不因此变成全站管理员。
+//    普通公司创建者（公司管理员）也不享受全站订单口径。
 async function isPlatformAdminUser(openid) {
   if (!openid) return false;
   try {

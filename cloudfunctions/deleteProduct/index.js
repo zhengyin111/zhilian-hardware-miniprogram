@@ -14,19 +14,8 @@ const _ = db.command;
 // 否则 tcb 会因 _.in 收到非法 _id 直接抛错，被 catch 吞掉后整批查不到 → 删不掉。
 const RE_ID = /^[a-f0-9]{24}$/i;
 
-// 公司管理员（v1.5.99）：本人是某公司创建者，或被创建者列入该公司 admins 名单。
-// 只放通管理后台（订单/商品/客户/ERP 对接），不改定价档位；dbClean 等系统级功能不放通。
-async function isCompanyAdminOpenid(openid) {
-  if (!openid) return false;
-  try {
-    const a = await db.collection('customers').where({ ownerOpenid: openid }).limit(1).get();
-    if ((a.data || []).length > 0) return true;
-    const b = await db.collection('customers').where({ admins: openid }).limit(1).get();
-    return (b.data || []).length > 0;
-  } catch (e) { return false; }
-}
 async function isAdminOpenid(openid) {
-  if (await isCompanyAdminOpenid(openid)) return true; // v1.5.99 公司管理员放通管理后台
+  // v1.8.64：公司管理员不再放通平台级管理（只保留公司页的成员/邀请/地址簿管理）
   const u = (await db.collection('users').where({ _openid: openid }).get()).data[0];
   return !!(u && u.role === 'admin');
 }

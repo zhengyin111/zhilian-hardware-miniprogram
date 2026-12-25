@@ -168,9 +168,10 @@ function isAdmin() {
   // 不看视角，切了经销商的（原逻辑）还能进管理页面。
   // v1.6.60：平台管理员恢复为个人身份（users.role==='admin'，由超管在成员管理逐个授予/取消），
   // 不再按「公司持有 platformAdmin 权限全员共享」判定；公司管理员（owner/admins）仍只放通本公司管理。
+  // v1.8.64：公司管理员不再是「管理员」—— 平台级管理（商品/价格/订单/ERP/知识库）一律不给。
+  //   公司管理员的合法能力只走公司页（成员/邀请/地址簿）与自己的 ERP 账号，不靠 isAdmin() 放通。
   if (isDealerView()) return false;
-  if (getRole() === 'admin') return true;
-  return isCompanyAdmin();
+  return getRole() === 'admin';
 }
 
 // 等待启动链路（initData → 静默登录）完成后再取数 / 渲染价格，

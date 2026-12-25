@@ -50,22 +50,11 @@ function pendingWhere() {
   return _.or([{ thumb: _.eq('') }, { thumb: _.exists(false) }]);
 }
 
-// 公司管理员（v1.5.99）：本人是某公司创建者，或被创建者列入该公司 admins 名单。
-// 只放通管理后台（订单/商品/客户/ERP 对接），不改定价档位；dbClean 等系统级功能不放通。
-async function isCompanyAdminOpenid(openid) {
-  if (!openid) return false;
-  try {
-    const a = await db.collection('customers').where({ ownerOpenid: openid }).limit(1).get();
-    if ((a.data || []).length > 0) return true;
-    const b = await db.collection('customers').where({ admins: openid }).limit(1).get();
-    return (b.data || []).length > 0;
-  } catch (e) { return false; }
-}
 exports.main = async (event) => {
   try {
     const { OPENID } = cloud.getWXContext();
     const me = (await db.collection('users').where({ _openid: OPENID }).get()).data[0];
-    if (!me || (me.role !== 'admin' && !(await isCompanyAdminOpenid(OPENID)))) return { success: false, errMsg: '无权限：仅管理员可生成缩略图' };
+    if (!me || me.role !== 'admin') return { success: false, errMsg: '无权限：仅管理员可生成缩略图' };
 
     const ev = event || {};
     const BUDGET_MS = 2500;          // 单次时间预算，留余量不撞 3s

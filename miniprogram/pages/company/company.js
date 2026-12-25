@@ -238,6 +238,8 @@ Page(themed({
   toggleMembers() { this.setData({ showMembers: !this.data.showMembers }); },
   // v1.6.59：地址管理收归「我的公司」，公司管理员可编辑，普通员工只读选用
   goAddresses() { wx.navigateTo({ url: '/pages/mine/addresses' }); },
+  // v1.8.64：公司管理员不再算平台管理员，但保留「我的 ERP 账号」（erp 页按公司管理员身份只显示 personal 表单）
+  goMyErp() { wx.navigateTo({ url: '/pages/admin/erp' }); },
   toggleInvite() {
     // v1.6.60：邀请员工入口收进「成员管理」内（不再单独占一行菜单）
     if (!this.data.showMembers) { wx.showToast({ title: '请先展开成员管理', icon: 'none' }); return; }

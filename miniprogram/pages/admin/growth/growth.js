@@ -32,7 +32,7 @@ function splitList(s) {
 // v1.8.51：搜索框 —— 对当前 tab 的条目做即时本地过滤（不增加云端读次数）
 const KW_MAP = {
   reviewCards: 'reviewCardsV', reviewHistory: 'reviewHistoryV', fbCases: 'fbCasesV',
-  evalCases: 'evalCasesV', conflicts: 'conflictsV', stale: 'staleV',
+  evalCases: 'evalCasesV', conflicts: 'conflictsV', stale: 'staleV', conflictRecent: 'conflictRecentV',
   toolList: 'toolListV', skillBy: 'skillByV', skillCandidates: 'skillCandidatesV', myMems: 'myMemsV'
 };
 function hitKw(item, kw) {
@@ -58,6 +58,10 @@ Page(themed({
     fbStat: { up: 0, down: 0, pending: 0 }, fbCases: [],
     evalCases: [], evalStats: { passRate: 0, topFails: [] }, newCase: { question: '', mustModels: '', mustKeywords: '' },
     conflicts: [], stale: [], toolList: [], skillBy: [], skillCandidates: [],
+    // v1.8.62：复审记录（已保留/已停用/已复审）—— 卡片上打标签，处理过的条目列表可见
+    conflictRecent: [], conflictRecentV: [],
+    // v1.8.61：冲突复审 · 修改弹层状态
+    ceOpen: false, ceKind: 'rule', ceId: '', ceTitle: '', ceContent: '', ceSaving: false,
     myMems: [], myMemPending: 0,
     reviewCardsV: [], reviewHistoryV: [], fbCasesV: [], evalCasesV: [], conflictsV: [], staleV: [],
     toolListV: [], skillByV: [], skillCandidatesV: [], myMemsV: []
@@ -221,15 +225,85 @@ Page(themed({
   async loadConflict() {
     try {
       const r = await ai.conflictReview({});
-      this.applyKw({ conflicts: r.conflicts || [], stale: r.stale || [] });
+      const recent = (r.recent || []).map(function (x) {
+        return Object.assign({}, x, {
+          key: String(x.kind || '') + '__' + String(x.id || '') + '__' + String(x.op || ''),
+          timeText: fmtTime(x.at)
+        });
+      });
+      this.applyKw({ conflicts: r.conflicts || [], stale: r.stale || [], conflictRecent: recent });
     } catch (e) {}
   },
   async resolveConflict(e) {
     const d = e.currentTarget.dataset;
     // v1.8.56：op = disable（停用该条）/ keep（保留该条，确认以它为准）/ touch（标记已复审）
     const r = await ai.conflictResolve({ kind: d.kind, id: d.id, ids: [d.id], op: d.op });
-    wx.showToast({ title: r && r.success ? (d.op === 'keep' ? '已保留' : (d.op === 'disable' ? '已停用' : '已处理')) : '失败', icon: 'none' });
-    if (r && r.success) this.loadConflict();
+    if (r && r.success) {
+      // v1.8.61：明确告诉用户「哪条生效了」—— 原来只 toast「已停用」，分不清作用在哪条
+      const t = (r.touched && r.touched[0] && r.touched[0].title) || d.title || '';
+      const act = d.op === 'keep' ? '已保留' : (d.op === 'disable' ? '已停用' : '已处理');
+      wx.showToast({ title: (t ? (act + '：' + t) : act).slice(0, 24), icon: 'none', duration: 2200 });
+      await this.loadConflict();
+    } else {
+      wx.showToast({ title: (r && r.errMsg) || '失败', icon: 'none' });
+    }
+  },
+
+  // ── v1.8.61：冲突复审 · 修改（规则 / 知识库都支持）──
+  //   · 打开编辑弹层预填该条标题 + 内容；保存后自动重跑冲突检测 → 不再冲突的条目自然不从列表消失
+  //   · 不再冲突 = 这一条 OK 了；仍然冲突 = 会继续出现在列表里（改完还是冲突）
+  openConflictEdit(e) {
+    const d = e.currentTarget.dataset;
+    const kind = d.kind === 'rule' ? 'rule' : 'kb';
+    // 从当前数据里找条目，拿完整内容（冲突卡片里 content 只截了 120 字，不够编辑）
+    let it = null;
+    try {
+      const all = [];
+      (this.data.conflicts || []).forEach(function (c) { if (c.kind === kind) { all.push(c.a, c.b); } });
+      it = all.find(function (x) { return x && x.id === d.id; }) || null;
+    } catch (eI) { it = null; }
+    this.setData({
+      ceOpen: true, ceKind: kind, ceId: String(d.id || ''),
+      ceTitle: (it && it.title) || d.title || '',
+      ceContent: (it && it.content) || ''
+    });
+  },
+  closeConflictEdit() { this.setData({ ceOpen: false }); },
+  noop() {},
+  onCeInput(e) {
+    const f = e.currentTarget.dataset.f;
+    if (f === 'title') this.setData({ ceTitle: e.detail.value });
+    else this.setData({ ceContent: e.detail.value });
+  },
+  async saveConflictEdit() {
+    if (this.data.ceSaving) return;
+    const kind = this.data.ceKind;
+    const title = String(this.data.ceTitle || '').trim();
+    const content = String(this.data.ceContent || '').trim();
+    if (!title || !content) { wx.showToast({ title: '标题和内容必填', icon: 'none' }); return; }
+    this.setData({ ceSaving: true });
+    wx.showLoading({ title: '保存中…' });
+    try {
+      // 规则走 rulesUpdate；知识库走 kbUpdate（两者 uid 分开，kind 已区分）
+      // kbUpdate 只传 title/content：云端对未传字段（tags/visibleRoles）不覆盖，原标签与可见范围保持不变
+      const r = (kind === 'rule')
+        ? await ai.rulesUpdate({ id: this.data.ceId, title: title, content: content })
+        : await ai.kbUpdate(this.data.ceId, { title: title, content: content });
+      wx.hideLoading();
+      if (r && r.success) {
+        this.setData({ ceOpen: false });
+        wx.showToast({ title: '已保存 · 正在重新检测冲突', icon: 'none', duration: 1500 });
+        // 保存后自动重跑冲突检测：不冲突的条目会从列表消失
+        await this.loadConflict();
+        const left = (this.data.conflicts || []).filter(function (c) { return c.kind === kind && (c.a.id === this.data.ceId || c.b.id === this.data.ceId); }.bind(this));
+        if (!left.length) wx.showToast({ title: '已修改 · 该条不再冲突', icon: 'none', duration: 1800 });
+      } else {
+        wx.showModal({ title: '保存失败', content: (r && r.errMsg) || '请重试', showCancel: false });
+      }
+    } catch (e) {
+      wx.hideLoading();
+      wx.showModal({ title: '保存失败', content: (e && e.message) || '网络异常', showCancel: false });
+    } finally { this.setData({ ceSaving: false }); }
   },
 
   async loadSkillTool() {
