@@ -3564,6 +3564,8 @@ function salvageModelJson(text) {
 function cleanThoughtNoise(text) {
   let s = String(text || '');
   if (!s) return '';
+  // v1.8.66：思考流里模型也可能吐 DSML 工具调用文本 —— 一并剥掉
+  s = stripDsml(s);
   s = s.replace(/```[\s\S]*?```/g, ' ');
   s = s.replace(/```[\s\S]*$/g, ' ');
   // Markdown 表格行（整行以 | 开头结尾，或分隔行 |---|）
@@ -3579,9 +3581,33 @@ function cleanThoughtNoise(text) {
   return s;
 }
 
+// v1.8.66：★ 剥掉模型把「工具调用」当文本吐出来的 DSML 标签（<｜/DSML｜invoke ...> 整段）。
+//   线上实证：deepseek 等模型带 tools 时偶尔不返回 native tool_calls，而是把调用写成 DSML 文本
+//   塞进 content → 整段 `<｜/DSML｜...>` 原文当回答显示（用户看到一屏工具调用代码）。
+//   DSML 标签里的 `|` 可能是全角 ｜ 或半角 |；标签名大小写不一。
+function stripDsml(text) {
+  let s = String(text || '');
+  if (!s) return '';
+  // DSML 分隔竖线可能是全角 ｜(U+FF5C)、框线 │(U+2502)、丨(U+4E28) 或半角 | —— 字符类里给出全部变体
+  const SEP = '\uFF5C\u2502\u4E28|';
+  var rePair = new RegExp('<[' + SEP + '\\/]*\\s*DSML[^>]*>[\\s\\S]*?<[' + SEP + '\\/]*\\s*\\/?\\s*DSML[^>]*>', 'gi');
+  var reTag = new RegExp('<[' + SEP + '\\/]*\\s*DSML[^>]*>', 'gi');
+  // ① 成对包裹的整个 DSML 块（calls / invoke / parameter / tool_call 等）→ 连内容一起剥掉
+  s = s.replace(rePair, ' ');
+  // ② 兜底：残留的单个 DSML 标签（含未闭合到行尾 / 文末）
+  s = s.replace(reTag, ' ');
+  s = s.replace(new RegExp('<\\/?\\s*(?:invoke|parameter|calls|tool_call|tool_response)\\b[^>]*>', 'gi'), ' ');
+  // ③ 残留的 invoke/parameter 块被截断（无闭合）：从 `<｜/DSML` 或 `<invoke` 起全部丢掉
+  const i = s.search(new RegExp('<\\s*[' + SEP + ']\\s*\\/?(?:DSML|invoke|parameter|tool_call)\\b|<\\s*\\/?\\s*(?:DSML|invoke|tool_call)\\b', 'i'));
+  if (i >= 0) s = s.slice(0, i);
+  return s;
+}
+
 function stripCodeNoise(text) {
   let s = String(text || '');
   if (!s) return '';
+  // ⓪ DSML 工具调用文本（v1.8.66）—— 先剥，后续规则才好生效
+  s = stripDsml(s);
   // ① 完整围栏 ```json … ```（含嵌套的反引号）
   s = s.replace(/```(?:json|JSON|javascript|js)?\s*[\s\S]*?```/g, ' ');
   // ② 未闭合围栏（截断）：从任意 ``` 起全部丢掉
@@ -5673,8 +5699,9 @@ async function runTask(taskId, payload, openid, preHost) {
     thinking = cleanSensitiveText(thinking).slice(0, 6000);
     // v1.6.86：清洗条数声明（不出现任何数字）；v1.6.151：剥掉代码围栏/JSON 残片
     // v1.8.46：技能模式保留模型输出原文（Markdown 标题/表格/代码块都可能是技能要求产出的，不能 stripCodeNoise 剥掉）
+    // v1.8.66：技能模式同样要剥 DSML 工具调用文本（模型把 tool_call 写成文本塞进 content）
     safeReply = _isSkillMode
-      ? String(parsed.reply || (out && out.content) || '').trim()
+      ? stripDsml(String(parsed.reply || (out && out.content) || '')).trim()
       : cleanDbClaim(cleanKbCountClaim(cleanSensitiveText(stripCodeNoise(parsed.reply || ''))));
     // v1.6.145：followUps 必须在骨架分支之前声明（已提前到 if 块外声明）
     followUps = [];
@@ -8137,4 +8164,4 @@ exports.main = async (event) => {
 };
 
 // 导出给本地测试用（云端无影响）
-exports._test = { CATEGORY_SYNONYMS: CATEGORY_SYNONYMS, parseQtyLinkRules: parseQtyLinkRules, applyTrainingQtyRules: applyTrainingQtyRules, applyTrainingQtyRulesEx: applyTrainingQtyRulesEx, qtyLinkKey: qtyLinkKey, synonymGroupOf: synonymGroupOf, expandSynonyms: expandSynonyms, detectSynonymPairs: detectSynonymPairs, isTrainingMemory: isTrainingMemory, formatTrainingMemoryBlock: formatTrainingMemoryBlock, trainingMemoryRow: trainingMemoryRow, _setLearnedSynonymsForTest: function (g) { _learnedSynonyms = g; _learnedSynAt = Date.now(); }, quickUnits: quickUnits, runScheduledChatResume: runScheduledChatResume, kbUnitsFromMatrix: kbUnitsFromMatrix, tableHeadModel: tableHeadModel, productKbItem: productKbItem, simpleHash: simpleHash, loadAllProducts: loadAllProducts, productSummaryLine: productSummaryLine, callChatModelStream: callChatModelStream, deriveFollowUps: deriveFollowUps, followUpNorm: followUpNorm, followUpsRelevant: followUpsRelevant, extractTextFollowUps: extractTextFollowUps, paramTextOf: paramTextOf, toChineseThought: toChineseThought, parseModelOutput: parseModelOutput, buildPrompt: buildPrompt, regenQuery: regenQuery, cleanSensitiveText: cleanSensitiveText, cleanKbCountClaim: cleanKbCountClaim, cleanDbClaim: cleanDbClaim, isKbCountQuestion: isKbCountQuestion, isDbQuestion: isDbQuestion, normModel: normModel, stockHintOf: stockHintOf, priceOfProduct: priceOfProduct, xlsxToText: xlsxToText, pdfToText: pdfToText, docxToText: docxToText, textToItems: textToItems, tableTextToItems: tableTextToItems, searchKnowledge: searchKnowledge, resolveEmbedConfig: resolveEmbedConfig, rankByEmbedding: rankByEmbedding, rankByEmbedding2: rankByEmbedding2, kwScoreOf: kwScoreOf, isCheapAsk: isCheapAsk, seriesKeyOf: seriesKeyOf, specKeyOf: specKeyOf, salvageModelJson: salvageModelJson, buildSlowModelHint: buildSlowModelHint, normalizeOpenRoles: normalizeOpenRoles, platformOpenForRole: platformOpenForRole, imageMimeOf: imageMimeOf, fileToDataUrl: fileToDataUrl, coreTermsOf: coreTermsOf, mentionedBrandsOf: mentionedBrandsOf, selectDigestProducts: selectDigestProducts, agentToolsFor: agentToolsFor, execAgentTool: execAgentTool, runAgentLoop: runAgentLoop, runAgentLoopStream: runAgentLoopStream, stripCodeNoise: stripCodeNoise, cleanThoughtNoise: cleanThoughtNoise, isPreferenceMemory: isPreferenceMemory, prefRuleLine: prefRuleLine, brandFilterOf: brandFilterOf, buildAuthoritativeFacts: buildAuthoritativeFacts, AGENT_MAX_LOOPS: AGENT_MAX_LOOPS, AGENT_TOOL_WHITELIST: AGENT_TOOL_WHITELIST, AGENT_DANGER_TOOLS: AGENT_DANGER_TOOLS, callChatModel: callChatModel };
+exports._test = { CATEGORY_SYNONYMS: CATEGORY_SYNONYMS, parseQtyLinkRules: parseQtyLinkRules, applyTrainingQtyRules: applyTrainingQtyRules, applyTrainingQtyRulesEx: applyTrainingQtyRulesEx, qtyLinkKey: qtyLinkKey, synonymGroupOf: synonymGroupOf, expandSynonyms: expandSynonyms, detectSynonymPairs: detectSynonymPairs, isTrainingMemory: isTrainingMemory, formatTrainingMemoryBlock: formatTrainingMemoryBlock, trainingMemoryRow: trainingMemoryRow, _setLearnedSynonymsForTest: function (g) { _learnedSynonyms = g; _learnedSynAt = Date.now(); }, quickUnits: quickUnits, runScheduledChatResume: runScheduledChatResume, kbUnitsFromMatrix: kbUnitsFromMatrix, tableHeadModel: tableHeadModel, productKbItem: productKbItem, simpleHash: simpleHash, loadAllProducts: loadAllProducts, productSummaryLine: productSummaryLine, callChatModelStream: callChatModelStream, deriveFollowUps: deriveFollowUps, followUpNorm: followUpNorm, followUpsRelevant: followUpsRelevant, extractTextFollowUps: extractTextFollowUps, paramTextOf: paramTextOf, toChineseThought: toChineseThought, parseModelOutput: parseModelOutput, buildPrompt: buildPrompt, regenQuery: regenQuery, cleanSensitiveText: cleanSensitiveText, cleanKbCountClaim: cleanKbCountClaim, cleanDbClaim: cleanDbClaim, isKbCountQuestion: isKbCountQuestion, isDbQuestion: isDbQuestion, normModel: normModel, stockHintOf: stockHintOf, priceOfProduct: priceOfProduct, xlsxToText: xlsxToText, pdfToText: pdfToText, docxToText: docxToText, textToItems: textToItems, tableTextToItems: tableTextToItems, searchKnowledge: searchKnowledge, resolveEmbedConfig: resolveEmbedConfig, rankByEmbedding: rankByEmbedding, rankByEmbedding2: rankByEmbedding2, kwScoreOf: kwScoreOf, isCheapAsk: isCheapAsk, seriesKeyOf: seriesKeyOf, specKeyOf: specKeyOf, salvageModelJson: salvageModelJson, buildSlowModelHint: buildSlowModelHint, normalizeOpenRoles: normalizeOpenRoles, platformOpenForRole: platformOpenForRole, imageMimeOf: imageMimeOf, fileToDataUrl: fileToDataUrl, coreTermsOf: coreTermsOf, mentionedBrandsOf: mentionedBrandsOf, selectDigestProducts: selectDigestProducts, agentToolsFor: agentToolsFor, execAgentTool: execAgentTool, runAgentLoop: runAgentLoop, runAgentLoopStream: runAgentLoopStream, stripCodeNoise: stripCodeNoise, stripDsml: stripDsml, cleanThoughtNoise: cleanThoughtNoise, isPreferenceMemory: isPreferenceMemory, prefRuleLine: prefRuleLine, brandFilterOf: brandFilterOf, buildAuthoritativeFacts: buildAuthoritativeFacts, AGENT_MAX_LOOPS: AGENT_MAX_LOOPS, AGENT_TOOL_WHITELIST: AGENT_TOOL_WHITELIST, AGENT_DANGER_TOOLS: AGENT_DANGER_TOOLS, callChatModel: callChatModel };

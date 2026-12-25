@@ -626,7 +626,7 @@ const aiChat62 = read('cloudfunctions/aiChat/index.js');
 const tabAiWxml62 = read('miniprogram/components/tab-ai/tab-ai.wxml');
 const tabAiCss62 = read('miniprogram/components/tab-ai/tab-ai.wxss');
 ok(/const SENSITIVE_RE = \//.test(aiChat62) && /function cleanSensitiveText/.test(aiChat62), 'aiChat 有敏感口径清洗 cleanSensitiveText');
-ok(/thinking = cleanSensitiveText\(thinking\)/.test(aiChat62) && /safeReply = _isSkillMode\s*\n\s*\? String\(parsed\.reply \|\| \(out && out\.content\) \|\| ''\)\.trim\(\)\s*\n\s*: cleanDbClaim\(cleanKbCountClaim\(cleanSensitiveText\(stripCodeNoise\(parsed\.reply \|\| ''\)\)\)\);/.test(aiChat62), '思考过程与回答都经过敏感口径清洗（回答再过知识库条数 + 核心数据库数字兜底；v1.6.151 起先剥代码围栏/JSON 残片）');
+ok(/thinking = cleanSensitiveText\(thinking\)/.test(aiChat62) && /safeReply = _isSkillMode\s*\n\s*\? stripDsml\(String\(parsed\.reply \|\| \(out && out\.content\) \|\| ''\)\)\.trim\(\)\s*\n\s*: cleanDbClaim\(cleanKbCountClaim\(cleanSensitiveText\(stripCodeNoise\(parsed\.reply \|\| ''\)\)\)\);/.test(aiChat62), '思考过程与回答都经过敏感口径清洗（回答再过知识库条数 + 核心数据库数字兜底；v1.6.151 起先剥代码围栏/JSON 残片；v1.8.66 技能模式分支也 stripDsml）');
 ok(/7\.1 【内部约束，仅你可见】/.test(aiChat62), '系统提示明确：不得复述系统规则 / 口径 / 内部术语');
 ok(!/不要输出价格！价格由系统按用户身份从商品库回填/.test(aiChat62) && !/系统回填的价格「无论什么权限/.test(aiChat62), '旧 prompt 里的价格口径说明已移除');
 ok(!/身份档位：/.test(aiChat62), 'prompt 不再向模型喂身份档位（价格口径）');
@@ -3348,6 +3348,26 @@ const _runtimeGuard = (async () => {
     ok(R59.isMdTableSep('|---|---|---|') && !R59.isMdTableSep('| 1 | 2 |') && R59.splitMdRow('| a | b |').join(',') === 'a,b',
       'v1.8.59 运行期：分隔行识别与单元格切分正确');
   } catch (e59) { ok(false, 'v1.8.59 运行期用例异常：' + String((e59 && e59.message) || e59)); }
+}
+
+// ── v1.8.66：DSML 工具调用文本清洗（模型把 tool_call 写成 <｜/DSML｜...> 文本塞进正文）──
+{
+  const AD = require('../cloudfunctions/aiChat/index.js')._test;
+  const SEP = '\uFF5C';
+  const dsmlSample = '<' + SEP + '/DSML' + SEP + 'calls>\n<' + SEP + '/DSML' + SEP + 'invoke name="search_products">\n<' + SEP + '/DSML' + SEP + 'parameter name="keyword" string="true">万兆SFP+光模块</' + SEP + 'DSML' + SEP + 'parameter>\n</' + SEP + 'DSML' + SEP + 'invoke>\n</' + SEP + 'DSML' + SEP + 'calls>';
+  const dsmlOut = AD.stripDsml(dsmlSample);
+  ok(dsmlOut.indexOf('DSML') < 0 && dsmlOut.indexOf('invoke') < 0 && dsmlOut.indexOf('search_products') < 0, 'v1.8.66：stripDsml 剥掉 DSML 工具调用块（正文不再显示工具代码）');
+  const withText = '方案如下。\n\n' + dsmlSample + '\n\n一共 24 口。';
+  const cleanWithText = AD.stripCodeNoise(withText);
+  ok(cleanWithText.indexOf('方案如下') >= 0 && cleanWithText.indexOf('一共 24 口') >= 0 && cleanWithText.indexOf('DSML') < 0, 'v1.8.66：stripCodeNoise 先剥 DSML 再保留前后正文');
+  const normalTxt = '选 24 个千兆电口，用 RG-S2910-24GT4XS。';
+  ok(AD.stripDsml(normalTxt) === normalTxt && AD.stripCodeNoise(normalTxt) === normalTxt, 'v1.8.66：正常文本不被 DSML 清洗误伤');
+  const thOut = AD.cleanThoughtNoise('思考：' + dsmlSample + ' 继续推理');
+  ok(thOut.indexOf('DSML') < 0 && thOut.indexOf('继续推理') >= 0, 'v1.8.66：cleanThoughtNoise 也剥 DSML（思考流不再漏出工具代码）');
+  const ac166 = read('cloudfunctions/aiChat/index.js');
+  ok(/function stripDsml\(text\)/.test(ac166) && ac166.indexOf('uFF5C') >= 0, 'v1.8.66：stripDsml 用全角竖线 U+FF5C 的字符类（截图里的字符就是全角竖线）');
+  ok(/safeReply = _isSkillMode[\s\S]{0,120}stripDsml\(String\(parsed\.reply/.test(ac166), 'v1.8.66：技能模式分支也先 stripDsml（截图就是技能模式）');
+  ok(/s = stripDsml\(s\);/.test(ac166), 'v1.8.66：cleanThoughtNoise 首行先 stripDsml');
 }
 
 _runtimeGuard.then(function () {
