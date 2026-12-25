@@ -10,10 +10,31 @@ const _ = db.command;
 // 允许被前端提交的字段（白名单，杜绝任意字段写入）
 const ALLOWED = ['model', 'summary', 'params', 'brand'];
 
+
+// v1.8.64：双主键并集取用户档案（_openid ∪ openid）——老档案可能只有业务字段 openid
+async function findUserDocs(openid) {
+  if (!openid) return [];
+  try {
+    const [r1, r2] = await Promise.all([
+      db.collection('users').where({ _openid: openid }).get(),
+      db.collection('users').where({ openid: openid }).get()
+    ]);
+    const seen = {}; const out = [];
+    (r1.data || []).concat(r2.data || []).forEach(function (d) {
+      if (!d) return;
+      const k = d._id || ((d._openid || d.openid || '') + '|' + (d.role || ''));
+      if (k && seen[k]) return;
+      if (k) seen[k] = 1;
+      out.push(d);
+    });
+    return out;
+  } catch (e) { return []; }
+}
+
 exports.main = async (event) => {
   const { OPENID } = cloud.getWXContext();
-  const me = (await db.collection('users').where({ _openid: OPENID }).get()).data[0];
-  if (!me || me.role !== 'admin') return { success: false, errMsg: '无权限' };
+  const docs = await findUserDocs(OPENID);
+  if (!docs.some(function (u) { return u && u.role === 'admin'; })) return { success: false, errMsg: '无权限' };
 
   const { id, patch } = event;
   if (!id || !patch || typeof patch !== 'object') return { success: false, errMsg: '参数缺失' };

@@ -41,6 +41,27 @@ function normDiscount(v) {
   return Math.round(d * 10000) / 10000;
 }
 
+
+// v1.8.64：双主键并集取用户档案（_openid ∪ openid）——老档案可能只有业务字段 openid
+async function findUserDocs(openid) {
+  if (!openid) return [];
+  try {
+    const [r1, r2] = await Promise.all([
+      db.collection('users').where({ _openid: openid }).get(),
+      db.collection('users').where({ openid: openid }).get()
+    ]);
+    const seen = {}; const out = [];
+    (r1.data || []).concat(r2.data || []).forEach(function (d) {
+      if (!d) return;
+      const k = d._id || ((d._openid || d.openid || '') + '|' + (d.role || ''));
+      if (k && seen[k]) return;
+      if (k) seen[k] = 1;
+      out.push(d);
+    });
+    return out;
+  } catch (e) { return []; }
+}
+
 exports.main = async (event) => {
   const { OPENID } = cloud.getWXContext();
   const { orderId, items, billDiscount, remark } = event;
@@ -48,8 +69,8 @@ exports.main = async (event) => {
     return { success: false, errMsg: '参数缺失' };
   }
 
-  const u = (await db.collection('users').where({ _openid: OPENID }).get()).data[0] || {};
-  const isAdmin = u.isAdmin === true || u.role === 'admin';   // v1.8.64：改价/折扣/备注只给平台管理员，公司管理员不再放通
+  const _docs = await findUserDocs(OPENID);
+  const isAdmin = _docs.some(function (x) { return x && (x.isAdmin === true || x.role === 'admin'); });   // v1.8.64：改价/折扣/备注只给平台管理员，公司管理员不再放通
 
   const order = (await db.collection('orders').doc(orderId).get()).data;
   if (!order) return { success: false, errMsg: '订单不存在' };

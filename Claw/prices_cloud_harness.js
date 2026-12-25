@@ -17,7 +17,7 @@ const PRODUCTS = [
   { _id: 'p2', model: 'AP-740', retailPrice: 900, wholesalePrice: 700, dealerPrice: 650 },
   { _id: 'p3', model: 'SW-8P', retailPrice: 320, wholesalePrice: 240, dealerPrice: 220 }
 ];
-let USERS = [{ _openid: 'u1', role: 'admin' }];
+let USERS = [{ _openid: 'u1', openid: 'u1', role: 'admin' }];
 const LOGS = [];
 let updateCount = 0;
 
@@ -64,7 +64,8 @@ const db = {
     return makeChain([], null);
   },
   command: {
-    in: function (arr) { return { $in: arr }; }
+    in: function (arr) { return { $in: arr }; },
+    remove: function () { return { $remove: true }; }   // v1.8.64：priceCore 写 deletedAt: _.remove()，mock 补齐
   },
   serverDate: function () { return 'SERVER_DATE'; },
   createCollection: async function () {}
@@ -113,10 +114,10 @@ function ok(c, label, extra) {
   ok(PRODUCTS[1].retailPrice === 950 && PRODUCTS[1].wholesalePrice === 700, 'S5 空值不清零（成本价保持 700）');
 
   // 2) 非管理员
-  USERS = [{ _openid: 'u1', role: 'visitor' }];
+  USERS = [{ _openid: 'u1', openid: 'u1', role: 'visitor' }];
   r = await main({ items: [{ model: 'AP-740', retailPrice: 1 }] });
   ok(r.success === false && /无权限/.test(r.errMsg), 'S6 非管理员被拒', r);
-  USERS = [{ _openid: 'u1', role: 'admin' }];
+  USERS = [{ _openid: 'u1', openid: 'u1', role: 'admin' }];
 
   // 3) 非法价格整行拦下
   const before = PRODUCTS[0].retailPrice;

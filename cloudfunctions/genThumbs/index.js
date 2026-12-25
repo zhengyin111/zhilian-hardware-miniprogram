@@ -50,11 +50,32 @@ function pendingWhere() {
   return _.or([{ thumb: _.eq('') }, { thumb: _.exists(false) }]);
 }
 
+
+// v1.8.64：双主键并集取用户档案（_openid ∪ openid）——老档案可能只有业务字段 openid
+async function findUserDocs(openid) {
+  if (!openid) return [];
+  try {
+    const [r1, r2] = await Promise.all([
+      db.collection('users').where({ _openid: openid }).get(),
+      db.collection('users').where({ openid: openid }).get()
+    ]);
+    const seen = {}; const out = [];
+    (r1.data || []).concat(r2.data || []).forEach(function (d) {
+      if (!d) return;
+      const k = d._id || ((d._openid || d.openid || '') + '|' + (d.role || ''));
+      if (k && seen[k]) return;
+      if (k) seen[k] = 1;
+      out.push(d);
+    });
+    return out;
+  } catch (e) { return []; }
+}
+
 exports.main = async (event) => {
   try {
     const { OPENID } = cloud.getWXContext();
-    const me = (await db.collection('users').where({ _openid: OPENID }).get()).data[0];
-    if (!me || me.role !== 'admin') return { success: false, errMsg: '无权限：仅管理员可生成缩略图' };
+    const docs = await findUserDocs(OPENID);
+    if (!docs.some(function (u) { return u && u.role === 'admin'; })) return { success: false, errMsg: '无权限：仅管理员可生成缩略图' };
 
     const ev = event || {};
     const BUDGET_MS = 2500;          // 单次时间预算，留余量不撞 3s
