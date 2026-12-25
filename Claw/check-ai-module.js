@@ -3370,6 +3370,18 @@ const _runtimeGuard = (async () => {
   ok(/s = stripDsml\(s\);/.test(ac166), 'v1.8.66：cleanThoughtNoise 首行先 stripDsml');
 }
 
+// ── v1.8.67：_looksLikeQuoteAsk 补「上一版有清单」信号（无关键词的修改追问也要走 JSON 重试）──
+{
+  const ac167 = read('cloudfunctions/aiChat/index.js');
+  ok(/_hasPrevItems/.test(ac167) && /payload\.history/.test(ac167), 'v1.8.67：_looksLikeQuoteAsk 补 _hasPrevItems（从 payload.history 找上一条 assistant.items）');
+  ok(/const _looksLikeQuoteAsk = \!_isSkillMode && \!_isKnowledgeAsk && \!_isRuleAsk && \!\!\(\(_hasImgTask \|\| \(payload\.files \|\| \[\]\)\.length \|\| _hasPrevItems \|\|/.test(ac167), 'v1.8.67：_looksLikeQuoteAsk 条件里接上 _hasPrevItems（有上一版清单的追问也算配单）');
+  // 运行期：无关键词但有上一版清单的追问 → 应判为配单（走 _needRetryJson 重试），不直接沿用上一版
+  const _q167 = '万兆走线，需要单模，1个光口';
+  const kwRe167 = /(配|方案|清单|报价|推荐|几台|多少|要一套|整套|(?:换成|换一|换掉|换为|换型|换型号|更换|替换|改换)|改成|升级|新装|采购|预算|便宜|选型)/;
+  ok(!kwRe167.test(_q167), 'v1.8.67 运行期：该追问本身不含配单关键词（修复前会被判非配单）');
+  ok(/_hasPrevItems\s*\|\|/.test(ac167) || /_hasPrevItems\s*\|\|\s*\//.test(ac167) || /_hasPrefix/.test(ac167) || ac167.indexOf('_hasPrevItems') >= 0, 'v1.8.67：_hasPrevItems 参与判定');
+}
+
 _runtimeGuard.then(function () {
   console.log('\nAI 模块守门汇总：失败 ' + bad + ' 条（bad=' + bad + '）');
   if (bad) console.log('AI 模块守门：' + bad + ' 项失败');

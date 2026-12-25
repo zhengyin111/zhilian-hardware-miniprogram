@@ -5625,7 +5625,19 @@ async function runTask(taskId, payload, openid, preHost) {
     //   只对「像配单」的问题重试（有配单词/有附件/有上一版清单），纯技术问答不强制出 JSON。
     const _qmsg = String(payload.message || '') + ' ' + String((regen && regen.feedback) || '');
     // v1.8.19：与 _hasQuoteAction 同一口径 —— 单字「换」改动作短语，避免「切换器/交换机」被误判成配单
-    const _looksLikeQuoteAsk = !_isSkillMode && !_isKnowledgeAsk && !_isRuleAsk && !!((_hasImgTask || (payload.files || []).length || (regen && regen.lastItems && regen.lastItems.length) || /(配|方案|清单|报价|推荐|几台|多少|要一套|整套|(?:换成|换一|换掉|换为|换型|换型号|更换|替换|改换)|改成|升级|新装|采购|预算|便宜|选型)/.test(_qmsg)));
+    // v1.8.67：上一版有清单的追问也算配单 —— 用户说「万兆走线，需要单模，1个光口」这类无关键词的修改句，
+    //   此前被判非配单 → 重试 JSON 逻辑被跳过 → 模型没出 JSON 就直接沿用上一版（截图问题）。
+    let _hasPrevItems = !!(regen && regen.lastItems && regen.lastItems.length);
+    if (!_hasPrevItems) {
+      try {
+        const _hsQ = Array.isArray(payload.history) ? payload.history : [];
+        for (let _hq = _hsQ.length - 1; _hq >= 0; _hq--) {
+          const _hh = _hsQ[_hq];
+          if (_hh && _hh.role === 'assistant' && Array.isArray(_hh.items) && _hh.items.length) { _hasPrevItems = true; break; }
+        }
+      } catch (eHQ) {}
+    }
+    const _looksLikeQuoteAsk = !_isSkillMode && !_isKnowledgeAsk && !_isRuleAsk && !!((_hasImgTask || (payload.files || []).length || _hasPrevItems || /(配|方案|清单|报价|推荐|几台|多少|要一套|整套|(?:换成|换一|换掉|换为|换型|换型号|更换|替换|改换)|改成|升级|新装|采购|预算|便宜|选型)/.test(_qmsg)));
     const _textNoJson = !parsed.items.length && !!String(parsed.reply || '').trim() && !/```json|"items"\s*:/.test(String(out && out.content || ''));
     // v1.7.3：★ 有清单意图但 items 为空 → 一律触发「输出契约重试」——不再挑条件（模型想对了却没写 json 代码块时一定被接住）。
     //   判定「有配单意图」= 配单词 / 有附件 / 有上一版清单；纯技术问答（"超五类能跑千兆吗"）不强出 JSON。
