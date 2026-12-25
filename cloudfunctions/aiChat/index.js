@@ -3358,6 +3358,8 @@ function buildPrompt(opts) {
     'A. 光模块速率必须与所配的光 AP/ONU 一致（如 APF1250 是千兆光 AP → 配 1G 光模块，不能配 2.5G/10G）；不确定就先查该 AP 的速率再选。',
     'B. PON 口数量必须多于分光模块数量：清单里分光模块的总个数不能超过 OLT 的 PON 口数（不够就补 OLT 或减少分光模块，并在说明里写明）。',
     'C. 清单里有吸顶 AP 时，必须同时配上带 PoE 供电的交换机给它们供电（缺就补一台 PoE 交换机）。',
+    'D. 用户要「框式 / 机框式」交换机（或端口需求超过盒式固化口上限）时，清单里不能拿盒式固定配置交换机顶替：应按框式主机 + 业务板卡（按所需端口形态选板卡）+ 引擎/主控 + 电源配齐；只有用户没限定框式、端口也够用时才用盒式固定配置。',
+    'E. 用户给出了端口数量需求（如「一共需要 72 个千兆电口」「至少 48 口」）时，清单里交换机合计端口必须 ≥ 该数量；不够就换端口更多的型号、加数量或改框式加板卡，不能只挑一台端口明显不够的交换机。',
     ...(opts.memoryBlock ? ['', opts.memoryBlock] : [])
   ].join('\n');
 
@@ -6230,6 +6232,81 @@ async function runTask(taskId, payload, openid, preHost) {
           }
         }
       } catch (eRuleChk2) {}
+
+      // ══ v1.8.76：两条「思考里想对了、输出却换了」的确定性校验 ══
+      //   ① 用户点名要「框式 / 机框式」交换机 → 清单里却配了盒式固定配置交换机 → 提示
+      //   ② 用户给出端口需求数量（如「一共需要 72 个千兆电口」「至少 48 口」）→ 清单里交换机合计端口不够 → 提示
+      //   一律「只提示不私自换型」；判定靠商品事实（类别/名称/摘要/参数里的「框式/机框/槽位/固化」与「N口」字样）不猜。
+      try {
+        const _normQ2 = function (q) { return [q.model, q.name, q.brand, q.categoryName, q.summary, q.params].join(' '); };
+        const _isCat = function (q, re) { return re.test(String(q.categoryName || '') + ' ' + String(q.model || '')); };
+        // 框式/机框式交换机：品类+型号里带「框式|机框式」，或 交换机 + 业务槽位/可插板卡/双主控 的描述
+        const _isSwBox = function (q) {
+          if (_isCat(q, /AP|APF|面板|吸顶|壁挂|光模块|OLT|ONU|网关|路由|电源|板卡|机柜|配线|线卡/i)) return false;
+          const t = _normQ2(q);
+          if (/框式|机框式/.test(t)) return true;
+          return /交换机|switch/i.test(t) && /(?:业务)?槽位|插槽|可插卡|模块化|双主控|双引擎|业务板/.test(t);
+        };
+        // ① 用户明确要「框式/机框式交换机」才强制（单说「框式」可能指框体/机柜，必须带交换机语义）
+        //   只认用户明确点名「框式/机框式交换机」；端口不够的情形另走「端口数量」校验（见 ②），不在这里误报成「用户要框式」
+        //   用户说的是「框式交换机」「用框式满足端口需求」「端口不够了」都算；单说「框式」（如机柜框体）不算
+        const _askBox = /(?:框式|机框式)/.test(_ub) && /交换机|端口|交换|顶/.test(_ub);
+        if (_askBox) {
+          const _boxSeen = quoteItems.filter(function (q) { return q && q.matched && _isSwBox(q); });
+          const _flatSw = quoteItems.filter(function (q) {
+            if (!q || !q.matched || _isSwBox(q)) return false;
+            if (_isCat(q, /OLT|ONU|AP|APF|面板|吸顶|壁挂|网关|路由|电源|板卡|机柜|配线|线卡/i)) return false;
+            // 只挑「固定端口数」的盒式交换机：带业务槽位/可插板卡/框式主机的描述不算盒式固化
+            const _qt = _normQ2(q);
+            if (/(?:业务)?槽位|插槽|可插卡|模块化|业务板|板卡/.test(_qt)) return false;
+            return /交换机|switch/i.test(_qt);
+          });
+          if (_flatSw.length) {
+            const _boxInList = _boxSeen.length > 0;
+            _checkWarn.push('框式交换机：用户要的是「框式/机框式」交换机，但清单里' + (_boxInList ? '已有框式主机、却拿盒式固定配置交换机（' : '配的是盒式固定配置交换机（') + _flatSw.slice(0, 3).map(function (x) { return x.model; }).join('、') + '）' + (_boxInList ? '来顶端口，应按框式 + 板卡/引擎/电源配齐' : '，端口不够时应按框式主机 + 板卡/引擎/电源配齐'));
+          }
+        }
+        // ② 用户给出端口需求数量 → 清单交换机合计端口是否够
+        const _portNeed = (function (t) {
+          const s = String(t || '');
+          let m = s.match(/(?:需要|要|共|一共|至少|满足)\s*(\d{2,4})\s*(?:个|口)?\s*(?:千兆|百兆|万兆)?\s*(?:电口|网口|端口|口)/);
+          if (!m) m = s.match(/(\d{2,4})\s*(?:个|口)\s*端口/);
+          if (!m) return 0;
+          const n = Number(m[1]) || 0;
+          return n >= 8 && n <= 2000 ? n : 0;
+        })(_ub);
+        if (_portNeed > 0) {
+          const _portOf = function (q) {
+            if (_isCat(q, /OLT|ONU|AP|APF|面板|吸顶|壁挂|电源|板卡|机柜|配线|线卡/i)) return 0;
+            const t = _normQ2(q);
+            if (!/交换机|switch/i.test(t)) return 0;
+            // 只在「名称/摘要/参数」里找端口描述（不从型号字符串里抽，避免 RG-NBS5200-24GT4XS 被重复计数）
+            const t2 = [q.name, q.summary, q.params].join(' ').replace(/\d+\s*(?:个|口)?\s*(?:业务)?(?:槽位|插槽|扩展槽|板卡)/g, ' ');
+            // 先看显式「电口/光口/网口/端口」，没有再回落到「24口千兆」这类写法
+            const _sumPorts = function (txt, re) {
+              let sum = 0, seen = {};
+              let mm; while ((mm = re.exec(txt))) { const k = Number(mm[1]) || 0; if (k > 0 && k <= 96) sum += k; }
+              return sum;
+            };
+            let sum = _sumPorts(t2, /(\d{1,3})\s*(?:个|口)?\s*(?:千兆|百兆|万兆|10G|2\.5G)?\s*(?:电口|网口|光口|端口)/gi);
+            if (!sum) {
+              // 「24口千兆」「48口」这类写法：只认可落在「交换机」附近的端口数
+              let mx = 0; let mm2;
+              const re2 = /(\d{1,3})\s*口/g;
+              while ((mm2 = re2.exec(t2))) { const k = Number(mm2[1]) || 0; if (k >= 8 && k <= 96 && k > mx) mx = k; }
+              sum = mx;
+            }
+            return sum;
+          };
+          const _swRows = quoteItems.filter(function (q) { return q && q.matched && _portOf(q) > 0; });
+          if (_swRows.length) {
+            const _havePorts = _swRows.reduce(function (sum, q) { return sum + Math.max(0, Number(_portOf(q)) || 0) * Math.max(1, Number(q.qty) || 1); }, 0);
+            if (_havePorts > 0 && _havePorts < _portNeed) {
+              _checkWarn.push('端口数量：你提到需要约 ' + _portNeed + ' 个端口，但清单里的交换机合计只有约 ' + _havePorts + ' 个端口（' + _swRows.slice(0, 3).map(function (x) { return x.model + '×' + (x.qty || 1); }).join('、') + '），端口不够（应换端口更多的型号/框式加板卡，或增加数量）');
+            }
+          }
+        }
+      } catch (eRuleChk3) {}
       if (_checkWarn.length) {
         await pushStep(taskId, 'price', '清单核对', _checkWarn.slice(0, 6).join('；').slice(0, 300));
       }

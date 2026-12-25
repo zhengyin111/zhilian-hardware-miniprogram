@@ -3540,6 +3540,34 @@ const _runtimeGuard = (async () => {
   ok(miss174.length === 0, 'v1.8.74 运行期：清单全是面板AP → 不误报');
 }
 
+// ── v1.8.76：框式交换机 vs 盒式固化 + 端口需求数量两条「想对了输出却换了」校验 ──
+{
+  const ac176 = read('cloudfunctions/aiChat/index.js');
+  ok(/v1\.8\.76：两条「思考里想对了、输出却换了」的确定性校验/.test(ac176) && /框式交换机：用户要的是「框式\/机框式」交换机/.test(ac176), 'v1.8.76：清单核对新增「用户要框式却给盒式固定配置」校验');
+  ok(/端口数量：你提到需要约/.test(ac176) && /端口不够（应换端口更多的型号/.test(ac176), 'v1.8.76：清单核对新增「端口需求数量 vs 交换机端口合计」校验');
+  ok(/D\. 用户要「框式 \/ 机框式」交换机/.test(ac176) && /E\. 用户给出了端口数量需求/.test(ac176), 'v1.8.76：易漏硬约束补 D/E 两条（框式不拿盒式顶替 / 端口合计够）');
+  // 运行期：抽源码里 v1.8.76 校验块单独执行（与线上同口径）
+  const s0 = ac176.indexOf('      // ══ v1.8.76：两条');
+  const s1 = ac176.indexOf('      } catch (eRuleChk3) {}', s0) + '      } catch (eRuleChk3) {}'.length;
+  const block = ac176.slice(s0, s1);
+  const Module = require('module');
+  const m = new Module('chk176g');
+  m._compile('function run(_ub, quoteItems) { let _checkWarn = [];\n' + block + '\nreturn _checkWarn; }\nmodule.exports = run;', '/tmp/chk176g_virtual.js');
+  const run = m.exports;
+  const Q = function (o) { return Object.assign({ matched: true, qty: 1, name: '', brand: '锐捷', categoryName: '', summary: '', params: '' }, o); };
+  const flatSw = Q({ model: 'RG-NBS5200-24GT4XS', name: '24口千兆接入交换机', categoryName: '交换机', summary: '24千兆电口，4万兆光口' });
+  const flat48 = Q({ model: 'RG-NBS5200-48GT4XS', name: '48口千兆接入交换机', categoryName: '交换机', summary: '48千兆电口，4万兆光口' });
+  const boxHost = Q({ model: 'RG-NBS7006', name: '六槽框式核心交换机', categoryName: '交换机', summary: '9U机箱，6个业务板卡插槽；配套M7000系列业务板卡' });
+  const card = Q({ model: 'M7000-48GT4XS', name: '业务板卡', categoryName: '板卡', summary: '48个千兆电口' });
+  ok(run('要一台框式核心交换机，满足端口需求', [flatSw]).join('|').indexOf('框式交换机：') === 0, 'v1.8.76 运行期：用户要框式、清单是盒式 → 命中');
+  ok(run('要一台框式核心交换机', [boxHost, card]).length === 0, 'v1.8.76 运行期：框式主机+板卡齐全 → 不误报');
+  ok(run('给办公室配一台48口交换机', [flat48]).length === 0, 'v1.8.76 运行期：用户没提框式 → 不误报');
+  ok(run('一共需要 72 个千兆电口', [flatSw]).some(function (w) { return /端口数量：你提到需要约 72 个端口/.test(w) && /约 28 个端口/.test(w); }), 'v1.8.76 运行期：端口需求 72、清单 24电+4万兆=28 口 → 命中端口不够');
+  ok(run('一共需要 48 个千兆电口', [flat48]).length === 0, 'v1.8.76 运行期：端口合计够 → 不误报');
+  ok(run('要框式核心交换机，需要满足端口需求', [boxHost, flat48]).some(function (w) { return /已有框式主机、却拿盒式固定配置交换机/.test(w); }), 'v1.8.76 运行期：有框式主机却拿盒式顶端口 → 命中（区分文案）');
+  ok(run('要框式核心交换机，需要满足端口需求', [boxHost, card]).length === 0, 'v1.8.76 运行期：框式主机+板卡 → 不误报');
+}
+
 // ── v1.8.75：三条「想到了却没照做」的规则 → 确定性校验 + system 硬约束 ──
 {
   const ac175 = read('cloudfunctions/aiChat/index.js');
