@@ -3540,13 +3540,20 @@ const _runtimeGuard = (async () => {
   ok(miss174.length === 0, 'v1.8.74 运行期：清单全是面板AP → 不误报');
 }
 
+// ── v1.8.80：_agRes 块级 const 被块外引用 → _agResOut 往外带 ──
+{
+  const ac180 = read('cloudfunctions/aiChat/index.js');
+  ok(/let _agResOut = null;/.test(ac180) && /_agResOut = _agRes;/.test(ac180), 'v1.8.80：if(_runAgent) 块内 const _agRes 用 _agResOut 往外带（修 _agRes is not defined）');
+  ok(!/thinking \|\| _agRes\.thinking/.test(ac180) && !/thinkMismatch: \(_agRes && _agRes\.thinkMismatch\)/.test(ac180), 'v1.8.80：块外不再直接引用 _agRes');
+}
+
 // ── v1.8.79：代码逻辑异常 报错可定位（真原因 + 行号 + 错误编号） + _lastTurnThkOut 提前声明 ──
 {
   const ac179 = read('cloudfunctions/aiChat/index.js');
   ok(/let _lastTurnThkOut = '';/.test(ac179) && /v1\.8\.79：最后一轮思考（先声明/.test(ac179), 'v1.8.79：_lastTurnThkOut 提前声明（避免 TDZ 风险）');
   ok(/const _why = \(function/.test(ac179) && /第\$1行/.test(ac179) && /错误编号 /.test(ac179) && /_errCode/.test(ac179), 'v1.8.79：异常提示带真实原因 + 行号 + 错误编号');
   ok(/errCode: _errCode/.test(ac179), 'v1.8.79：失败案例记 errCode（可按编号定位）');
-  ok(/try \{ _lastTurnThkOut = String\(\(_agRes && _agRes\.thinking\)/.test(ac179), 'v1.8.79：thinking 取值加 try/catch 兜底（别让诊断拖垮主流程）');
+  ok(/try \{ _lastTurnThkOut = String\(\(_agResOut && _agResOut\.thinking\)/.test(ac179), 'v1.8.79/80：thinking 取值加 try/catch 兜底（用块外 _agResOut）');
 }
 
 // ── v1.8.78：思考结论 vs 最终清单不一致 → 只展示最后一轮思考 + 收束要求一致 + 诊断 ──
@@ -3557,7 +3564,7 @@ const _runtimeGuard = (async () => {
   ok(/你前面思考里已经定好的那份清单就是最终答案：items 的型号、数量、顺序逐行照它输出/.test(ac178), 'v1.8.78：强制收尾消息同样要求与思考一致');
   ok(/【思考与清单必须一致 · 最重要】/.test(ac178) && /绝不能思考写了 A、清单给了 B/.test(ac178), 'v1.8.78：主 system 把「思考=清单」升为最重要');
   ok(/v1\.8\.78：★ 展示的思考只取「产出最终清单那一轮」的原文/.test(ac178) && /_lastTurnThkOut/.test(ac178), 'v1.8.78：展示 think 只取最后一轮（不再用整段累积流）');
-  ok(/v1\.8\.78：★ 思考结论 vs 最终输出 一致性诊断/.test(ac178) && /thinkMismatch: \(_agRes && _agRes\.thinkMismatch\)/.test(ac178), 'v1.8.78：思考结论与输出不一致 → thinkMismatch 诊断随结果带回');
+  ok(/v1\.8\.78：★ 思考结论 vs 最终输出 一致性诊断/.test(ac178) && /thinkMismatch: \(_agResOut && _agResOut\.thinkMismatch\)/.test(ac178), 'v1.8.78/80：思考结论与输出不一致 → thinkMismatch 诊断随结果带回（_agResOut）');
   ok(/kind: 'thinkMismatch'/.test(ac178), 'v1.8.78：thinkMismatch 记入 aiLearnLog');
   // 运行期：模拟 2 轮 —— 第 1 轮思考定 A、第 2 轮输出 B
   const T178 = require('../cloudfunctions/aiChat/index.js')._test;

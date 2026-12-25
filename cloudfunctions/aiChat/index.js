@@ -5434,6 +5434,7 @@ async function runTask(taskId, payload, openid, preHost) {
     //   与 steps 里的『模型思考』步骤（结束后保留），前端「思考过程」默认展开显示这段原文。
     let _liveThinkStepId = 'lt-think';
     let _lastTurnThkOut = '';   // v1.8.79：最后一轮思考（先声明，避免在声明前被读取触发 TDZ）
+    let _agResOut = null;   // v1.8.80：agent 结果（**往外带出来**）—— _agRes 是 if(_runAgent) 块内 const，块外读不到 → 这里统一用 _agResOut
     let _liveThinkAt = 0;
     let _thinkLogged = false;
     let _reasonLogged = false;
@@ -5672,6 +5673,7 @@ async function runTask(taskId, payload, openid, preHost) {
             } catch (e) {}
           }
         });
+        _agResOut = _agRes;   // v1.8.80：往外带
         _clearStall();
         _agentTrace = (_agRes && _agRes.toolTrace) || [];
         // v1.8.23：★ 配单结束 → 自动学习落库（同义叫法 / 沉淀使用日志 / 纠偏建议）
@@ -5884,8 +5886,8 @@ async function runTask(taskId, payload, openid, preHost) {
     // v1.6.39：模型返回的 reasoning（思考过程，若模型提供）
     // v1.6.62：思考过程 / 回答里的「内部口径」一律清洗掉
     // v1.6.151：思考原文是用户明确要看的内容 —— 不再截成 1500 字，最多保留 6000 字；清洗后保留
-    // v1.8.78：★ 展示的思考只取「产出最终清单那一轮」的原文（_agRes.thinking），不再拿整段累积流（前几轮的草稿会让人以为思考定了 A、清单却给了 B）
-    try { _lastTurnThkOut = String((_agRes && _agRes.thinking) || '').trim(); } catch (eThk1) { _lastTurnThkOut = ''; }
+    // v1.8.78：★ 展示的思考只取「产出最终清单那一轮」的原文（_agResOut.thinking），不再拿整段累积流（前几轮的草稿会让人以为思考定了 A、清单却给了 B）
+    try { _lastTurnThkOut = String((_agResOut && _agResOut.thinking) || '').trim(); } catch (eThk1) { _lastTurnThkOut = ''; }
     thinking = String(_lastTurnThkOut || (out && (out.reasoning_content || out.reasoning)) || '').trim();
     // v1.6.157：先剥掉思考里的 Markdown 表格/JSON 草稿再清洗（展开不再像乱码）
     thinking = cleanThoughtNoise(thinking);
@@ -6598,7 +6600,7 @@ async function runTask(taskId, payload, openid, preHost) {
         modelName: cfg.model,
         thinking: thinking,
         // v1.8.78：诊断 —— 选型思考里写到的型号和最终清单不一致时带出（前端/排查用，不改清单）
-        thinkMismatch: (_agRes && _agRes.thinkMismatch) || null,
+        thinkMismatch: (_agResOut && _agResOut.thinkMismatch) || null,
         followUps: followUps,
         ruleAsk: !!_isRuleAsk,
         ruleText: _isRuleAsk ? String(payload.message || '').trim().slice(0, 600) : '',
