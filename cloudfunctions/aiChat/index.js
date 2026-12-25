@@ -3301,8 +3301,10 @@ function buildPrompt(opts) {
 
   // 商品库摘要（库存参考 + 型号候选）
   if (opts.productDigest) {
-    msgs.push({ role: 'system', content: '【商品库型号摘要（按本次需求从商品库召回的一部分候选，**不是全库全量**：型号 | 名称 | 品牌 | 摘要 | [类别] | 参数:… | 参考价:…（元，商品库给出的参考单价，直接引用，别自己编）】\n'
-      + '⚠ 摘要里没有某个品类/型号，**不代表商品库里没有**（摘要只是候选子集）。需要型号而摘要里没有时，必须调用工具 search_products / get_product_detail / match_product 去查库；工具也查不到才说「库里暂无」，**不要凭摘要下结论说没有**，也不要说「摘要才是权威」。\n'
+    // v1.8.68：候选已放开为**全库召回**（不再只给 80 条候选）→ 提示措辞同步改口径：
+    //   摘要 = 全库（按相关度排序）；只有字预算裁行时尾部才可能缺，缺了再用工具查。
+    msgs.push({ role: 'system', content: '【商品库型号摘要（**全库召回，已按本次需求相关度排序**：型号 | [类别] | 品牌 | 名称+摘要 | 短参数|参考价:…（元，商品库给出的参考单价，直接引用，别自己编）】\n'
+      + '⭐ 这份摘要就是商品库**全量**（除本轮品牌约束过滤外，库里每个型号都在这里出现，不是抽样候选）——选型优先直接在这份摘要里找，按 [类别] / 名称 / 参数比对；摘要是紧凑行（参数只留前几十字），要完整参数再调 get_product_detail。只有摘要被字数截断、尾部明细缺失时，才用 search_products / list_categories 查库补齐；工具也查不到才说「库里暂无」。\n'
       + (opts.brandConstraint ? ('本轮品牌约束：' + opts.brandConstraint + '\n') : '') + opts.productDigest });
   }
 
@@ -4720,7 +4722,8 @@ async function runTask(taskId, payload, openid, preHost) {
         try { await pushStep(taskId, 'match', '商品摘要降级', '摘要生成失败，已改用商品库前 80 条继续（' + _emD + '）', 'done'); } catch (eDs) {}
         try { console.log('[digest] fallback: ' + _emD); } catch (eDl0) {}
         try {
-          digest = (_allProdsForRun || []).slice(0, 80).map(function (p) { return productSummaryLine(p, profile, catMap); }).join('\n');
+          // v1.8.68：降级也用全库紧凑行（不再退回前 80 条 —— 全库召回是这次的核心）
+          digest = (_allProdsForRun || []).map(function (p) { return productDigestLine(p, profile, catMap, 40); }).join('\n');
         } catch (eDigF) { digest = ''; }
       }
     }
@@ -6666,33 +6669,35 @@ function productFieldsOf(p, catMap) {
     params: paramTextOf(p).toLowerCase()
   };
 }
-// 纯函数：全库 → 按相关度 + 品类轮询选出摘要候选（便于守门单测）
+// 纯函数：v1.8.68 ★ 全库召回 —— 取代 v1.6.134 起的「按关键词打分 → 按品类轮询取前 80 条」。
+//   线上实证：用户同一个需求、同一份资料库，NAS 上的 webui 出的清单明显更好；根因之一是 aiChat 只把
+//   80 条候选摘要喂给模型（按关键词打分选出的 80 条），正确型号可能根本没进候选 —— 模型看不到就选不出。
+//   现在：候选 = 全库（点名品牌时 = 该品牌全库），不再设上限；排序只影响「摘要里的先后」，
+//   相关度高的排在前面，低分的照样全部带上（后续按摘要字预算裁行，绝不按品类整类丢掉）。
+//   保留：关键词/品类/型号加权排序 + 同名商品去重（同型号只留一条）。
 function selectDigestProducts(all, text, catMap, limit) {
-  // v1.8.40：统一入口（原来只声明了 allList，下面点名品牌分支却写了 allList → ReferenceError: allList is not defined，
-  //   导致 buildProductDigest 每次对带品牌的需求直接抛错；现在两者都指向同一个数组，且保证是数组）
   const allList = Array.isArray(all) ? all : [];
   const kws = digestKeywords(text).map(function (w) { return String(w || '').toLowerCase(); });
-  // v1.8.22：关键词同义组（任一写法在 title/summary/params 命中即算命中该关键词）
   const kwGroups = kws.map(function (w) { return expandSynonyms(w).map(function (x) { return String(x || '').toLowerCase(); }); });
-  // v1.7.0：换地基 —— 删掉摘要召回的「AP 安装方式硬隔离（apForm）」，不再按关键词把其它安装方式的 AP 排除。
-  //   安装方式是否正确，由 agent 自己读商品事实（名称/类别/摘要）判断；有错由「清单核对」标出，不私自替换。
   const modelTokens = (String(text || '').match(/[A-Za-z][A-Za-z0-9._-]{2,24}/g) || [])
     .filter(function (t) { return !/^(http|https|www|com|cn|pdf|xlsx|docx|jpg|png|the|and|for|with|to|of|in|is|are)$/i.test(t); })
     .map(function (t) { return t.toLowerCase(); })
     // v1.8.18：纯数字型号（2032 分光器 等）也按型号加权，否则摘要召回里它拿不到型号分
     .concat((String(text || '').match(/(^|[^A-Za-z0-9._-])\d{3,8}(?![A-Za-z0-9._-])/g) || []).map(function (t) { return t.replace(/[^0-9]/g, ''); }).filter(Boolean));
   const coreTerms = coreTermsOf(text);
-  // v1.7.0：删掉「同族互斥」关键词表（切换器/分配器 互斥）—— 不再按关键词硬排除，交给 agent 需求理解 + 清单核对。
-  const scored = [];
-  for (let i = 0; i < (allList || []).length; i++) {
-    const p = allList[i];
-    if (!p) continue;
+  // 点名品牌 = 硬范围（v1.6.152 口径保留）：只留该品牌，绝不拼别的品牌，否则模型容易乱配
+  const namedBrands = mentionedBrandsOf(allList, text).map(function (b) { return String(b || '').trim(); }).filter(Boolean);
+  const lowsB = namedBrands.map(function (b) { return b.toLowerCase(); });
+  const isNamed = function (p) { return p && lowsB.indexOf(String(p.brand || '').toLowerCase()) >= 0; };
+  const scopeAll = namedBrands.length ? allList.filter(isNamed) : allList;
+
+  // 打分（只用于排序，不再用于截断）
+  const scoredOf = function (p, i) {
     const f = productFieldsOf(p, catMap);
     let sc = 0;
     for (let k = 0; k < kws.length; k++) {
       const grp = kwGroups[k] || [kws[k]];
       if (!kws[k]) continue;
-      // 同义组内任一写法命中即按该写法给分（取组内最高分）
       let best = 0;
       grp.forEach(function (w) {
         if (!w) return;
@@ -6708,7 +6713,6 @@ function selectDigestProducts(all, text, catMap, limit) {
       sc += best;
     }
     for (let k = 0; k < modelTokens.length; k++) { if (f.model.indexOf(modelTokens[k]) >= 0) sc += 100; }
-    // 点名品类强加权：中文类别名 / 名称 / 摘要 / 参数命中核心品类词
     for (let k = 0; k < coreTerms.length; k++) {
       const ct = coreTerms[k].toLowerCase();
       if (f.catName.indexOf(ct) >= 0) sc += 80;
@@ -6716,143 +6720,60 @@ function selectDigestProducts(all, text, catMap, limit) {
       if (f.summary.indexOf(ct) >= 0) sc += 30;
       if (f.params.indexOf(ct) >= 0) sc += 10;
     }
-    if (sc > 0) { sc += Math.min(6, Math.round(f.params.length / 80)); scored.push({ p: p, sc: sc, i: i, f: f }); }
+    if (sc > 0) sc += Math.min(6, Math.round(f.params.length / 80));
+    return sc;
+  };
+  const arr = [];
+  for (let i = 0; i < scopeAll.length; i++) {
+    const p = scopeAll[i];
+    if (!p) continue;
+    const k = normModel(p.model);
+    if (!k) continue;
+    arr.push({ p: p, sc: scoredOf(p, i), i: i });
   }
-  scored.sort(function (a, b) { return (b.sc - a.sc) || (a.i - b.i); });
-  if (!scored.length) return (allList || []).slice(0, 60);
-  // 按类别分组轮询：每个有命中的类别先拿最高分，避免 50 款交换机把 2 款网关/AP 挤出前 80
-  const groups = {};
-  const order = [];
-  scored.forEach(function (x) {
-    const g = String(x.p.categoryId || x.f.catName || '__other__');
-    if (!groups[g]) { groups[g] = []; order.push(g); }
-    groups[g].push(x);
-  });
-  order.sort(function (a, b) { return groups[b][0].sc - groups[a][0].sc; });
-  const LIMIT = limit || 80;
-  const picked = [];
+  // 排序：相关度高的在前；同分按库内原序（稳定）
+  arr.sort(function (a, b) { return (b.sc - a.sc) || (a.i - b.i); });
+  // 去重（型号归一化后相同只留第一条 —— 摘要里不会出现两遍同一型号）
   const seen = {};
-  function take(x) {
-    const k = normModel(x.p.model);
-    if (!k || seen[k]) return;
+  const out = [];
+  for (let i = 0; i < arr.length; i++) {
+    const k = normModel(arr[i].p.model);
+    if (seen[k]) continue;
     seen[k] = 1;
-    picked.push(x.p);
+    out.push(arr[i].p);
   }
-  let round = 0;
-  while (picked.length < LIMIT) {
-    let added = false;
-    for (let gi = 0; gi < order.length && picked.length < LIMIT; gi++) {
-      const arr = groups[order[gi]];
-      if (arr[round]) { take(arr[round]); added = true; }
-    }
-    if (!added) break;
-    round++;
-  }
-  // 点名品类保底：每个词确保至少 4 款（类别/名称/摘要命中）进入摘要
-  coreTerms.forEach(function (ct) {
-    const low = ct.toLowerCase();
-    const hit = picked.filter(function (p) {
-      const f = productFieldsOf(p, catMap);
-      return f.catName.indexOf(low) >= 0 || f.name.indexOf(low) >= 0 || f.summary.indexOf(low) >= 0;
-    });
-    const need = Math.max(0, 4 - hit.length);
-    let added = 0;
-    for (let i = 0; i < scored.length && added < need; i++) {
-      const x = scored[i];
-      if (x.f.catName.indexOf(low) >= 0 || x.f.name.indexOf(low) >= 0 || x.f.summary.indexOf(low) >= 0) {
-        const before = picked.length;
-        take(x);
-        if (picked.length > before) added++;
-      }
-    }
-  });
-  // v1.6.152：★ 点名品牌 = 范围约束 —— 用户说「锐捷…」时，摘要里 **只能有锐捷** 的产品：
-  //   ① 先只取该品牌；② 该品牌高分产品按类别轮询铺开（覆盖所有品类，上限 LIMIT）；
-  //   ③ 不够再拿该品牌全量补齐；绝不再拼别的品牌 —— 否则模型看到别的品牌就容易乱配（锐捷光方案给了胜为）。
-  // v1.8.40：★ 修复 ReferenceError「allList is not defined」—— 原代码引用未定义变量 allList（作用域里只有 all），
-  //   一问就抛错 → 云端 buildProductDigest 直接失败 → 手机端只看到 "Cannot read properties of undefined (reading 'rg-nbf5200m...')"
-  //   （runTask 把内部异常统一兜成这句提示，把真实错误藏了）。这里统一用 all（且保证数组）。
-  const namedBrands = mentionedBrandsOf(all || [], text).map(function (b) { return String(b || '').trim(); }).filter(Boolean);
-  if (namedBrands.length) {
-    const lows = namedBrands.map(function (b) { return b.toLowerCase(); });
-    const isNamed = function (p) { return p && lows.indexOf(String(p.brand || '').toLowerCase()) >= 0; };
-    const ofBrand = scored.filter(function (x) { return isNamed(x.p); });
-    const fallback = (all || []).filter(isNamed);
-    const byCat = {};
-    const cats = [];
-    ofBrand.forEach(function (x) {
-      const g = String(x.p.categoryId || x.f.catName || '__other__');
-      if (!byCat[g]) { byCat[g] = []; cats.push(g); }
-      byCat[g].push(x.p);
-    });
-    const outB = [];
-    const seenB = {};
-    const takeB = function (p) { const k = normModel(p && p.model); if (!k || seenB[k]) return; seenB[k] = 1; outB.push(p); };
-    let rB = 0;
-    while (outB.length < LIMIT) {
-      let added = false;
-      for (let ci = 0; ci < cats.length && outB.length < LIMIT; ci++) {
-        const arr = byCat[cats[ci]];
-        if (arr[rB]) { takeB(arr[rB]); added = true; }
-      }
-      if (!added) break;
-      rB++;
-    }
-    if (outB.length < LIMIT) {
-      fallback.forEach(function (p) { if (outB.length < LIMIT) takeB(p); });
-    }
-    return outB;
-  }
-  return picked;
+  return out;
+}
+
+// 商品摘要的紧凑行（v1.8.68：全库输出时的压缩格式 —— 型号|类别|品牌 + 极短参数；参数在摘要里只做「认出来」用，
+//   详细参数模型会走 get_product_detail 工具查全量，不会因摘要压缩而丢信息）
+function productDigestLine(p, profile, catMap, maxParams) {
+  const cat = p.categoryId ? '[' + String((catMap && catMap[p.categoryId]) || p.categoryId).slice(0, 20) + ']' : '';
+  const ptxt = paramTextOf(p);
+  const cap = maxParams == null ? 40 : maxParams;
+  const parts = [p.model || ''];
+  if (cat) parts.push(cat);
+  if (p.brand) parts.push(String(p.brand).slice(0, 12));
+  const nm = String(p.name || '').slice(0, 26);
+  const sm = String(p.summary || '').slice(0, 36);
+  if (nm || sm) parts.push((nm + (sm ? ' ' + sm : '')).trim());
+  if (ptxt) parts.push(ptxt.slice(0, cap));
+  return parts.join(' | ');
 }
 
 async function buildProductDigest(payload, kbItems, profile, catMapIn, trainBlock, allIn) {
   const regen = payload.regen || null;
-  // v1.8.23：训练沉淀的适用场景/结论也进摘要召回关键词（沉淀说这类需求该用/不该用哪些品类，候选要能覆盖到）
   const text = [payload.message || '', regenQuery(payload), String(trainBlock || '').slice(0, 1200)]
     .concat((payload.files || []).map(function (f) { return (f.name || '') + ' ' + (f.text || '').slice(0, 1500); }))
     .concat((kbItems || []).slice(0, 4).map(function (k) { return (k.title || '') + ' ' + String(k.content || '').slice(0, 300); }))
     .join(' ');
-  // v1.6.98：先取全库（带 TTL 缓存）—— 不再只依赖「消息里出现英文型号」或前 60 条
-  // v1.8.38：优先用 runTask 已并行加载好的 _allProds，不再重复 loadAllProducts
   let all = Array.isArray(allIn) ? allIn : [];
   if (!all.length) { try { all = await loadAllProducts(); } catch (e) { all = []; } }
   if (!all.length) return '';
-  // 类别名 → 类别 id（v1.6.135：优先复用 runTask 已读的 catMap，避免重复读库）
   const catMap = catMapIn || await loadCategoryNames();
-  // v1.6.134：核心品类词加权 + 按类别轮询召回（网关/AP 不再被交换机刷屏挤掉）
-  let picked = selectDigestProducts(all, text, catMap, 80);
-  // v1.6.127：★ 用户要「最便宜的 / 性价比」→ 把**命中类目**里按价格最低的 40 款补进候选，
-  //   否则光按关键词打分，最便宜的型号可能根本不在摘要里（模型看不到就没法挑）。
-  try {
-    if (isCheapAsk(payload && payload.message)) {
-      const pickedKeys = {};
-      picked.forEach(function (p) { if (p && p.model) pickedKeys[normModel(p.model)] = 1; });
-      // 命中类目：已选出候选里出现过的 categoryId（只在这些类目里按价格补，不跨品类）
-      const catHits = {};
-      picked.forEach(function (p) { if (p && p.categoryId) catHits[p.categoryId] = 1; });
-      // 一个都没命中（比如只说了「最便宜的推荐一款」）→ 用关键词匹配的那批类目兜底
-      if (!Object.keys(catHits).length) {
-        picked.forEach(function (p) { if (p && p.categoryId) catHits[p.categoryId] = 1; });
-      }
-      const cheap = [];
-      for (let i = 0; i < all.length; i++) {
-        const p = all[i];
-        if (!p || !p.model) continue;
-        if (Object.keys(catHits).length && !catHits[p.categoryId]) continue;
-        const pr = priceOfProduct(p, profile);
-        if (!pr || pr.unitPrice == null || !isFinite(pr.unitPrice) || pr.unitPrice <= 0) continue;
-        cheap.push({ p: p, price: pr.unitPrice });
-      }
-      cheap.sort(function (a, b) { return a.price - b.price; });
-      cheap.slice(0, 40).forEach(function (x) {
-        const k = normModel(x.p.model);
-        if (!k || pickedKeys[k]) return;
-        pickedKeys[k] = 1;
-        picked.push(x.p);
-      });
-    }
-  } catch (eCheap) { /* 补位失败不影响主流程 */ }
+  // v1.8.68：★ 候选放开 —— 全库召回（不再截断 80 条）。排序仍按相关度/品类/型号加权（相关高的排前面），
+  //   但全部商品都进摘要（受字预算约束时才按行裁尾部）。
+  let picked = selectDigestProducts(all, text, catMap, all.length);
   // 去重（型号）
   const uniq = [];
   const seen = {};
@@ -6862,15 +6783,14 @@ async function buildProductDigest(payload, kbItems, profile, catMapIn, trainBloc
     seen[k] = 1;
     uniq.push(p);
   });
-  // v1.6.134：摘要封顶 32000 字
-  // v1.6.138：★ 不再 out.slice(0, 32000) 硬切（会把排在后面的品类整行切掉 → 模型说「库里没有 OLT」）。
-  //   改为：先把参数按 600→300→160→80→40 逐档压缩，尽量让所有入选商品都完整出现在摘要里；
-  //   仍超预算才按整行丢弃，绝不留半行。
-  const DIGEST_BUDGET = 32000;
-  const CAPS = [600, 300, 160, 80, 40];
+  // v1.8.68：摘要字预算 32000 → 70000（约 6.8 万 token，仍是单次请求可承受量）。
+  //   全库输出时优先用紧凑行（型号|类别|品牌|短名+短摘要|短参数），再把参数逐档压到 40 字以内保行；
+  //   真是 6000+ 款还不够 → 按行裁尾部（相关度排序保证被裁的是低相关项，绝不按品类整类丢掉）。
+  const DIGEST_BUDGET = 70000;
+  const CAPS = [120, 80, 60, 40, 24, 12];
   let out = '';
   for (let ci = 0; ci < CAPS.length; ci++) {
-    const lines = uniq.map(function (p) { return productSummaryLine(p, profile, catMap, CAPS[ci]); });
+    const lines = uniq.map(function (p) { return productDigestLine(p, profile, catMap, CAPS[ci]); });
     const joined = lines.join('\n');
     if (joined.length <= DIGEST_BUDGET) { out = joined; break; }
     if (ci === CAPS.length - 1) {
@@ -6883,6 +6803,7 @@ async function buildProductDigest(payload, kbItems, profile, catMapIn, trainBloc
         len += add;
       }
       out = kept.join('\n');
+      try { console.log('[digest] truncated by budget: kept=' + kept.length + '/' + lines.length); } catch (eL2) {}
     }
   }
   try { console.log('[digest] all=' + all.length + ' picked=' + uniq.length + ' chars=' + out.length); } catch (eL) {}
@@ -8176,4 +8097,4 @@ exports.main = async (event) => {
 };
 
 // 导出给本地测试用（云端无影响）
-exports._test = { CATEGORY_SYNONYMS: CATEGORY_SYNONYMS, parseQtyLinkRules: parseQtyLinkRules, applyTrainingQtyRules: applyTrainingQtyRules, applyTrainingQtyRulesEx: applyTrainingQtyRulesEx, qtyLinkKey: qtyLinkKey, synonymGroupOf: synonymGroupOf, expandSynonyms: expandSynonyms, detectSynonymPairs: detectSynonymPairs, isTrainingMemory: isTrainingMemory, formatTrainingMemoryBlock: formatTrainingMemoryBlock, trainingMemoryRow: trainingMemoryRow, _setLearnedSynonymsForTest: function (g) { _learnedSynonyms = g; _learnedSynAt = Date.now(); }, quickUnits: quickUnits, runScheduledChatResume: runScheduledChatResume, kbUnitsFromMatrix: kbUnitsFromMatrix, tableHeadModel: tableHeadModel, productKbItem: productKbItem, simpleHash: simpleHash, loadAllProducts: loadAllProducts, productSummaryLine: productSummaryLine, callChatModelStream: callChatModelStream, deriveFollowUps: deriveFollowUps, followUpNorm: followUpNorm, followUpsRelevant: followUpsRelevant, extractTextFollowUps: extractTextFollowUps, paramTextOf: paramTextOf, toChineseThought: toChineseThought, parseModelOutput: parseModelOutput, buildPrompt: buildPrompt, regenQuery: regenQuery, cleanSensitiveText: cleanSensitiveText, cleanKbCountClaim: cleanKbCountClaim, cleanDbClaim: cleanDbClaim, isKbCountQuestion: isKbCountQuestion, isDbQuestion: isDbQuestion, normModel: normModel, stockHintOf: stockHintOf, priceOfProduct: priceOfProduct, xlsxToText: xlsxToText, pdfToText: pdfToText, docxToText: docxToText, textToItems: textToItems, tableTextToItems: tableTextToItems, searchKnowledge: searchKnowledge, resolveEmbedConfig: resolveEmbedConfig, rankByEmbedding: rankByEmbedding, rankByEmbedding2: rankByEmbedding2, kwScoreOf: kwScoreOf, isCheapAsk: isCheapAsk, seriesKeyOf: seriesKeyOf, specKeyOf: specKeyOf, salvageModelJson: salvageModelJson, buildSlowModelHint: buildSlowModelHint, normalizeOpenRoles: normalizeOpenRoles, platformOpenForRole: platformOpenForRole, imageMimeOf: imageMimeOf, fileToDataUrl: fileToDataUrl, coreTermsOf: coreTermsOf, mentionedBrandsOf: mentionedBrandsOf, selectDigestProducts: selectDigestProducts, agentToolsFor: agentToolsFor, execAgentTool: execAgentTool, runAgentLoop: runAgentLoop, runAgentLoopStream: runAgentLoopStream, stripCodeNoise: stripCodeNoise, stripDsml: stripDsml, cleanThoughtNoise: cleanThoughtNoise, isPreferenceMemory: isPreferenceMemory, prefRuleLine: prefRuleLine, brandFilterOf: brandFilterOf, buildAuthoritativeFacts: buildAuthoritativeFacts, AGENT_MAX_LOOPS: AGENT_MAX_LOOPS, AGENT_TOOL_WHITELIST: AGENT_TOOL_WHITELIST, AGENT_DANGER_TOOLS: AGENT_DANGER_TOOLS, callChatModel: callChatModel };
+exports._test = { CATEGORY_SYNONYMS: CATEGORY_SYNONYMS, parseQtyLinkRules: parseQtyLinkRules, applyTrainingQtyRules: applyTrainingQtyRules, applyTrainingQtyRulesEx: applyTrainingQtyRulesEx, qtyLinkKey: qtyLinkKey, synonymGroupOf: synonymGroupOf, expandSynonyms: expandSynonyms, detectSynonymPairs: detectSynonymPairs, isTrainingMemory: isTrainingMemory, formatTrainingMemoryBlock: formatTrainingMemoryBlock, trainingMemoryRow: trainingMemoryRow, _setLearnedSynonymsForTest: function (g) { _learnedSynonyms = g; _learnedSynAt = Date.now(); }, quickUnits: quickUnits, runScheduledChatResume: runScheduledChatResume, kbUnitsFromMatrix: kbUnitsFromMatrix, tableHeadModel: tableHeadModel, productKbItem: productKbItem, simpleHash: simpleHash, loadAllProducts: loadAllProducts, productSummaryLine: productSummaryLine, callChatModelStream: callChatModelStream, deriveFollowUps: deriveFollowUps, followUpNorm: followUpNorm, followUpsRelevant: followUpsRelevant, extractTextFollowUps: extractTextFollowUps, paramTextOf: paramTextOf, toChineseThought: toChineseThought, parseModelOutput: parseModelOutput, buildPrompt: buildPrompt, regenQuery: regenQuery, cleanSensitiveText: cleanSensitiveText, cleanKbCountClaim: cleanKbCountClaim, cleanDbClaim: cleanDbClaim, isKbCountQuestion: isKbCountQuestion, isDbQuestion: isDbQuestion, normModel: normModel, stockHintOf: stockHintOf, priceOfProduct: priceOfProduct, xlsxToText: xlsxToText, pdfToText: pdfToText, docxToText: docxToText, textToItems: textToItems, tableTextToItems: tableTextToItems, searchKnowledge: searchKnowledge, resolveEmbedConfig: resolveEmbedConfig, rankByEmbedding: rankByEmbedding, rankByEmbedding2: rankByEmbedding2, kwScoreOf: kwScoreOf, isCheapAsk: isCheapAsk, seriesKeyOf: seriesKeyOf, specKeyOf: specKeyOf, salvageModelJson: salvageModelJson, buildSlowModelHint: buildSlowModelHint, normalizeOpenRoles: normalizeOpenRoles, platformOpenForRole: platformOpenForRole, imageMimeOf: imageMimeOf, fileToDataUrl: fileToDataUrl, coreTermsOf: coreTermsOf, mentionedBrandsOf: mentionedBrandsOf, selectDigestProducts: selectDigestProducts, productDigestLine: productDigestLine, agentToolsFor: agentToolsFor, execAgentTool: execAgentTool, runAgentLoop: runAgentLoop, runAgentLoopStream: runAgentLoopStream, stripCodeNoise: stripCodeNoise, stripDsml: stripDsml, cleanThoughtNoise: cleanThoughtNoise, isPreferenceMemory: isPreferenceMemory, prefRuleLine: prefRuleLine, brandFilterOf: brandFilterOf, buildAuthoritativeFacts: buildAuthoritativeFacts, AGENT_MAX_LOOPS: AGENT_MAX_LOOPS, AGENT_TOOL_WHITELIST: AGENT_TOOL_WHITELIST, AGENT_DANGER_TOOLS: AGENT_DANGER_TOOLS, callChatModel: callChatModel };

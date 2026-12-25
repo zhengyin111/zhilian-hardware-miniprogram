@@ -1101,9 +1101,9 @@ ok(/继续 · 点一下放入输入框/.test(tabAiWxml97), 'v1.6.97：追问区�
 const aiChat98 = read('cloudfunctions/aiChat/index.js');
 ok(/async function loadAllProducts/.test(aiChat98) && /ALL_PROD_TTL/.test(aiChat98) && /_allProdCache/.test(aiChat98), 'v1.6.98：全量读取商品库（分页 + 5 分钟内存缓存）');
 ok(/function productSummaryLine/.test(aiChat98) && /参数:' \+ ptxt/.test(aiChat98), 'v1.6.98：摘要行带 参数:…（型号/名称/品牌/摘要/类别/参数）');
-ok(/scored\.push\(\{ p: p, sc: sc, i: i, f: f \}\)/.test(aiChat98) && /if \(f\.params\.indexOf\(w\) >= 0\) s1 \+= 12/.test(aiChat98) && /const kwGroups = kws\.map\(function \(w\) \{ return expandSynonyms\(w\)/.test(aiChat98), 'v1.6.98/134 + v1.8.22：全库打分召回（型号 60 / 名称 30 / 参数 12 / 摘要 6 / 类别 8）改为同义组内最高分 + 核心品类词加权');
+ok(/const scoredOf = function \(p, i\)/.test(aiChat98) && /const arr = \[\];\s*\n\s*for \(let i = 0; i < scopeAll\.length; i\+\+\)/.test(aiChat98) && /if \(f\.params\.indexOf\(w\) >= 0\) s1 \+= 12/.test(aiChat98) && /const kwGroups = kws\.map\(function \(w\) \{ return expandSynonyms\(w\)/.test(aiChat98), 'v1.8.68：全库打分排序（型号 60 / 名称 30 / 参数 12 / 摘要 6 / 类别 8）同义组内最高分 + 核心品类词加权（打分只用于排序，不再截断候选）');
 ok(/商品库摘要只是按本次需求召回的候选子集（不是全库全量）/.test(aiChat98) && /以「工具查到的结果」为准（不是以摘要为准）/.test(aiChat98), 'v1.6.98/159：prompt 明确摘要只是候选子集（非全量）、以工具查到的为准（不写「摘要才是权威」）');
-ok(/【商品库型号摘要（按本次需求从商品库召回的一部分候选/.test(aiChat98) && /摘要里没有某个品类\/型号/.test(aiChat98) && /不要凭摘要下结论说没有/.test(aiChat98), 'v1.6.98/159：商品库摘要 system 消息改为「召回候选（不是全量）」+ 明确摘要没有要调工具查');
+ok(/【商品库型号摘要（\*\*全库召回，已按本次需求相关度排序\*\*/.test(aiChat98) && /摘要被字数截断/.test(aiChat98) && /选型优先直接在这份摘要里找/.test(aiChat98), 'v1.8.68：商品库摘要 system 消息明确全库召回（已按相关度排序）+ 只有被字数截断才需调工具查');
 ok(/\(商品\|产品\|型号\)\.\{0,4\}\(库\|表\|数据\|数量\|总数\|有多少\|一共\|总共\)/.test(aiChat98), 'v1.6.98：isDbQuestion 不误伤「商品库有多少型号」类提问');
 
 // ── 91. v1.6.99：追问建议必须紧扣上一条回答（宁缺毋滥）+ 导出表格不再依赖 SheetJS 引擎 ──
@@ -1243,7 +1243,7 @@ ok(/按单元格坐标（A\/B\/C…）还原列/.test(aiChat110) && /colIdx\(rm\
 ok(/const contentIdxs = \[\];/.test(aiChat110) && /contentIdxs\.forEach\(function \(ci\) \{/.test(aiChat110) && /const MAX_CT = 20000/.test(aiChat110) && /for \(let p = 0, pi = 0; p < ct\.length; p \+= 12000/.test(aiChat110), 'v1.6.110：tableTextToItems 内容列取全部命中列（描述+参数），超长按 12000 字切段');
 ok(/const BUDGET = 30000;/.test(aiChat110) && /逐单元拼，超预算就截当前单元的尾巴/.test(aiChat110) && !/lines\.slice\(0, 30000\)/.test(aiChat110), 'v1.6.110：AI 学习模型输入不再整段 slice(0,30000)（单条 3 万字会撑爆 prompt）');
 ok(/const SEG = 4000;/.test(aiChat110) && /Math\.max\(800, Math\.min\(3500, Math\.floor\(12000 \/ Math\.max\(1, kb\.length\)\)\)\)/.test(aiChat110), 'v1.6.110：长参数切段 1200→4000；prompt 摘录自适应（800~3500 字/条）');
-ok(/参数:' \+ ptxt\.slice\(0, cap\)/.test(aiChat110) && /const CAPS = \[600, 300, 160, 80, 40\]/.test(aiChat110), 'v1.6.110：商品摘要参数 120→600 字（v1.6.138 起超预算时按 cap 逐档压缩）');
+ok(/productDigestLine\(p, profile, catMap, CAPS\[ci\]\)/.test(aiChat110) && /const CAPS = \[120, 80, 60, 40, 24, 12\]/.test(aiChat110) && /function productDigestLine\(p, profile, catMap, maxParams\)/.test(aiChat110), 'v1.8.68：全库摘要用紧凑行（型号|类别|品牌|短名+短摘要|短参数）+ 参数逐档压缩（120→12 字）');
 {
   // 用真实 xlsx（若在测试环境存在）验证：每条带参数的行，参数都在条目内容里
   const fs110 = require('fs');
@@ -1423,7 +1423,7 @@ ok(/function productSummaryLine\(p, profile, catMap, maxParams\)/.test(aiChat127
 ok(/3\.1 【按参考价排序】/.test(aiChat127) && /必须真的按参考价从小到大挑/.test(aiChat127), 'v1.6.127/128：prompt 3.1 —— 按参考价从小到大挑便宜款（v1.6.128 起回答里可引用参考价）');
 ok(/function isCheapAsk\(text\)/.test(aiChat127) && !/function fixCheapest\(/.test(aiChat127), 'v1.7.0：fixCheapest 旧纠偏补丁已删除（换地基：交给 verify_quote 自校验 + 清单核对）');
 ok(!/function fixCheapest\(quoteItems/.test(aiChat127), 'v1.7.0：同规格校验随 fixCheapest 一起移除（选型不再用规则换同系列）');
-ok(/cheap\.slice\(0, 40\)/.test(aiChat127) && /isCheapAsk\(payload && payload\.message\)/.test(aiChat127), 'v1.6.127：最便宜场景把同类别低价型号补进候选（否则模型看不到最便宜的那款）');
+ok(!/cheap\.slice\(0, 40\)/.test(aiChat127) && /let picked = selectDigestProducts\(all, text, catMap, all\.length\)/.test(aiChat127), 'v1.8.68：最便宜场景不再需要补 40 条（候选已是全库，按价格补位是历史补丁，已删）');
 ok(/ai-bom-param/.test(tabAiWxml127) && /\{\{it\.paramsText \|\| it\.params \|\| it\.summary/.test(tabAiWxml127) && /\.ai-bom-param/.test(tabAiWxss127), 'v1.6.127/131/133：对话清单卡片显示「基础参数」（独立成列，paramsText / params / summary 兜底）');
 ok(/rs-param/.test(rsWxml127) && /\{\{item\.paramsText \|\| item\.params \|\| item\.summary/.test(rsWxml127) && /\.rs-param/.test(rsWxss127), 'v1.6.127/133：配单结果页清单同样显示「基础参数」');
 {
@@ -1518,8 +1518,8 @@ const aiChat134 = read('cloudfunctions/aiChat/index.js');
 ok(/function salvageModelJson\(text\)/.test(aiChat134) && /const salvaged = !items \? salvageModelJson\(text\) : null/.test(aiChat134), 'v1.6.134：parseModelOutput 截断容错 —— 括号/字符串配对抢救已写完的 reply/items/followUps');
 ok(/maxTokens: 3072/.test(aiChat134) && /const emptyOut = !parsed\.items\.length/.test(aiChat134) && /const _needRetryJson = !_isSkillMode && !parsed\.items\.length && _looksLikeQuoteAsk/.test(aiChat134) && /thinking: false, timeout: /.test(aiChat134), 'v1.6.134/138 / v1.7.3：主对话 maxTokens 2048→3072；零清单（含截断/空正文/有正文没 JSON）→ 不思考紧凑重试一次');
 ok(/2\.2 【逐品类核对】/.test(aiChat134) && /摘要里没有就用工具 search_products 查全库再挑/.test(aiChat134) && /绝不能因为摘要里没写就回答「暂无该品类」/.test(aiChat134), 'v1.6.134/159：prompt 规则 2.2 逐品类核对，摘要没有要调工具查全库（不以摘要为限）');
-ok(/catMap && catMap\[p\.categoryId\]\) \|\| p\.categoryId/.test(aiChat134) && /productSummaryLine\(p, profile, catMap, CAPS\[ci\]\)/.test(aiChat134), 'v1.6.134：摘要行把 categoryId 翻成 config/categories 中文类别名（[网关]/[无线AP]）');
-ok(/function coreTermsOf\(text\)/.test(aiChat134) && /function selectDigestProducts\(all, text, catMap, limit\)/.test(aiChat134) && /DIGEST_BUDGET = 32000/.test(aiChat134), 'v1.6.134：核心品类词加权 + 按类别轮询召回 + 摘要总长封顶 32000 字');
+ok(/catMap && catMap\[p\.categoryId\]\) \|\| p\.categoryId/.test(aiChat134) && /productDigestLine\(p, profile, catMap, CAPS\[ci\]\)/.test(aiChat134), 'v1.8.68：全库紧凑行同样把 categoryId 翻成中文类别名（[网关]/[无线AP]）');
+ok(/function coreTermsOf\(text\)/.test(aiChat134) && /function selectDigestProducts\(all, text, catMap, limit\)/.test(aiChat134) && /DIGEST_BUDGET = 70000/.test(aiChat134), 'v1.8.68：核心品类词加权 + 全库召回（不再按品类轮询截 80）+ 摘要总长封顶 70000 字');
 {
   const T134 = require('../cloudfunctions/aiChat/index.js')._test;
   const truncated134 = [
@@ -1670,7 +1670,7 @@ const RI137 = require('../miniprogram/utils/rules-import.js');
   const oltIn138 = picked138.filter(function (x) { return /^RG-OLT/.test(x.model); }).length;
   const ruiIn138 = picked138.filter(function (x) { return x.brand === '锐捷'; }).length;
   ok(brands138.indexOf('锐捷') >= 0 && oltIn138 >= 4 && ruiIn138 >= 16, 'v1.6.138：点名锐捷时品牌保底 16 款，OLT 不被交换机挤出摘要');
-  ok(/DIGEST_BUDGET = 32000/.test(aiChat) && /const CAPS = \[600, 300, 160, 80, 40\]/.test(aiChat) && !/out\.length > 32000 \? out\.slice\(0, 32000\)/.test(aiChat), 'v1.6.138：摘要封顶改为逐档压缩参数、整行保留，不再硬切尾部（后面的品类不会被整类切掉）');
+  ok(/DIGEST_BUDGET = 70000/.test(aiChat) && /const CAPS = \[120, 80, 60, 40, 24, 12\]/.test(aiChat) && !/out\.length > 32000 \? out\.slice\(0, 32000\)/.test(aiChat), 'v1.8.68：摘要封顶仍逐档压缩参数、整行保留（预算 70000，按行裁尾部）；不再硬切尾部（后面的品类不会被整类切掉）');
   ok(/const emptyOut = !parsed\.items\.length && !String\(parsed\.reply \|\| ''\)\.trim\(\)/.test(aiChat) && /const _needRetryJson = !_isSkillMode && !parsed\.items\.length && _looksLikeQuoteAsk/.test(aiChat) && /if \(_needRetryJson\)/.test(aiChat), 'v1.6.138 / v1.7.3：items 为空且问题像配单（配单词/附件/上一版）→ 一律触发关思考紧凑重试（不再挑 emptyOut / length / _textNoJson）');
   ok(/这次模型只给了思考过程、没有返回正文/.test(aiChat) && !/if \(!String\(safeReply \|\| ''\)\.trim\(\)\) safeReply = '这个问题我这边不便展开说明哦。'/.test(aiChat), 'v1.6.138：空回复兜底改为可操作提示（重新问 / 换模型），不再显示「不便展开说明」');
 }
@@ -1868,7 +1868,7 @@ const RI137 = require('../miniprogram/utils/rules-import.js');
   const taW152 = read('miniprogram/components/tab-ai/tab-ai.wxml');
   const taC152 = read('miniprogram/components/tab-ai/tab-ai.wxss');
   ok(/function brandFilterOf\(all, text\)/.test(ac152) && /const BRAND_ALIAS = \{ '锐捷': \['锐捷', 'ruijie'\]/.test(ac152), 'v1.6.152：brandFilterOf 识别需求里点名的品牌（商品库品牌值 + 常见别名）');
-  ok(/const namedBrands = mentionedBrandsOf\(all( \|\| \[\])?, text\)/.test(ac152) && /const ofBrand = scored\.filter\(function \(x\) \{ return isNamed\(x\.p\); \}\)/.test(ac152) && /return outB;/.test(ac152), 'v1.6.152：点名品牌 = 摘要范围约束（摘要里只有该品牌，不再拼其它品牌）');
+  ok(/const namedBrands = mentionedBrandsOf\(allList, text\)/.test(ac152) && /const scopeAll = namedBrands\.length \? allList\.filter\(isNamed\) : allList/.test(ac152), 'v1.8.68：点名品牌 = 摘要范围约束（scopeAll 只留该品牌，绝不拼其它品牌）');
   ok(/const scopeBrand = String\(ctx\.brandFilter/.test(ac152) && /all = \(all \|\| \[\]\)\.filter\(function \(p\) \{ return String\(\(p && p\.brand\) \|\| ''\)\.trim\(\)\.toLowerCase\(\) === effBrand; \}\)/.test(ac152), 'v1.6.152：search_products 强制按品牌过滤（用户点名品牌时模型传别的品牌也查不到）');
   ok(/brand: \{ type: 'string', description: '可选：限定品牌/.test(ac152) && /brandFilter: \(_brandFilter\.length === 1 \? _brandFilter\[0\] : ''\)/.test(ac152), 'v1.6.152：工具声明加 brand 参数；agent 上下文注入 brandFilter');
   ok(/【品牌约束】用户点名了品牌（如「锐捷」/.test(ac152) && /brandConstraint: _brandNote/.test(ac152) && /品牌约束】用户点名了品牌/.test(ac152), 'v1.7.0：系统提示 + 商品摘要头保留品牌约束（agent 提示改为「【品牌约束】」；原「品牌约束 · 必须遵守」随换地基改写）');
@@ -2005,8 +2005,8 @@ const RI137 = require('../miniprogram/utils/rules-import.js');
 {
   const ac159 = read('cloudfunctions/aiChat/index.js');
   const rl159 = read('cloudfunctions/aiChat/_rules.js');
-  ok(/【商品库型号摘要（按本次需求从商品库召回的一部分候选/.test(ac159) && !/自动同步的商品库最新全量/.test(ac159), 'v1.6.159：摘要消息标题不再写「最新全量」（改为「召回候选」）');
-  ok(/摘要里没有某个品类\/型号/.test(ac159) && /不要凭摘要下结论说没有/.test(ac159) && /也不要说「摘要才是权威」/.test(ac159), 'v1.6.159：摘要头明确「摘要里没有≠库里没有，必须调工具查」+ 禁止说「摘要才是权威」');
+  ok(/【商品库型号摘要（\*\*全库召回，已按本次需求相关度排序\*\*/.test(ac159) && !/自动同步的商品库最新全量/.test(ac159), 'v1.8.68：摘要消息标题改为「全库召回，按需求相关度排序」（不再写「最新全量」，也去掉旧的「召回候选子集」口径）');
+  ok(/这份摘要就是商品库\*\*全量\*\*/.test(ac159) && /选型优先直接在这份摘要里找/.test(ac159) && /只有摘要被字数截断/.test(ac159) && /工具也查不到才说「库里暂无」/.test(ac159), 'v1.8.68：摘要头明确全库语义（直接按摘要选型）+ 截断/工具查不到时的正确措辞');
   ok(/2\.3 【搜不到 ≠ 没有】/.test(ac159) && /以「工具查到的结果」为准（不是以摘要为准）/.test(ac159), 'v1.6.159：prompt 规则 2 / 2.3（搜不到≠没有，以工具为准）');
   ok(/4\. 摘要里没有对应安装方式的品类时，\*\*先用工具 search_products/.test(ac159) || /摘要里没有对应安装方式的品类时，\*\*先用工具/.test(ac159), 'v1.6.159：AP 安装方式规则 10.1 摘要没有 → 先查工具');
   ok(/摘要只是按需求召回的一部分候选，不是全库全量/.test(ac159) && /工具也查不到才说「商品库暂无/.test(ac159), 'v1.7.0：agent 提示保留「摘要≠全量、以工具为准」（用词随新提示更新）');
@@ -2990,7 +2990,7 @@ const _runtimeGuard = (async () => {
     'v1.8.18：get_product_detail 工具返回参数 600→2000，模型选型拿到完整参数');
   ok(/const blob = model \+ ' ' \+ name \+ ' ' \+ String\(p\.brand \|\| ''\)\.toLowerCase\(\) \+ ' ' \+ summary \+ ' ' \+ cat \+ ' ' \+ paramTextOf\(p\)\.toLowerCase\(\);/.test(ac1818),
     'v1.8.18：search_products 检索范围加入 params（分光比/规格/型号常只写在参数里）');
-  ok(/v1\.8\.18：纯数字型号片段/.test(ac1818) && /v1\.8\.18：纯数字型号（2032 分光器 等）也按型号加权/.test(ac1818)
+  ok(/v1\.8\.18：纯数字型号片段/.test(ac1818) && /纯数字型号（2032 分光器 等）也按型号加权/.test(ac1818)
     && /v1\.8\.18：多轮追问检索不全/.test(ac1818) && /h\.items\.forEach\(function \(it\) \{ if \(it && it\.model\) parts\.push/.test(ac1818),
     'v1.8.18：多轮检索补全 —— 纯数字型号进关键词与摘要商标加权，历史轮次清单型号拼进检索词');
 
@@ -3103,8 +3103,8 @@ const _runtimeGuard = (async () => {
   const ac1840 = read('cloudfunctions/aiChat/index.js');
   const tabJs1840 = read('miniprogram/components/tab-ai/tab-ai.js');
   const tabWxml1840 = read('miniprogram/components/tab-ai/tab-ai.wxml');
-  ok(/const allList = Array\.isArray\(all\) \? all : \[\];/.test(ac1840) && /mentionedBrandsOf\(all \|\| \[\], text\)/.test(ac1840) && /\(all \|\| \[\]\)\.filter\(isNamed\)/.test(ac1840),
-    'v1.8.40：摘要选品里 allList 不再未定义（带品牌的需求不再抛 ReferenceError）');
+  ok(/const allList = Array\.isArray\(all\) \? all : \[\];/.test(ac1840) && /mentionedBrandsOf\(allList, text\)/.test(ac1840) && /allList\.filter\(isNamed\)/.test(ac1840),
+    'v1.8.68：摘要选品里 allList 不再未定义（带品牌的需求不再抛 ReferenceError），品牌过滤走 allList.filter(isNamed)');
   ok(/try \{\s*[\s\S]{0,120}digest = await buildProductDigest\(/.test(ac1840) && /商品摘要降级/.test(ac1840),
     'v1.8.40：buildProductDigest 失败降级（退回前 80 条商品继续），不再把整次配单打死');
   ok(/Cannot read propert/.test(ac1840) && /内部错误（代码逻辑异常）/.test(ac1840),
@@ -3380,6 +3380,43 @@ const _runtimeGuard = (async () => {
   const kwRe167 = /(配|方案|清单|报价|推荐|几台|多少|要一套|整套|(?:换成|换一|换掉|换为|换型|换型号|更换|替换|改换)|改成|升级|新装|采购|预算|便宜|选型)/;
   ok(!kwRe167.test(_q167), 'v1.8.67 运行期：该追问本身不含配单关键词（修复前会被判非配单）');
   ok(/_hasPrevItems\s*\|\|/.test(ac167) || /_hasPrevItems\s*\|\|\s*\//.test(ac167) || /_hasPrefix/.test(ac167) || ac167.indexOf('_hasPrevItems') >= 0, 'v1.8.67：_hasPrevItems 参与判定');
+}
+
+// ── v1.8.68：候选放开（全库召回，取代「前 80 条候选」）──
+{
+  const ac168 = read('cloudfunctions/aiChat/index.js');
+  ok(/function selectDigestProducts\(all, text, catMap, limit\)/.test(ac168) && /function productDigestLine\(p, profile, catMap, maxParams\)/.test(ac168), 'v1.8.68：新增全库召回 + 紧凑摘要行函数');
+  ok(/let picked = selectDigestProducts\(all, text, catMap, all\.length\)/.test(ac168), 'v1.8.68：buildProductDigest 调 selectDigestProducts 时 limit=all.length（全库，不再是 80）');
+  ok(/DIGEST_BUDGET = 70000/.test(ac168) && /const CAPS = \[120, 80, 60, 40, 24, 12\]/.test(ac168), 'v1.8.68：摘要预算 32000→70000，参数逐档压缩刻度 120→12');
+  ok(/const scopeAll = namedBrands\.length \? allList\.filter\(isNamed\) : allList/.test(ac168) && /for \(let i = 0; i < scopeAll\.length; i\+\+\)/.test(ac168), 'v1.8.68：候选遍历 scopeAll（点名品牌=该品牌全库，未点名=全库）');
+  ok(!/cheap\.slice\(0, 40\)/.test(ac168) && !/\.slice\(0, 80\)\.map\(function \(p\) \{ return productDigestLine/.test(ac168), 'v1.8.68：移除「最便宜补 40 条」旧补丁与「降级退回前 80 条」的截断');
+  ok(/productDigestLine\(p, profile, catMap, 40\)/.test(ac168), 'v1.8.68：摘要构建失败降级也走全库紧凑行（不再退回前 80 条）');
+  ok(/全库召回，已按本次需求相关度排序/.test(ac168) && /这份摘要就是商品库\*\*全量\*\*/.test(ac168), 'v1.8.68：system prompt 摘要措辞改为全库召回口径');
+  // 运行期：500 款交换机 + 1 网关 + 1 AP → 全部进候选（旧实现最多 80）
+  const T168 = require('../cloudfunctions/aiChat/index.js')._test;
+  const all168 = [];
+  for (let i = 0; i < 500; i++) all168.push({ model: 'SW-' + i, name: '24口千兆交换机' + i, brand: '锐捷', categoryId: 'sw', summary: '交换机', params: [{ label: '端口', value: '24口' }] });
+  all168.push({ model: 'GW-1', name: '企业级网关', brand: '锐捷', categoryId: 'gw', summary: '400人网关', params: [] });
+  all168.push({ model: 'AP-1', name: '吸顶无线AP', brand: '锐捷', categoryId: 'ap', summary: 'WiFi6 吸顶AP', params: [] });
+  const q168 = '帮我配一个400人的网关，1台24口POE交换机给AP使用，配置12个吸顶AP';
+  const p168 = T168.selectDigestProducts(all168, q168, { sw: '交换机', gw: '网关', ap: '无线AP' }, all168.length);
+  ok(p168.length === 502 && p168.some(function (x) { return x.model === 'GW-1'; }) && p168.some(function (x) { return x.model === 'AP-1'; }), 'v1.8.68 运行期：502 款商品全部进候选（网关/AP 不再被 80 条上限挤掉）');
+  const kwIdx168 = p168.findIndex(function (x) { return x.model === 'GW-1'; });
+  ok(kwIdx168 >= 0 && kwIdx168 < 100, 'v1.8.68 运行期：相关度高的网关排在前部（排序仍按关键词/品类/型号加权）');
+  // 无关键词命中 → 也返回全库（旧实现只取前 60）
+  const all168b = [{ model: 'M1', name: '光模块', brand: 'B', categoryId: 'c1', summary: '', params: [] }, { model: 'M2', name: '交换机', brand: 'B', categoryId: 'c2', summary: '', params: [] }];
+  ok(T168.selectDigestProducts(all168b, '有哪些', {}, all168b.length).length === 2, 'v1.8.68 运行期：无关键词命中时也返回全库（旧实现只取前 60）');
+  // 重复型号去重
+  const dup168 = [{ model: 'X-1', name: 'A', brand: 'B', categoryId: 'c1', summary: '', params: [] }, { model: 'x-1', name: 'A2', brand: 'B', categoryId: 'c1', summary: '', params: [] }, { model: 'X-2', name: 'B', brand: 'B', categoryId: 'c1', summary: '', params: [] }];
+  ok(T168.selectDigestProducts(dup168, '交换机', {}, 999).length === 2, 'v1.8.68 运行期：同型号归一化后去重（摘要不出现两遍同一型号）');
+  // 品牌约束仍生效
+  const brand168 = [{ model: 'RG-NBF5200M', name: '锐捷 OLT', brand: '锐捷', categoryId: 'c1', summary: '', params: [] }, { model: 'RG-AP2261', name: '锐捷面板AP', brand: '锐捷', categoryId: 'c2', summary: '', params: [] }, { model: 'SW-1', name: '其它品牌 AP', brand: '胜为', categoryId: 'c2', summary: '', params: [] }];
+  const pb168 = T168.selectDigestProducts(brand168, '锐捷无线网光方案', { c1: 'OLT', c2: '无线AP' }, 999);
+  ok(pb168.length === 2 && pb168.every(function (x) { return x.brand === '锐捷'; }), 'v1.8.68 运行期：点名品牌时全库仍只留该品牌');
+  // 紧凑行：字段齐全且比旧摘要行短
+  const line168 = T168.productDigestLine(all168[500], { role: 'visitor' }, { sw: '交换机', gw: '网关' }, 40);
+  const lineOld168 = T168.productSummaryLine(all168[500], { role: 'visitor' }, { sw: '交换机', gw: '网关' }, 600);
+  ok(line168.indexOf('GW-1') >= 0 && line168.indexOf('[网关]') >= 0 && line168.length <= lineOld168.length, 'v1.8.68：紧凑行保留 型号+[类别]+品牌+名称摘要并用短参数（比旧行短，全库塞得下）');
 }
 
 _runtimeGuard.then(function () {
