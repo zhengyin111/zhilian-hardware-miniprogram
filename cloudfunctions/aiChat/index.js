@@ -1841,6 +1841,23 @@ async function ensureCollection(name) {
   try { await db.createCollection(name); } catch (e) { /* 已存在 */ }
 }
 
+// v1.8.73：★ getTaskSafe —— 区分「任务真的不存在」和「本次读库失败（抖动/超时/集合被删）」。
+//   线上现象：偶发一次 DB 读失败 → getTask 吞异常返回 null → poll 返回 status:'missing' →
+//   前端直接弹「任务不存在（可能已过期），请重试」把正在跑的任务掐死，其实任务好好的。
+//   新口径：err=true 表示「读失败，不确定」，poll 遇到 err 不报 missing（返回 retry:true 让前端重试）。
+async function getTaskSafe(id) {
+  try {
+    const r = await db.collection(TASK_COL).doc(id).get();
+    const d = r && r.data;
+    if (Array.isArray(d)) return { task: d[0] || null, err: false };
+    return { task: d || null, err: false };
+  } catch (e) {
+    const m = String((e && e.message) || e);
+    // 「文档不存在」是明确结果（不是错误）
+    if (/not exist|not found|-502005|DATABASE_COLLECTION_NOT_EXIST|document.*not/i.test(m)) return { task: null, err: false };
+    return { task: null, err: true, msg: m.slice(0, 120) };
+  }
+}
 async function getTask(id) {
   try {
     const r = await db.collection(TASK_COL).doc(id).get();
@@ -8047,7 +8064,11 @@ exports.main = async (event) => {
     if (action === 'poll') {
       const id = String(ev.taskId || '');
       if (!id) return { success: false, errMsg: '缺少 taskId' };
-      const t = await getTask(id);
+      // v1.8.73：★ 用 getTaskSafe —— 读库失败 ≠ 任务不存在。读失败先让前端重试一次（retry:true），
+      //   不能再把「一次 DB 抖动」当「任务已过期」掐掉正在跑的任务（线上偶发「任务不存在（可能已过期）」）。
+      const _gt = await getTaskSafe(id);
+      if (_gt.err) return { success: true, status: 'retry', retry: true, errMsg: '读取任务失败，重试中' };
+      const t = _gt.task;
       if (!t) return { success: true, status: 'missing' };
       if (String(t._openid || '') !== OPENID) return { success: false, errMsg: '无权查看该任务' };
       // v1.8.11：poll 兜底看门狗 —— 若任务处于 running 但没人持有有效租约且心跳停滞（实例真崩溃/被平台回收），

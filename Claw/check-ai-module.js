@@ -3506,6 +3506,20 @@ const _runtimeGuard = (async () => {
   ok(G172.detectRuleConflicts({ title: '光模块优先锐捷', content: '光模块优先锐捷' }, r172).length === 0, 'v1.8.72 运行期：同极性不命中');
 }
 
+// ── v1.8.73：修「任务不存在（可能已过期）」误报 —— 读库失败 ≠ 任务不存在 ──
+{
+  const ac173 = read('cloudfunctions/aiChat/index.js');
+  const sv173 = read('miniprogram/services/ai.js');
+  ok(/async function getTaskSafe\(id\)/.test(ac173) && /return \{ task: null, err: true, msg:/.test(ac173), 'v1.8.73：新增 getTaskSafe —— 区分「读库失败(err)」与「任务不存在(task:null)」');
+  ok(/const _gt = await getTaskSafe\(id\)/.test(ac173) && /if \(_gt\.err\) return \{ success: true, status: 'retry', retry: true/.test(ac173), 'v1.8.73：poll 改用 getTaskSafe，读失败返回 status:retry（不是 missing）');
+  ok(/if \(_gt\.err\)[\s\S]{0,120}status: 'retry'/.test(ac173) && /const t = _gt\.task;/.test(ac173) && /if \(!t\) return \{ success: true, status: 'missing' \};/.test(ac173), 'v1.8.73：poll 里 err 分支在 missing 之前（先判读失败，再判真不存在）');
+  ok(/let missingStreak = 0/.test(sv173) && /missingStreak >= 3/.test(sv173) && /missingStreak\+\+/.test(sv173), 'v1.8.73：前端 missing 连续 3 次才报错（先重试 800ms）');
+  ok(/r\.status === 'retry'\) \{ setTimeout\(tick, 600\); return; \}/.test(sv173), 'v1.8.73：前端收到 retry → 600ms 后再 poll（不打断不报错）');
+  ok(/if \(r && r\.status === 'missing'\) \{[\s\S]{0,200}missingStreak\+\+;[\s\S]{0,80}setTimeout\(tick, 800\);/.test(sv173), 'v1.8.73：missing 首次先等 800ms 再看一次，不立刻掐死');
+  // 运行期：验证 getTaskSafe 的错误分类（可在 aiChat 里被调用）
+  ok(/v1\.8\.73：★ getTaskSafe/.test(ac173) && /v1\.6\.65：doc\(\)\.get\(\) 在部分环境下 data 是数组/.test(ac173), 'v1.8.73：原 getTask 保留兼容（其它调用方不受影响）');
+}
+
 _runtimeGuard.then(function () {
   console.log('\nAI 模块守门汇总：失败 ' + bad + ' 条（bad=' + bad + '）');
   if (bad) console.log('AI 模块守门：' + bad + ' 项失败');

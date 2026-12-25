@@ -387,6 +387,7 @@ function waitTask(taskId, opts) {
   let lastKick = 0;
   return new Promise(function (resolve) {
     let stopped = false;
+    let missingStreak = 0;   // v1.8.73：poll 连续 missing 计数（防一次偶发读失败误杀任务）
     // v1.6.91：stop() 要能真正停掉等待（之前只置标志，Promise 永远悬着 → 「停止生成」按钮无效）
     const stop = function () { stopped = true; try { resolve({ success: false, status: 'stopped' }); } catch (e) {} };
     const tick = async function () {
@@ -396,6 +397,8 @@ function waitTask(taskId, opts) {
         lastFail = 0;
         if (opts.onTick) { try { opts.onTick(r); } catch (e) {} }
         if (r && (r.status === 'done' || r.status === 'error')) { resolve(r); return; }
+        // v1.8.73：云端读库失败一次（status:'retry'）→ 下一轮再 poll（不判任务不存在、不打断）
+        if (r && r.status === 'retry') { setTimeout(tick, 600); return; }
         // v1.8.14：云端 poll 发现任务还在 running 但没人跑（租约过期/心跳停）→ needRun 置位，前端直接以自己身份拉一次 chatRun
         if (r && r.needRun && (Date.now() - lastKick) > 7000) {
           lastKick = Date.now();
@@ -405,7 +408,14 @@ function waitTask(taskId, opts) {
             });
           } catch (eCR2) {}
         }
-        if (r && r.status === 'missing') { resolve({ success: false, status: 'error', error: '任务不存在（可能已过期），请重试' }); return; }
+        // v1.8.73：missing 不立刻判死 —— 第一次 missing 可能是读库抖动/集合切换，隔 800ms 再看一次；
+        //   连续 3 次都 missing 才认定「任务真的没了」。原来收到一次 missing 直接把正在跑的任务掐掉。
+        if (r && r.status === 'missing') {
+          if (missingStreak >= 3) { resolve({ success: false, status: 'error', error: '任务不存在（可能已过期），请重试' }); return; }
+          missingStreak++;
+          setTimeout(tick, 800);
+          return;
+        } else { missingStreak = 0; }
         // v1.6.139：心跳超过 11s 没动（正常每 3s 一次）→ 云端实例多半被 60s 上限回收了，
         //   立刻叫醒新实例续跑（7s 内最多一次）；旧实例其实还活着时云端返回 alive，不会重复跑。
         const nowMs = Date.now();
