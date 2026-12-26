@@ -3256,8 +3256,8 @@ function buildPrompt(opts) {
     // v1.8.46：★ 技能模式——技能执行契约置顶（优先级高于下面所有「配单清单 JSON」要求）
     ...((opts.skillContract && String(opts.skillContract).trim()) ? [String(opts.skillContract), '', '【以下为通用配单规则；与上面的「技能执行契约」冲突时，一律以技能契约为准】', ''] : []),
     '【重要规则】',
-    '1. 回答只使用「知识库摘录」里已学习到的知识条目（它们由上传的文件/PDF/文档解析而来）；不要直接引用、复述上传的原文件原文作为来源。回答里引用了知识库时，在回答末尾标注「来源：知识库」。',
-    '2. 生成配单时，只使用商品库中真实存在的型号，严禁编造型号。**商品库摘要只是按本次需求召回的候选子集（不是全库全量），摘要里没有不代表库里没有**；需要某个品类/型号但摘要没看到时，必须用工具 search_products / get_product_detail / match_product 查库确认，**以「工具查到的结果」为准（不是以摘要为准）**；工具也查不到才回答「商品库里暂无该品类/型号，可到商品管理添加」，不要回答「知识库里没有」。',
+    '1. 回答只使用「知识库摘录」里已学习到的知识条目（它们由上传的文件/PDF/文档解析而来）；不要直接引用、复述上传的原文件原文作为来源。回答里引用了知识库时，在回答末尾标注「来源：知识库」。**知识类问题以知识库摘录为准；配单/选型/价格类问题以规则库 + 训练沉淀 + 商品库工具返回的事实为准**（两者不互相否定）。',
+    '2. 生成配单时，只使用商品库中真实存在的型号，严禁编造型号。**商品库摘要就是全库（按本次需求相关度排序；只有尾部被字数裁掉或品牌约束过滤时才可能有缺，缺的用工具补查）**；需要某个品类/型号但摘要没看到时，必须用工具 search_products / get_product_detail / match_product 查库确认，**以「工具查到的结果」为准（工具返回的就是库内原文，别凭摘要半句下结论）**；工具也查不到才回答「商品库里暂无该品类/型号，可到商品管理添加」，不要回答「知识库里没有」。',
     '2.1 【组合选型】当用户的需求涉及「多个产品搭配 / 成套 / 组合」（如：空箱搭配板卡、机柜配 PDU、监控配交换机+硬盘、网络配线架+模块…），**要把每个组成部分都选出来**放进清单（一个型号一行，qty 按需要件数），不能只推其中一件；先从「商品库摘要」里找每个组成部分的候选（摘要里带 类别[中文类别名] 和 参数:… 可用来判断适配），实在缺哪一类就在回答里说明「库里暂未找到XX，可到商品管理添加」而不是编造。',
     '2.2 【逐品类核对】用户点名的每个品类（如「网关」「吸顶AP」「24口POE交换机」「网管交换机」）都要先在「商品库摘要」里按 [类别] / 名称 / 参数核对；**摘要里没有就用工具 search_products 查全库再挑**（按品类关键词 / 类别名 / 品牌）——绝不能因为摘要里没写就回答「暂无该品类」。同一品类型号多时按容量/端口/带机量等参数挑适配的。',
     '2.3 【搜不到 ≠ 没有】摘要没有 → 先调工具查；工具查了确实没有 → 才说「此品类/型号商品库暂无，可到商品管理添加」。**绝对不要写「摘要才是权威」「按摘要为准」这类话**，也不要因为摘要没列就改推其它品类顶替。',
@@ -3341,7 +3341,17 @@ function buildPrompt(opts) {
       '',
       '【已调用的技能 · 必须按技能说明执行】',
       ...skills.map(function (sk, i) {
-        return (i + 1) + '. 技能：' + (sk.name || '') + (sk.desc ? '（' + sk.desc + '）' : '') + '\n' + String(sk.content || '').slice(0, 6000);
+        // v1.8.83：技能正文上限 6000 → 12000（与技能库写入上限 20000 对齐到同一量级；招投标技能 5361 字，
+        //   再追加一条「补充规则」就会被 6000 截掉尾巴 → 阶段五/产出物清单看不到）；被截时显式标注
+        // v1.8.83：技能正文输入过滤顺序 —— ① 旧工具名归一（lookup_price→verify_quote 等）+「用 + 连接」→「各占一行」
+        //   ② 再把「套包 / 组合用 + 连接」的写法补一句「一个型号一行」提示；③ 超 12000 字显式标注已截断
+        let _raw = String(sk.content || '');
+        try { _raw = SKILLRUN.normalizeSkillTools(_raw); } catch (eNT) {}
+        if (/组合|套包|\+/.test(_raw) && !/独立行|各占一行|一行一个/.test(_raw)) {
+          _raw += '\n【系统契约补充】组合/套包的每个组成型号必须拆成清单里各自独立的一行（一个型号一行）；不要把「面板 + 模块」写成同一个 model 字段。';
+        }
+        const _cut = _raw.length > 12000;
+        return (i + 1) + '. 技能：' + (sk.name || '') + (sk.desc ? '（' + sk.desc + '）' : '') + '\n' + _raw.slice(0, 12000) + (_cut ? '\n…（技能正文超过 12000 字已截断；缺的部分以系统提示与商品库工具结果为准）' : '');
       })
     ] : []),
     // v1.8.43：★ 长期记忆 / 短期记忆 —— 自动联想上下文（短期：本轮之前的项目画像；长期：已经确认的习惯/事实）
@@ -3966,6 +3976,14 @@ async function execAgentTool(toolName, args, ctx) {
   const profile = ctx.profile || { role: 'visitor' };
   const catMap = ctx.catMap || {};
   try {
+    // v1.8.83：旧工具名兼容映射 —— 技能正文若仍写 lookup_price / search_models / check_models（已注入时归一，这里再兜一层）
+    if (toolName === 'lookup_price' || toolName === 'search_models' || toolName === 'check_models') {
+      toolName = (toolName === 'search_models') ? 'search_products' : 'verify_quote';
+      if (toolName === 'verify_quote' && args && !Array.isArray(args.models)) {
+        const _ms = Array.isArray(args.models) ? args.models : (args.model ? [args.model] : (args.keyword ? [String(args.keyword)] : []));
+        args = Object.assign({}, args, { models: _ms });
+      }
+    }
     if (toolName === 'list_categories') {
       const names = [];
       Object.keys(catMap).forEach(function (k) { if (catMap[k]) names.push(String(catMap[k])); });
@@ -5526,7 +5544,7 @@ async function runTask(taskId, payload, openid, preHost) {
         // v1.8.46：技能模式 —— 工具提示追加「不要用配单工具 / 输出技能交付物」
         if (_isSkillMode && _skillHit) { try { const _addon = SKILLRUN.skillToolHintAddon(_skillHit); if (_addon) _agMsgs[0].content += _addon; } catch (eSkA) {} }
         // v1.6.151：agent 开始前先建好「模型思考」步骤（running），思考原文一出来就原地刷新
-        await pushStep(taskId, 'think-live', '模型思考', '正在思考…', 'running', _liveThinkStepId);
+        await pushStep(taskId, 'think-live**对话清单的 JSON items 只含 model/qty/note 等正常字段，不要输出「颜色/序号/着色」字段（绿黄着色只用于导出 Excel 工作簿；对外报价单页签的列名与本对话清单无关，别照搬）**。【对照说明】规则库/口径里提到的「对外报价单 3 个页签」「配单明细工作簿」「绿黄着色」「主色落序号单元格」只用于导出 Excel 工作簿，不用于本对话的 JSON 清单；对话清单固定是 品牌/类别/型号/参数/数量/单价/小计。', '模型思考', '正在思考…', 'running', _liveThinkStepId);
         // v1.6.151：简单问题收紧循环上限（复杂方案才给 6 轮），既快又不丢质量
         const _qt = String(payload.message || '');
         const _isSimpleAsk = _qt.length < 26 && !/(楼层|楼|层|间|会议室|大厅|整套|全|方案|配|系统)/.test(_qt);
@@ -6117,7 +6135,12 @@ async function runTask(taskId, payload, openid, preHost) {
     //   改为「一致性校验」：不替 AI 决定选什么，只把与商品库事实不一致的地方标出来交给用户看。
     //   事实依据是商品库字段（类别名 / 名称 / 摘要 / 品类），不是正则猜的关键词。
     // v1.8.82：清单核对抽成 runCheckWarn（可运行期测试）；原逻辑不变（只提示不私自换型）
-    const _checkWarn = runCheckWarn({ payload: payload, regen: regen, _isKnowledgeAsk: _isKnowledgeAsk, _isRuleAsk: _isRuleAsk, rulesRes: rulesRes, _brandFilter: _brandFilter, quoteItems: quoteItems });
+    // v1.8.83：把「规则/沉淀/思考结论 + 需求原文」拼进上下文，供核对用（只影响提示，不私自换型）
+    const _warnUb = [String(payload.message || ''), String((regen && regen.feedback) || ''),
+      (function () { try { return (rulesRes && rulesRes.rules || []).filter(function (r) { return r && r.enabled !== false; }).slice(0, 6).map(function (r) { return String(r.title || '') + ' ' + String(r.content || '').slice(0, 120); }).join(' '); } catch (eU1) { return ''; } })(),
+      (function () { try { return (_agentTrace || []).slice(-6).map(function (t) { return String(t && (t.thought || t.result || t.summary || '')).slice(0, 200); }).join(' '); } catch (eU2) { return ''; } })()
+    ].join(' ').slice(0, 6000);
+    const _checkWarn = runCheckWarn({ payload: payload, regen: regen, _isKnowledgeAsk: _isKnowledgeAsk, _isRuleAsk: _isRuleAsk, rulesRes: rulesRes, _brandFilter: _brandFilter, quoteItems: quoteItems, ub: _warnUb, trace: _agentTrace });
     if (_checkWarn.length) {
       try { await pushStep(taskId, 'price', '清单核对', _checkWarn.slice(0, 6).join('；').slice(0, 300)); } catch (eCW) {}
     }
@@ -6902,6 +6925,14 @@ function productDigestLine(p, profile, catMap, maxParams) {
   const sm = String(p.summary || '').slice(0, 36);
   if (nm || sm) parts.push((nm + (sm ? ' ' + sm : '')).trim());
   if (ptxt) parts.push(ptxt.slice(0, cap));
+  // v1.8.83：★ 摘要行末尾补回「参考价:N」—— 之前换成全库紧凑行时丢了价格，
+  //   而规则/提示词都要求「按摘要末尾参考价核价、最便宜按参考价升序」，两边对不上会让模型瞎编价或说无法比价
+  try {
+    let rp = null;
+    try { rp = priceOfProduct(p, profile || { role: 'visitor' }); } catch (eRP0) {}
+    const up = rp && rp.unitPrice != null ? Number(rp.unitPrice) : NaN;
+    if (isFinite(up) && up > 0) parts.push('参考价:' + (Math.round(up * 100) / 100));
+  } catch (eRP) {}
   return parts.join(' | ');
 }
 
@@ -6914,12 +6945,15 @@ function formatDigestLines(uniq, profile, catMap, cap) {
       const full = paramTextOf(p);
       if (full && full.length > cap + 1) {
         const segs = line.split(' | ');
-        if (segs.length >= 3) { segs[segs.length - 1] = segs[segs.length - 1] + '…'; return segs.join(' | '); }
+        // v1.8.83：末尾可能是「参考价:N」——参数段在它前面；找到参数段（不是型号/类别/品牌/名称那几段）
+        let pi = segs.length - 1;
+        if (pi >= 0 && /^参考价[:：]/.test(segs[pi])) pi -= 1;
+        if (pi >= 3) { segs[pi] = segs[pi] + '…'; return segs.join(' | '); }
       }
     } catch (eTr) {}
     return line;
   });
-  return lines.join('\n') + (lines.length ? ('\n【数据说明】以上为商品库全库的压缩摘要行（按本次需求相关度排序）；参数列只截取前 ' + cap + ' 字，行尾带「…」的表示参数没显示全 —— 那是展示压缩，不是数据缺失；要完整参数请调 get_product_detail（或 verify_quote）查该型号。') : '');
+  return lines.join('\n') + (lines.length ? ('\n【数据说明】以上为商品库全库的压缩摘要行（按本次需求相关度排序）；参数列只截取前 ' + cap + ' 字，行尾带「…」的表示参数没显示全 —— 那是展示压缩，不是数据缺失；行尾「参考价:N」是商品库给出的参考单价（单位：元，直接引用，别自己编）；要完整参数请调 get_product_detail（或 verify_quote）查该型号。') : '');
 }
 
 async function buildProductDigest(payload, kbItems, profile, catMapIn, trainBlock, allIn) {
@@ -8276,11 +8310,14 @@ function runCheckWarn(ctx) {
   const rulesRes = C.rulesRes || null;
   const _brandFilter = C._brandFilter || [];
   const quoteItems = C.quoteItems || [];
+  // v1.8.83：上下文补充（runTask 传入）—— 供「核心端口 / 框式 vs 盒式」判断用
+  const _ctxUb = String(C.ub || '');                 // 本次上下文（用户消息 + regen 意见 + 规则/沉淀要点）
+  const _ctxTrace = Array.isArray(C.trace) ? C.trace : [];   // 本轮工具 trace（思考结论/查到的型号）
   let _checkWarn = [];
   try {
       // v1.8.19：纯技术问答/规则录入不做配单一致性核对（避免「分配器 切换器有什么区别」这类概念问句被弹「清单核对不一致」）
       if (!_isKnowledgeAsk && !_isRuleAsk) {
-      const _ub = String(payload.message || '') + ' ' + String((regen && regen.feedback) || '');
+      const _ub = String(payload.message || '') + ' ' + String((regen && regen.feedback) || '') + (_ctxUb ? (' ' + _ctxUb) : '');
       // 1) 品牌：用户点名了品牌，清单里出现非该品牌 → 只提示，不替换
       if (_brandFilter && _brandFilter.length) {
         const _lows = _brandFilter.map(function (b) { return b.toLowerCase(); });
@@ -8444,6 +8481,19 @@ function runCheckWarn(ctx) {
             _checkWarn.push('光模块型号：光交换机/光网方案应配 OS 系列光模块（如 OS-GE-SFP-10KM-SM1310 / OS-2.5G-SFP-10KM-SM1310），清单里的光模块不是 OS 系列，请确认是否换用 OS 系列');
           }
         }
+        // ④ v1.8.83：清单里有 ONU/光AP（APF12xx/APF22xx）时，不应另配光模块 —— 光AP 自带分光上联（SC），
+        //   之前给 1250 配了光模块（用户实证）→ 现在只要清单里同时有光AP 和光模块就提示「光AP 不需要另配光模块」
+        try {
+          const _optApRows = quoteItems.filter(function (q) { return q && q.matched && _isOptAp(q); });
+          if (_optApRows.length && _rateModules.length) {
+            // v1.8.83：区分两类光模块 ——
+            //   ① 非 OS 系列（通用 SFP 等）配给光AP → 报「光AP 不需要另配光模块」
+            //   ② 全是 OS 系列（ONU 侧分光光模块，本来就给光交换机/以太光用）→ 说明「OS 系列是给光交换机的，不是给光AP 的」，不要求删
+            const _nonOs = _rateModules.filter(function (q) { return !/^OS[-\s\.]?(?:GE|2\.5G|10G|1G|25G)/i.test(String(q.model || '')); });
+            const _osOnly = _nonOs.length === 0;
+            _checkWarn.push('光AP 光模块：清单里有光AP（' + _optApRows.slice(0, 2).map(function (x) { return x.model; }).join('、') + '，ONU 型、SC 分光口上联）自带光口，不需要另配光模块；' + (_osOnly ? '清单里的 OS 系列光模块（' + _rateModules.slice(0, 2).map(function (x) { return x.model; }).join('、') + '）是配给光交换机的，不是给光AP 的，不要当成光AP 的配套项' : '现在又配了 ' + _nonOs.slice(0, 2).map(function (x) { return x.model; }).join('、') + '，应去掉给光AP 的光模块（光交换机/以太光方案的光模块改配 OS 系列）'));
+          }
+        } catch (eOptAp) {}
         // ② PON 口数量 vs 分光模块数量（OLT 的 PON 口：从 OLT 行参数里找「PON」数字）
         const _oltRows = quoteItems.filter(function (q) { return q && /OLT|光线路终端/i.test(_normQ(q)); });
         const _splitRows = quoteItems.filter(function (q) { return q && /分光模块|分光器|分光路器/i.test(_normQ(q)) && !/口/.test(String(q.name || '') + String(q.categoryName || '')); });
@@ -8495,7 +8545,10 @@ function runCheckWarn(ctx) {
         // ① 用户明确要「框式/机框式交换机」才强制（单说「框式」可能指框体/机柜，必须带交换机语义）
         //   只认用户明确点名「框式/机框式交换机」；端口不够的情形另走「端口数量」校验（见 ②），不在这里误报成「用户要框式」
         //   用户说的是「框式交换机」「用框式满足端口需求」「端口不够了」都算；单说「框式」（如机柜框体）不算
-        const _askBox = /(?:框式|机框式)/.test(_ub) && /交换机|端口|交换|顶/.test(_ub);
+        //   v1.8.83：★ 上下文不只看用户原话 —— 规则/沉淀/思考结论里出现「框式 / 核心端口不够要换更多端口的核心」也要触发
+        //   （用户实证：模型思考/规则都决定用框式或换更多端口核心，输出却给了盒式固化）
+        const _askBox = (/(?:框式|机框式)/.test(_ub) && /交换机|端口|交换|顶/.test(_ub))
+          || /(?:核心端口不够|端口不够|核心交换机.{0,8}(?:换|不足)|换端口更多的核心|改用框式)/.test(_ub);
         if (_askBox) {
           const _boxSeen = quoteItems.filter(function (q) { return q && q.matched && _isSwBox(q); });
           const _flatSw = quoteItems.filter(function (q) {
@@ -8584,6 +8637,29 @@ function runCheckWarn(ctx) {
           }
         }
       } catch (eRuleChk3) {}
+      // ══ v1.8.83：两条「规则有写、代码没兜底」的确定性校验 ══
+      //   ① 面板必带模块：清单有「网络面板/信息插座」行但没有「模块」行 → 提示（单口 1 / 双口 2 / 四口 4 个模块）
+      //   ② 机柜已按用户要求删除：不再做机柜缺失校验（原「机柜属应报价项」规则已删）
+      try {
+        const _isPanel = function (q) {
+          const t = [q.model, q.name, q.categoryName].join(' ');
+          return /面板|信息插座|信息面板|插座/i.test(t) && !/模块/i.test(String(q.name || '') + ' ' + String(q.model || ''));
+        };
+        const _isModule = function (q) {
+          const t = [q.model, q.name, q.categoryName, q.summary].join(' ');
+          return /模块|免打/i.test(t) && !/面板|信息插座/i.test(String(q.name || ''));
+        };
+        const _panelRows = quoteItems.filter(function (q) { return q && q.matched && _isPanel(q); });
+        const _moduleRows = quoteItems.filter(function (q) { return q && q.matched && _isModule(q); });
+        if (_panelRows.length && !_moduleRows.length) {
+          const _portOf = function (q) {
+            const t = [q.model, q.name, q.summary, q.params].join(' ');
+            const m = t.match(/([124])\s*(?:口|位)/);
+            return m ? Number(m[1]) : 1;
+          };
+          _checkWarn.push('面板必带模块：清单里有 ' + _panelRows.length + ' 行面板（' + _panelRows.slice(0, 2).map(function (x) { return x.model; }).join('、') + '）但没有单列模块行，应按面板 + 六类免打模块配齐（单口 1 个 / 双口 2 个 / 四口 4 个模块；按端口数约 ' + _panelRows.reduce(function (n, q) { return n + _portOf(q) * Math.max(1, Number(q.qty) || 1); }, 0) + ' 个）');
+        }
+      } catch (ePanelChk) {}
       }
   } catch (eChk) { /* 校验失败不影响主流程 */ }
   return _checkWarn;

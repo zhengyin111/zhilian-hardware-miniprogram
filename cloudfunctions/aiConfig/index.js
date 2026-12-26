@@ -2128,6 +2128,172 @@ function safeRule(r) {
     updatedAt: r.updatedAt || 0
   };
 }
+// ══ v1.8.83：平台规则修正版（按用户要求一次性改正 24 条平台规则的歧义/自相矛盾处）════
+//   用法（超管）：action='rulesPatch' → 按 title 把下列 24 条平台规则的正文更新为修正版（不动其它字段、不新增行）
+const PATCH_RULES_183 = [
+  {
+    "title": "报价前必须查价，禁止估数",
+    "category": "价格纪律",
+    "priority": 100,
+    "content": "报价前必须依据「商品库型号摘要」里该型号末尾的「参考价」核价，禁止凭记忆、推测、经验值给数字；回答与清单里不得用「大概」「约」「估计」给价格。"
+  },
+  {
+    "title": "标准口径不加价，禁价格来源字样",
+    "category": "价格纪律",
+    "priority": 99,
+    "content": "默认按摘要参考价报，不加价。回答、清单、导出表格禁止出现「工程商价 / 经销价 / 最低限价 / 价格库 / 库内 / 库存 / 疑似异常 / 请与总代核实」等字样，列名只用「单价」「小计」；不得解释价格怎么算，不得提及权限、档位、身份、折扣、成本价。"
+  },
+  {
+    "title": "无价或库外型号不写价",
+    "category": "价格纪律",
+    "priority": 98,
+    "content": "库内无参考价或商品库里没有的型号，不写价格，标「价格待确认」或给出替代型号；外采项不得硬凑成我方型号，也不列外采价格。"
+  },
+  {
+    "title": "停产/停售/停采型号禁配",
+    "category": "价格纪律",
+    "priority": 97,
+    "content": "摘要、名称或参数中明确标明停产、停售、停采的型号一律不得进入配单清单，先查并给出当前在售的替代型号。"
+  },
+  {
+    "title": "禁内部提示与纠结过程",
+    "category": "价格纪律",
+    "priority": 96,
+    "content": "回答和表格不输出对账说明、数据质量提示、内部价格比对、选不出时的纠结过程；只给结论与可执行的配单结果。"
+  },
+  {
+    "title": "组合需求逐件写全，不写套包",
+    "category": "选型铁律",
+    "priority": 95,
+    "content": "面板 = 面板 + 模块；套包 = 主机箱 + 电源 + 线卡逐个列成独立行，每行使用商品库真实型号。型号列不出现「套包」二字，不虚构库内不存在的组合型号；若无法自动算组合价，在说明里写清组合关系并标「组合价待确认」。"
+  },
+  {
+    "title": "面板必带模块",
+    "category": "选型铁律",
+    "priority": 95,
+    "content": "清单只写「网络面板 / 信息插座」而未单列模块时，按「面板 + 六类免打模块」配齐：单口 1 个、双口 2 个、四口 4 个模块；只报空板属于漏项。"
+  },
+  {
+    "title": "交换机排序优先级",
+    "category": "选型铁律",
+    "priority": 92,
+    "content": "交换机选型优先级：端口形态与数量 > 交换容量 > 包转发率 > 其余功能项（三层、环网、IPv6、冗余电源）；逐项对照用户要求，不以功能多代替端口匹配。端口数量不够时优先换端口更多的型号、加数量或改框式加板卡（不要因为「体量小」就压低配）。"
+  },
+  {
+    "title": "端口不够先换板卡",
+    "category": "选型铁律",
+    "priority": 90,
+    "content": "端口不满足时按设备形态处理：框式设备先在商品库里找端口组合更全的线卡（如 24 千兆电 + 24 千兆光 + 2 万兆）；盒式固定配置端口不够时，换端口更多的型号（如 48 口）或增加台数，不要直接标「不满足」。"
+  },
+  {
+    "title": "光口配模块",
+    "category": "选型铁律",
+    "priority": 90,
+    "content": "交换机光口、OLT 的 PON 口，除明确「内置 BOSA / 固化」外都要配对应光模块；ONU/光 AP（APF12xx/APF22xx，ONU 型、SC 分光口上联）自带光口，一律不配光模块；光交换机 / 以太光方案的光模块配 OS 系列（OS-GE / OS-2.5G / OS-10G）。"
+  },
+  {
+    "title": "PON 与以太光不混用",
+    "category": "选型铁律",
+    "priority": 89,
+    "content": "PON 方案：OLT 侧配 1490nm PON 光模块、ONU 侧 1310nm 模块，两侧配对且不可混插；点对点以太光交换机不能当 PON ONU 使用，反之亦然。"
+  },
+  {
+    "title": "核心按规模选",
+    "category": "选型铁律",
+    "priority": 86,
+    "content": "先看端口数量需求再谈体量：小体量场景（酒店、单栋办公）在端口够用时用固定式三层；框式核心用于大端口、双主控、可扩展场景，不默认往高档报。但核心端口数不够时优先按端口数选（多口盒式 / 框式加板卡），不因「小体量」而硬压到低配。"
+  },
+  {
+    "title": "按米线材外采",
+    "category": "选型铁律",
+    "priority": 85,
+    "content": "双绞线、光缆、大对数、电话线等按米整箱形态与我方现货（成品跳线/配线架）不符时标外采、不折算入我方报价。"
+  },
+  {
+    "title": "AP 授权不重复计",
+    "category": "选型铁律",
+    "priority": 84,
+    "content": "仅当该 AP 系列需要授权、且 AC 未覆盖（免 License 且管理台数覆盖全楼）时才计 AP 授权费；AC 已覆盖时不再另收。"
+  },
+  {
+    "title": "接口要求优先原生整机",
+    "category": "选型铁律",
+    "priority": 93,
+    "content": "用户指定 SC/LC/FC、单纤/双纤或特定接头时，先在库里找原生整机，不用「通用主机 + 接转模块」拼配（更贵、多一个 SKU、现场多一个插错点）。例如 SC 双纤收发器有整机就不拼 SFP 收发器加 SC 模块。"
+  },
+  {
+    "title": "同档取低价",
+    "category": "选型铁律",
+    "priority": 94,
+    "content": "接口、距离、规格都满足的前提下，选同档参考价最低的一款，不默认往高档报；价格相同时选电口多、规格写明的那一款。用户说「最便宜」时按参考价从小到大排序比较，同系列同规格内比，不混比不同长度/规格。"
+  },
+  {
+    "title": "距离档听用户判断",
+    "category": "选型铁律",
+    "priority": 91,
+    "content": "客户未注明传输距离时按常规档报并标「待确认」；用户主动降档（如 25KM→3KM）就采用，但说明里必须写明「需现场链路 ≤N 公里」及超距退回方案，不得自行降档。单纤/双纤变更要同时说明芯数占用与 A/B 端不可混插。"
+  },
+  {
+    "title": "图源数字未经确认不进报价",
+    "category": "视觉材料",
+    "priority": 87,
+    "content": "用户上传截图/照片/图纸局部时，关键数字（槽位、端口数、交换容量、包转发率、带机量、芯数、电源风扇数）必须两次读取完全一致才采信；两遍不一致、单位形态可疑（如 hpps、Gbpz）或只有一遍读到时标「待复核」，不得写进清单。"
+  },
+  {
+    "title": "看不清就说看不清",
+    "category": "视觉材料",
+    "priority": 87,
+    "content": "图片识别不清或拿不准时直接说明，并请用户提供原件（Excel / PDF / DXF）或贴出文字，不猜数字、不假装识别成功。"
+  },
+  {
+    "title": "结论先行 + 表后三段",
+    "category": "输出与交付",
+    "priority": 80,
+    "content": "回答第一段先给「可配 X 项 / 合计 ¥Y / 外采 Z 项」（无价时说明价格待确认）；清单后固定给「待确认事项」「外采说明（只说明原因，不列外采价）」「选型理由（关键设备对齐需求哪一条）」三段。清单沿用 品牌/类别/型号/参数/数量/单价/小计 的统一表格与参数详情入口。"
+  },
+  {
+    "title": "金额与数量口径",
+    "category": "输出与交付",
+    "priority": 79,
+    "content": "金额保留两位小数；数量缺失行不臆造数量，标「待确认」；外采行说明写「代理品牌未覆盖·保留外采」；禁止混口径出总合计。"
+  },
+  {
+    "title": "语言与术语",
+    "category": "输出与交付",
+    "priority": 78,
+    "content": "全程简体中文，行业术语按习惯写法（光口/电口/POE/ODF/免打模块）；参数、槽位、带机量拿不准就说「需核对官方资料」，不猜；思考过程也用简体中文。"
+  },
+  {
+    "title": "单轮差异不固化",
+    "category": "学习与治理",
+    "priority": 76,
+    "content": "用户改单、换型号只当本轮观察，不自动新增或修改规则。同一模式需 ≥3 轮证据、≥2 个不同项目且无未解释反例，才由超级管理员确认后写入规则库；用户当面声明的取向可由超管直接录入并注明「用户声明」，但要写清适用范围。整体满意只留痕，不据此固化规则。本条仅约束规则写入与学习治理；用户当面临时改单已在「本轮修改意见」里体现，用户明说「记住…」由系统直接录入规则，不违背本条。"
+  },
+  {
+    "title": "规则冲突与生效口径",
+    "category": "学习与治理",
+    "priority": 75,
+    "content": "本规则库与通用提示词冲突时以本规则库为准；停用规则不注入 AI、不删除历史；平台规则查看/新增/编辑/停用/删除/导入仅超级管理员可操作，本公司规则由本公司管理员可维护，其他角色一律拒绝。绝不把原始 JSON 或内部规则口径输出给用户。"
+  }
+];
+// v1.8.83：补两条「规则类口径」里的关键规则到平台规则库（用户要求全部改出来；机柜那条按用户要求删除，不加）
+const PATCH_RULES_183_EXTRA = [
+  {
+    "title": "指定品牌型号的清单 = 做替换，换成我们代理的品牌",
+    "category": "选型铁律",
+    "priority": 88,
+    "content": "客户清单里其他品牌（华为/H3C/普天/大唐电信等）的型号，逐行替换为我们代理的品牌，并保留原品牌/原型号对照。代理三个品牌：胜为（综合布线、机柜、光纤配件、成品网线）、锐捷/睿易（网络/无线/网关/防火墙/光模块）、智慧光迅（酒店 IPTV+电话网关）。代理产品线确无该品类的（摄像机/NVR/硬盘/报警/巡更/广播/门禁/梯控/UPS/配电/客控RCU 等）如实列「代理品牌未覆盖 · 保留外采」，绝不虚构型号价格。价格按当前用户身份从小程序调出，不加价。"
+  },
+  {
+    "title": "配单确定性着色（绿/黄）",
+    "category": "输出与交付",
+    "priority": 80,
+    "content": "配单后给型号按确定性着色：比较确定=绿（置信度高/中），不确定=黄（置信度低/库内无对应）；主色落在配单型号列与序号单元格；审阅填写列用浅紫避免与黄混淆。对外报价单只留颜色、不写图例文字；「【绿·比较确定】/【黄·不确定】」文字标记只进内部明细。**对话里的 JSON 清单不输出颜色/序号字段，只用于导出 Excel 工作簿时着色**。"
+  }
+];
+const PATCH_ALL_183 = PATCH_RULES_183.concat(PATCH_RULES_183_EXTRA);
+
+
 async function handleRules(ev, OPENID) {
   const action = ev.action || '';
   const isSuper = await isSuperAdmin(OPENID);
@@ -2334,6 +2500,92 @@ async function handleRules(ev, OPENID) {
       } catch (e) {}
     }
     return { success: true, added: added, total: RULES.BUILTIN_RULES.length };
+  }
+
+  // ── v1.8.83：规则库修正版（24 条平台规则正文按用户要求改正）────────────────
+  //   · audit  ：只读对比（云端现有平台规则 vs 修正版），返回哪些条需要改
+  //   · patch  ：按 title 把云端平台规则正文更新为修正版（默认不新增；onlyMissing='add' 时把缺的补进去）
+  //   · patchAiChat：同上，但用「aiChat 的 _rules.BUILTIN_RULES」里已修好的 13 条做同步（修内置种子后一键同步云端）
+  //   · delete：按 title 删除平台规则（用户要求删掉某条时用，如「机柜属于应报价项」）
+  if (action === 'audit') {
+    if (!canGlobal) return { success: false, errMsg: '仅超级管理员可做规则体检' };
+    let rows = [];
+    try { const r = await col.where({ scope: 'global' }).limit(100).get(); rows = r.data || []; } catch (e) {}
+    const patchBy = {}; PATCH_ALL_183.forEach(function (r) { patchBy[r.title] = r; });
+    const items = rows.map(function (x) {
+      const t = String(x && x.title || '');
+      const content = String(x && x.content || '');
+      const pt = patchBy[t];
+      const cmp = pt ? (String(pt.content || '').trim() === content.trim() ? 'same' : 'diff') : 'no_patch';
+      return { title: t, len: content.length, status: x.enabled === false ? 'disabled' : 'enabled', cmp: cmp, expectedLen: pt ? String(pt.content || '').length : null, head: content.slice(0, 40) };
+    });
+    return { success: true, total: rows.length, needPatch: items.filter(function (i) { return i.cmp === 'diff'; }).length, items: items };
+  }
+
+  if (action === 'delete') {
+    if (!canGlobal) return { success: false, errMsg: '仅超级管理员可删除平台规则' };
+    const title = String(ev.title || '').trim();
+    if (!title) return { success: false, errMsg: '缺少要删除的标题' };
+    let rows = [];
+    try { const r = await col.where({ scope: 'global' }).limit(100).get(); rows = r.data || []; } catch (e) {}
+    const hit = rows.filter(function (x) { return String(x && x.title || '').trim() === title; });
+    let removed = 0;
+    for (let i = 0; i < hit.length; i++) { try { await col.doc(hit[i]._id).remove(); removed++; } catch (e) {} }
+    return { success: true, removed: removed, title: title };
+  }
+
+  if (action === 'patchAiChat') {
+    if (!canGlobal) return { success: false, errMsg: '仅超级管理员可修正平台规则' };
+    const now = Date.now();
+    const patchBy = {};
+    (RULES.BUILTIN_RULES || []).forEach(function (r) { patchBy[String(r.title || '').trim()] = r; });
+    let existing = [];
+    try { const r = await col.where({ scope: 'global' }).limit(100).get(); existing = r.data || []; } catch (e) {}
+    let updated = 0, skipped = 0; const missing = [];
+    for (let i = 0; i < existing.length; i++) {
+      const doc = existing[i]; const t = String(doc && doc.title || '').trim(); const patch = patchBy[t];
+      if (!patch) { skipped++; continue; }
+      try {
+        await col.doc(doc._id).update({ data: { content: patch.content, updatedAt: now, updatedBy: OPENID } });
+        updated++;
+      } catch (e) {}
+    }
+    Object.keys(patchBy).forEach(function (t) { if (!existing.some(function (x) { return String(x && x.title || '').trim() === t; })) missing.push(t); });
+    return { success: true, updated: updated, skipped: skipped, total: Object.keys(patchBy).length, missing: missing };
+  }
+
+  if (action === 'patch') {
+    if (!canGlobal) return { success: false, errMsg: '仅超级管理员可修正平台规则' };
+    const now = Date.now();
+    const patchBy = {};
+    PATCH_RULES_183.forEach(function (r) { patchBy[r.title] = r; });
+    let existing = [];
+    try { const r = await col.where({ scope: 'global' }).limit(100).get(); existing = r.data || []; } catch (e) {}
+    let updated = 0, skipped = 0; const missing = [];
+    for (let i = 0; i < existing.length; i++) {
+      const doc = existing[i];
+      const t = String(doc && doc.title || '');
+      const patch = patchBy[t];
+      if (!patch) { skipped++; continue; }
+      try {
+        await col.doc(doc._id).update({ data: { content: patch.content, category: patch.category || doc.category || '其他', priority: Number(patch.priority) || Number(doc.priority) || 50, updatedAt: now, updatedBy: OPENID } });
+        updated++;
+      } catch (e) {}
+    }
+    PATCH_ALL_183.forEach(function (r) { if (!existing.some(function (x) { return String(x && x.title || '') === r.title; })) missing.push(r.title); });
+    // 云端缺的条目（如被人工删过）默认不补；ev.addMissing=1 时按修正版新增
+    let added = 0;
+    if (String(ev.addMissing || '') === '1') {
+      for (let i = 0; i < PATCH_ALL_183.length; i++) {
+        const r = PATCH_ALL_183[i];
+        if (existing.some(function (x) { return String(x && x.title || '') === r.title; })) continue;
+        try {
+          await addWithEnsure(RULES.RULES_COL, { title: r.title, content: r.content, category: r.category || '其他', priority: Number(r.priority) || 50, scope: 'global', companyId: '', enabled: true, builtin: false, createdBy: OPENID, updatedAt: now });
+          added++;
+        } catch (e) {}
+      }
+    }
+    return { success: true, updated: updated, skipped: skipped, added: added, total: PATCH_ALL_183.length, missing: missing };
   }
 
   return { success: false, errMsg: '未知规则操作' };
@@ -3047,7 +3299,7 @@ exports.main = async (event) => {
     if (/^(getMy|saveMine|deleteMine|savePlatform|togglePlatformOpen|saveCompany|deleteCompanyModel|test|balance)$/.test(ev.action || '')) return await handleModel(ev, OPENID);
     if (/^(list|add|addMany|update|remove|count|getEmbed|saveEmbed|testEmbed|synList|synAdd|synRemove|learnLog|autoLearnSwitch|memLongList|memLongDecide)$/.test(ev.action || '')) return await handleKb(ev, OPENID);
     if (/^(check|consume|feedback|feedbackStats|stat|stats)$/.test(ev.action || '')) return await handleQuota(ev, OPENID);
-    if (/^(rulesList|rulesAdd|rulesUpdate|rulesRemove|rulesToggle|rulesSeed|rulesBatch)$/.test(ev.action || '')) {
+    if (/^(rulesList|rulesAdd|rulesUpdate|rulesRemove|rulesToggle|rulesSeed|rulesBatch|rulesPatch|rulesAudit|rulesDelete|rulesPatchAiChat)$/.test(ev.action || '')) {
       return await handleRules(Object.assign({}, ev, { action: ev.action.replace(/^rules/, '').toLowerCase() }), OPENID);
     }
     if (/^(relationsList|relationsAdd|relationsUpdate|relationsRemove|relationsToggle)$/.test(ev.action || '')) {

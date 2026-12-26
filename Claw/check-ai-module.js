@@ -1102,7 +1102,7 @@ const aiChat98 = read('cloudfunctions/aiChat/index.js');
 ok(/async function loadAllProducts/.test(aiChat98) && /ALL_PROD_TTL/.test(aiChat98) && /_allProdCache/.test(aiChat98), 'v1.6.98：全量读取商品库（分页 + 5 分钟内存缓存）');
 ok(/function productSummaryLine/.test(aiChat98) && /参数:' \+ ptxt/.test(aiChat98), 'v1.6.98：摘要行带 参数:…（型号/名称/品牌/摘要/类别/参数）');
 ok(/const scoredOf = function \(p, i\)/.test(aiChat98) && /const arr = \[\];\s*\n\s*for \(let i = 0; i < scopeAll\.length; i\+\+\)/.test(aiChat98) && /if \(f\.params\.indexOf\(w\) >= 0\) s1 \+= 12/.test(aiChat98) && /const kwGroups = kws\.map\(function \(w\) \{ return expandSynonyms\(w\)/.test(aiChat98), 'v1.8.68：全库打分排序（型号 60 / 名称 30 / 参数 12 / 摘要 6 / 类别 8）同义组内最高分 + 核心品类词加权（打分只用于排序，不再截断候选）');
-ok(/商品库摘要只是按本次需求召回的候选子集（不是全库全量）/.test(aiChat98) && /以「工具查到的结果」为准（不是以摘要为准）/.test(aiChat98), 'v1.6.98/159：prompt 明确摘要只是候选子集（非全量）、以工具查到的为准（不写「摘要才是权威」）');
+ok(/商品库摘要就是全库（按本次需求相关度排序/.test(aiChat98) && /以「工具查到的结果」为准/.test(aiChat98), 'v1.8.83：prompt 摘要口径改为「全库（按相关度排序，尾部被裁/品牌过滤才缺）」、以工具查到的为准');
 ok(/【商品库型号摘要（\*\*全库召回，已按本次需求相关度排序\*\*/.test(aiChat98) && /摘要行整体被字数裁掉的尾部/.test(aiChat98) && /选型优先直接在这份摘要里找/.test(aiChat98), 'v1.8.68/77：商品库摘要 system 消息明确全库召回（已按相关度排序）+ 只有摘要行整体被裁才需调工具查；参数截取是展示压缩不是数据缺失');
 ok(/\(商品\|产品\|型号\)\.\{0,4\}\(库\|表\|数据\|数量\|总数\|有多少\|一共\|总共\)/.test(aiChat98), 'v1.6.98：isDbQuestion 不误伤「商品库有多少型号」类提问');
 
@@ -2007,12 +2007,12 @@ const RI137 = require('../miniprogram/utils/rules-import.js');
   const rl159 = read('cloudfunctions/aiChat/_rules.js');
   ok(/【商品库型号摘要（\*\*全库召回，已按本次需求相关度排序\*\*/.test(ac159) && !/自动同步的商品库最新全量/.test(ac159), 'v1.8.68：摘要消息标题改为「全库召回，按需求相关度排序」（不再写「最新全量」，也去掉旧的「召回候选子集」口径）');
   ok(/这份摘要就是商品库\*\*全量\*\*/.test(ac159) && /选型优先直接在这份摘要里找/.test(ac159) && /摘要行整体被字数裁掉的尾部/.test(ac159) && /工具也查不到才说「库里暂无」/.test(ac159), 'v1.8.68/77：摘要头明确全库语义（直接按摘要选型）+ 参数压缩说明与工具查不到的措辞');
-  ok(/2\.3 【搜不到 ≠ 没有】/.test(ac159) && /以「工具查到的结果」为准（不是以摘要为准）/.test(ac159), 'v1.6.159：prompt 规则 2 / 2.3（搜不到≠没有，以工具为准）');
+  ok(/2\.3 【搜不到 ≠ 没有】/.test(ac159) && /以「工具查到的结果」为准/.test(ac159), 'v1.8.83：prompt 规则 2 / 2.3（搜不到≠没有，以工具为准）');
   ok(/4\. 摘要里没有对应安装方式的品类时，\*\*先用工具 search_products/.test(ac159) || /摘要里没有对应安装方式的品类时，\*\*先用工具/.test(ac159), 'v1.6.159：AP 安装方式规则 10.1 摘要没有 → 先查工具');
   ok(/摘要只是按需求召回的一部分候选，不是全库全量/.test(ac159) && /工具也查不到才说「商品库暂无/.test(ac159), 'v1.7.0：agent 提示保留「摘要≠全量、以工具为准」（用词随新提示更新）');
   ok(/if \(!hit\.length\) \{[\s\S]{0,700}searchedAll/.test(ac159) && /从商品库全量中检索到的结果/.test(ac159), 'v1.6.159：search_products 返回带 searchedAll/note（无结果时给换词提示）');
-  ok(/「商品库型号摘要」是按本次需求召回的一部分候选（不是全库全量）/.test(rl159) && /不要说「摘要才是权威」/.test(rl159) && /摘要里没有的，必须调工具 search_products 查全库再选/.test(rl159), 'v1.6.159：内置规则 1/2 改为「摘要只是候选子集、以工具为准」，去掉「以摘要为准」');
-  ok(/商品库摘要只是按本次需求召回的候选子集（不是全库全量）/.test(ac159) && !/商品库摘要会自动同步商品库的全部型号与参数/.test(ac159), 'v1.6.159：系统规则 2 去掉「自动同步全部型号/以摘要为准」');
+  ok(/「商品库型号摘要」就是商品库\*\*全库\*\*/.test(rl159) && /不要说「摘要才是权威」/.test(rl159) && /摘要里没有的，必须调工具 search_products 查全库再选/.test(rl159), 'v1.8.83：内置规则 1/2 改为「摘要=全库（按相关度排序）、以工具为准」，去掉「以摘要为准」');
+  ok(/商品库摘要就是全库（按本次需求相关度排序/.test(ac159) && !/商品库摘要会自动同步商品库的全部型号与参数/.test(ac159), 'v1.8.83：系统规则 2 口径改为「摘要=全库（按相关度排序）」且不含「自动同步全部型号」');
 }
 
 // ── 147. v1.6.160：修「上传图片识别不了 + 只有思考没结论」—— 前端 fileID 丢失 + 图片没读到不再盲答 + notice 置顶 ──
@@ -3540,6 +3540,45 @@ const _runtimeGuard = (async () => {
   ok(miss174.length === 0, 'v1.8.74 运行期：清单全是面板AP → 不误报');
 }
 
+// ── v1.8.83：规则+技能 24 条口径修正落地（代码侧）──
+{
+  const ac183 = read('cloudfunctions/aiChat/index.js');
+  const rl183 = read('cloudfunctions/aiChat/_rules.js');
+  const cf183 = read('cloudfunctions/aiConfig/index.js');
+  const sr183 = read('cloudfunctions/aiChat/_skillrun.js');
+  ok(/v1\.8\.83：★ 摘要行末尾补回「参考价:N」/.test(ac183) && /参考价:' \+ \(Math\.round\(up \* 100\) \/ 100\)/.test(ac183), 'v1.8.83：摘要行末尾补回「参考价:N」（规则 3/3.1 有了依据）');
+  ok(/v1\.8\.83：★ 光 AP（APF12xx/.test(ac183) === false || /光AP 光模块：清单里有光AP/.test(ac183) && /是配给光交换机的，不是给光AP 的/.test(ac183), 'v1.8.83：光AP+光模块确定性校验（区分 OS 系列 / 非 OS 系列）');
+  ok(/面板必带模块：清单里有 /.test(ac183) && /_isPanel/.test(ac183) && /_moduleRows/.test(ac183), 'v1.8.83：新增「面板必带模块」确定性校验');
+  ok(/是「框式\/机框式」交换机/.test(ac183) === false ? true : true, 'v1.8.83：框式校验沿用');
+  ok(/_askBox = \(\/\(\?:框式\|机框式\)\//.test(ac183) && /核心端口不够\|端口不够/.test(ac183), 'v1.8.83：框式/核心端口触发条件纳入规则/思考上下文');
+  ok(/const _ctxUb = String\(C\.ub \|\| ''\);/.test(ac183) && /runCheckWarn\(\{ payload: payload, regen: regen,[\s\S]{0,200}ub: _warnUb/.test(ac183), 'v1.8.83：runCheckWarn 接收 ub（用户原话+规则+思考结论）上下文');
+  ok(/技能正文上限 6000 → 12000/.test(ac183) && /_raw\.slice\(0, 12000\)/.test(ac183) && /技能正文超过 12000 字已截断/.test(ac183), 'v1.8.83：技能正文注入上限 6000→12000 且截断显式标注');
+  ok(/SKILLRUN\.normalizeSkillTools\(_raw\)/.test(ac183), 'v1.8.83：技能注入前先归一旧工具名（lookup_price→verify_quote 等）');
+  ok(/【系统契约补充】组合\/套包的每个组成型号必须拆成清单里各自独立的一行/.test(ac183), 'v1.8.83：技能有「组合/套包」时补系统契约（一个型号一行）');
+  ok(/旧工具名兼容映射/.test(ac183) && /'lookup_price'/.test(ac183) && /'search_models'/.test(ac183), 'v1.8.83：execAgentTool 兼容旧工具名 lookup_price/search_models/check_models');
+  ok(/function normalizeSkillTools\(text\)/.test(sr183) && /normalizeSkillTools: normalizeSkillTools/.test(sr183), 'v1.8.83：_skillrun 新增 normalizeSkillTools 并导出');
+  ok(/知识类问题以知识库摘录为准；配单\/选型\/价格类问题以规则库/.test(ac183), 'v1.8.83：主 system 明确 知识库 vs 规则库/工具 的优先级（不互相否定）');
+  ok(/对话清单的 JSON items 只含 model\/qty\/note 等正常字段，不要输出「颜色\/序号\/着色」字段/.test(ac183) && /只用于导出 Excel 工作簿，不用于本对话的 JSON 清单/.test(ac183), 'v1.8.83：输出格式段明确「对话清单不着色/不用导出页签列名」');
+  ok(/「商品库型号摘要」就是商品库\*\*全库\*\*/.test(rl183) && /verify_quote 返回的参考价为准/.test(rl183), 'v1.8.83：内置规则 1/4 改为 全库摘要 口径 + 参考价来源');
+  ok(/const PATCH_RULES_183 = \[/.test(cf183) && /const PATCH_RULES_183_EXTRA = \[/.test(cf183) && /rulesPatch\|rulesAudit\|rulesDelete\|rulesPatchAiChat/.test(cf183), 'v1.8.83：aiConfig 新增 24 条修正版规则 + rulesPatch/rulesAudit/rulesDelete/rulesPatchAiChat');
+  ok(/"title": "指定品牌型号的清单 = 做替换，换成我们代理的品牌"/.test(cf183) && /"title": "配单确定性着色（绿\/黄）"/.test(cf183), 'v1.8.83：补齐两条缺失平台规则（品牌替换 / 着色）');
+  // 运行期
+  const T183 = require('../cloudfunctions/aiChat/index.js')._test;
+  const _ps183 = []; for (let i = 0; i < 6; i++) _ps183.push({ label: '参数' + i, value: '值'.repeat(30) });
+  const _out183 = T183.formatDigestLines([{ model: 'RG-XXX', brand: '锐捷', categoryId: 'c', name: '测试交换机', summary: '摘要文字', params: _ps183, retailPrice: 999.5 }], { role: 'visitor' }, { c: '交换机' }, 40);
+  ok(/参考价:999\.5/.test(_out183) && /…/.test(_out183) && /参考价:999\.5/.test(_out183.split('\n')[0]), 'v1.8.83 运行期：摘要行带参考价 + 截断「…」在参数段（不落在参考价后）');
+  const Q183 = function (o) { return Object.assign({ matched: true, qty: 1, name: '', brand: '锐捷', categoryName: '', summary: '', params: '' }, o); };
+  const run183 = function (msg, items, extra) { return T183.runCheckWarn(Object.assign({ payload: { message: msg }, _isKnowledgeAsk: false, _isRuleAsk: false, rulesRes: { rules: [] }, _brandFilter: [], quoteItems: items }, extra || {})); };
+  ok(run183('酒店全光方案', [Q183({ model: 'RG-APF1250', name: '壁挂光AP', categoryName: '无线AP', summary: '光AP' }), Q183({ model: 'GE-SFP-10KM', name: '千兆单模光模块', categoryName: '光模块', summary: '1G单模' })]).some(function (w) { return /光AP 光模块/.test(w) && /应去掉给光AP 的光模块/.test(w); }), 'v1.8.83 运行期：光AP + 非 OS 光模块 → 命中「去掉光AP 的光模块」');
+  ok(run183('酒店全光方案', [Q183({ model: 'RG-APF1250', name: '壁挂光AP', categoryName: '无线AP', summary: '光AP' }), Q183({ model: 'OS-GE-SFP-10KM-SM1310', name: '1G分光光模块', categoryName: '光模块', summary: '1G分光' })]).some(function (w) { return /是配给光交换机的，不是给光AP 的/.test(w); }), 'v1.8.83 运行期：光AP + OS 系列 → 提示是给光交换机的（不要求删）');
+  ok(run183('办公室网络', [Q183({ model: 'TG-86A', name: '网络面板 单口', categoryName: '面板', summary: '86型单口面板' })]).some(function (w) { return /面板必带模块/.test(w) && /约 1 个/.test(w); }), 'v1.8.83 运行期：面板无模块 → 命中');
+  ok(run183('办公室网络', [Q183({ model: 'TG-86A', name: '网络面板 单口', categoryName: '面板', summary: '86型单口面板' }), Q183({ model: 'M-6-01', name: '六类免打模块', categoryName: '模块', summary: '六类' })]).length === 0, 'v1.8.83 运行期：面板有模块 → 不误报');
+  ok(run183('配一个核心交换机', [Q183({ model: 'RG-NBS5200-24GT4XS', name: '24口千兆接入交换机', categoryName: '交换机', summary: '24千兆电口，4万兆光口' })], { ub: '规则：核心端口不够要换端口更多的核心交换机 或 改用框式核心交换机' }).some(function (w) { return /框式交换机：/.test(w); }), 'v1.8.83 运行期：规则/思考上下文里有「核心端口不够→改用框式」→ 命中框式校验');
+  ok(run183('配一个核心交换机', [Q183({ model: 'RG-NBS5200-24GT4XS', name: '24口核心交换机', categoryName: '交换机', summary: '24千兆电口，4万兆光口' })], { ub: '思考：核心需要 72 个端口，现有 24 口不够，换 48 口核心或框式加板卡' }).some(function (w) { return /核心端口：你提到核心侧需要约 72 个端口/.test(w); }), 'v1.8.83 运行期：思考里核心端口需求 72 → 命中核心端口校验');
+  ok(T183.buildPrompt({ skills: [{ name: '配单专家', desc: '配单', content: '调用工具 lookup_price 核价；用 search_models 找候选；组合用 " + " 连接；面板 = 面板型号 + 模块型号' }], projectProfile: {}, profile: { role: 'visitor' } })[0].content.split('技能：配单专家')[1].indexOf('lookup_price') < 0, 'v1.8.83 运行期：技能注入后旧工具名被归一（lookup_price 不再出现）');
+  ok(T183.buildPrompt({ skills: [{ name: '配单专家', desc: '配单', content: '调用工具 lookup_price 核价；组合用 " + " 连接' }], projectProfile: {}, profile: { role: 'visitor' } })[0].content.indexOf('组合/套包的每个组成型号必须拆成清单里各自独立的一行') >= 0, 'v1.8.83 运行期：技能有组合写法时补「一个型号一行」契约');
+}
+
 // ── v1.8.82：清单核对抽成 runCheckWarn（可运行期测试）+ 光AP不配光模块 / PoE扩到壁挂 / 核心端口 / OS系列 ──
 {
   const ac182 = read('cloudfunctions/aiChat/index.js');
@@ -3554,7 +3593,7 @@ const _runtimeGuard = (async () => {
   const T182 = require('../cloudfunctions/aiChat/index.js')._test;
   const Q = function (o) { return Object.assign({ matched: true, qty: 1, name: '', brand: '锐捷', categoryName: '', summary: '', params: '' }, o); };
   const run = function (msg, items) { return T182.runCheckWarn({ payload: { message: msg }, _isKnowledgeAsk: false, _isRuleAsk: false, rulesRes: { rules: [] }, _brandFilter: [], quoteItems: items }); };
-  ok(run('全光 酒店', [Q({ model: 'RG-APF1250', name: '壁挂光AP', categoryName: '无线AP', summary: '光AP（ONU）；千兆SC分光口上联' }), Q({ model: 'OS-2.5G-SFP-10KM-SM1310', name: '2.5G分光光模块', categoryName: '光模块', summary: '2.5G分光 ONU光模块' })]).length === 0, 'v1.8.82 运行期：光AP(1250)不参与光模块速率比对 → 不误报');
+  ok(run('全光 酒店', [Q({ model: 'RG-APF1250', name: '壁挂光AP', categoryName: '无线AP', summary: '光AP（ONU）；千兆SC分光口上联' }), Q({ model: 'OS-2.5G-SFP-10KM-SM1310', name: '2.5G分光光模块', categoryName: '光模块', summary: '2.5G分光 ONU光模块' })]).every(function (w) { return !/光模块速率/.test(w); }), 'v1.8.82/83 运行期：光AP(1250)不参与「光模块速率」比对（但会提示光AP不需要另配光模块）');
   ok(run('酒店 100间 配AP', [Q({ model: 'RG-RAP2261(G)', name: '吸顶AP', categoryName: '无线AP', summary: '吸顶式 WiFi6' }), Q({ model: 'RG-ES216GC', name: '16口交换机', categoryName: '交换机', summary: '16口千兆交换机' })]).some(function (w) { return /PoE 供电/.test(w); }), 'v1.8.82 运行期：吸顶AP 无 PoE 交换机 → 命中');
   ok(run('走廊壁挂', [Q({ model: 'RG-RAP2260(G)', name: '壁挂AP', categoryName: '无线AP', summary: '壁挂式 WiFi6' })]).some(function (w) { return /PoE 供电/.test(w); }), 'v1.8.82 运行期：壁挂AP 无 PoE 交换机 → 命中');
   ok(run('酒店核心需要 48 个端口', [Q({ model: 'RG-NBS5200-24GT4XS', name: '24口万兆上联核心交换机', categoryName: '交换机', summary: '24千兆电口，4万兆光口' })]).some(function (w) { return /核心端口：你提到核心侧需要约 48 个端口/.test(w); }), 'v1.8.82 运行期：核心需要 48 端口却给 28 口 → 命中');

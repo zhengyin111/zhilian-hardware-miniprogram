@@ -152,6 +152,19 @@ function stageProgressOf(skill, history, message, opts) {
 }
 
 // 本轮注入 system 的「技能执行契约」
+// v1.8.83：技能正文里工具名归一化 —— 技能（配单专家等）写的是旧工具名 lookup_price / search_models / check_models，
+//   但系统白名单只有 search_products / get_product_detail / match_product / list_categories / check_duplicate / verify_quote；
+//   模型照技能去调不存在的工具 → tool not allowed 或空转。注入前统一换成真实工具名。
+function normalizeSkillTools(text) {
+  let t = String(text || '');
+  t = t.replace(/\blookup_price\b/g, 'verify_quote（核价/回查）');
+  t = t.replace(/\bsearch_models\b/g, 'search_products');
+  t = t.replace(/\bcheck_models\b/g, 'get_product_detail / verify_quote');
+  // v1.8.83：技能里「组合用 + 连接」的写法与系统清单契约「一个型号一行」冲突 → 统一为各占一行
+  t = t.replace(/用\s*["'“”‘’「」【】＋]?\s*\+\s*["'“”‘’「」【】]?\s*连接/g, '拆成各自独立的一行（每个组成型号一行）');
+  return t;
+}
+
 function buildSkillContract(skill, opts) {
   opts = opts || {};
   const s = skill || {};
@@ -224,6 +237,7 @@ module.exports = {
   stageProgressOf: stageProgressOf,
   skillRunStateOf: skillRunStateOf,
   buildSkillContract: buildSkillContract,
+  normalizeSkillTools: normalizeSkillTools,
   skillToolHintAddon: skillToolHintAddon,
   stageTitleOf: stageTitleOf,
   cleanSkillName: cleanSkillName
