@@ -3540,6 +3540,29 @@ const _runtimeGuard = (async () => {
   ok(miss174.length === 0, 'v1.8.74 运行期：清单全是面板AP → 不误报');
 }
 
+// ── v1.8.94：楼层方案「每层 1 台分光器」口径（15 层 → 15 台；超 OLT 分光口需加 OLT）──
+{
+  const ac194 = read('cloudfunctions/aiChat/index.js');
+  ok(/每层 1 台/.test(ac194) && /15 层 → 15 台 RG-SPL2032-SC/.test(ac194), 'v1.8.94：prompt 3.4 补「楼层方案每层 1 台分光器（施工方便）」口径');
+  ok(/层楼建议每层 1 台分光器/.test(ac194) && /_floorNeed > 0 && _splitRows3.length/.test(ac194), 'v1.8.94：runCheckWarn 新增「楼层数 vs 分光器台数」校验');
+  const T194 = require('../cloudfunctions/aiChat/index.js')._test;
+  const Q194 = function (o) { return Object.assign({ matched: true, qty: 1, name: '', brand: '锐捷', categoryName: '', summary: '', params: '' }, o); };
+  const run194 = function (msg, items) { return T194.runCheckWarn({ payload: { message: msg }, _isKnowledgeAsk: false, _isRuleAsk: false, rulesRes: { rules: [] }, _brandFilter: [], quoteItems: items }); };
+  const msg194 = '酒店15层 一共236个房间，用锐捷出一套光方案，用wifi5的 路由器用1000人的带机，一个会议室 一个餐厅 一个前台';
+  const olt194 = function (qty) { return Q194({ model: 'RG-NBF5300M-12MFS12MG4XS', name: '三层网管型光网融合交换机（OLT）', categoryName: '易光', summary: '整机最大接入256台光交换机/光AP，单分光口最大接入32台光交换机/光AP，12个 1G/2.5G SFP和PON复用口', qty: qty || 1 }); };
+  const sp194 = function (n) { return Q194({ model: 'RG-SPL2032-SC', name: '2进32出光分路器', categoryName: '易光', qty: n }); };
+  const ap194 = Q194({ model: 'RG-APF1250', name: 'Wi-Fi 5双频壁挂光AP（ONU）', categoryName: '易光', qty: 236 });
+  const dense194 = Q194({ model: 'RG-RAP2260(E)', name: 'AX3200双频吸顶AP', categoryName: '无线AP', qty: 3 });
+  const gw194 = Q194({ model: 'RG-NBR-N7612-EA', name: '网关', categoryName: '网关', summary: '推荐带机终端 1200 台', qty: 1 });
+  const w194a = run194(msg194, [olt194(2), sp194(12), ap194, dense194, gw194]);
+  ok(w194a.some(function (w) { return /每层 1 台分光器/.test(w) && /现在只有 12 台/.test(w) && /应配 15 台/.test(w); }), 'v1.8.94 运行期：15 层只配 12 台分光器 → 报「每层 1 台，应配 15 台」');
+  const w194b = run194(msg194, [olt194(2), sp194(15), ap194, dense194, gw194]);
+  ok(w194b.every(function (w) { return !/分光器数量/.test(w); }), 'v1.8.94 运行期：15 层配 15 台分光器 + 2 台 OLT → 不报');
+  const w194c = run194(msg194, [olt194(1), sp194(15), ap194, dense194, gw194]);
+  ok(w194c.some(function (w) { return /分光器数量/.test(w) && /需再加 1 台 OLT/.test(w); }), 'v1.8.94 运行期：15 台分光器配 1 台 5300（12 分光口）→ 报接不下、需再加 1 台 OLT');
+  ok(run194('给我配一台48口千兆交换机', [Q194({ model: 'RG-NBS5200-48GT4XS', name: '48口千兆接入交换机', categoryName: '交换机', summary: '48千兆电口', qty: 1 })]).length === 0, 'v1.8.94 运行期：普通配单不受楼层分光器校验影响');
+}
+
 // ── v1.8.93：光方案「分光器数量 / 公共区高密 / Wi-Fi 代际」三条确定性校验 + prompt 3.4 ──
 {
   const ac193 = read('cloudfunctions/aiChat/index.js');
@@ -3561,7 +3584,7 @@ const _runtimeGuard = (async () => {
   const poe193 = Q193({ model: 'RG-ES209GC-P', name: '8个10/100/1000Mbps电口（支持PoE/PoE+）', categoryName: '交换机', qty: 1 });
   // 用户实证清单：12台分光器（不够带 236 台光AP）→ 命中
   const wA = run193(userMsg193, [olt193, om193, sp193(12), ap1261, eap212, poe193]);
-  ok(wA.every(function (w) { return !/分光器数量/.test(w); }), 'v1.8.93 运行期：236 台光AP 配 12 台 2032（12×32=384 够）→ 分光器数量校验不误报');
+  ok(wA.every(function (w) { return !/只能带|应配约/.test(w); }), 'v1.8.93 运行期：236 台光AP 配 12 台 2032（12×32=384 够）→ 不报「分光器带不满」');
   // 6 台分光器 → 报不够
   const wB = run193(userMsg193, [olt193, sp193(6), ap1250, rap2260, poe193]);
   ok(wB.some(function (w) { return /分光器数量/.test(w) && /只能带 192 台/.test(w) && /应配约 8 台/.test(w); }), 'v1.8.93 运行期：236 台光AP 只配 6 台 2032 → 报分光器不够、应配约 8 台');
@@ -3570,7 +3593,7 @@ const _runtimeGuard = (async () => {
   ok(wA.some(function (w) { return /Wi-Fi 代际/.test(w) && /RG-APF1261\(MG\)/.test(w); }), 'v1.8.93 运行期：用户要 Wi-Fi 5 却配了 Wi-Fi 6 的 APF1261(MG) → 报代际不符');
   // 正确清单：8 台 2032 + 1250(Wi-Fi5) + RAP2260(高密) + PoE → 应无 [分光器/高密/Wi-Fi 代际] 三条
   const wC = run193(userMsg193, [olt193, om193, sp193(8), ap1250, rap2260, poe193]);
-  ok(wC.every(function (w) { return !/分光器数量|高密 AP|Wi-Fi 代际/.test(w); }), 'v1.8.93 运行期：8 台 2032 + APF1250(Wi-Fi5) + RAP2260(高密) + PoE 交换机 → 三条新校验都不误报');
+  ok(wC.every(function (w) { return !/分光器数量：清单里有|高密 AP|Wi-Fi 代际/.test(w); }), 'v1.8.93 运行期：8 台 2032 + APF1250(Wi-Fi5) + RAP2260(高密) + PoE 交换机 → 带不满/高密/Wi-Fi 代际三条均不报（15 层 → 只报每层 1 台分光器）');
   // 无关场景不误报
   ok(run193('给我配一台48口千兆交换机', [Q193({ model: 'RG-NBS5200-48GT4XS', name: '48口千兆接入交换机', categoryName: '交换机', summary: '48千兆电口，4万兆光口' })]).length === 0, 'v1.8.93 运行期：普通交换机配单不受光方案校验影响');
   // prompt 3.4 里「12 台就够了」的错误例子必须已改掉（避免把错口径写给模型）
