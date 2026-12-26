@@ -1900,7 +1900,7 @@ const RI137 = require('../miniprogram/utils/rules-import.js');
   const taW153 = read('miniprogram/components/tab-ai/tab-ai.wxml');
   const taC153 = read('miniprogram/components/tab-ai/tab-ai.wxss');
   ok(/let _thinkLog = \(_prevThinkLog \|\| \[\]\)\.slice\(\);/.test(ac153) && /const _newBatch = function \(kind, title\)/.test(ac153) && /const _toolSummaryOf = function \(nm, args\)/.test(ac153) && /_batchSeq\+\+/.test(ac153), 'v1.6.153/162：后端 thinkLog 分批（每批 kind/title/text/tools/status；批 id 递增、重跑保留历史批）');
-  ok(/onTurn: function \(loopN\)[\s\S]{0,1100}_newBatch\('think'/.test(ac153) && /_thinkLog\.forEach\(function \(b\) \{ if \(b\.status === 'running'\) b\.status = 'done'; \}\);/.test(ac153), 'v1.6.152：每轮 agent 开新批并把上一批收尾（running→done）');
+  ok(/onTurn: function \(loopN\)[\s\S]{0,2400}_newBatch\('think'/.test(ac153) && /_thinkLog\.forEach\(function \(b\) \{ if \(b\.status === 'running'\) b\.status = 'done'; \}\);/.test(ac153), 'v1.6.152：每轮 agent 开新批并把上一批收尾（running→done）');
   ok(/_cb\.tools\.push\(_toolSummaryOf\(nm, args\)\)/.test(ac153) && /检索商品库：/.test(ac153) && /查商品详情：/.test(ac153), 'v1.6.153：工具调用按批汇成概括（检索商品库：OLT），不把完整参数展示给用户');
   ok(/thinkLog: Array\.isArray\(t\.thinkLog\) \? t\.thinkLog\.slice\(-16\)/.test(ac153) && /thinkLog: Array\.isArray\(_thinkLog\) && _thinkLog\.length \? _thinkLog\.slice\(-16\) : \[\]/.test(ac153), 'v1.6.153：poll 与 result 都下发 thinkLog');
   ok(/function normalizeLiveBatches\(raw\)/.test(taJ153) && /function batchSummaryOf\(b\)/.test(taJ153) && /function batchTitleOf\(b, i\)/.test(taJ153) && /\.slice\(0, 3\)/.test(taJ153), 'v1.6.153：前端把 thinkLog 归一化成展示批（含 summary、按内容起的短标题、tools 最多 3 条）');
@@ -2035,7 +2035,7 @@ const RI137 = require('../miniprogram/utils/rules-import.js');
   const taJ161 = read('miniprogram/components/tab-ai/tab-ai.js');
   ok(/v1\.6\.161：\* 视觉（图片）也走 agent 工具循环/.test(ac161) || /视觉（图片）也走 agent 工具循环/.test(ac161), 'v1.6.161：视觉路径也走 agent（之前 useVision→单次流式无 tools）');
   ok(/const doAgent = !!cfg\.apiKey;/.test(ac161) && !/const doAgent = !useVision && !!cfg\.apiKey/.test(ac161), 'v1.6.161：doAgent 不再排除视觉（doAgent = !!cfg.apiKey）');
-  ok(/const _maxLoops = useVision \? AGENT_MAX_LOOPS :/.test(ac161) && /maxLoops: \(_isSkillMode \? 1 : _maxLoops\)/.test(ac161), 'v1.6.161：带图片给满 agent 轮次（AGENT_MAX_LOOPS），不被“简单问题”限成 3 轮（v1.8.46 技能模式固定单轮）');
+  ok(/const _maxLoops = \(useVision \|\| _hasAttachFiles\) \? AGENT_MAX_LOOPS :/.test(ac161) && /maxLoops: \(_isSkillMode \? 1 : _maxLoops\)/.test(ac161), 'v1.6.161/v1.8.106：带图片/带文件给满 agent 轮次（AGENT_MAX_LOOPS），不被“简单问题”限成 3 轮（v1.8.46 技能模式固定单轮）');
   ok(/带图片时视觉模型可能不支持工具调用或输出被截断/.test(ac161), 'v1.6.161：视觉空结论的兜底文案（提示换识图模型）');
   ok(/const _modelHasText = !!\(out && String\(out\.content \|\| ''\)\.trim\(\)\);/.test(ac161) && /if \(!quoteItems\.length && !_modelHasText && !_noticeOut\)/.test(ac161), 'v1.6.161：既无清单也无正文 → 兜底提示进 notice（卡片可见）');
   ok(/notice: _noticeOut/.test(ac161) && /notice: String\(res\.notice \|\| ''\)/.test(taJ161), 'v1.6.161：result.notice 链路保留（前端显示）');
@@ -3538,6 +3538,38 @@ const _runtimeGuard = (async () => {
   ok(hit174.indexOf('吸顶AP') >= 0, 'v1.8.74 运行期：规则「禁止使用吸顶AP」+ 清单含吸顶AP → 命中');
   const miss174 = rcRun([{ title: '客房不要用吸顶AP', content: '客房区域禁止使用吸顶AP，必须用面板AP' }], [{ model: 'RG-AP120', name: '面板AP', brand: '锐捷', categoryName: '无线AP', summary: '面板AP', params: '入墙86' }]);
   ok(miss174.length === 0, 'v1.8.74 运行期：清单全是面板AP → 不误报');
+}
+
+// ── v1.8.106：反复查库循环 + 无清单失败 根治（整轮签名重复→强制收束 / 带文件短句给满 6 轮 / 截断块可解析 / 重试加大 maxTokens / agent 抛错用工具事实直接出清单）──
+{
+  const ac106 = read('cloudfunctions/aiChat/index.js');
+  ok(/loopRoundSigs/.test(ac106) && /same-round-repeat/.test(ac106) && /loopStopped: !!/.test(ac106), 'v1.8.106：runAgentLoop 新增整轮签名重复检测（同一轮工具调用与上一轮完全一致 → forceToolFree 收束出清单）');
+  ok(/_hasAttachFiles && _qt\.length < 26/.test(ac106) && /useVision \|\| _hasAttachFiles\) \? AGENT_MAX_LOOPS/.test(ac106), 'v1.8.106：带文件的短句（如「配成我们的设备」）给满 AGENT_MAX_LOOPS 轮，不再按简单问法只给 3 轮');
+  ok(/if \(!_lastBlkOk\)/.test(ac106) && /const _ti = text\.lastIndexOf\('```json'\)/.test(ac106), 'v1.8.106：parseModelOutput 多 JSON 块最后一个解析失败时回退前面的块 / 未闭合截断块直接取尾段');
+  ok(/const _retryCall = async function \(maxTok\)/.test(ac106) && /_retryCall\(8192\)/.test(ac106), 'v1.8.106：输出契约重试仍无 items → maxTokens 4096→8192 再试一次');
+  ok(/_agErrSaved/.test(ac106) && /已查到的商品库\/核对工具结果 · 只能从材料范围选型/.test(ac106), 'v1.8.106：agent 抛错时用已查到的工具事实摘要（不思考）直接出清单，不再整轮重跑');
+  const T106 = require('../cloudfunctions/aiChat/index.js')._test;
+  // 解析：多个 JSON 块，最后一个半截 → 取前面完整的
+  const _p1 = T106.parseModelOutput('说明\n```json\n{"reply":"完整","items":[{"model":"RG-NBF6002M","qty":1},{"model":"MF6000M-16FS8GT2XS","qty":1}]}\n```\n```json\n{"reply":"草稿","items":[{"model":"RG-NBF5300M","qty":1}');
+  ok(_p1.items.length === 2 && _p1.items[0].model === 'RG-NBF6002M', 'v1.8.106 运行期：最后一个 JSON 块是半截草稿 → 回退取前面完整块（2 条 items）');
+  // 截断块（未闭合围栏）→ 抢救完整项
+  const _p2 = T106.parseModelOutput('前言\n```json\n{"reply":"ok","items":[{"model":"RG-NBF6002M","qty":1},{"model":"RG-PAF150I-FS","qty":2},{"model":"RG-APF125');
+  ok(_p2.items.length === 2 && _p2.items[1].model === 'RG-PAF150I-FS', 'v1.8.106 运行期：截断 JSON 抢救出 2 条完整 items');
+  // 循环护栏：模型每轮调同一工具（同参数）→ 第 2 轮判循环 → 第 3 轮无工具直接出 JSON
+  (async function () {})();
+  const _run = async function () {
+    let calls = 0, stoppedCb = 0;
+    const fakeChat = async function (cfg, msgs, opts) {
+      calls++;
+      if (!opts.tools) return { content: '```json\n{"reply":"ok","items":[{"model":"X-1","qty":1}]}\n```', finish_reason: 'stop' };
+      return { content: '', tool_calls: [{ id: 't' + calls, type: 'function', function: { name: 'list_categories', arguments: '{}' } }] };
+    };
+    return await T106.runAgentLoop({ apiKey: 'x', model: 'm' }, [{ role: 'user', content: 'x' }], { chat: fakeChat, tools: [{ name: 'list_categories', description: 'x', parameters: {} }], maxLoops: 6, ctx: { catMap: {}, profile: {} }, onLoopStop: function () { stoppedCb++; } }).then(function (r) { r.__calls = calls; r.__stoppedCb = stoppedCb; return r; });
+  };
+  _run().then(function (r) {
+    ok(r.__calls === 3 && r.loopStopped === true && r.__stoppedCb === 1 && /"items"/.test(String(r.final && r.final.content)), 'v1.8.106 运行期：模型每轮重复同一工具 → 第 2 轮判循环（onLoopStop 触发）、第 3 轮无工具直接出 JSON（calls=3, loopStopped=true）');
+    ok(true, 'v1.8.106 promise 完成');
+  }).catch(function (e) { ok(false, 'v1.8.106 运行期异常: ' + (e && e.message)); });
 }
 
 // ── v1.8.105：PON 口不够 → 向上换「分光口（PON 口）够的 OLT」（不是堆多台盒式 OLT）──

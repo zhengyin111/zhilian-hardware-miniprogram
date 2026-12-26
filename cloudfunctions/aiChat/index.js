@@ -3721,6 +3721,26 @@ function parseModelOutput(content) {
   //   之前按顺序取第一个 → 清单是草稿，和正文/思考对不上（用户报「思考结果与生成结果不符」）。
   const _blkRaw = blocks.map(function (b) { return b.replace(/```json/i, '').replace(/```/g, '').trim(); });
   const candidates = _blkRaw.slice().reverse();
+  // v1.8.106：★ 多个 JSON 块时「最后一个」可能是半截草稿（被截断/没写完），逆序解析失败别直接放弃 ——
+  //   把其它块（按出现顺序，优先含 "items" 的）也加进候选（用户截图：思考里说「我会在 JSON 前给表格」，
+  //   正文里可能贴了半截 JSON 草稿 → 之前取最后一个失败 → items=0 → 触发 JSON 重试/重试收口）。
+  //   只在「最后一个块解析失败」时启用（正常情况仍严格取最后一个，保持 v1.6.157 口径）。
+  const _lastBlkOk = (function () { try { JSON.parse(candidates[0] || ''); return true; } catch (eLb) { return false; } })();
+  if (!_lastBlkOk) {
+    // ① 有多个块且最后一个解析失败（半截草稿）→ 把前面含 items 的块按出现顺序补进候选
+    if (_blkRaw.length > 1) {
+      const _rest = _blkRaw.slice(0, Math.max(0, candidates.length - 1)).reverse().filter(function (b) { return /"items"\s*:/.test(b); });
+      for (let _i2 = 0; _i2 < _rest.length; _i2++) candidates.push(_rest[_i2]);
+    }
+    // ② 块被截断（```json 没闭合 → 正则的 [\s\S]*?``` 匹配不到 → blocks 为空）→ 直接抓「未闭合的最后一个 ```json 起」
+    if (!blocks.length) {
+      const _ti = text.lastIndexOf('```json');
+      if (_ti >= 0) {
+        const _tail = text.slice(_ti + 7).trim();
+        if (/"items"\s*:/.test(_tail)) candidates.push(_tail);
+      }
+    }
+  }
   // 也尝试整段 JSON（放在最后，避免把正文里嵌的零散 JSON 当清单）
   const idx = text.indexOf('{');
   if (idx >= 0) candidates.push(text.slice(idx));
@@ -4235,6 +4255,9 @@ async function runAgentLoop(cfg, msgs, opts) {
   let verifyPassCount = 0;
   let forceToolFree = false;
   let forceToolFreeNoted = false;
+  // v1.8.106：循环护栏状态（每轮调用的工具签名 / 被跳过的调用计数）
+  const loopRoundSigs = {};
+  let loopSkipCount = 0;
   // v1.8.25：工具调用间隔节流 + 最近错误回传（多轮重试时把上一轮的模型错误带给用户/日志）
   let lastToolAt = 0;
   try { ctx._lastModelErr = ''; } catch (eLC0) {}
@@ -4292,7 +4315,7 @@ async function runAgentLoop(cfg, msgs, opts) {
         if (_rb) _recheck += '\n【规则库要点 · 出清单前逐条对一遍，违反任一不得输出】\n' + _rb;
         if (_tb) _recheck += '\n【训练沉淀要点 · 适用场景命中就必须照做；与通用原则冲突时以沉淀为准】\n' + _tb;
       } catch (eRC) {}
-      msgs.push({ role: 'system', content: '【核对已完成 · 立即收束】选型已全部核对通过，禁止再调用任何工具，也不要重新理解需求。请直接根据上面工具返回的型号与数量，现在输出最终回复和一个完整的 ```json 代码块清单（含 reply/strategy/items/alternatives/followUps）。\n⚠️ 你在上一轮思考里已经确定了最终清单，**items 必须与那段思考结论逐行一致**（型号、数量、顺序都照它）；如果这次要改，说明思考结论为什么错了。不要在输出时悄悄换一版。' + (_recheck ? ('\n⚠️ 但出 JSON 之前，必须先对照下面的规则/沉淀复检清单，逐条确认你的选型与数量都符合；不符合就改掉再输出。若真要改上一轮的选型，在 strategy 里写明「为什么改」，不要让思考写 A、清单给 B：' + _recheck) : '') });
+      msgs.push({ role: 'system', content: '【核对已完成 · 立即收束】选型已全部核对通过，禁止再调用任何工具，也不要重新理解需求。请直接根据上面工具返回的型号与数量，现在输出最终回复和一个完整的 ```json 代码块清单（含 reply/strategy/items/alternatives/followUps）。⚠️ 不要在正文里放超长的表格/大段解释（容易把 token 用尽导致 JSON 被截断、清单丢失）；表格如果需要请在 JSON 之后另附，且 reply 简短。\n⚠️ 你在上一轮思考里已经确定了最终清单，**items 必须与那段思考结论逐行一致**（型号、数量、顺序都照它）；如果这次要改，说明思考结论为什么错了。不要在输出时悄悄换一版。' + (_recheck ? ('\n⚠️ 但出 JSON 之前，必须先对照下面的规则/沉淀复检清单，逐条确认你的选型与数量都符合；不符合就改掉再输出。若真要改上一轮的选型，在 strategy 里写明「为什么改」，不要让思考写 A、清单给 B：' + _recheck) : '') });
     }
     let out;
     try {
@@ -4342,10 +4365,30 @@ async function runAgentLoop(cfg, msgs, opts) {
         ? name + '|' + args.models.map(function (x) { return String(x || '').trim().toUpperCase(); }).filter(Boolean).sort().join(',')
         : (name + '|' + JSON.stringify(args));
       repeat[sigKey] = (repeat[sigKey] || 0) + 1;
+      // v1.8.106：★「循环理解 / 反复调工具」护栏（用户截图：deepseek-flash 在 deepseek-f... 上反复查库，
+      //   4 次尝试都没拿到完整清单 → 触发「已自动尝试 4 次仍未拿到完整清单，已停止自动重试避免循环理解」）。
+      //   机制：① 同一工具+参数重复 > AGENT_MAX_REPEATS 直接跳过并提示；② 连续两轮调用「完全相同的一组 (工具,参数)」→
+      //   判定在打转 → 本轮把剩余调用也跳过、下一轮强制收束（不再给工具）出 JSON；③ 累计 skip 超过上限也强制收束。
+      //   与 verify_quote 两次通过即收束、forceToolFree 收束共用同一条「强制出清单」通道。
+      if (forceToolFree) {
+        // v1.8.106：★ 上一轮已被判定「在打转」（整轮签名相同）或核对已通过 → 本轮一律不执行工具，
+        //   直接要求模型用已核对结果出 JSON 清单（不再把同样的查询再跑一遍、白耗预算）
+        msgs.push({ role: 'tool', tool_call_id: tc.id, content: JSON.stringify({ ok: false, error: '已判定重复查询，停止调工具；请直接输出最终 JSON 清单' }) });
+        trace.push({ name: name, args: args, ok: false, note: 'loop-cut' });
+        continue;
+      }
+      const _loopRound = (loopRoundSigs[loop] = loopRoundSigs[loop] || []); _loopRound.push(sigKey);
       if (repeat[sigKey] > AGENT_MAX_REPEATS) {
         msgs.push({ role: 'tool', tool_call_id: tc.id, content: JSON.stringify({ ok: false, error: '同一调用重复过多，请直接给出结论或换参数' }) });
         trace.push({ name: name, args: args, ok: false, note: 'repeat-skip' });
+        loopSkipCount++;
         if (name === 'verify_quote') forceToolFree = true;   // 核对模型集合已反复核对 → 下一轮强制输出清单
+        continue;
+      }
+      if (forceToolFree) {
+        // 上一轮已判定循环（或核对已通过）→ 本轮不再执行任何工具，直接收束出清单（防止模型把「被跳过的调用」再提一遍）
+        msgs.push({ role: 'tool', tool_call_id: tc.id, content: JSON.stringify({ ok: false, error: '已结束工具查询，请直接用已核对的结果输出最终 JSON 清单' }) });
+        trace.push({ name: name, args: args, ok: false, note: 'loop-cut' });
         continue;
       }
       if (opts.onTool) { try { opts.onTool(name, args); } catch (e) {} }
@@ -4379,6 +4422,20 @@ async function runAgentLoop(cfg, msgs, opts) {
         if (verifyPassCount >= 2) forceToolFree = true;   // 换型后已二次核对通过 → 下轮收走工具直接出 JSON
       }
     }
+    // v1.8.106：整轮打转检测 —— 本轮调用的 (工具,参数) 集合与上一轮完全一致（模型没拿到新信息又查同一批）
+    //   → 判定循环：下一轮强制收束出清单，不再给工具（forceToolFree 在下一轮开头生效；同时本轮之后直接进入「收束轮」）
+    try {
+      const _curRound = (loopRoundSigs[loop] || []).slice().sort().join('||');
+      const _prevRound = (loop > 0 && loopRoundSigs[loop - 1]) ? loopRoundSigs[loop - 1].slice().sort().join('||') : '';
+      if (_curRound && _prevRound && _curRound === _prevRound) {
+        forceToolFree = true;
+        loopSkipCount++;      // v1.8.106：计入循环中止（loopStopped 口径）
+        try { if (typeof opts.onLoopStop === 'function') opts.onLoopStop(loop); } catch (eLS0) {}
+        trace.push({ name: '__loop_guard__', args: {}, ok: false, note: 'same-round-repeat' });
+        try { console.log('[agent] loop-guard: round ' + loop + ' repeats previous round'); } catch (eLG2) {}
+      }
+      if (loopSkipCount >= 4) { forceToolFree = true; }
+    } catch (eLG3) {}
     // v1.8.27：一轮工具全部执行完 → 回调上层写断点（msgs 已含本轮 tool_calls + tool 结果）
     if (typeof opts.onCheckpoint === 'function') {
       try {
@@ -4432,7 +4489,7 @@ async function runAgentLoop(cfg, msgs, opts) {
       }
     }
   } catch (eTh0) {}
-  return { final: lastMsg, toolTrace: trace, toolResults: toolResults, msgs: msgs, loops: maxLoops, ranLoops: ranLoops || maxLoops, verifyPassCount: verifyPassCount, forceToolFree: forceToolFree, pendingConfirms: opts.pendingConfirms || [], thinking: _thinkingOut, thinkMismatch: (ctx && ctx._thinkMismatch) || null };
+  return { final: lastMsg, toolTrace: trace, toolResults: toolResults, msgs: msgs, loops: maxLoops, ranLoops: ranLoops || maxLoops, verifyPassCount: verifyPassCount, forceToolFree: forceToolFree, loopStopped: !!(forceToolFree && loopSkipCount > 0), loopCalls: trace.length, pendingConfirms: opts.pendingConfirms || [], thinking: _thinkingOut, thinkMismatch: (ctx && ctx._thinkMismatch) || null };
 }
 
 // v1.6.151：流式 agent 工具循环 —— 每一轮模型调用都走 SSE：
@@ -4524,12 +4581,16 @@ let _hbWrites = 0;    // v1.8.32：心跳成功写入次数
 // v1.8.32：★ 顺带把「租约/心跳是否被覆盖」也记一笔 —— 若租约字段被别的实例/别处 setTask 改掉，这里能看出来
 let _hbLeaseLost = 0;
 
+// v1.8.106：循环护栏结果（agent 本轮是否因「打转」被强制收束、最终有没有拿到 items）—— 模块级变量
+let _modLoopStopped = false;
+let _modLoopCalls = 0;
 async function runTask(taskId, payload, openid, preHost) {
   // v1.8.47：★ 技能模式标志必须在 runTask 最顶端声明 —— v1.8.46 把 const _isSkillMode 写在 4837 行，
   //   而 4645 行的「技能执行契约」分支先引用它 → TDZ ReferenceError（技能/默认技能一问就「内部错误」）
   let _isSkillMode = false;
   let _isRevokeAsk = false;   // v1.8.51：自动撤销知识条目意图（顶层声明防 TDZ）
   const _tStart = Date.now();
+  _modLoopStopped = false; _modLoopCalls = 0;
   let _runModel = '';   // v1.6.141：本次任务的模型名（供失败统计用）
   // v1.8.35：★ 云端实测 aiChat timeout = 3 秒（cli cloud functions info），不是 config.json 里的 300！
   //   3 秒内跑不完任何一轮；这里把「本次实例被允许活多久」写进任务，便于 attemptLog 提示
@@ -4651,9 +4712,17 @@ async function runTask(taskId, payload, openid, preHost) {
         if (!_whyTxt && _at.length === 0) _whyTxt = '（原因：未记录到尝试日志，可能任务被清理或旧版本数据）';
       }
     } catch (eWhy) {}
+    // v1.8.106：若本次各次尝试都是「模型侧出错/超时」→ 文案里直接点出「不是网络问题、是模型这一轮反复查库没收敛」，
+    //   并给出换个模型/拆需求的可操作建议，别让用户以为是随机故障。
+    let _loopHint = '';
+    try {
+      const _al = Array.isArray(curT && curT.attemptLog) ? curT.attemptLog.slice(-6) : [];
+      const _allModelErr = _al.length > 0 && _al.every(function (x) { return x && (x.reason === 'timeout' || x.reason === 'error'); });
+      if (_allModelErr && !_hasImgTask) _loopHint = '（多次卡在模型响应超时/出错，不是网络抖动；常见于模型在同一批型号上反复查库没收敛 → 可点「↻ 重新问」，或换一个响应更稳的模型 / 把需求拆成分步）';
+    } catch (eLh) {}
     const _noticeLoop = _hasImgTask
       ? ('图片识别已重试 ' + (tries - 1) + ' 次仍未拿到完整结论' + _whyTxt + '。已保留本次思考过程，请点「↻ 重新问」再试一次；若反复出现，建议把图片拆成小图 / 文字型号直接发来。')
-      : ('本次配单已自动尝试 ' + (tries - 1) + ' 次仍未拿到完整清单' + _whyTxt + '，已停止自动重试避免循环理解。请点「↻ 重新问」再试一次，或把需求拆小一点分步配。');
+      : ('本次配单已自动尝试 ' + (tries - 1) + ' 次仍未拿到完整清单' + _whyTxt + _loopHint + '，已停止自动重试避免循环理解。请点「↻ 重新问」再试一次，或把需求拆小一点分步配。');
     let _stepsSnap = [];
     try { const _td2 = await getTask(taskId); _stepsSnap = (_td2 && _td2.steps) || []; } catch (eSS2) {}
     // v1.8.34：收尾时把前几次失败原因摘要写进 errorDetail（下次排查不用猜），并清 ckpt（防止旧断点再次被用）
@@ -5508,7 +5577,8 @@ async function runTask(taskId, payload, openid, preHost) {
     //   与 steps 里的『模型思考』步骤（结束后保留），前端「思考过程」默认展开显示这段原文。
     let _liveThinkStepId = 'lt-think';
     let _lastTurnThkOut = '';   // v1.8.79：最后一轮思考（先声明，避免在声明前被读取触发 TDZ）
-    let _agResOut = null;   // v1.8.80：agent 结果（**往外带出来**）—— _agRes 是 if(_runAgent) 块内 const，块外读不到 → 这里统一用 _agResOut
+    let _agResOut = null;   // v1.8.80：agent 结果（**往外带出来**）
+    let _agResLastLoopStopped = false;   // v1.8.106：上一轮是否被循环护栏判为打转（onLoopStop 回调设置）—— _agRes 是 if(_runAgent) 块内 const，块外读不到 → 这里统一用 _agResOut
     let _liveThinkAt = 0;
     let _thinkLogged = false;
     let _reasonLogged = false;
@@ -5602,9 +5672,12 @@ async function runTask(taskId, payload, openid, preHost) {
         await pushStep(taskId, 'think-live', '模型思考', '正在思考…', 'running', _liveThinkStepId);
         // v1.6.151：简单问题收紧循环上限（复杂方案才给 6 轮），既快又不丢质量
         const _qt = String(payload.message || '');
-        const _isSimpleAsk = _qt.length < 26 && !/(楼层|楼|层|间|会议室|大厅|整套|全|方案|配|系统)/.test(_qt);
-        // v1.6.161：带图片（替换表格多行）→ 需要查多个品类，至少给满轮次
-        const _maxLoops = useVision ? AGENT_MAX_LOOPS : (_isSimpleAsk ? AGENT_SIMPLE_MAX_LOOPS : AGENT_MAX_LOOPS);
+        // v1.8.106：★「配成我们的设备 / 按这个表配 / 帮我换一批」这类短句 + 带文件 → 是整张表替换（多品类、要逐个核对），
+        //   绝不能按「简单问法」只给 3 轮（用户截图就是这个场景：只给 3 轮 → 模型查不完就又循环/超时）
+        const _hasAttachFiles = Array.isArray(payload.files) && payload.files.length > 0;
+        const _isSimpleAsk = !_hasAttachFiles && _qt.length < 26 && !/(楼层|楼|层|间|会议室|大厅|整套|全|方案|配|系统)/.test(_qt);
+        // v1.6.161：带图片/带文件（替换表格多行）→ 需要查多个品类，至少给满轮次
+        const _maxLoops = (useVision || _hasAttachFiles) ? AGENT_MAX_LOOPS : (_isSimpleAsk ? AGENT_SIMPLE_MAX_LOOPS : AGENT_MAX_LOOPS);
         // v1.6.152：用户点「确认继续」→ confirmNames 里的写操作工具本次放行（一次性，5 分钟有效）
         const _confirmObj = {};
         (Array.isArray(payload.confirmNames) ? payload.confirmNames : []).forEach(function (nm) {
@@ -5685,6 +5758,7 @@ async function runTask(taskId, payload, openid, preHost) {
           },
           ctx: _toolCtx, leftMs: __leftMs, confirm: Object.keys(_confirmObj).length ? _confirmObj : undefined,
           timeoutFn: function () { return Math.max(20000, Math.min(240000, __leftMs() - 60000)); },
+          onLoopStop: function (lr) { _agResLastLoopStopped = true; try { console.log('[agent] loop-stop at round ' + lr); } catch (eLS1) {} },
           onTurn: function (loopN) {
             _agentTurn = loopN;
             // v1.8.26：每轮开始刷新一次心跳（防止弱网/限流时 45s 空窗被前端误判为实例回收而 resume）
@@ -5697,6 +5771,14 @@ async function runTask(taskId, payload, openid, preHost) {
             if (loopN > 0) { streamedReasoning += '\n'; }
             // v1.6.153：每轮开一批思考流水；新批开始时把上一批收尾（status done）
             _thinkLog.forEach(function (b) { if (b.status === 'running') b.status = 'done'; });
+            // v1.8.106：若上一轮被循环护栏判定「打转」→ 提示正在收束出清单（不再反复查库）
+            try { if (loopN > 0 && _agResLastLoopStopped) pushStep(taskId, 'think', '已停止重复查库', '检测到反复查询同一批型号，改为直接用已核对结果输出清单…', 'running').catch(function () {}); } catch (eLoopN) {}
+            // v1.8.106：从第 2 轮开始追加「已查到的结果直接用，别重复查」的轻量提示（只影响本轮，不塞历史）
+            try {
+              if (loopN === 2) {
+                _agMsgs.push({ role: 'system', content: '【工具使用提醒】你已经查了 2 轮工具：同一型号/同一关键词不要重复查；已查到的商品直接用于选型，尽快输出 ```json 清单（别再循环查库）。' });
+              }
+            } catch (eRemind) {}
             // 新批先给个中性占位标题（前端会按内容改成「设计方案 / 查商品库 / 核对选型」）
             const nb = _newBatch('think', '分析需求');
             _curBatchId = nb.id;
@@ -5778,6 +5860,9 @@ async function runTask(taskId, payload, openid, preHost) {
         } catch (eG) {}
         // 把 agent 最后一条 assistant 消息转成 out（parseModelOutput 读 out.content）
         console.log('[agent] done loops=' + (_agRes && _agRes.loops) + ' trace=' + _agentTrace.length + ' streamThink=' + streamedReasoning.length);
+        // v1.8.106：记录循环护栏结果（收尾失败时用来给「循环」原因）
+        _modLoopStopped = !!(_agRes && _agRes.loopStopped);
+        _modLoopCalls = Number(_agRes && _agRes.loopCalls) || 0;
         const _final = _agRes && _agRes.final ? _agRes.final : null;
         // v1.6.165：★ 「配单中途停掉、没有结果」兜底 ——
         //   agent 循环常因预算耗尽（leftMs<30s）或某轮调用失败在 tool_calls 轮被 break，
@@ -5785,6 +5870,8 @@ async function runTask(taskId, payload, openid, preHost) {
         //   这里：final 没正文（只有 tool_calls）时，**再强推一次**「不要调工具，直接给最终结论」；
         //   还拿不到正文（或 budget 不够）就回落到一次纯文本收尾（带已有工具结果摘要），保证一定有结论。
         //   v1.6.165 补充：跑满 6 轮（loop 上限）最后一轮仍是 tool_calls 时同样没正文 → 也走下面强制收尾。
+        // v1.8.106：★ 模型已经知道我们要收束了（forceToolFree / 继续调工具的循环）→ 先让模型「接着」收束并加一句强约束，
+        //   若仍返回工具调用则走下面的强制收尾（不再循环）。
         const _finalHasText = !!(_final && String(_final.content || '').trim());
         const _needForce = !_finalHasText;
         if (_needForce && __leftMs() > 25000) {
@@ -5826,10 +5913,34 @@ async function runTask(taskId, payload, openid, preHost) {
       } catch (eAg) {
         // ⑦ 降级：agent 失败 → 回到老的流式/非流式流程（out 为 null 即可）
         try { if (typeof _clearStall === 'function') _clearStall(); } catch (eSC2) {}
-        // v1.8.25：登记模型侧失败原因（超时 / 报错），供重试上限时给用户看真实原因
-        try { const _m = String((eAg && eAg.message) || eAg); await _markAttempt(/超时|timeout|太慢|ETIMEDOUT/i.test(_m) ? 'timeout' : 'error', _m); } catch (eM1) {}
-        console.log('[agent] fallback: ' + String((eAg && eAg.message) || eAg).slice(0, 200));
-        out = null;
+        // v1.8.106：★ agent 循环中途抛错（模型超时/限流/被平台掐断）时，若此前已查到工具结果 →
+        //   用「已查到的工具事实摘要 + 不思考」直接让模型输出一份完整清单，不再从头重跑 agent（用户截图：反复查库后失败、
+        //   4 次重试都在循环）。拿不到工具结果就照旧走流式/非流式降级。
+        let _agErrSaved = false;
+        try {
+          const _msgsNow = _agentMsgsRef || [];
+          const _facts = [];
+          for (let _fi = 0; _fi < _msgsNow.length; _fi++) {
+            const _fm = _msgsNow[_fi];
+            if (_fm && _fm.role === 'tool' && _fm.content) _facts.push(String(_fm.content).slice(0, 2500));
+          }
+          const _factTxt = _facts.slice(-14).join('\n').slice(-22000);
+          if (_factTxt && __leftMs() > 45000) {
+            const _fbMsgs = [
+              { role: 'system', content: '你是锐捷睿易配单助手。请严格按用户需求，基于「已查到的商品库结果」输出配单方案。' },
+              { role: 'user', content: '用户需求：' + String(payload.message || '') + '\n\n【已查到的商品库/核对工具结果 · 只能从材料范围选型】\n' + _factTxt + '\n\n请直接输出：简短 reply + 一个完整的 ```json 代码块（含 reply/strategy/items/alternatives/followUps），items 每项含 model/qty/reason/note；不要解释、不要贴超长表格，JSON 必须完整。' }
+            ];
+            const _fbOut = await callChatModel(cfg, _fbMsgs, { model: modelToUse, maxTokens: 6000, temperature: 0.2, thinking: false, timeout: Math.max(20000, Math.min(90000, __leftMs() - 15000)), idleMs: 30000 });
+            const _fbText = String((_fbOut && _fbOut.content) || '').trim();
+            if (_fbText) { out = { content: _fbText, reasoning_content: '', finish_reason: String((_fbOut && _fbOut.finish_reason) || '') }; _agErrSaved = true; }
+          }
+        } catch (eAgFb) {}
+        if (!_agErrSaved) {
+          // v1.8.25：登记模型侧失败原因（超时 / 报错），供重试上限时给用户看真实原因
+          try { const _m = String((eAg && eAg.message) || eAg); await _markAttempt(/超时|timeout|太慢|ETIMEDOUT/i.test(_m) ? 'timeout' : 'error', _m); } catch (eM1) {}
+          console.log('[agent] fallback: ' + String((eAg && eAg.message) || eAg).slice(0, 200));
+          out = null;
+        }
       }
     }
     if (!out) {
@@ -5920,6 +6031,19 @@ async function runTask(taskId, payload, openid, preHost) {
     const _needRetryJson = !_isSkillMode && !parsed.items.length && _looksLikeQuoteAsk;
     if (_needRetryJson) {
       try {
+        // v1.8.106：★ 先抢救 —— 若输出被截断/多 JSON 块导致 parseModelOutput 没拿到 items，
+        //   用 salvageModelJson 的完整结构（reply/items/followUps）重解析一次，直接采用，不再走「输出契约重试」
+        const _salv = salvageModelJson(String((out && out.content) || ''));
+        if (_salv && Array.isArray(_salv.items) && _salv.items.length) {
+          parsed = parseModelOutput(String((out && out.content) || ''));
+          if (!parsed.items.length) parsed = _salv;
+          if (parsed && !String(parsed.reply || '').trim()) parsed.reply = String((parsed.reply || (_salv && _salv.reply) || '')).trim();
+          console.log('[agent] salvaged items=' + parsed.items.length + ' (no retry needed)');
+        }
+      } catch (eSalv0) {}
+    }
+    if (_needRetryJson && !parsed.items.length) {
+      try {
         // v1.7.1：用 agent 实际对话（含工具查到的型号）而不是最初 msgs —— 否则重试时模型「忘了」查过什么
         const _retryBase = (_agentMsgsRef && _agentMsgsRef.length) ? _agentMsgsRef : msgs;
         // v1.8.11：★ 原来把 role:'tool' 和带 tool_calls 的 assistant 全过滤掉了，嘴上写「含工具查到的型号」，
@@ -5940,9 +6064,21 @@ async function runTask(taskId, payload, openid, preHost) {
           const _tb2 = String((_toolCtx && _toolCtx.trainBrief) || '');
           if (_rb2 || _tb2) retryMsgs.push({ role: 'system', content: '【规则库 + 训练沉淀要点 · 出清单前逐条对一遍】\n' + (_rb2 ? ('· 规则库：\n' + _rb2 + '\n') : '') + (_tb2 ? ('· 训练沉淀：\n' + _tb2) : '') });
         } catch (eRB2) {}
-        retryMsgs.push({ role: 'user', content: '你上次已经查库核对过型号，但最终回复没有按约定格式给出 JSON 清单。现在**禁止重新理解需求或重新核对**，直接根据上面已查到的工具结果输出**只含一个 JSON 代码块**的回复（不要解释、不要 Markdown 表格）：{"reply":"简短说明","strategy":"配单思路","items":[{"model":"型号","qty":数量,"reason":"理由","note":"备注"}],"alternatives":[{"model":"备选型号","qty":数量,"reason":"什么情况改选","forModel":"可替换型号"}],"followUps":[]}。items 直接用工具核对通过的型号；只有确实没查到任何型号时才给空 items 并在 reply 说明。每条 reason ≤15 字。' });
-        const retryOut = await callChatModel(cfg, retryMsgs, { model: modelToUse, maxTokens: 4096, temperature: 0.1, thinking: false, timeout: Math.max(20000, Math.min(120000, __leftMs() - 40000)), idleMs: 30000 });
-        const retryParsed = parseModelOutput((retryOut && retryOut.content) || '');
+        retryMsgs.push({ role: 'user', content: '你上次已经查库核对过型号，但最终回复没有按约定格式给出 JSON 清单。现在**禁止重新理解需求或重新核对**，直接根据上面已查到的工具结果输出**只含一个 JSON 代码块**的回复（不要解释、不要 Markdown 表格；也不要在 JSON 前面贴表格/长文说明 —— 直接输出唯一的 ```json 代码块，JSON 必须完整（别被截断））：{"reply":"简短说明","strategy":"配单思路","items":[{"model":"型号","qty":数量,"reason":"理由","note":"备注"}],"alternatives":[{"model":"备选型号","qty":数量,"reason":"什么情况改选","forModel":"可替换型号"}],"followUps":[]}。items 直接用工具核对通过的型号；只有确实没查到任何型号时才给空 items 并在 reply 说明。每条 reason ≤15 字。' });
+        const _retryCall = async function (maxTok) {
+          return await callChatModel(cfg, retryMsgs, { model: modelToUse, maxTokens: maxTok, temperature: 0.1, thinking: false, timeout: Math.max(20000, Math.min(120000, __leftMs() - 40000)), idleMs: 30000 });
+        };
+        const retryOut = await _retryCall(4096);
+        let retryParsed = parseModelOutput((retryOut && retryOut.content) || '');
+        // v1.8.106：★ 紧凑重试仍没拿到 items（弱模型带列表长/思考占满 token 被截断）→ 加大 maxTokens 再试一次
+        //   （只在预算充足时；仍失败就沿用已抢救内容/走无清单兜底，不会无限重试）
+        if (!(retryParsed.items && retryParsed.items.length) && __leftMs() > 90000) {
+          try {
+            const _retryOut2 = await _retryCall(8192);
+            const _rp2 = parseModelOutput((_retryOut2 && _retryOut2.content) || '');
+            if (_rp2.items && _rp2.items.length) { retryParsed = _rp2; retryOut.content = _retryOut2.content; retryOut.finish_reason = _retryOut2.finish_reason; }
+          } catch (eRetry2) {}
+        }
         if (retryParsed.items.length) {
           out = retryOut;
           parsed = retryParsed;
@@ -6426,6 +6562,8 @@ async function runTask(taskId, payload, openid, preHost) {
         thinking: thinking,
         // v1.8.78：诊断 —— 选型思考里写到的型号和最终清单不一致时带出（前端/排查用，不改清单）
         thinkMismatch: (_agResOut && _agResOut.thinkMismatch) || null,
+        // v1.8.106：循环护栏诊断（本次是否因反复查库被打断收束 / 工具调用次数）
+        loopStopped: !!_modLoopStopped, loopCalls: Number(_modLoopCalls) || 0,
         followUps: followUps,
         ruleAsk: !!_isRuleAsk,
         ruleText: _isRuleAsk ? String(payload.message || '').trim().slice(0, 600) : '',
