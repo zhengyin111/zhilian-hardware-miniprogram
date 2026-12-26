@@ -3548,7 +3548,7 @@ const _runtimeGuard = (async () => {
   ok(/v1\.8\.86：五条「用户实证」确定性校验/.test(ac186), 'v1.8.86：runCheckWarn 新增 5 条确定性校验块');
   ok(/光方案供电：清单里配了光电复合缆/.test(ac186) && /有源分光器（带 PoF 供电，型号带 -P/.test(ac186), 'v1.8.86：光电复合缆 → 提示改用有源分光器（-P）');
   ok(/框式主机缺板卡：/.test(ac186) && /框式主机缺电源：/.test(ac186), 'v1.8.86：框式机框缺板卡/电源 校验');
-  ok(/核心重复：清单里同时有框式核心/.test(ac186), 'v1.8.86：框式 + 盒式核心并存 → 提示核心重复（OLT 不算）');
+  ok(/核心重复：清单里同时有框式核心/.test(ac186) && /OLT·即核心/.test(ac186) && /锐捷的 OLT（光网融合交换机）本身就是核心/.test(ac186), 'v1.8.87：框式 + 盒式核心/OLT 并存 → 提示核心重复（OLT 即核心，不再排除）');
   ok(/PoE 交换机配多了：/.test(ac186), 'v1.8.86：PoE 交换机端口远超 AP 数 → 提示配多了');
   ok(/3\.3 【光方案光模块 & 供电怎么配】/.test(ac186) && /有源分光器（带 PoF 供电，型号带 -P/.test(ac186) && /不要.*再配光电复合缆/.test(ac186), 'v1.8.86：prompt 3.3 改为光方案光模块+供电口径（有源分光器 / 无复合缆 / PoE 只配真需要的）');
   ok(/THEME_PICK_KEY/.test(th186) && /if \(!picked\)/.test(th186) && /wx\.setStorageSync\(THEME_PICK_KEY, '1'\)/.test(th186), 'v1.8.86：theme.js 老数据一次性归零为通用（THEME_PICK_KEY 区分是否主动选过）');
@@ -3579,7 +3579,8 @@ const _runtimeGuard = (async () => {
   ] });
   ok(w186.some(function (w) { return /光方案供电/.test(w); }), 'v1.8.86 运行期：光方案配了光电复合缆 → 命中「改用有源分光器」');
   ok(w186.some(function (w) { return /框式主机缺板卡/.test(w); }) && w186.some(function (w) { return /框式主机缺电源/.test(w); }), 'v1.8.86 运行期：7003 机框没配板卡/电源 → 两条都命中');
-  ok(w186.some(function (w) { return /核心重复/.test(w) && /RG-NBS5200/.test(w); }), 'v1.8.86 运行期：框式核心 + 盒式核心并存 → 命中核心重复（OLT 不算）');
+  ok(w186.some(function (w) { return /核心重复/.test(w) && /RG-NBS5200/.test(w); }), 'v1.8.86 运行期：框式核心 + 盒式核心并存 → 命中核心重复');
+  ok(w186.some(function (w) { return /核心重复/.test(w) && /RG-NBF5300M/.test(w) && /OLT·即核心/.test(w); }), 'v1.8.87 运行期：框式核心 + OLT 并存 → 也命中核心重复（锐捷 OLT 即核心）');
   ok(w186.some(function (w) { return /PoE 交换机配多了/.test(w) && /约 32 个/.test(w); }), 'v1.8.86 运行期：PoE 端口 32 vs AP 3 → 命中「配多了」');
 }
 
