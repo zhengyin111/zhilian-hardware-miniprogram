@@ -3540,6 +3540,34 @@ const _runtimeGuard = (async () => {
   ok(miss174.length === 0, 'v1.8.74 运行期：清单全是面板AP → 不误报');
 }
 
+// ── v1.8.96：模块化交换机（6002/7003/7006/8003/6206 + NBF 系列）按需配 = 机箱 + 板卡 + 电源 三件套 ──
+{
+  const ac196 = read('cloudfunctions/aiChat/index.js');
+  ok(/3\.5 【模块化\/框式交换机按需配 · 必须配齐三件套（v1\.8\.96）】/.test(ac196), 'v1.8.96：prompt 新增 3.5 模块化交换机三件套（机箱 + 板卡 + 电源）规则与各系列板卡对应');
+  ok(/模块化交换机缺板卡：/.test(ac196) && /模块化交换机缺电源：/.test(ac196) && /_modBox/.test(ac196), 'v1.8.96：runCheckWarn 新增「模块化交换机缺板卡 / 缺电源」通用校验');
+  const T196 = require('../cloudfunctions/aiChat/index.js')._test;
+  const Q196 = function (o) { return Object.assign({ matched: true, qty: 1, name: '', brand: '锐捷', categoryName: '', summary: '', params: '' }, o); };
+  const run196 = function (msg, items) { return T196.runCheckWarn({ payload: { message: msg }, _isKnowledgeAsk: false, _isRuleAsk: false, rulesRes: { rules: [] }, _brandFilter: [], quoteItems: items }); };
+  const box8003 = Q196({ model: 'RG-NBS8003', name: '三层模块化网管型交换机', categoryName: '交换机', summary: '三层网管；三槽位；终端带机量 3000', qty: 1 });
+  const card8000 = Q196({ model: 'M8000-24GT4XS-EA', name: '板卡', categoryName: '板卡', qty: 1 });
+  const pwr = Q196({ model: 'RG-PA1000I-FS', name: '电源', categoryName: '电源', qty: 2 });
+  const box6002 = Q196({ model: 'RG-NBS6002', name: '双槽盒式核心交换机', categoryName: '交换机', summary: '1U机箱；2个业务板卡插槽；2个电源插槽配套M6000系列业务板卡', qty: 1 });
+  const card6000 = Q196({ model: 'M6000-24GT2XS', name: '板卡', categoryName: '板卡', qty: 1 });
+  const box7003 = Q196({ model: 'RG-NBS7003', name: '三槽框式核心交换机', categoryName: '交换机', summary: '4U机箱,3个业务板卡插槽,2个电源插槽', qty: 1 });
+  const card7000 = Q196({ model: 'M7000-24GT2XS-EA', name: '板卡', categoryName: '板卡', qty: 1 });
+  const box7006 = Q196({ model: 'RG-NBS7006', name: '六槽框式核心交换机', categoryName: '交换机', summary: '9U机箱；6个业务板卡插槽；2个引擎卡插槽；4个电源插槽', qty: 1 });
+  const pwr1 = Q196({ model: 'RG-PA300I-FS', name: '电源', categoryName: '电源', qty: 1 });
+  const wA = run196('核心交换机', [box8003]);
+  ok(wA.some(function (w) { return /模块化交换机缺板卡/.test(w) && /RG-NBS8003/.test(w) && /M8000/.test(w); }) && wA.some(function (w) { return /模块化交换机缺电源/.test(w) && /应配 2 个/.test(w); }), 'v1.8.96 运行期：8003 只机箱 → 报缺板卡（M8000 系列）+ 缺电源');
+  ok(run196('核心交换机', [box8003, card8000, pwr]).every(function (w) { return !/模块化交换机缺/.test(w); }), 'v1.8.96 运行期：8003 + M8000 板卡 + 2 电源 → 不报');
+  const wC = run196('核心交换机', [box6002]);
+  ok(wC.some(function (w) { return /模块化交换机缺板卡/.test(w) && /M6000/.test(w); }) && wC.some(function (w) { return /模块化交换机缺电源/.test(w) && /电源只有 0 个/.test(w); }), 'v1.8.96 运行期：6002 只机箱 → 报缺板卡（M6000）+ 缺电源（电源插槽不算电源）');
+  ok(run196('核心交换机', [box7006]).some(function (w) { return /模块化交换机缺板卡/.test(w) && /M7000/.test(w); }), 'v1.8.96 运行期：7006 只机箱 → 报缺板卡（M7000）');
+  ok(run196('核心交换机', [box7003, card7000, pwr]).every(function (w) { return !/模块化交换机缺/.test(w); }), 'v1.8.96 运行期：7003 + M7000 板卡 + 2 电源 → 不报');
+  ok(run196('核心交换机', [box6002, card6000, pwr1]).some(function (w) { return /模块化交换机缺电源/.test(w) && /电源只有 1 个/.test(w); }), 'v1.8.96 运行期：6002 + 板卡 + 1 个电源 → 报缺电源（需 2 个冗余）');
+  ok(run196('核心交换机', [box7003, box6002, card7000, pwr, pwr1]).some(function (w) { return /模块化交换机缺板卡/.test(w) && /应配 2 张/.test(w); }), 'v1.8.96 运行期：2 台机箱只有 1 张板卡 → 报「应配 2 张及以上」');
+}
+
 // ── v1.8.95：模块化 OLT 光核心（NBF6002M/7003M/7006M + MF 线卡 + 电源）—— 多台盒式 OLT 换 1 台模块化 ──
 {
   const ac195 = read('cloudfunctions/aiChat/index.js');
