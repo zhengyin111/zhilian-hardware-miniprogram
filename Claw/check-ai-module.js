@@ -3540,6 +3540,49 @@ const _runtimeGuard = (async () => {
   ok(miss174.length === 0, 'v1.8.74 运行期：清单全是面板AP → 不误报');
 }
 
+// ── v1.8.86：五条用户实证校验（有源分光器/框式缺板卡电源/核心重复/PoE 配多）+ 主题默认修正 + 本地会话瘦身 ──
+{
+  const ac186 = read('cloudfunctions/aiChat/index.js');
+  const th186 = read('miniprogram/utils/theme.js');
+  const tab186 = read('miniprogram/components/tab-ai/tab-ai.js');
+  ok(/v1\.8\.86：五条「用户实证」确定性校验/.test(ac186), 'v1.8.86：runCheckWarn 新增 5 条确定性校验块');
+  ok(/光方案供电：清单里配了光电复合缆/.test(ac186) && /有源分光器（带 PoF 供电，型号带 -P/.test(ac186), 'v1.8.86：光电复合缆 → 提示改用有源分光器（-P）');
+  ok(/框式主机缺板卡：/.test(ac186) && /框式主机缺电源：/.test(ac186), 'v1.8.86：框式机框缺板卡/电源 校验');
+  ok(/核心重复：清单里同时有框式核心/.test(ac186), 'v1.8.86：框式 + 盒式核心并存 → 提示核心重复（OLT 不算）');
+  ok(/PoE 交换机配多了：/.test(ac186), 'v1.8.86：PoE 交换机端口远超 AP 数 → 提示配多了');
+  ok(/3\.3 【光方案光模块 & 供电怎么配】/.test(ac186) && /有源分光器（带 PoF 供电，型号带 -P/.test(ac186) && /不要.*再配光电复合缆/.test(ac186), 'v1.8.86：prompt 3.3 改为光方案光模块+供电口径（有源分光器 / 无复合缆 / PoE 只配真需要的）');
+  ok(/THEME_PICK_KEY/.test(th186) && /if \(!picked\)/.test(th186) && /wx\.setStorageSync\(THEME_PICK_KEY, '1'\)/.test(th186), 'v1.8.86：theme.js 老数据一次性归零为通用（THEME_PICK_KEY 区分是否主动选过）');
+  ok(/v1\.8\.86：★ 本地存储有 1MB 上限/.test(tab186) && /slimNonCur/.test(tab186) && /档 1：去掉思考原文/.test(tab186), 'v1.8.86：saveConvs 精简非当前会话 + 逐级瘦身重试（不再一次写 1000 条炸掉）');
+  ok(/本地存储空间不足，聊天记录未保存/.test(tab186), 'v1.8.86：真正存不下时才提示（并指向历史清理）');
+  // 运行期：theme.js 老数据迁移
+  const _st = {}; global.wx = { getStorageSync: function (k) { return _st[k] || ''; }, setStorageSync: function (k, v) { _st[k] = v; }, getAppBaseInfo: function () { return { theme: 'light' }; } };
+  delete require.cache[require.resolve('../miniprogram/utils/theme.js')];
+  const TH186 = require('../miniprogram/utils/theme.js');
+  _st['ui.theme'] = 'christmas';
+  ok(TH186.getTheme() === 'default' && _st['ui.theme'] === 'default', 'v1.8.86 运行期：老用户 storage 里的 christmas（无 picked 标记）→ 读出来是通用并落盘 default');
+  TH186.setTheme('newyear');
+  ok(TH186.getTheme() === 'newyear', 'v1.8.86 运行期：主动选 2027 新年 → 生效且被尊重');
+  delete _st['ui.themePicked'];
+  ok(TH186.getTheme() === 'default', 'v1.8.86 运行期：无 picked 标记的老数据再次归零为通用');
+  // 运行期：用户清单 + 7003 触发 5 条
+  const T186 = require('../cloudfunctions/aiChat/index.js')._test;
+  const Q186 = function (o) { return Object.assign({ matched: true, qty: 1, name: '', brand: '锐捷', categoryName: '', summary: '', params: '' }, o); };
+  const w186 = T186.runCheckWarn({ payload: { message: '酒店15层 一共236个房间，用锐捷出一套光方案' }, _isKnowledgeAsk: false, _isRuleAsk: false, rulesRes: { rules: [] }, _brandFilter: [], quoteItems: [
+    Q186({ model: 'RG-NBF5300M-12MFS12MG4XS', name: '三层网管型光网融合交换机（OLT）', categoryName: '易光', qty: 2 }),
+    Q186({ model: 'RG-APF1250-S', name: '壁挂式双频千兆无线光AP（ONU）', categoryName: '易光', qty: 236 }),
+    Q186({ model: 'RG-EAP212(G)-V3', name: 'AC1200双频吸顶AP', categoryName: '无线AP', qty: 3 }),
+    Q186({ model: 'RG-ES209GC-P', name: '8口PoE交换机', categoryName: '交换机', summary: '8个电口支持PoE/PoE+', qty: 1 }),
+    Q186({ model: 'RG-NBS3100-24GT4SFP-P V2', name: '24口PoE交换机', categoryName: '交换机', summary: '24口千兆PoE', qty: 1 }),
+    Q186({ model: 'RG-AWG0.5-2SM-305I', name: '光电复合缆', categoryName: '易光', qty: 10 }),
+    Q186({ model: 'RG-NBS7003', name: 'RG-NBS7003主机箱', categoryName: '交换机', qty: 1 }),
+    Q186({ model: 'RG-NBS5200-24GT4XS', name: '三层网管交换机', categoryName: '交换机', qty: 1 })
+  ] });
+  ok(w186.some(function (w) { return /光方案供电/.test(w); }), 'v1.8.86 运行期：光方案配了光电复合缆 → 命中「改用有源分光器」');
+  ok(w186.some(function (w) { return /框式主机缺板卡/.test(w); }) && w186.some(function (w) { return /框式主机缺电源/.test(w); }), 'v1.8.86 运行期：7003 机框没配板卡/电源 → 两条都命中');
+  ok(w186.some(function (w) { return /核心重复/.test(w) && /RG-NBS5200/.test(w); }), 'v1.8.86 运行期：框式核心 + 盒式核心并存 → 命中核心重复（OLT 不算）');
+  ok(w186.some(function (w) { return /PoE 交换机配多了/.test(w) && /约 32 个/.test(w); }), 'v1.8.86 运行期：PoE 端口 32 vs AP 3 → 命中「配多了」');
+}
+
 // ── v1.8.85：光AP+光模块误报修正（分清光交换机 OS / 光AP 上联 1G / 通用硬塞）+ 安装方式只认用户原话 ──
 {
   const ac185 = read('cloudfunctions/aiChat/index.js');

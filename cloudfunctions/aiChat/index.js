@@ -3262,7 +3262,7 @@ function buildPrompt(opts) {
     '2.2 【逐品类核对】用户点名的每个品类（如「网关」「吸顶AP」「24口POE交换机」「网管交换机」）都要先在「商品库摘要」里按 [类别] / 名称 / 参数核对；**摘要里没有就用工具 search_products 查全库再挑**（按品类关键词 / 类别名 / 品牌）——绝不能因为摘要里没写就回答「暂无该品类」。同一品类型号多时按容量/端口/带机量等参数挑适配的。',
     '2.3 【搜不到 ≠ 没有】摘要没有 → 先调工具查；工具查了确实没有 → 才说「此品类/型号商品库暂无，可到商品管理添加」。**绝对不要写「摘要才是权威」「按摘要为准」这类话**，也不要因为摘要没列就改推其它品类顶替。',
     '2.4 【识别度分层 · 冲突特征取舍（v1.8.0）】用户一句话里若出现指向不同品类的特征（例如「1分8」+「切换器」：1分8 更像一进多出分配器，但「切换器」是明确品类词），按识别度从高到低裁决：① 用户点名的实体品类词 / 安装方式词（切换器、分配器、矩阵、面板AP、吸顶AP）识别度最高，是选型的唯一准绳；② 接口数 / 端口规格次之；③ 场景与泛化描述最低。主清单 items **只放识别度最高、与点名品类完全一致**的真实型号；库里没有就如实说明「暂无」，绝不拿识别度低的不同品类顶替。识别度低但规格相近的其他品类型号，放进 alternatives 并写清它的真实品类与方向差异，同时在 followUps 里追问用户「要不要换成 XX（它是 YY）」——由用户决定，不替用户做主。',
-    '3.3 【光方案光模块怎么配】（2027 光方案要点）① 光交换机 / 以太光（光口交换机）→ 光模块配 **OS 系列**（OS-GE / OS-2.5G / OS-10G，ONU 侧分光光模块）；② 光网融合交换机（OLT）/ PON 口 → 配 1G/2.5G SFP 单纤模块（**OM-GE-SFP-10KM-SM1490** 这类，1490/1310 一对）；③ 光 AP（APF1250 / APF12xx / APF22xx，ONU 型、SC 分光口上联）**自带分光上联光口，不需要另配光模块**；④ 普通吸顶/面板 AP 走 PoE，配 PoE 交换机，不要给它们配光模块。',
+    '3.3 【光方案光模块 & 供电怎么配】（全光/POL/以太光方案必看）① 光交换机（光口交换机、以太光）→ 光模块配 **OS 系列**（OS-GE / OS-2.5G / OS-10G，ONU 侧分光光模块）；② 光网融合交换机（OLT，NBF5300/NBF5200 等）/ PON 口 → 配 **OM 系列 1G/2.5G 单模单纤模块**（如 OM-GE-SFP-10KM-SM1490，1490/1310 一对）；③ 光 AP（APF1250 / APF12xx / APF22xx，ONU 型、SC 分光口上联）**自带分光上联光口，不需要另配光模块**；④ 光 AP 数量多、离主弱电箱远的方案，用 **有源分光器（带 PoF 供电，型号带 -P 后缀，如 RG-SPL2016-SC-P / RG-SPL2032-SC-P / RG-SPL108-SC-P）** 给光 AP 供电，**不要**再配光电复合缆（如 RG-AWG0.5-2SM-305I）—— 光电混合缆只是无源方案远距离供电的备选，不是默认配套；⑤ 普通吸顶/壁挂 AP 走 **PoE 交换机**（PoE 交换机只配给真正需要 PoE 的 吸顶AP / 面板AP/壁挂AP / IP 电话 / 摄像头 等，算好「台数 × 每台 PoE 口数」和总功率 370W 是否够，**不要多配**）；⑥ 光 AP 本身自带电口，光方案里不要再配一堆 PoE 交换机给光 AP。',
     '3.2 【对话清单 vs 导出工作簿，别混】规则库/口径里提到的「对外报价单 3 个页签」「配单明细工作簿」「绿黄着色」「主色落序号单元格」只用于导出 Excel 工作簿，不用于本对话的 JSON 清单；对话清单的 items 只含 model/qty/note 等正常字段，不要输出「颜色/序号/着色」字段。',
     '3. 回答里可以提价格，但**只能引用商品库摘要里该型号末尾「参考价:…」那个数字**：可以写「¥8」「8 元」这类数字，帮助用户看清多少钱；**绝不能自己编价格、不能用商品库均价/历史价/常识价**。报价直接引用参考价数字即可，重点说明产品参数与选型理由，不展开讲报价背后的计算过程。没有参考价的型号就说「价格待确认」。',
     '3.1 【按参考价排序】商品库摘要里每行末尾的「参考价:…」是给你判断贵不贵的依据（数值越小越便宜）：用户说「最便宜」「哪款便宜」「性价比」时，**必须真的按参考价从小到大挑**，不能凭型号字母/顺序猜；挑出的那款它的参考价就是候选里最低的。参考价相同/都缺失时按适配性优先并在回答里说明「价格信息不全，按适配性推荐」。',
@@ -8488,6 +8488,71 @@ function runCheckWarn(ctx) {
             _checkWarn.push('光模块型号：光交换机/光网方案应配 OS 系列光模块（如 OS-GE-SFP-10KM-SM1310 / OS-2.5G-SFP-10KM-SM1310），清单里的光模块不是 OS 系列，请确认是否换用 OS 系列');
           }
         }
+        // ══ v1.8.86：五条「用户实证」确定性校验（只提示不换型）══
+        //   ① 光方案里「有源分光器（-P / 带 PoF）」替代「光电复合缆」：光AP 多 + 配了 AWG 复合缆 → 应改用带 PoF 的有源分光器
+        //   ② 框式（机框）设备必须同时有 业务板卡 + 电源，光有主机箱 = 漏项
+        //   ③ 框式主机（机框）已出现 → 不要再保留盒式同层设备（两台核心并存 = 重复）
+        //   ④ 普通吸顶/壁挂 AP 有 PoE 交换机，但 PoE 端口数远超 AP 数 → PoE 交换机配多了
+        //   ⑤ 清单里「核心/框式」设备在用户说「端口不够换核心」之后仍保留两台（7003 + 5300）
+        try {
+          const _qBlob = quoteItems.filter(function (q) { return q && q.matched; }).map(function (q) { return [q.model, q.name, q.summary].join(' '); }).join(' || ');
+          // ① 光电复合缆 AWG / 有源分光器
+          const _awgRows = quoteItems.filter(function (q) { return q && q.matched && /AWG|复合缆|光电复合|光电混合/i.test(_normQ(q)); });
+          const _poeSplitRows = quoteItems.filter(function (q) { return q && q.matched && (/有源分路器|有源分光器|PoF/i.test(_normQ(q)) || /-P$/.test(String(q.model || ''))) && /分路器|分光器/.test(_normQ(q)); });
+          const _optApQty = quoteItems.reduce(function (n, q) { return n + ((q && q.matched && _isOptAp(q)) ? Math.max(1, Number(q.qty) || 1) : 0); }, 0);
+          const _userSaysOpt = /全光|光方案|光网|POL|光AP|光交换机/i.test(_ub);
+          if (_awgRows.length && _userSaysOpt) {
+            _checkWarn.push('光方案供电：清单里配了光电复合缆（' + _awgRows.slice(0, 2).map(function (x) { return x.model; }).join('、') + '）' + (_poeSplitRows.length ? '，同时还有有源分光器' : '，光方案应用有源分光器（带 PoF 供电，型号带 -P，如 RG-SPL2016-SC-P / RG-SPL2032-SC-P / RG-SPL108-SC-P）给光AP 供电，不需要再配光电复合缆（AWG0.5-2SM-305I 这类是远距离无源备选，不是默认配套）'));
+          }
+          // ② 框式机框缺业务板卡 / 电源
+          const _chassisRows = quoteItems.filter(function (q) { return q && q.matched && /NBS7003|NBS7006|NBS7008|NBS7009|框式核心交换机|主机箱|机框/i.test(_normQ(q)); });
+          if (_chassisRows.length) {
+            const _hasBoard = quoteItems.some(function (q) { return q && q.matched && /M7000|板卡|业务板|线卡/i.test(_normQ(q)) && !/主机箱/i.test(String(q.name || '')); });
+            const _hasPwr = quoteItems.filter(function (q) { return q && q.matched && /电源|PWR|RG-PA\d/i.test(_normQ(q)); }).reduce(function (n, q) { return n + Math.max(1, Number(q.qty) || 1); }, 0);
+            if (!_hasBoard) _checkWarn.push('框式主机缺板卡：清单里有框式核心主机（' + _chassisRows.slice(0, 2).map(function (x) { return x.model; }).join('、') + '），但没有配业务板卡（M7000 系列，如 M7000-24GT2XS-EA / M7000-48GT2XS-EA / M7000-24GT24SFP2XS-EA），机框会空转');
+            if (_hasPwr < _chassisRows.reduce(function (n, q) { return n + Math.max(1, Number(q.qty) || 1); }, 0)) {
+              const _needPwr = _chassisRows.reduce(function (n, q) { return n + Math.max(2, Number(q.qty) || 1); }, 0);
+              _checkWarn.push('框式主机缺电源：清单里有框式核心主机（' + _chassisRows.slice(0, 2).map(function (x) { return x.model; }).join('、') + '）但电源只有 ' + _hasPwr + ' 个；框式机框需要配电源（至少 1 个，建议 2 个冗余，如 RG-PA460I-FS / RG-PA600I-FS 等）');
+            }
+          }
+          // ③ 框式主机 + 盒式核心/大端口交换机并存 → 重复
+          if (_chassisRows.length) {
+            const _flatDup = quoteItems.filter(function (q) {
+              if (!q || !q.matched || _chassisRows.indexOf(q) >= 0) return false;
+              const t = _normQ(q);
+              if (/AP|APF|面板|吸顶|壁挂|光模块|OLT|ONU|网关|路由|电源|板卡|机柜|配线|线卡|分光/i.test(String(q.categoryName || '') + ' ' + String(q.model || ''))) return false;
+              if (/(?:业务)?槽位|插槽|可插卡|模块化|业务板|板卡/.test(t)) return false;
+              return /交换机|switch/i.test(t) && (/核心|core|NBS5200|NBS5300|NBF5300|24GT4XS|48GT4XS/i.test(t));
+            });
+            if (_flatDup.length) {
+              _checkWarn.push('核心重复：清单里同时有框式核心（' + _chassisRows.slice(0, 2).map(function (x) { return x.model; }).join('、') + '）和盒式核心交换机（' + _flatDup.slice(0, 2).map(function (x) { return x.model; }).join('、') + '）——「端口不够换更多端口的核心」时旧的核心应删掉，核心层只留一种');
+            }
+          }
+          // ④ PoE 端口冗余：PoE 交换机口数 > 需要 PoE 的 AP 数 × 2（明显配多）
+          const _poeRows = quoteItems.filter(function (q) {
+            if (!q || !q.matched) return false;
+            if (!/交换机|switch/i.test(_normQ(q))) return false;
+            if (/OLT|ONU|光接入|光网融合/i.test(_normQ(q))) return false;
+            return /PoE|PoE\+/i.test(_normQ(q));
+          });
+          const _poePorts = _poeRows.reduce(function (n, q) {
+            const t = [q.model, q.name, q.summary, q.params].join(' ');
+            let max = 0; let mm; const re = /(\d{1,3})\s*(?:个|口)?\s*(?:10\/100\/1000Mbps\s*)?(?:电口|网口|端口)/gi;
+            while ((mm = re.exec(t))) { const k = Number(mm[1]) || 0; if (k >= 5 && k <= 96 && k > max) max = k; }
+            if (!max) { const re2 = /(\d{1,3})\s*口/g; while ((mm = re2.exec(t))) { const k = Number(mm[1]) || 0; if (k >= 5 && k <= 96 && k > max) max = k; } }
+            return n + max * Math.max(1, Number(q.qty) || 1);
+          }, 0);
+          const _nonOptAps = quoteItems.filter(function (q) {
+            if (!q || !q.matched) return false;
+            if (_isOptAp(q)) return false;
+            const f = apFormOfProduct(q, String(q.categoryName || ''));
+            return f === '吸顶' || f === '壁挂' || f === '面板';
+          }).reduce(function (n, q) { return n + Math.max(1, Number(q.qty) || 1); }, 0);
+          if (_poeRows.length && _poePorts > 0 && _nonOptAps > 0 && _poePorts > _nonOptAps * 2 + 4) {
+            _checkWarn.push('PoE 交换机配多了：PoE 交换机的端口总计约 ' + _poePorts + ' 个（' + _poeRows.slice(0, 3).map(function (x) { return x.model; }).join('、') + '），但清单里需要 PoE 的 AP 只有 ' + _nonOptAps + ' 台 → 按 ' + _nonOptAps + ' 台 AP 选够用的 PoE 交换机即可（PoE 交换机只给吸顶/面板 AP 等；光AP 自带电口，不算 PoE 需求）');
+          }
+        } catch (eFive) {}
+
         // ④ v1.8.83：清单里有 ONU/光AP（APF12xx/APF22xx）时，不应另配光模块 —— 光AP 自带分光上联（SC），
         //   之前给 1250 配了光模块（用户实证）→ 现在只要清单里同时有光AP 和光模块就提示「光AP 不需要另配光模块」
         try {

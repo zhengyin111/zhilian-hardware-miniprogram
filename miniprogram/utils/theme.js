@@ -168,15 +168,28 @@ function setMode(m) {
   notify();
 }
 const THEMES = ['default', 'christmas', 'newyear'];
+// v1.8.86：★ 主题落盘逻辑修正 —— 以前「没选过」= 读不到 storage 时兜底 'christmas'（v1.5.120 圣诞默认）；
+//   后来把兜底改成 'default' 只对「全新安装」生效，老用户 storage 里还是旧版写入的 'christmas'（v1.5.120 首次进入就会写），
+//   所以改了默认值他们还是圣诞。现在改用一个「上次主题版本」标记：老数据（无标记）→ 一次性归零为通用并写 'default'；
+//   用户在设置页「主动」选过主题后（setTheme 写 THEME_PICK_KEY）→ 尊重他的选择。
+const THEME_PICK_KEY = 'ui.themePicked';
 function normalizeTheme(t) {
   return (t === 'christmas' || t === 'newyear') ? t : 'default';
 }
 function getTheme() {
-  // v1.8.84：首次进入默认「通用」；用户手动选过（圣诞 / 2027 新年）会落盘，之后尊重选择
-  try { return normalizeTheme(wx.getStorageSync(THEME_KEY) || 'default'); } catch (e) { return 'default'; }
+  try {
+    const picked = wx.getStorageSync(THEME_PICK_KEY);
+    const cur = normalizeTheme(wx.getStorageSync(THEME_KEY) || 'default');
+    if (!picked) {
+      // 老数据（v1.8.84 及以前）：没有「用户主动选过」的标记 → 统一回到通用，并记下标记（之后不再改）
+      try { wx.setStorageSync(THEME_KEY, 'default'); wx.setStorageSync(THEME_PICK_KEY, '1'); } catch (eM) {}
+      return 'default';
+    }
+    return cur;
+  } catch (e) { return 'default'; }
 }
 function setTheme(t) {
-  try { wx.setStorageSync(THEME_KEY, normalizeTheme(t)); } catch (e) { /* 忽略 */ }
+  try { wx.setStorageSync(THEME_KEY, normalizeTheme(t)); wx.setStorageSync(THEME_PICK_KEY, '1'); } catch (e) { /* 忽略 */ }
   notify();
 }
 function isDark() {

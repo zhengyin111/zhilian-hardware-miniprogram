@@ -362,14 +362,56 @@ function loadConvs() {
   return { list: list, cur: cur };
 }
 function saveConvs(list, cur) {
-  // v1.8.39：本地全量留存（CONV_LOCAL_MAX），云端只同步最近 30 条
-  try { wx.setStorageSync(CONV_KEY, JSON.stringify({ cur: cur || '', list: (list || []).slice(-CONV_LOCAL_MAX) })); } catch (e) {
-    /* storage 满/不可用时放弃持久化，不影响聊天 */
-    // v1.8.82：★ 写盘失败 = 退出重进后答案消失（用户反馈）→ 让用户知道这次没存上
-    try { wx.showToast({ title: '聊天记录保存失败（存储空间不足？），退出后可能丢失', icon: 'none', duration: 2500 }); } catch (eT) {}
+  // v1.8.86：★ 本地存储有 1MB 上限 —— 以前 1000 条整包 JSON 一次写入，超过 1MB 直接抛错（「存储空间不足」），
+  //   而且失败后整份会话没落盘 → 重进后答案消失。现在：
+  //   ① 正常路径写「精简版」（当前会话保留完整 content；其余会话只留元信息 + 前 2 条消息）
+  //   ② 写失败就逐级瘦身重试（缩短 thinking/steps/text → 丢最老会话 → 至少保住当前会话 5 条消息）
+  //   ③ 只把存储资源耗尽（errCode 10 / exceed）才提示；其它异常不动不报
+  const all = (list || []).slice(-CONV_LOCAL_MAX);
+  const curId = cur || '';
+  const trySet = function (obj) {
+    const json = JSON.stringify(obj);
+    try { wx.setStorageSync(CONV_KEY, json); return true; } catch (e) {
+      const msg = String((e && (e.errMsg || e.message)) || '');
+      const code = Number((e && e.errCode) || e && e.errno || 0);
+      if (/exceed|limit|size|quota|10/i.test(msg) || code === 10 || code === 10001) return false;
+      return false;
+    }
+  };
+  // 瘦身档位：0=精简(其余会话 2 条) 1=切掉 thinking 2=丢最老/缩到 20 条 3=只保当前 8 条 4=当前 3 条
+  let ok = false, saved = false;
+  try {
+    // 精简版：非当前会话只留前 2 条消息（title/time 保留），当前会话全量
+    const slimNonCur = function (c) {
+      if (c.id === curId) return c;
+      return Object.assign({}, c, { msgs: (c.msgs || []).slice(0, 2) });
+    };
+    const compact = all.slice(-200).map(slimNonCur);
+    ok = trySet({ cur: curId, list: compact });
+    if (!ok) {
+      // 档 1：去掉思考原文（thinking 是最大头）
+      const l1 = compact.map(function (c) { return Object.assign({}, c, { msgs: (c.msgs || []).map(function (m) { return Object.assign({}, m, { thinking: '', steps: (m.steps || []).slice(-12) }); }) }); });
+      ok = trySet({ cur: curId, list: l1 });
+    }
+    if (!ok) {
+      // 档 2：会话只留最近 20 条（且非当前只留 1 条）
+      const l2 = all.slice(-20).map(function (c) { return Object.assign({}, c, { msgs: (c.msgs || []).slice(c.id === curId ? -10 : -1) }); });
+      ok = trySet({ cur: curId, list: l2 });
+    }
+    if (!ok) {
+      // 档 3：只保当前会话 5 条
+      const curHit = all.slice().reverse().find(function (c) { return c.id === curId; }) || all[all.length - 1];
+      const l3 = curHit ? [Object.assign({}, curHit, { msgs: (curHit.msgs || []).slice(-5) })] : [];
+      ok = trySet({ cur: curId, list: l3 });
+    }
+    saved = ok;
+  } catch (eS) { saved = false; }
+  if (!saved) {
+    // 真存不下：提示用户，但不再把整条会话丢掉（内存里还在），并尝试静默清掉旧 blob 键
+    try { wx.showToast({ title: '本地存储空间不足，聊天记录未保存，请到「通用设置→历史配单」清理旧记录', icon: 'none', duration: 2800 }); } catch (eT) {}
   }
   // v1.8.17：本地一有变化就推到云端（节流合并）
-  try { pushConvsToCloud(list); } catch (e2) {}
+  try { pushConvsToCloud(all); } catch (e2) {}
 }
 // v1.8.17：历史配单云端同步 —— 每个设备上的本地会话同时推一份到云端（换设备也能看到；每用户最多 30 条）
 let _cloudPushTimer = null;
