@@ -3540,6 +3540,24 @@ const _runtimeGuard = (async () => {
   ok(miss174.length === 0, 'v1.8.74 运行期：清单全是面板AP → 不误报');
 }
 
+// ── v1.8.104：2 台 5300M 带 15 台分光器（12+12=24 口够）是合理配置 → 不再提示换 1 台模块化 OLT ──
+{
+  const T104 = require('../cloudfunctions/aiChat/index.js')._test;
+  const Q104 = function (o) { return Object.assign({ matched: true, qty: 1, name: '', brand: '锐捷', categoryName: '', summary: '', params: '' }, o); };
+  const run104 = function (msg, items) { return T104.runCheckWarn({ payload: { message: msg }, _isKnowledgeAsk: false, _isRuleAsk: false, rulesRes: { rules: [] }, _brandFilter: [], quoteItems: items }); };
+  const msg104 = '酒店15层 一共236个房间，用锐捷出一套光方案，房间内用wifi5的 路由器用1000人的带机，一个会议室 一个餐厅 一个前台';
+  const olt104 = function (qty) { return Q104({ model: 'RG-NBF5300M-12MFS12MG4XS', name: '三层网管型光网融合交换机（OLT）', categoryName: '易光', summary: '12个 1G/2.5G SFP和PON复用口，12个100M/1000M/2.5G电口，固化4个SFP+万兆光口。整机最大接入256台光交换机/光AP，单分光口最大接入32台光交换机/光AP', qty: qty }); };
+  const sp104 = function (n) { return Q104({ model: 'RG-SPL2032-SC', name: '2进32出光分路器', categoryName: '易光', qty: n }); };
+  const ap104 = Q104({ model: 'RG-APF1250-S', name: '壁挂式双频千兆无线光AP（ONU）', categoryName: '易光', qty: 236 });
+  const gw104 = Q104({ model: 'RG-NBR-N7612-E', name: '网关', categoryName: '网关', summary: '推荐带机终端1200台', qty: 1 });
+  const rap104 = Q104({ model: 'RG-RAP2261(G)', name: 'Wi-Fi 6 3000M双频2.5G吸顶AP', categoryName: '无线AP', qty: 3 });
+  const poe104 = Q104({ model: 'RG-NBS3000-10GT1SFP-P-E', name: '网管型交换机', categoryName: '交换机', summary: '8个10/100/1000Mbps自适应电口+2个10/100/1000Mbps自适应上联电口+1个1000Mbps上联光口，其中8个口支持PoE/PoE+供电', qty: 1 });
+  const w104a = run104(msg104, [olt104(2), sp104(15), ap104, gw104, rap104, poe104]);
+  ok(w104a.every(function (w) { return !/模块化 OLT/.test(w); }), 'v1.8.104 运行期：2 台 5300M（24 分光口）带 15 台分光器 → 不提示换模块化 OLT（核心合理）');
+  ok(run104(msg104, [olt104(1), sp104(15), ap104, gw104, rap104, poe104]).some(function (w) { return /分光器数量/.test(w) && /12 个分光口/.test(w); }), 'v1.8.104 运行期：1 台 5300M（12 分光口）带 15 台分光器 → 仍报接不下（需加 OLT）');
+  ok(run104(msg104, [olt104(2), sp104(25), ap104, gw104, rap104, poe104]).some(function (w) { return /模块化 OLT/.test(w) || /OLT 带载|分光器数量/.test(w); }), 'v1.8.104 运行期：2 台 5300M 带 25 台分光器（24 口不够）→ 仍给模块化/加 OLT 提示');
+}
+
 // ── v1.8.103：新会话选文件回来不再跳历史会话（pullConvsFromCloud 不回填 / onShow 保留空白 / 选完强制对话页）──
 {
   const tab103 = read('miniprogram/components/tab-ai/tab-ai.js');
@@ -3613,10 +3631,10 @@ const _runtimeGuard = (async () => {
   // 光方案里 2 台 5300M + 15 分光器 → 仍触发模块化 OLT 建议
   const w200b = run200('酒店15层 一共236个房间，用锐捷出一套光方案', [
     Q200({ model: 'RG-NBF5300M-12MFS12MG4XS', name: '三层网管型光网融合交换机（OLT）', categoryName: '易光', summary: '整机最大接入256台光交换机/光AP，单分光口最大接入32台光交换机/光AP，12个 1G/2.5G SFP和PON复用口', qty: 2 }),
-    Q200({ model: 'RG-SPL2032-SC', name: '2进32出光分路器', categoryName: '易光', qty: 15 }),
+    Q200({ model: 'RG-SPL2032-SC', name: '2进32出光分路器', categoryName: '易光', qty: 25 }),
     Q200({ model: 'RG-APF1250', name: 'Wi-Fi 5双频壁挂光AP（ONU）', categoryName: '易光', qty: 236 })
   ]);
-  ok(w200b.some(function (w) { return /模块化 OLT/.test(w) && /2 台/.test(w); }), 'v1.8.100 运行期：光方案 + 2 台盒式 OLT（非分层）→ 仍给「可换 1 台模块化 OLT」建议');
+  ok(w200b.some(function (w) { return /模块化 OLT/.test(w) && /2 台/.test(w); }), 'v1.8.100/104 运行期：光方案 + 2 台盒式 OLT（24 分光口接不下 25 台分光器）→ 仍给「可换 1 台模块化 OLT」建议');
   // OLT 判定不误伤：光 AP / 光模块 不当 OLT
   const w200c = run200('出个光方案', [
     Q200({ model: 'RG-APF1250', name: '壁挂式双频千兆无线光AP（ONU）', categoryName: '易光', qty: 10 }),
@@ -3668,11 +3686,11 @@ const _runtimeGuard = (async () => {
   const run197 = function (msg, items) { return T197.runCheckWarn({ payload: { message: msg }, _isKnowledgeAsk: false, _isRuleAsk: false, rulesRes: { rules: [] }, _brandFilter: [], quoteItems: items }); };
   const w197 = run197('酒店15层 一共236个房间，用锐捷出一套光方案', [
     Q197({ model: 'RG-NBF5300M-12MFS12MG4XS', name: '三层网管型光网融合交换机（OLT）', categoryName: '易光', summary: '整机最大接入256台光交换机/光AP，单分光口最大接入32台光交换机/光AP，12个 1G/2.5G SFP和PON复用口', qty: 2 }),
-    Q197({ model: 'RG-SPL2032-SC', name: '2进32出光分路器', categoryName: '易光', qty: 15 }),
+    Q197({ model: 'RG-SPL2032-SC', name: '2进32出光分路器', categoryName: '易光', qty: 25 }),
     Q197({ model: 'RG-APF1250', name: 'Wi-Fi 5双频壁挂光AP（ONU）', categoryName: '易光', qty: 236 })
   ]);
   const m197 = w197.find(function (w) { return /模块化 OLT/.test(w); }) || '';
-  ok(/承接这 15 个分光器/.test(m197) && !/分光口合计约/.test(m197) && /（分光器\/分光模块 15 个）/.test(m197), 'v1.8.97 运行期：2 台 5300M + 15 台分光器 → 提示「（分光器/分光模块 15 个）…承接这 15 个分光器」，不写分光口合计');
+  ok(/承接这 25 个分光器/.test(m197) && !/分光口合计约/.test(m197) && /（分光器\/分光模块 25 个）/.test(m197), 'v1.8.97 运行期：2 台 5300M + 25 台分光器（12+12=24 口不够）→ 提示「承接这 25 个分光器」，不写分光口合计');
 }
 
 // ── v1.8.96：模块化交换机（6002/7003/7006/8003/6206 + NBF 系列）按需配 = 机箱 + 板卡 + 电源 三件套 ──
@@ -3721,7 +3739,7 @@ const _runtimeGuard = (async () => {
   const mod195 = Q195({ model: 'RG-NBF7003M', name: '三槽位机框式光网融合交换机机箱（OLT）', categoryName: '易光', summary: '4U机箱；3个业务板卡插槽；2个电源插槽；配套MF7000M易光系列业务板卡', qty: 1 });
   const card195 = Q195({ model: 'MF7000M-24FS24GT2XS', name: '24口1G分光24口1G接入2口万兆光上网管型光网融合线卡（OLT）', categoryName: '易光', qty: 1 });
   const pwr195 = Q195({ model: 'RG-PA600I-FS', name: '电源', categoryName: '电源', qty: 2 });
-  ok(run195(msg195, [olt195(2), sp195(15), ap195, dense195, gw195, poe195]).some(function (w) { return /模块化 OLT：清单里盒式 OLT/.test(w) && /NBF5300M-12MFS12MG4XS×2/.test(w) && /1 台模块化 OLT 光核心/.test(w); }), 'v1.8.95 运行期：2 台 5300M → 报应换 1 台模块化 OLT 光核心 + 线卡 + 电源');
+  ok(run195(msg195, [olt195(2), sp195(25), ap195, dense195, gw195, poe195]).some(function (w) { return /模块化 OLT：清单里盒式 OLT/.test(w) && /NBF5300M-12MFS12MG4XS×2/.test(w) && /1 台模块化 OLT 光核心/.test(w); }), 'v1.8.95 运行期：2 台 5300M → 报应换 1 台模块化 OLT 光核心 + 线卡 + 电源');
   ok(run195(msg195, [mod195, card195, pwr195, sp195(15), ap195, dense195, gw195, poe195]).every(function (w) { return !/模块化 OLT|核心重复/.test(w); }), 'v1.8.95 运行期：7003M + 线卡 + 2 电源 → 不报缺件也不报核心重复');
   const w195c = run195(msg195, [mod195, sp195(15), ap195, dense195, gw195, poe195]);
   ok(w195c.some(function (w) { return /模块化 OLT 缺线卡/.test(w); }) && w195c.some(function (w) { return /模块化 OLT 缺电源/.test(w); }), 'v1.8.95 运行期：7003M 只有机箱 → 报缺线卡 + 缺电源');
