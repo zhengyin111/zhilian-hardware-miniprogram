@@ -3558,7 +3558,7 @@ const _runtimeGuard = (async () => {
   ok(/旧工具名兼容映射/.test(ac183) && /'lookup_price'/.test(ac183) && /'search_models'/.test(ac183), 'v1.8.83：execAgentTool 兼容旧工具名 lookup_price/search_models/check_models');
   ok(/function normalizeSkillTools\(text\)/.test(sr183) && /normalizeSkillTools: normalizeSkillTools/.test(sr183), 'v1.8.83：_skillrun 新增 normalizeSkillTools 并导出');
   ok(/知识类问题以知识库摘录为准；配单\/选型\/价格类问题以规则库/.test(ac183), 'v1.8.83：主 system 明确 知识库 vs 规则库/工具 的优先级（不互相否定）');
-  ok(/对话清单的 JSON items 只含 model\/qty\/note 等正常字段，不要输出「颜色\/序号\/着色」字段/.test(ac183) && /只用于导出 Excel 工作簿，不用于本对话的 JSON 清单/.test(ac183), 'v1.8.83：输出格式段明确「对话清单不着色/不用导出页签列名」');
+  ok(/3\.2 【对话清单 vs 导出工作簿，别混】/.test(ac183) && /不要输出「颜色\/序号\/着色」字段/.test(ac183) && /只用于导出 Excel 工作簿，不用于本对话的 JSON 清单/.test(ac183), 'v1.8.83：重要规则 3.2 明确「对话清单不着色/不用导出页签列名」');
   ok(/「商品库型号摘要」就是商品库\*\*全库\*\*/.test(rl183) && /verify_quote 返回的参考价为准/.test(rl183), 'v1.8.83：内置规则 1/4 改为 全库摘要 口径 + 参考价来源');
   ok(/const PATCH_RULES_183 = \[/.test(cf183) && /const PATCH_RULES_183_EXTRA = \[/.test(cf183) && /rulesPatch\|rulesAudit\|rulesDelete\|rulesPatchAiChat/.test(cf183), 'v1.8.83：aiConfig 新增 24 条修正版规则 + rulesPatch/rulesAudit/rulesDelete/rulesPatchAiChat');
   ok(/"title": "指定品牌型号的清单 = 做替换，换成我们代理的品牌"/.test(cf183) && /"title": "配单确定性着色（绿\/黄）"/.test(cf183), 'v1.8.83：补齐两条缺失平台规则（品牌替换 / 着色）');
