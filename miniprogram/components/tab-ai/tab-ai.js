@@ -363,7 +363,11 @@ function loadConvs() {
 }
 function saveConvs(list, cur) {
   // v1.8.39：本地全量留存（CONV_LOCAL_MAX），云端只同步最近 30 条
-  try { wx.setStorageSync(CONV_KEY, JSON.stringify({ cur: cur || '', list: (list || []).slice(-CONV_LOCAL_MAX) })); } catch (e) { /* storage 满/不可用时放弃持久化，不影响聊天 */ }
+  try { wx.setStorageSync(CONV_KEY, JSON.stringify({ cur: cur || '', list: (list || []).slice(-CONV_LOCAL_MAX) })); } catch (e) {
+    /* storage 满/不可用时放弃持久化，不影响聊天 */
+    // v1.8.82：★ 写盘失败 = 退出重进后答案消失（用户反馈）→ 让用户知道这次没存上
+    try { wx.showToast({ title: '聊天记录保存失败（存储空间不足？），退出后可能丢失', icon: 'none', duration: 2500 }); } catch (eT) {}
+  }
   // v1.8.17：本地一有变化就推到云端（节流合并）
   try { pushConvsToCloud(list); } catch (e2) {}
 }
@@ -948,6 +952,26 @@ const __compCfg = ({
     if (typeof this.getTabBar === 'function' && this.getTabBar()) {
       this.getTabBar().selectTab(1);
     }
+    // v1.8.82：★ 重进小程序时，以「本地存储里的当前会话」为准恢复对话（之前只信内存 data，
+    //   若 data 落后于存储（页面重载/切栏重建/后台写回后没刷新）就会出现「答案消失」）；
+    //   只有存储里有当前会话且有消息、而界面消息为空或比存储旧时才覆盖，避免打断正在看的滚动/思考态。
+    try {
+      const _c0 = loadConvs();
+      if (!this.data.histView) {
+        const _cid = currentConvId || _c0.cur || '';
+        const _hit = _cid ? _c0.list.find(function (x) { return x.id === _cid; }) : null;
+        const _stored = _hit && Array.isArray(_hit.msgs) ? _hit.msgs : [];
+        const _curMsgs = this.data.messages || [];
+        if (_stored.length && (!_curMsgs.length || _stored.length > _curMsgs.length)) {
+          currentConvId = _cid;
+          const _msgs = attachRich(_stored);
+          let _mx = 0; _msgs.forEach(function (m) { if (m && Number(m.id) > _mx) _mx = Number(m.id); });
+          if (_mx >= _msgId) _msgId = _mx + 1;
+          const _bg = this._bgThinking && _cid && this._bgThinking[_cid];
+          this.setData({ messages: _msgs, curConvId: _cid, thinking: !!_bg, aiThinking: !!_bg, stickBottom: true });
+        }
+      }
+    } catch (eRS0) {}
     // v1.6.74：结果页「重新生成」把新清单写回会话存储后回到这里 → 重新读一次当前会话，
     //          否则界面还显示旧清单/旧回答（历史配单里已经新了）。
     try {

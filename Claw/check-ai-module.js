@@ -3540,6 +3540,27 @@ const _runtimeGuard = (async () => {
   ok(miss174.length === 0, 'v1.8.74 运行期：清单全是面板AP → 不误报');
 }
 
+// ── v1.8.82：清单核对抽成 runCheckWarn（可运行期测试）+ 光AP不配光模块 / PoE扩到壁挂 / 核心端口 / OS系列 ──
+{
+  const ac182 = read('cloudfunctions/aiChat/index.js');
+  ok(/function runCheckWarn\(ctx\)/.test(ac182) && /runCheckWarn: runCheckWarn/.test(ac182), 'v1.8.82：清单核对抽成 runCheckWarn 并导出 _test（可运行期测试）');
+  ok(/光 AP 不参与速率比对/.test(ac182) && /const _optAps = \[\];/.test(ac182), 'v1.8.82：光AP不参与光模块速率比对（_optAps 置空）');
+  ok(/光 AP（APF12xx\/APF22xx，ONU 型，SC 分光口上联）\*\*自带分光上联/.test(ac182) || /光 AP（APF12xx\/APF22xx，ONU 型，SC 分光口上联）/.test(ac182), 'v1.8.82：注释说明光AP自带分光上联、不需光模块');
+  ok(/核心端口：你提到核心侧需要约/.test(ac182) && /_coreNeed/.test(ac182), 'v1.8.82：新增「核心端口需求 vs 核心交换机端口」校验');
+  ok(/光模块型号：光交换机\/光网方案应配 OS 系列光模块/.test(ac182) && /_osMods/.test(ac182), 'v1.8.82：新增「光交换机/光网方案应配 OS 系列光模块」校验');
+  ok(/f === '吸顶' \|\| f === '壁挂'/.test(ac182) && /吸顶\/壁挂型/.test(ac182), 'v1.8.82：PoE 校验扩到吸顶 + 壁挂 AP');
+  ok(/F\. 光 AP（如 RG-APF1250/.test(ac182) && /不需要另配光模块/.test(ac182), 'v1.8.82：system 硬约束补 F（光AP不需光模块、光交换配 OS 系列）');
+  // 运行期：runCheckWarn 直测用户实证的四类
+  const T182 = require('../cloudfunctions/aiChat/index.js')._test;
+  const Q = function (o) { return Object.assign({ matched: true, qty: 1, name: '', brand: '锐捷', categoryName: '', summary: '', params: '' }, o); };
+  const run = function (msg, items) { return T182.runCheckWarn({ payload: { message: msg }, _isKnowledgeAsk: false, _isRuleAsk: false, rulesRes: { rules: [] }, _brandFilter: [], quoteItems: items }); };
+  ok(run('全光 酒店', [Q({ model: 'RG-APF1250', name: '壁挂光AP', categoryName: '无线AP', summary: '光AP（ONU）；千兆SC分光口上联' }), Q({ model: 'OS-2.5G-SFP-10KM-SM1310', name: '2.5G分光光模块', categoryName: '光模块', summary: '2.5G分光 ONU光模块' })]).length === 0, 'v1.8.82 运行期：光AP(1250)不参与光模块速率比对 → 不误报');
+  ok(run('酒店 100间 配AP', [Q({ model: 'RG-RAP2261(G)', name: '吸顶AP', categoryName: '无线AP', summary: '吸顶式 WiFi6' }), Q({ model: 'RG-ES216GC', name: '16口交换机', categoryName: '交换机', summary: '16口千兆交换机' })]).some(function (w) { return /PoE 供电/.test(w); }), 'v1.8.82 运行期：吸顶AP 无 PoE 交换机 → 命中');
+  ok(run('走廊壁挂', [Q({ model: 'RG-RAP2260(G)', name: '壁挂AP', categoryName: '无线AP', summary: '壁挂式 WiFi6' })]).some(function (w) { return /PoE 供电/.test(w); }), 'v1.8.82 运行期：壁挂AP 无 PoE 交换机 → 命中');
+  ok(run('酒店核心需要 48 个端口', [Q({ model: 'RG-NBS5200-24GT4XS', name: '24口万兆上联核心交换机', categoryName: '交换机', summary: '24千兆电口，4万兆光口' })]).some(function (w) { return /核心端口：你提到核心侧需要约 48 个端口/.test(w); }), 'v1.8.82 运行期：核心需要 48 端口却给 28 口 → 命中');
+  ok(run('全光方案 光交换机', [Q({ model: 'RG-ES206GC-P', name: '8口光交换', categoryName: '交换机', summary: '8个千兆光口' }), Q({ model: 'GE-SFP-10KM', name: '千兆单模光模块', categoryName: '光模块', summary: '1G单模10KM' })]).some(function (w) { return /OS 系列光模块/.test(w); }), 'v1.8.82 运行期：光交换机配了非 OS 系列光模块 → 命中');
+}
+
 // ── v1.8.81：删除 AI 回答底部「分享」按钮（tab-ai.wxml + tab-ai.js shareReply）──
 {
   const w181 = read('miniprogram/components/tab-ai/tab-ai.wxml');

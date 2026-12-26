@@ -3358,6 +3358,7 @@ function buildPrompt(opts) {
     'A. 光模块速率必须与所配的光 AP/ONU 一致（如 APF1250 是千兆光 AP → 配 1G 光模块，不能配 2.5G/10G）；不确定就先查该 AP 的速率再选。',
     'B. PON 口数量必须多于分光模块数量：清单里分光模块的总个数不能超过 OLT 的 PON 口数（不够就补 OLT 或减少分光模块，并在说明里写明）。',
     'C. 清单里有吸顶 AP 时，必须同时配上带 PoE 供电的交换机给它们供电（缺就补一台 PoE 交换机）。',
+    'F. 光 AP（如 RG-APF1250 / APF12xx / APF22xx，ONU 型、SC 分光口上联）**自带光口，不需要另配光模块**；光交换机/以太光方案的光模块配 OS 系列（OS-GE / OS-2.5G / OS-10G …）。',
     'D. 用户要「框式 / 机框式」交换机（或端口需求超过盒式固化口上限）时，清单里不能拿盒式固定配置交换机顶替：应按框式主机 + 业务板卡（按所需端口形态选板卡）+ 引擎/主控 + 电源配齐；只有用户没限定框式、端口也够用时才用盒式固定配置。',
     'E. 用户给出了端口数量需求（如「一共需要 72 个千兆电口」「至少 48 口」）时，清单里交换机合计端口必须 ≥ 该数量；不够就换端口更多的型号、加数量或改框式加板卡，不能只挑一台端口明显不够的交换机。',
     ...(opts.memoryBlock ? ['', opts.memoryBlock] : [])
@@ -6115,265 +6116,11 @@ async function runTask(taskId, payload, openid, preHost) {
     // ══ v1.7.0：换地基 —— 删除所有「按关键词正则猜用户意图」的旧纠偏补丁（最便宜/安装方式/品牌/同族品类），
     //   改为「一致性校验」：不替 AI 决定选什么，只把与商品库事实不一致的地方标出来交给用户看。
     //   事实依据是商品库字段（类别名 / 名称 / 摘要 / 品类），不是正则猜的关键词。
-    //   规则：只做「确定性核对」（型号是否在库里、品牌是否一致、安装方式/品类与用户原话是否冲突），
-    //   冲突就写进 notice + 回复，**绝不私自换型号**（要不要换由用户或 AI 下一轮决定）。
-    let _checkWarn = [];
-    try {
-      // v1.8.19：纯技术问答/规则录入不做配单一致性核对（避免「分配器 切换器有什么区别」这类概念问句被弹「清单核对不一致」）
-      if (!_isKnowledgeAsk && !_isRuleAsk) {
-      const _ub = String(payload.message || '') + ' ' + String((regen && regen.feedback) || '');
-      // 1) 品牌：用户点名了品牌，清单里出现非该品牌 → 只提示，不替换
-      if (_brandFilter && _brandFilter.length) {
-        const _lows = _brandFilter.map(function (b) { return b.toLowerCase(); });
-        quoteItems.forEach(function (q) {
-          if (!q || !q.matched) return;
-          const b = String(q.brand || '').trim().toLowerCase();
-          if (b && _lows.indexOf(b) < 0) _checkWarn.push('品牌：' + q.model + ' 是「' + q.brand + '」，用户点名的是「' + _brandFilter.join('/') + '」');
-        });
-      }
-      // 2) 品类同族（切换器 vs 分配器 等）：用户点名 A 品类，清单却是 B 品类 → 提示（不替换）
-      const _FAM = [
-        { want: ['切换器'], ban: ['分配器', '分线器', '矩阵'] },
-        { want: ['分配器'], ban: ['切换器', '分线器', '矩阵'] },
-        { want: ['矩阵'], ban: ['分配器', '切换器', '分线器'] }
-      ];
-      const _lowT = _ub.toLowerCase();
-      let _fam = null;
-      for (let fi = 0; fi < _FAM.length; fi++) {
-        if (_FAM[fi].want.some(function (w) { return _lowT.indexOf(w.toLowerCase()) >= 0; })) { _fam = _FAM[fi]; break; }
-      }
-      if (_fam) {
-        quoteItems.forEach(function (q) {
-          if (!q || !q.matched) return;
-          const t = (String(q.categoryName || '') + ' ' + String(q.name || '') + ' ' + String(q.summary || '')).toLowerCase();
-          const hasWant = _fam.want.some(function (w) { return t.indexOf(w.toLowerCase()) >= 0; });
-          const hasBan = _fam.ban.some(function (w) { return t.indexOf(w.toLowerCase()) >= 0; });
-          if (!hasWant && hasBan) _checkWarn.push('品类：' + q.model + ' 是「' + String(q.name || q.categoryName || '') + '」，用户要的是「' + _fam.want[0] + '」');
-        });
-      }
-      // 3) 安装方式：用户点名/场景 → 该用某安装方式的 AP，清单却是另一种 → 提示（用事实函数 apFormOfProduct，不猜）
-      // v1.8.24：★ 只认「用户明确点名的安装方式」；v1.8.0 前旧版会把「会议室/大厅/走廊」这类场景词
-      //   直接当成「用户要求吸顶AP」→ 用户只说了「200人会议室」却弹「用户说的是吸顶」，属于把场景推断当用户原话。
-      //   现在：场景词只用于「候选排序/提示选项」，不再进「用户说的是…」的结论；显式点名（面板AP/吸顶AP/壁挂AP/吸顶式…）才算用户要求。
-      const _Forms = (function (t) {
-        const set = [];
-        if (/面板\s?AP|墙面\s?AP|入墙\s?AP|86\s?面板|床头\s?AP/.test(t)) set.push('面板');
-        if (/吸顶\s?AP|吸顶式/.test(t)) set.push('吸顶');
-        if (/壁挂\s?AP|挂墙\s?AP|壁挂式/.test(t)) set.push('壁挂');
-        return set;
-      })(_ub);
-      // 场景推断（不当作「用户说的」）：仅当用户没点名安装方式时，给出「建议确认」而不是「不一致」结论
-      const _sceneForms = (function (t) {
-        const out = {};
-        if (/房间|客房|每间|房内/.test(t)) out['面板'] = '客房/房间通常用面板AP';
-        if (/走廊|过道|大厅|大堂|会议室|公区/.test(t)) out['吸顶'] = '走廊/大厅/会议室通常用吸顶AP';
-        return out;
-      })(_ub);
-      if (_Forms.length) {
-        quoteItems.forEach(function (q) {
-          if (!q || !q.matched) return;
-          const f = apFormOfProduct(q, String(q.categoryName || ''));
-          if (!f) return;
-          if (_Forms.indexOf(f) < 0) _checkWarn.push('安装方式：' + q.model + ' 是「' + f + '」，用户说的是「' + _Forms.join('/') + '」');
-        });
-      } else if (Object.keys(_sceneForms).length) {
-        // 只做「提示」：让用户确认（清单里没出现场景对应的安装方式 → 提醒，不替用户下结论）
-        //   注意：酒店客房/大厅/会议室混用时（面板+吸顶都要），已配齐就**不能**再提示，否则又变成误报。
-        const _haveForms = {};
-        quoteItems.forEach(function (q) {
-          if (!q || !q.matched) return;
-          const f = apFormOfProduct(q, String(q.categoryName || ''));
-          if (f) _haveForms[f] = 1;
-        });
-        const _missKeys = Object.keys(_sceneForms).filter(function (k) { return !_haveForms[k]; });
-        if (_missKeys.length) {
-          quoteItems.forEach(function (q) {
-            if (!q || !q.matched) return;
-            const f = apFormOfProduct(q, String(q.categoryName || ''));
-            if (!f) return;
-            if (_sceneForms[f]) _checkWarn.push('安装方式：' + q.model + ' 是「' + f + '」，按场景「' + _missKeys.join('/') + '」通常也会配到（' + _missKeys.map(function (k) { return _sceneForms[k]; }).join('；') + '），请确认是否还需要补；不需要就忽略这条');
-          });
-        }
-      }
-      // 4) 成本口径：「最便宜 / 预算低」这类，只做提示（不替换），让 AI 下一轮按用户要求重选
-      if (isCheapAsk(_ub)) {
-        const _prices = quoteItems.filter(function (q) { return q && q.matched && q.price && Number(q.price.unitPrice) > 0; });
-        if (_prices.length > 1) {
-          _prices.sort(function (a, b) { return Number(b.price.unitPrice) - Number(a.price.unitPrice); });
-          const top = _prices[0];
-          _checkWarn.push('价格：用户要「最便宜/预算低」，清单里最贵的是 ' + top.model + '（¥' + top.price.unitPrice + '），确认选型是否满足');
-        }
-      }
-      // v1.8.74：★ 按「配单规则库 + 训练沉淀」对清单做一次确定性核对（只提示、不私自换型号）。
-      //   线上现象：思考过程里规则/沉淀都调用了，但最终清单没照做（prompt 软约束不可靠）。
-      //   这里把规则里「可判定的硬事实」抽出来逐条对清单：① 禁用语（禁止/不得/不能/不要 + 某词）命中清单；
-      //   ② 必须/只用/只能 + 某词（必须含该词，清单里某行不含也不算？太严，仅命中「必须用 X」类做提示）。
-      //   宁缺毋滥：只在明确冲突时记一条，避免误报。
-      try {
-        const _ruleRows = (rulesRes && Array.isArray(rulesRes.rules) ? rulesRes.rules : []).filter(function (r) { return r && r.enabled !== false && String(r.content || '').trim(); });
-        const _lb = String(payload.message || '') + ' ' + String(_brandFilter && _brandFilter.length ? '' : '');
-        const _itemsBlob = quoteItems.map(function (q) { return [q.model, q.name, q.brand, q.categoryName, q.summary, q.params].join(' '); }).join(' || ').toLowerCase();
-        const _seenRuleWarn = {};
-        _ruleRows.forEach(function (r) {
-          const rc = String(r.content || '').trim();
-          // 抽「禁止/不得/不能/不要/别 + 目标词」→ 目标词出现在清单里就提示
-          const bans = [];
-          const bre = /(?:禁止|不得|不能|不要|别)\s*([^，。；;,.\n]{1,12})/g;
-          // v1.8.74：抽到的常是「使用吸顶AP」这类带动词的短语 → 去掉动词前缀再与清单比对（否则永远匹配不上）
-          const _stripV = function (w) { return String(w || '').replace(/^(使用|用|选|配|采用|购买|安装|换成|改|再)+/, '').replace(/(的|了|啊|呢|等)$/, '').trim(); };
-          let m; while ((m = bre.exec(rc))) { const w = _stripV(String(m[1] || '').trim()); if (w.length >= 2) bans.push(w); }
-          bans.forEach(function (w) {
-            if (_itemsBlob.indexOf(w.toLowerCase()) >= 0) {
-              const k = 'ban|' + w;
-              if (_seenRuleWarn[k]) return; _seenRuleWarn[k] = 1;
-              _checkWarn.push('规则：规则库「' + String(r.title || '').slice(0, 24) + '」禁止「' + w + '」，但清单里出现了含它的型号（' + (quoteItems.find(function (q) { return (String(q.model||'') + ' ' + String(q.name||'') + ' ' + String(q.summary||'')).toLowerCase().indexOf(w.toLowerCase()) >= 0; }) || {}).model + '）');
-            }
-          });
-        });
-      } catch (eRuleChk) {}
-      // ══ v1.8.75：三条「确定性」规则校验（用户实证：思考里规则都想到了，清单却没照做）══
-      // ① 光模块速率必须与 AP/ONU 匹配：APF1250 是千兆光AP → 只能配 1G 光模块，不能配 2.5G/10G
-      // ② PON 口数量必须多于分光模块数量（OLT 的 PON 口 >=？少于分光模块 → 提示）
-      // ③ 吸顶 AP 必须配 PoE 交换机（清单里有吸顶AP 却没有 PoE/POE 交换机 → 提示）
-      // 一律「只提示不私自换型」；判定靠商品事实（名称/摘要/参数里的速率字样）不猜。
-      try {
-        const _normQ = function (q) { return [q.model, q.name, q.brand, q.categoryName, q.summary, q.params].join(' '); };
-        // ① 光模块速率匹配
-        const _rateOf = function (txt) {
-          const t = String(txt || '');
-          if (/2\.5\s?G|2\.5G|2500M|2\.5Gb/i.test(t)) return '2.5G';
-          if (/10\s?G|10G|万兆|SFP\+|10000M/i.test(t)) return '10G';
-          if (/1\s?G|1000M|千兆|SFP\b(?!\+)|1Gb/i.test(t)) return '1G';
-          return '';
-        };
-        // v1.8.75：光模块判定看「品类 + 名称」，不看整段参数 —— AP 参数里常有「SFP=支持」，会被误判成光模块
-        const _isOptModule = function (q) {
-          const cat = String(q.categoryName || '') + ' ' + String(q.name || '');
-          return /光模块|SFP模块|SFP光模块|SFP电子/.test(cat) || (/^SFP|SFP\+/i.test(String(q.model || '')) && /模块|光模块|transceiver/i.test(cat));
-        };
-        const _isOptAp = function (q) { const t = _normQ(q); return (/光AP|ONU|光猫|无线光AP|(?:^|\s)AP/i.test(t) || /APF|AP\d{3,}/i.test(String(q.model || ''))) && !_isOptModule(q); };
-        const _rateModules = quoteItems.filter(function (q) { return q && _isOptModule(q); });
-        if (_rateModules.length) {
-          const _optAps = quoteItems.filter(function (q) { return q && _isOptAp(q); });
-          // 光 AP 的速率（型号/名称里的「千兆/1G/2.5G/10G」）→ 光模块必须同速率
-          _optAps.forEach(function (ap) {
-            const _apRate = _rateOf(_normQ(ap)) || (String(ap.model || '').toUpperCase().indexOf('F1250') >= 0 ? '1G' : '');
-            if (!_apRate) return;
-            _rateModules.forEach(function (md) {
-              const _mdRate = _rateOf(_normQ(md));
-              if (_mdRate && _mdRate !== _apRate) {
-                _checkWarn.push('光模块速率：' + ap.model + ' 是「' + _apRate + '」光AP，配的光模块 ' + md.model + ' 是「' + _mdRate + '」，速率不匹配（应配 ' + _apRate + ' 光模块）');
-              }
-            });
-          });
-        }
-        // ② PON 口数量 vs 分光模块数量（OLT 的 PON 口：从 OLT 行参数里找「PON」数字）
-        const _oltRows = quoteItems.filter(function (q) { return q && /OLT|光线路终端/i.test(_normQ(q)); });
-        const _splitRows = quoteItems.filter(function (q) { return q && /分光模块|分光器|分光路器/i.test(_normQ(q)) && !/口/.test(String(q.name || '') + String(q.categoryName || '')); });
-        if (_oltRows.length && _splitRows.length) {
-          const _ponPorts = _oltRows.reduce(function (sum, q) {
-            const t = _normQ(q);
-            let m = t.match(/PON\s*口?\s*[:：]?\s*(\d{1,3})/i) || t.match(/(\d{1,3})\s*(?:个|口)?\s*PON/i);
-            return sum + (m ? Number(m[1]) : 0);
-          }, 0);
-          const _splitQty = _splitRows.reduce(function (sum, q) { return sum + Math.max(0, Number(q.qty) || 0); }, 0);
-          if (_ponPorts > 0 && _splitQty > _ponPorts) {
-            _checkWarn.push('PON 口：OLT 的 PON 口约 ' + _ponPorts + ' 个，但清单里分光模块共 ' + _splitQty + ' 个，PON 口不够（应保证 PON 口多于分光模块，请补 OLT 或减分光模块）');
-          }
-        }
-        // ③ 吸顶 AP 必须配 PoE 交换机
-        const _ceilAps = quoteItems.filter(function (q) { return q && apFormOfProduct(q, String(q.categoryName || '')) === '吸顶'; });
-        if (_ceilAps.length) {
-          const _poeSw = quoteItems.some(function (q) {
-            const t = _normQ(q);
-            return /POE|PoE/i.test(t) && /交换机|switch/i.test(t);
-          });
-          if (!_poeSw) {
-            _checkWarn.push('PoE 供电：清单里有 ' + _ceilAps.length + ' 台吸顶AP（' + _ceilAps.slice(0, 2).map(function (x) { return x.model; }).join('、') + '），但没有配 PoE 交换机给它们供电');
-          }
-        }
-      } catch (eRuleChk2) {}
-
-      // ══ v1.8.76：两条「思考里想对了、输出却换了」的确定性校验 ══
-      //   ① 用户点名要「框式 / 机框式」交换机 → 清单里却配了盒式固定配置交换机 → 提示
-      //   ② 用户给出端口需求数量（如「一共需要 72 个千兆电口」「至少 48 口」）→ 清单里交换机合计端口不够 → 提示
-      //   一律「只提示不私自换型」；判定靠商品事实（类别/名称/摘要/参数里的「框式/机框/槽位/固化」与「N口」字样）不猜。
-      try {
-        const _normQ2 = function (q) { return [q.model, q.name, q.brand, q.categoryName, q.summary, q.params].join(' '); };
-        const _isCat = function (q, re) { return re.test(String(q.categoryName || '') + ' ' + String(q.model || '')); };
-        // 框式/机框式交换机：品类+型号里带「框式|机框式」，或 交换机 + 业务槽位/可插板卡/双主控 的描述
-        const _isSwBox = function (q) {
-          if (_isCat(q, /AP|APF|面板|吸顶|壁挂|光模块|OLT|ONU|网关|路由|电源|板卡|机柜|配线|线卡/i)) return false;
-          const t = _normQ2(q);
-          if (/框式|机框式/.test(t)) return true;
-          return /交换机|switch/i.test(t) && /(?:业务)?槽位|插槽|可插卡|模块化|双主控|双引擎|业务板/.test(t);
-        };
-        // ① 用户明确要「框式/机框式交换机」才强制（单说「框式」可能指框体/机柜，必须带交换机语义）
-        //   只认用户明确点名「框式/机框式交换机」；端口不够的情形另走「端口数量」校验（见 ②），不在这里误报成「用户要框式」
-        //   用户说的是「框式交换机」「用框式满足端口需求」「端口不够了」都算；单说「框式」（如机柜框体）不算
-        const _askBox = /(?:框式|机框式)/.test(_ub) && /交换机|端口|交换|顶/.test(_ub);
-        if (_askBox) {
-          const _boxSeen = quoteItems.filter(function (q) { return q && q.matched && _isSwBox(q); });
-          const _flatSw = quoteItems.filter(function (q) {
-            if (!q || !q.matched || _isSwBox(q)) return false;
-            if (_isCat(q, /OLT|ONU|AP|APF|面板|吸顶|壁挂|网关|路由|电源|板卡|机柜|配线|线卡/i)) return false;
-            // 只挑「固定端口数」的盒式交换机：带业务槽位/可插板卡/框式主机的描述不算盒式固化
-            const _qt = _normQ2(q);
-            if (/(?:业务)?槽位|插槽|可插卡|模块化|业务板|板卡/.test(_qt)) return false;
-            return /交换机|switch/i.test(_qt);
-          });
-          if (_flatSw.length) {
-            const _boxInList = _boxSeen.length > 0;
-            _checkWarn.push('框式交换机：用户要的是「框式/机框式」交换机，但清单里' + (_boxInList ? '已有框式主机、却拿盒式固定配置交换机（' : '配的是盒式固定配置交换机（') + _flatSw.slice(0, 3).map(function (x) { return x.model; }).join('、') + '）' + (_boxInList ? '来顶端口，应按框式 + 板卡/引擎/电源配齐' : '，端口不够时应按框式主机 + 板卡/引擎/电源配齐'));
-          }
-        }
-        // ② 用户给出端口需求数量 → 清单交换机合计端口是否够
-        const _portNeed = (function (t) {
-          const s = String(t || '');
-          let m = s.match(/(?:需要|要|共|一共|至少|满足)\s*(\d{2,4})\s*(?:个|口)?\s*(?:千兆|百兆|万兆)?\s*(?:电口|网口|端口|口)/);
-          if (!m) m = s.match(/(\d{2,4})\s*(?:个|口)\s*端口/);
-          if (!m) return 0;
-          const n = Number(m[1]) || 0;
-          return n >= 8 && n <= 2000 ? n : 0;
-        })(_ub);
-        if (_portNeed > 0) {
-          const _portOf = function (q) {
-            if (_isCat(q, /OLT|ONU|AP|APF|面板|吸顶|壁挂|电源|板卡|机柜|配线|线卡/i)) return 0;
-            const t = _normQ2(q);
-            if (!/交换机|switch/i.test(t)) return 0;
-            // 只在「名称/摘要/参数」里找端口描述（不从型号字符串里抽，避免 RG-NBS5200-24GT4XS 被重复计数）
-            const t2 = [q.name, q.summary, q.params].join(' ').replace(/\d+\s*(?:个|口)?\s*(?:业务)?(?:槽位|插槽|扩展槽|板卡)/g, ' ');
-            // 先看显式「电口/光口/网口/端口」，没有再回落到「24口千兆」这类写法
-            const _sumPorts = function (txt, re) {
-              let sum = 0, seen = {};
-              let mm; while ((mm = re.exec(txt))) { const k = Number(mm[1]) || 0; if (k > 0 && k <= 96) sum += k; }
-              return sum;
-            };
-            let sum = _sumPorts(t2, /(\d{1,3})\s*(?:个|口)?\s*(?:千兆|百兆|万兆|10G|2\.5G)?\s*(?:电口|网口|光口|端口)/gi);
-            if (!sum) {
-              // 「24口千兆」「48口」这类写法：只认可落在「交换机」附近的端口数
-              let mx = 0; let mm2;
-              const re2 = /(\d{1,3})\s*口/g;
-              while ((mm2 = re2.exec(t2))) { const k = Number(mm2[1]) || 0; if (k >= 8 && k <= 96 && k > mx) mx = k; }
-              sum = mx;
-            }
-            return sum;
-          };
-          const _swRows = quoteItems.filter(function (q) { return q && q.matched && _portOf(q) > 0; });
-          if (_swRows.length) {
-            const _havePorts = _swRows.reduce(function (sum, q) { return sum + Math.max(0, Number(_portOf(q)) || 0) * Math.max(1, Number(q.qty) || 1); }, 0);
-            if (_havePorts > 0 && _havePorts < _portNeed) {
-              _checkWarn.push('端口数量：你提到需要约 ' + _portNeed + ' 个端口，但清单里的交换机合计只有约 ' + _havePorts + ' 个端口（' + _swRows.slice(0, 3).map(function (x) { return x.model + '×' + (x.qty || 1); }).join('、') + '），端口不够（应换端口更多的型号/框式加板卡，或增加数量）');
-            }
-          }
-        }
-      } catch (eRuleChk3) {}
-      if (_checkWarn.length) {
-        await pushStep(taskId, 'price', '清单核对', _checkWarn.slice(0, 6).join('；').slice(0, 300));
-      }
-
-      }
-    } catch (eChk) { /* 校验失败不影响主流程 */ }
+    // v1.8.82：清单核对抽成 runCheckWarn（可运行期测试）；原逻辑不变（只提示不私自换型）
+    const _checkWarn = runCheckWarn({ payload: payload, regen: regen, _isKnowledgeAsk: _isKnowledgeAsk, _isRuleAsk: _isRuleAsk, rulesRes: rulesRes, _brandFilter: _brandFilter, quoteItems: quoteItems });
+    if (_checkWarn.length) {
+      try { await pushStep(taskId, 'price', '清单核对', _checkWarn.slice(0, 6).join('；').slice(0, 300)); } catch (eCW) {}
+    }
 
     const matchedCount = (quoteItems || []).filter(function (x) { return x.matched; }).length;
     await pushStep(taskId, 'price', '匹配商品库', '已匹配 ' + matchedCount + '/' + (quoteItems || []).length + ' 个型号');
@@ -8516,4 +8263,330 @@ exports.main = async (event) => {
 };
 
 // 导出给本地测试用（云端无影响）
-exports._test = { CATEGORY_SYNONYMS: CATEGORY_SYNONYMS, parseQtyLinkRules: parseQtyLinkRules, applyTrainingQtyRules: applyTrainingQtyRules, applyTrainingQtyRulesEx: applyTrainingQtyRulesEx, qtyLinkKey: qtyLinkKey, synonymGroupOf: synonymGroupOf, expandSynonyms: expandSynonyms, detectSynonymPairs: detectSynonymPairs, isTrainingMemory: isTrainingMemory, formatTrainingMemoryBlock: formatTrainingMemoryBlock, trainingMemoryRow: trainingMemoryRow, _setLearnedSynonymsForTest: function (g) { _learnedSynonyms = g; _learnedSynAt = Date.now(); }, quickUnits: quickUnits, runScheduledChatResume: runScheduledChatResume, kbUnitsFromMatrix: kbUnitsFromMatrix, tableHeadModel: tableHeadModel, productKbItem: productKbItem, simpleHash: simpleHash, loadAllProducts: loadAllProducts, productSummaryLine: productSummaryLine, callChatModelStream: callChatModelStream, deriveFollowUps: deriveFollowUps, followUpNorm: followUpNorm, followUpsRelevant: followUpsRelevant, extractTextFollowUps: extractTextFollowUps, paramTextOf: paramTextOf, toChineseThought: toChineseThought, parseModelOutput: parseModelOutput, buildPrompt: buildPrompt, regenQuery: regenQuery, cleanSensitiveText: cleanSensitiveText, cleanKbCountClaim: cleanKbCountClaim, cleanDbClaim: cleanDbClaim, isKbCountQuestion: isKbCountQuestion, isDbQuestion: isDbQuestion, normModel: normModel, stockHintOf: stockHintOf, priceOfProduct: priceOfProduct, xlsxToText: xlsxToText, pdfToText: pdfToText, docxToText: docxToText, textToItems: textToItems, tableTextToItems: tableTextToItems, searchKnowledge: searchKnowledge, resolveEmbedConfig: resolveEmbedConfig, rankByEmbedding: rankByEmbedding, rankByEmbedding2: rankByEmbedding2, kwScoreOf: kwScoreOf, isCheapAsk: isCheapAsk, seriesKeyOf: seriesKeyOf, specKeyOf: specKeyOf, salvageModelJson: salvageModelJson, buildSlowModelHint: buildSlowModelHint, normalizeOpenRoles: normalizeOpenRoles, platformOpenForRole: platformOpenForRole, imageMimeOf: imageMimeOf, fileToDataUrl: fileToDataUrl, coreTermsOf: coreTermsOf, mentionedBrandsOf: mentionedBrandsOf, selectDigestProducts: selectDigestProducts, productDigestLine: productDigestLine, formatDigestLines: formatDigestLines, agentToolsFor: agentToolsFor, execAgentTool: execAgentTool, runAgentLoop: runAgentLoop, runAgentLoopStream: runAgentLoopStream, stripCodeNoise: stripCodeNoise, stripDsml: stripDsml, cleanThoughtNoise: cleanThoughtNoise, isPreferenceMemory: isPreferenceMemory, prefRuleLine: prefRuleLine, brandFilterOf: brandFilterOf, buildAuthoritativeFacts: buildAuthoritativeFacts, AGENT_MAX_LOOPS: AGENT_MAX_LOOPS, AGENT_TOOL_WHITELIST: AGENT_TOOL_WHITELIST, AGENT_DANGER_TOOLS: AGENT_DANGER_TOOLS, callChatModel: callChatModel };
+
+// ══ v1.8.82：清单核对（确定性，只提示不私自换型）—— 从 runTask 抽成独立函数，便于运行期守门直测 ══
+//   ctx: { payload, regen, _isKnowledgeAsk, _isRuleAsk, rulesRes, _brandFilter, quoteItems, _ub? }
+//   → 返回 warnings: string[]
+function runCheckWarn(ctx) {
+  const C = ctx || {};
+  const payload = C.payload || {};
+  const regen = C.regen || null;
+  const _isKnowledgeAsk = !!C._isKnowledgeAsk;
+  const _isRuleAsk = !!C._isRuleAsk;
+  const rulesRes = C.rulesRes || null;
+  const _brandFilter = C._brandFilter || [];
+  const quoteItems = C.quoteItems || [];
+  let _checkWarn = [];
+  try {
+      // v1.8.19：纯技术问答/规则录入不做配单一致性核对（避免「分配器 切换器有什么区别」这类概念问句被弹「清单核对不一致」）
+      if (!_isKnowledgeAsk && !_isRuleAsk) {
+      const _ub = String(payload.message || '') + ' ' + String((regen && regen.feedback) || '');
+      // 1) 品牌：用户点名了品牌，清单里出现非该品牌 → 只提示，不替换
+      if (_brandFilter && _brandFilter.length) {
+        const _lows = _brandFilter.map(function (b) { return b.toLowerCase(); });
+        quoteItems.forEach(function (q) {
+          if (!q || !q.matched) return;
+          const b = String(q.brand || '').trim().toLowerCase();
+          if (b && _lows.indexOf(b) < 0) _checkWarn.push('品牌：' + q.model + ' 是「' + q.brand + '」，用户点名的是「' + _brandFilter.join('/') + '」');
+        });
+      }
+      // 2) 品类同族（切换器 vs 分配器 等）：用户点名 A 品类，清单却是 B 品类 → 提示（不替换）
+      const _FAM = [
+        { want: ['切换器'], ban: ['分配器', '分线器', '矩阵'] },
+        { want: ['分配器'], ban: ['切换器', '分线器', '矩阵'] },
+        { want: ['矩阵'], ban: ['分配器', '切换器', '分线器'] }
+      ];
+      const _lowT = _ub.toLowerCase();
+      let _fam = null;
+      for (let fi = 0; fi < _FAM.length; fi++) {
+        if (_FAM[fi].want.some(function (w) { return _lowT.indexOf(w.toLowerCase()) >= 0; })) { _fam = _FAM[fi]; break; }
+      }
+      if (_fam) {
+        quoteItems.forEach(function (q) {
+          if (!q || !q.matched) return;
+          const t = (String(q.categoryName || '') + ' ' + String(q.name || '') + ' ' + String(q.summary || '')).toLowerCase();
+          const hasWant = _fam.want.some(function (w) { return t.indexOf(w.toLowerCase()) >= 0; });
+          const hasBan = _fam.ban.some(function (w) { return t.indexOf(w.toLowerCase()) >= 0; });
+          if (!hasWant && hasBan) _checkWarn.push('品类：' + q.model + ' 是「' + String(q.name || q.categoryName || '') + '」，用户要的是「' + _fam.want[0] + '」');
+        });
+      }
+      // 3) 安装方式：用户点名/场景 → 该用某安装方式的 AP，清单却是另一种 → 提示（用事实函数 apFormOfProduct，不猜）
+      // v1.8.24：★ 只认「用户明确点名的安装方式」；v1.8.0 前旧版会把「会议室/大厅/走廊」这类场景词
+      //   直接当成「用户要求吸顶AP」→ 用户只说了「200人会议室」却弹「用户说的是吸顶」，属于把场景推断当用户原话。
+      //   现在：场景词只用于「候选排序/提示选项」，不再进「用户说的是…」的结论；显式点名（面板AP/吸顶AP/壁挂AP/吸顶式…）才算用户要求。
+      const _Forms = (function (t) {
+        const set = [];
+        if (/面板\s?AP|墙面\s?AP|入墙\s?AP|86\s?面板|床头\s?AP/.test(t)) set.push('面板');
+        if (/吸顶\s?AP|吸顶式/.test(t)) set.push('吸顶');
+        if (/壁挂\s?AP|挂墙\s?AP|壁挂式/.test(t)) set.push('壁挂');
+        return set;
+      })(_ub);
+      // 场景推断（不当作「用户说的」）：仅当用户没点名安装方式时，给出「建议确认」而不是「不一致」结论
+      const _sceneForms = (function (t) {
+        const out = {};
+        if (/房间|客房|每间|房内/.test(t)) out['面板'] = '客房/房间通常用面板AP';
+        if (/走廊|过道|大厅|大堂|会议室|公区/.test(t)) out['吸顶'] = '走廊/大厅/会议室通常用吸顶AP';
+        return out;
+      })(_ub);
+      if (_Forms.length) {
+        quoteItems.forEach(function (q) {
+          if (!q || !q.matched) return;
+          const f = apFormOfProduct(q, String(q.categoryName || ''));
+          if (!f) return;
+          if (_Forms.indexOf(f) < 0) _checkWarn.push('安装方式：' + q.model + ' 是「' + f + '」，用户说的是「' + _Forms.join('/') + '」');
+        });
+      } else if (Object.keys(_sceneForms).length) {
+        // 只做「提示」：让用户确认（清单里没出现场景对应的安装方式 → 提醒，不替用户下结论）
+        //   注意：酒店客房/大厅/会议室混用时（面板+吸顶都要），已配齐就**不能**再提示，否则又变成误报。
+        const _haveForms = {};
+        quoteItems.forEach(function (q) {
+          if (!q || !q.matched) return;
+          const f = apFormOfProduct(q, String(q.categoryName || ''));
+          if (f) _haveForms[f] = 1;
+        });
+        const _missKeys = Object.keys(_sceneForms).filter(function (k) { return !_haveForms[k]; });
+        if (_missKeys.length) {
+          quoteItems.forEach(function (q) {
+            if (!q || !q.matched) return;
+            const f = apFormOfProduct(q, String(q.categoryName || ''));
+            if (!f) return;
+            if (_sceneForms[f]) _checkWarn.push('安装方式：' + q.model + ' 是「' + f + '」，按场景「' + _missKeys.join('/') + '」通常也会配到（' + _missKeys.map(function (k) { return _sceneForms[k]; }).join('；') + '），请确认是否还需要补；不需要就忽略这条');
+          });
+        }
+      }
+      // 4) 成本口径：「最便宜 / 预算低」这类，只做提示（不替换），让 AI 下一轮按用户要求重选
+      if (isCheapAsk(_ub)) {
+        const _prices = quoteItems.filter(function (q) { return q && q.matched && q.price && Number(q.price.unitPrice) > 0; });
+        if (_prices.length > 1) {
+          _prices.sort(function (a, b) { return Number(b.price.unitPrice) - Number(a.price.unitPrice); });
+          const top = _prices[0];
+          _checkWarn.push('价格：用户要「最便宜/预算低」，清单里最贵的是 ' + top.model + '（¥' + top.price.unitPrice + '），确认选型是否满足');
+        }
+      }
+      // v1.8.74：★ 按「配单规则库 + 训练沉淀」对清单做一次确定性核对（只提示、不私自换型号）。
+      //   线上现象：思考过程里规则/沉淀都调用了，但最终清单没照做（prompt 软约束不可靠）。
+      //   这里把规则里「可判定的硬事实」抽出来逐条对清单：① 禁用语（禁止/不得/不能/不要 + 某词）命中清单；
+      //   ② 必须/只用/只能 + 某词（必须含该词，清单里某行不含也不算？太严，仅命中「必须用 X」类做提示）。
+      //   宁缺毋滥：只在明确冲突时记一条，避免误报。
+      try {
+        const _ruleRows = (rulesRes && Array.isArray(rulesRes.rules) ? rulesRes.rules : []).filter(function (r) { return r && r.enabled !== false && String(r.content || '').trim(); });
+        const _lb = String(payload.message || '') + ' ' + String(_brandFilter && _brandFilter.length ? '' : '');
+        const _itemsBlob = quoteItems.map(function (q) { return [q.model, q.name, q.brand, q.categoryName, q.summary, q.params].join(' '); }).join(' || ').toLowerCase();
+        const _seenRuleWarn = {};
+        _ruleRows.forEach(function (r) {
+          const rc = String(r.content || '').trim();
+          // 抽「禁止/不得/不能/不要/别 + 目标词」→ 目标词出现在清单里就提示
+          const bans = [];
+          const bre = /(?:禁止|不得|不能|不要|别)\s*([^，。；;,.\n]{1,12})/g;
+          // v1.8.74：抽到的常是「使用吸顶AP」这类带动词的短语 → 去掉动词前缀再与清单比对（否则永远匹配不上）
+          const _stripV = function (w) { return String(w || '').replace(/^(使用|用|选|配|采用|购买|安装|换成|改|再)+/, '').replace(/(的|了|啊|呢|等)$/, '').trim(); };
+          let m; while ((m = bre.exec(rc))) { const w = _stripV(String(m[1] || '').trim()); if (w.length >= 2) bans.push(w); }
+          bans.forEach(function (w) {
+            if (_itemsBlob.indexOf(w.toLowerCase()) >= 0) {
+              const k = 'ban|' + w;
+              if (_seenRuleWarn[k]) return; _seenRuleWarn[k] = 1;
+              _checkWarn.push('规则：规则库「' + String(r.title || '').slice(0, 24) + '」禁止「' + w + '」，但清单里出现了含它的型号（' + (quoteItems.find(function (q) { return (String(q.model||'') + ' ' + String(q.name||'') + ' ' + String(q.summary||'')).toLowerCase().indexOf(w.toLowerCase()) >= 0; }) || {}).model + '）');
+            }
+          });
+        });
+      } catch (eRuleChk) {}
+      // ══ v1.8.75：三条「确定性」规则校验（用户实证：思考里规则都想到了，清单却没照做）══
+      // ① 光模块速率必须与 AP/ONU 匹配：APF1250 是千兆光AP → 只能配 1G 光模块，不能配 2.5G/10G
+      // ② PON 口数量必须多于分光模块数量（OLT 的 PON 口 >=？少于分光模块 → 提示）
+      // ③ 吸顶 AP 必须配 PoE 交换机（清单里有吸顶AP 却没有 PoE/POE 交换机 → 提示）
+      // 一律「只提示不私自换型」；判定靠商品事实（名称/摘要/参数里的速率字样）不猜。
+      try {
+        const _normQ = function (q) { return [q.model, q.name, q.brand, q.categoryName, q.summary, q.params].join(' '); };
+        // ① 光模块速率匹配
+        const _rateOf = function (txt) {
+          const t = String(txt || '');
+          if (/2\.5\s?G|2\.5G|2500M|2\.5Gb/i.test(t)) return '2.5G';
+          if (/10\s?G|10G|万兆|SFP\+|10000M/i.test(t)) return '10G';
+          if (/1\s?G|1000M|千兆|SFP\b(?!\+)|1Gb/i.test(t)) return '1G';
+          return '';
+        };
+        // v1.8.75：光模块判定看「品类 + 名称」，不看整段参数 —— AP 参数里常有「SFP=支持」，会被误判成光模块
+        const _isOptModule = function (q) {
+          const cat = String(q.categoryName || '') + ' ' + String(q.name || '');
+          return /光模块|SFP模块|SFP光模块|SFP电子/.test(cat) || (/^SFP|SFP\+/i.test(String(q.model || '')) && /模块|光模块|transceiver/i.test(cat));
+        };
+        // v1.8.82：★ 光 AP（APF12xx/APF22xx，ONU 型，SC 分光口上联）**自带分光上联、不需要另配光模块**（用户口径：
+        //   「光交换配 OS 系列光模块，这种光 AP 不用配」）；且它 1G 上联，配给光交换机的 OS 系列模块本来就与它无关。
+        //   之前把 1250 当普通 AP 去比对光模块速率 → 误报「光模块速率不匹配」；现在：光 AP 不参与光模块速率比对。
+        const _isOptAp = function (q) {
+          const t = _normQ(q);
+          const mm = String(q.model || '').toUpperCase();
+          // 光 AP / ONU 型（型号 APF12xx/APF22xx、名称带光AP/ONU）
+          return (/光AP|无线光AP|光猫|ONU/i.test(t) || /^APF\d|^AP\d{3,}.*(?:光|ONU)/i.test(mm)) && !_isOptModule(q);
+        };
+        const _rateModules = quoteItems.filter(function (q) { return q && _isOptModule(q); });
+        if (_rateModules.length) {
+          // 光 AP 不参与速率比对（它是 ONU，自带光口，不需要光模块）
+          const _optAps = [];
+          // 光 AP 的速率（型号/名称里的「千兆/1G/2.5G/10G」）→ 光模块必须同速率
+          _optAps.forEach(function (ap) {
+            const _apRate = _rateOf(_normQ(ap)) || (String(ap.model || '').toUpperCase().indexOf('F1250') >= 0 ? '1G' : '');
+            if (!_apRate) return;
+            _rateModules.forEach(function (md) {
+              const _mdRate = _rateOf(_normQ(md));
+              if (_mdRate && _mdRate !== _apRate) {
+                _checkWarn.push('光模块速率：' + ap.model + ' 是「' + _apRate + '」光AP，配的光模块 ' + md.model + ' 是「' + _mdRate + '」，速率不匹配（应配 ' + _apRate + ' 光模块）');
+              }
+            });
+          });
+        }
+        // ①c v1.8.82：用户要「光交换机」时，应配 OS 系列（ONU 侧）光模块 —— 清单里没有 OS- 系列光模块 → 提示
+        const _hasOptSw = /光交换|以太光|光网|全光/.test(_ub);
+        if (_hasOptSw) {
+          const _osMods = _rateModules.filter(function (q) { return /^OS[-\.]|OS[-\s]?(?:GE|2\.5G|10G)\b/i.test(String(q.model || '')); });
+          const _anyOptMod = _rateModules.length > 0;
+          if (_anyOptMod && !_osMods.length) {
+            _checkWarn.push('光模块型号：光交换机/光网方案应配 OS 系列光模块（如 OS-GE-SFP-10KM-SM1310 / OS-2.5G-SFP-10KM-SM1310），清单里的光模块不是 OS 系列，请确认是否换用 OS 系列');
+          }
+        }
+        // ② PON 口数量 vs 分光模块数量（OLT 的 PON 口：从 OLT 行参数里找「PON」数字）
+        const _oltRows = quoteItems.filter(function (q) { return q && /OLT|光线路终端/i.test(_normQ(q)); });
+        const _splitRows = quoteItems.filter(function (q) { return q && /分光模块|分光器|分光路器/i.test(_normQ(q)) && !/口/.test(String(q.name || '') + String(q.categoryName || '')); });
+        if (_oltRows.length && _splitRows.length) {
+          const _ponPorts = _oltRows.reduce(function (sum, q) {
+            const t = _normQ(q);
+            let m = t.match(/PON\s*口?\s*[:：]?\s*(\d{1,3})/i) || t.match(/(\d{1,3})\s*(?:个|口)?\s*PON/i);
+            return sum + (m ? Number(m[1]) : 0);
+          }, 0);
+          const _splitQty = _splitRows.reduce(function (sum, q) { return sum + Math.max(0, Number(q.qty) || 0); }, 0);
+          if (_ponPorts > 0 && _splitQty > _ponPorts) {
+            _checkWarn.push('PON 口：OLT 的 PON 口约 ' + _ponPorts + ' 个，但清单里分光模块共 ' + _splitQty + ' 个，PON 口不够（应保证 PON 口多于分光模块，请补 OLT 或减分光模块）');
+          }
+        }
+        // ③ 吸顶/壁挂 AP（非光AP、非面板86取电那种）必须配 PoE 交换机
+        //   v1.8.82：以前只查「吸顶」，线上出现过「配了普通 AP（吸顶/壁挂）但没给 PoE 交换机」——
+        //   现在把 吸顶 + 壁挂 都算进来（面板 AP 有的走 86 取电/DC，不硬要求 PoE）。
+        const _ceilAps = quoteItems.filter(function (q) {
+          if (!q) return false;
+          if (_isOptAp(q)) return false;   // 光AP自带供电/光口，不算 PoE 需求
+          const f = apFormOfProduct(q, String(q.categoryName || ''));
+          return f === '吸顶' || f === '壁挂';
+        });
+        if (_ceilAps.length) {
+          const _poeSw = quoteItems.some(function (q) {
+            const t = _normQ(q);
+            return /POE|PoE/i.test(t) && /交换机|switch/i.test(t);
+          });
+          if (!_poeSw) {
+            _checkWarn.push('PoE 供电：清单里有 ' + _ceilAps.length + ' 台 AP（' + _ceilAps.slice(0, 2).map(function (x) { return x.model; }).join('、') + '，吸顶/壁挂型），但没有配 PoE 交换机给它们供电');
+          }
+        }
+      } catch (eRuleChk2) {}
+
+      // ══ v1.8.76：两条「思考里想对了、输出却换了」的确定性校验 ══
+      //   ① 用户点名要「框式 / 机框式」交换机 → 清单里却配了盒式固定配置交换机 → 提示
+      //   ② 用户给出端口需求数量（如「一共需要 72 个千兆电口」「至少 48 口」）→ 清单里交换机合计端口不够 → 提示
+      //   一律「只提示不私自换型」；判定靠商品事实（类别/名称/摘要/参数里的「框式/机框/槽位/固化」与「N口」字样）不猜。
+      try {
+        const _normQ2 = function (q) { return [q.model, q.name, q.brand, q.categoryName, q.summary, q.params].join(' '); };
+        const _isCat = function (q, re) { return re.test(String(q.categoryName || '') + ' ' + String(q.model || '')); };
+        // 框式/机框式交换机：品类+型号里带「框式|机框式」，或 交换机 + 业务槽位/可插板卡/双主控 的描述
+        const _isSwBox = function (q) {
+          if (_isCat(q, /AP|APF|面板|吸顶|壁挂|光模块|OLT|ONU|网关|路由|电源|板卡|机柜|配线|线卡/i)) return false;
+          const t = _normQ2(q);
+          if (/框式|机框式/.test(t)) return true;
+          return /交换机|switch/i.test(t) && /(?:业务)?槽位|插槽|可插卡|模块化|双主控|双引擎|业务板/.test(t);
+        };
+        // ① 用户明确要「框式/机框式交换机」才强制（单说「框式」可能指框体/机柜，必须带交换机语义）
+        //   只认用户明确点名「框式/机框式交换机」；端口不够的情形另走「端口数量」校验（见 ②），不在这里误报成「用户要框式」
+        //   用户说的是「框式交换机」「用框式满足端口需求」「端口不够了」都算；单说「框式」（如机柜框体）不算
+        const _askBox = /(?:框式|机框式)/.test(_ub) && /交换机|端口|交换|顶/.test(_ub);
+        if (_askBox) {
+          const _boxSeen = quoteItems.filter(function (q) { return q && q.matched && _isSwBox(q); });
+          const _flatSw = quoteItems.filter(function (q) {
+            if (!q || !q.matched || _isSwBox(q)) return false;
+            if (_isCat(q, /OLT|ONU|AP|APF|面板|吸顶|壁挂|网关|路由|电源|板卡|机柜|配线|线卡/i)) return false;
+            // 只挑「固定端口数」的盒式交换机：带业务槽位/可插板卡/框式主机的描述不算盒式固化
+            const _qt = _normQ2(q);
+            if (/(?:业务)?槽位|插槽|可插卡|模块化|业务板|板卡/.test(_qt)) return false;
+            return /交换机|switch/i.test(_qt);
+          });
+          if (_flatSw.length) {
+            const _boxInList = _boxSeen.length > 0;
+            _checkWarn.push('框式交换机：用户要的是「框式/机框式」交换机，但清单里' + (_boxInList ? '已有框式主机、却拿盒式固定配置交换机（' : '配的是盒式固定配置交换机（') + _flatSw.slice(0, 3).map(function (x) { return x.model; }).join('、') + '）' + (_boxInList ? '来顶端口，应按框式 + 板卡/引擎/电源配齐' : '，端口不够时应按框式主机 + 板卡/引擎/电源配齐'));
+          }
+        }
+        // ①b v1.8.82：用户点名「核心」交换机端口需求（如「核心需要 48 个端口」「核心端口不够」「核心交换机要 96 口」）
+        //   → 清单里「核心交换机」这一行端口不够 → 提示换端口更多的核心（与 ② 的「全部交换机合计」区分开）
+        const _coreNeed = (function (t) {
+          const s = String(t || '');
+          if (!/核心/.test(s)) return 0;
+          let m = s.match(/核心[^。；，,]{0,12}?(?:需要|要|至少|共|一共|满足)\s*(\d{2,4})\s*(?:个|口)?\s*(?:千兆|百兆|万兆)?\s*(?:电口|网口|端口|口)/);
+          if (!m) m = s.match(/核心[^。；，,]{0,12}?(\d{2,4})\s*(?:个|口)\s*(?:千兆|百兆|万兆)?\s*(?:电口|网口|端口|口)/);
+          if (!m) return 0;
+          const n = Number(m[1]) || 0;
+          return n >= 8 && n <= 2000 ? n : 0;
+        })(_ub);
+        if (_coreNeed > 0) {
+          const _coreRows = quoteItems.filter(function (q) {
+            if (!q || !q.matched) return false;
+            if (_isCat(q, /OLT|ONU|AP|APF|面板|吸顶|壁挂|电源|板卡|机柜|配线|线卡|光模块/i)) return false;
+            const t = _normQ2(q);
+            return /核心|core/i.test(t) && /交换机|switch/i.test(t);
+          });
+          if (_coreRows.length) {
+            // 复用 ② 的端口提取（同口径：只从名称/摘要/参数取，电口+光口累加，槽位不算端口）
+            const _corePorts = _coreRows.reduce(function (sum, q) {
+              const t2 = [q.name, q.summary, q.params].join(' ').replace(/\d+\s*(?:个|口)?\s*(?:业务|业务)?(?:槽位|插槽|扩展槽|板卡)/g, ' ');
+              let s1 = 0, mm; const re1 = /(\d{1,3})\s*(?:个|口)?\s*(?:千兆|百兆|万兆|10G|2\.5G)?\s*(?:电口|网口|光口|端口)/gi;
+              while ((mm = re1.exec(t2))) { const k = Number(mm[1]) || 0; if (k > 0 && k <= 96) s1 += k; }
+              if (!s1) { const re2 = /(\d{1,3})\s*口/g; let mx = 0; while ((mm = re2.exec(t2))) { const k = Number(mm[1]) || 0; if (k >= 8 && k <= 96 && k > mx) mx = k; } s1 = mx; }
+              return sum + s1 * Math.max(1, Number(q.qty) || 1);
+            }, 0);
+            if (_corePorts > 0 && _corePorts < _coreNeed) {
+              _checkWarn.push('核心端口：你提到核心侧需要约 ' + _coreNeed + ' 个端口，但清单里的核心交换机（' + _coreRows.slice(0, 2).map(function (q) { return q.model; }).join('、') + '）合计只有约 ' + _corePorts + ' 个端口，端口不够（应换端口更多的核心交换机，或改用框式加板卡）');
+            }
+          }
+        }
+        // ② 用户给出端口需求数量 → 清单交换机合计端口是否够
+        const _portNeed = (function (t) {
+          const s = String(t || '');
+          let m = s.match(/(?:需要|要|共|一共|至少|满足)\s*(\d{2,4})\s*(?:个|口)?\s*(?:千兆|百兆|万兆)?\s*(?:电口|网口|端口|口)/);
+          if (!m) m = s.match(/(\d{2,4})\s*(?:个|口)\s*端口/);
+          if (!m) return 0;
+          const n = Number(m[1]) || 0;
+          return n >= 8 && n <= 2000 ? n : 0;
+        })(_ub);
+        if (_portNeed > 0 && !(_coreNeed > 0)) {
+          const _portOf = function (q) {
+            if (_isCat(q, /OLT|ONU|AP|APF|面板|吸顶|壁挂|电源|板卡|机柜|配线|线卡/i)) return 0;
+            const t = _normQ2(q);
+            if (!/交换机|switch/i.test(t)) return 0;
+            // 只在「名称/摘要/参数」里找端口描述（不从型号字符串里抽，避免 RG-NBS5200-24GT4XS 被重复计数）
+            const t2 = [q.name, q.summary, q.params].join(' ').replace(/\d+\s*(?:个|口)?\s*(?:业务)?(?:槽位|插槽|扩展槽|板卡)/g, ' ');
+            // 先看显式「电口/光口/网口/端口」，没有再回落到「24口千兆」这类写法
+            const _sumPorts = function (txt, re) {
+              let sum = 0, seen = {};
+              let mm; while ((mm = re.exec(txt))) { const k = Number(mm[1]) || 0; if (k > 0 && k <= 96) sum += k; }
+              return sum;
+            };
+            let sum = _sumPorts(t2, /(\d{1,3})\s*(?:个|口)?\s*(?:千兆|百兆|万兆|10G|2\.5G)?\s*(?:电口|网口|光口|端口)/gi);
+            if (!sum) {
+              // 「24口千兆」「48口」这类写法：只认可落在「交换机」附近的端口数
+              let mx = 0; let mm2;
+              const re2 = /(\d{1,3})\s*口/g;
+              while ((mm2 = re2.exec(t2))) { const k = Number(mm2[1]) || 0; if (k >= 8 && k <= 96 && k > mx) mx = k; }
+              sum = mx;
+            }
+            return sum;
+          };
+          const _swRows = quoteItems.filter(function (q) { return q && q.matched && _portOf(q) > 0; });
+          if (_swRows.length) {
+            const _havePorts = _swRows.reduce(function (sum, q) { return sum + Math.max(0, Number(_portOf(q)) || 0) * Math.max(1, Number(q.qty) || 1); }, 0);
+            if (_havePorts > 0 && _havePorts < _portNeed) {
+              _checkWarn.push('端口数量：你提到需要约 ' + _portNeed + ' 个端口，但清单里的交换机合计只有约 ' + _havePorts + ' 个端口（' + _swRows.slice(0, 3).map(function (x) { return x.model + '×' + (x.qty || 1); }).join('、') + '），端口不够（应换端口更多的型号/框式加板卡，或增加数量）');
+            }
+          }
+        }
+      } catch (eRuleChk3) {}
+      }
+  } catch (eChk) { /* 校验失败不影响主流程 */ }
+  return _checkWarn;
+}
+
+exports._test = { runCheckWarn: runCheckWarn, CATEGORY_SYNONYMS: CATEGORY_SYNONYMS, parseQtyLinkRules: parseQtyLinkRules, applyTrainingQtyRules: applyTrainingQtyRules, applyTrainingQtyRulesEx: applyTrainingQtyRulesEx, qtyLinkKey: qtyLinkKey, synonymGroupOf: synonymGroupOf, expandSynonyms: expandSynonyms, detectSynonymPairs: detectSynonymPairs, isTrainingMemory: isTrainingMemory, formatTrainingMemoryBlock: formatTrainingMemoryBlock, trainingMemoryRow: trainingMemoryRow, _setLearnedSynonymsForTest: function (g) { _learnedSynonyms = g; _learnedSynAt = Date.now(); }, quickUnits: quickUnits, runScheduledChatResume: runScheduledChatResume, kbUnitsFromMatrix: kbUnitsFromMatrix, tableHeadModel: tableHeadModel, productKbItem: productKbItem, simpleHash: simpleHash, loadAllProducts: loadAllProducts, productSummaryLine: productSummaryLine, callChatModelStream: callChatModelStream, deriveFollowUps: deriveFollowUps, followUpNorm: followUpNorm, followUpsRelevant: followUpsRelevant, extractTextFollowUps: extractTextFollowUps, paramTextOf: paramTextOf, toChineseThought: toChineseThought, parseModelOutput: parseModelOutput, buildPrompt: buildPrompt, regenQuery: regenQuery, cleanSensitiveText: cleanSensitiveText, cleanKbCountClaim: cleanKbCountClaim, cleanDbClaim: cleanDbClaim, isKbCountQuestion: isKbCountQuestion, isDbQuestion: isDbQuestion, normModel: normModel, stockHintOf: stockHintOf, priceOfProduct: priceOfProduct, xlsxToText: xlsxToText, pdfToText: pdfToText, docxToText: docxToText, textToItems: textToItems, tableTextToItems: tableTextToItems, searchKnowledge: searchKnowledge, resolveEmbedConfig: resolveEmbedConfig, rankByEmbedding: rankByEmbedding, rankByEmbedding2: rankByEmbedding2, kwScoreOf: kwScoreOf, isCheapAsk: isCheapAsk, seriesKeyOf: seriesKeyOf, specKeyOf: specKeyOf, salvageModelJson: salvageModelJson, buildSlowModelHint: buildSlowModelHint, normalizeOpenRoles: normalizeOpenRoles, platformOpenForRole: platformOpenForRole, imageMimeOf: imageMimeOf, fileToDataUrl: fileToDataUrl, coreTermsOf: coreTermsOf, mentionedBrandsOf: mentionedBrandsOf, selectDigestProducts: selectDigestProducts, productDigestLine: productDigestLine, formatDigestLines: formatDigestLines, agentToolsFor: agentToolsFor, execAgentTool: execAgentTool, runAgentLoop: runAgentLoop, runAgentLoopStream: runAgentLoopStream, stripCodeNoise: stripCodeNoise, stripDsml: stripDsml, cleanThoughtNoise: cleanThoughtNoise, isPreferenceMemory: isPreferenceMemory, prefRuleLine: prefRuleLine, brandFilterOf: brandFilterOf, buildAuthoritativeFacts: buildAuthoritativeFacts, AGENT_MAX_LOOPS: AGENT_MAX_LOOPS, AGENT_TOOL_WHITELIST: AGENT_TOOL_WHITELIST, AGENT_DANGER_TOOLS: AGENT_DANGER_TOOLS, callChatModel: callChatModel };
