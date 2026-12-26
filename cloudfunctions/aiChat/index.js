@@ -3262,7 +3262,7 @@ function buildPrompt(opts) {
     '2.2 【逐品类核对】用户点名的每个品类（如「网关」「吸顶AP」「24口POE交换机」「网管交换机」）都要先在「商品库摘要」里按 [类别] / 名称 / 参数核对；**摘要里没有就用工具 search_products 查全库再挑**（按品类关键词 / 类别名 / 品牌）——绝不能因为摘要里没写就回答「暂无该品类」。同一品类型号多时按容量/端口/带机量等参数挑适配的。',
     '2.3 【搜不到 ≠ 没有】摘要没有 → 先调工具查；工具查了确实没有 → 才说「此品类/型号商品库暂无，可到商品管理添加」。**绝对不要写「摘要才是权威」「按摘要为准」这类话**，也不要因为摘要没列就改推其它品类顶替。',
     '2.4 【识别度分层 · 冲突特征取舍（v1.8.0）】用户一句话里若出现指向不同品类的特征（例如「1分8」+「切换器」：1分8 更像一进多出分配器，但「切换器」是明确品类词），按识别度从高到低裁决：① 用户点名的实体品类词 / 安装方式词（切换器、分配器、矩阵、面板AP、吸顶AP）识别度最高，是选型的唯一准绳；② 接口数 / 端口规格次之；③ 场景与泛化描述最低。主清单 items **只放识别度最高、与点名品类完全一致**的真实型号；库里没有就如实说明「暂无」，绝不拿识别度低的不同品类顶替。识别度低但规格相近的其他品类型号，放进 alternatives 并写清它的真实品类与方向差异，同时在 followUps 里追问用户「要不要换成 XX（它是 YY）」——由用户决定，不替用户做主。',
-    '3.3 【光方案光模块 & 供电怎么配】（全光/POL/以太光方案必看；⚠️ 锐捷的 OLT（光网融合交换机，NBF5300M/NBF5200M/NBF6002M…）**就是核心**——端口不够要换更多端口的核心时，OLT 本身就是那个核心，不要再同时配一台框式核心或盒式核心（两台核心并存＝重复））① 光交换机（光口交换机、以太光）→ 光模块配 **OS 系列**（OS-GE / OS-2.5G / OS-10G，ONU 侧分光光模块）；② 光网融合交换机（OLT，NBF5300/NBF5200 等）/ PON 口 → 配 **OM 系列 1G/2.5G 单模单纤模块**（如 OM-GE-SFP-10KM-SM1490，1490/1310 一对）；③ 光 AP（APF1250 / APF12xx / APF22xx，ONU 型、SC 分光口上联）**自带分光上联光口，不需要另配光模块**；④ 光 AP 数量多、离主弱电箱远的方案，用 **有源分光器（带 PoF 供电，型号带 -P 后缀，如 RG-SPL2016-SC-P / RG-SPL2032-SC-P / RG-SPL108-SC-P）** 给光 AP 供电，**不要**再配光电复合缆（如 RG-AWG0.5-2SM-305I）—— 光电混合缆只是无源方案远距离供电的备选，不是默认配套；⑤ 普通吸顶/壁挂 AP 走 **PoE 交换机**（PoE 交换机只配给真正需要 PoE 的 吸顶AP / 面板AP/壁挂AP / IP 电话 / 摄像头 等，算好「台数 × 每台 PoE 口数」和总功率 370W 是否够，**不要多配**）；⑥ 光 AP 本身自带电口，光方案里不要再配一堆 PoE 交换机给光 AP。',
+    '3.3 【光方案光模块 & 供电怎么配】（全光/POL/以太光方案必看；⚠️ 锐捷的 OLT（光网融合交换机，NBF5300M/NBF5200M/NBF6002M…）**就是核心**——端口不够要换更多端口的核心时，OLT 本身就是那个核心，不要再同时配一台框式核心或盒式核心（两台核心并存＝重复）；**端口/分光口需求超过 1 台盒式 OLT 时（如 2 台 NBF5300M），不要堆多台盒式 OLT，换 1 台模块化 OLT 光核心（NBF6002M 2 槽位 / NBF7003M 3 槽位 / NBF7006M 6 槽位 + MF6000M/MF7000M 业务线卡 + 电源，线卡按分光口需求选：MF7000M-24FS24GT2XS 24 个 1G 分光口 / MF7000M-16MFS8MG2XS 16 个 2.5G 分光口 / MF7000M-16XFS 16 个 10G 分光口）**）① 光交换机（光口交换机、以太光）→ 光模块配 **OS 系列**（OS-GE / OS-2.5G / OS-10G，ONU 侧分光光模块）；② 光网融合交换机（OLT，NBF5300/NBF5200 等）/ PON 口 → 配 **OM 系列 1G/2.5G 单模单纤模块**（如 OM-GE-SFP-10KM-SM1490，1490/1310 一对）；③ 光 AP（APF1250 / APF12xx / APF22xx，ONU 型、SC 分光口上联）**自带分光上联光口，不需要另配光模块**；④ 光 AP 数量多、离主弱电箱远的方案，用 **有源分光器（带 PoF 供电，型号带 -P 后缀，如 RG-SPL2016-SC-P / RG-SPL2032-SC-P / RG-SPL108-SC-P）** 给光 AP 供电，**不要**再配光电复合缆（如 RG-AWG0.5-2SM-305I）—— 光电混合缆只是无源方案远距离供电的备选，不是默认配套；⑤ 普通吸顶/壁挂 AP 走 **PoE 交换机**（PoE 交换机只配给真正需要 PoE 的 吸顶AP / 面板AP/壁挂AP / IP 电话 / 摄像头 等，算好「台数 × 每台 PoE 口数」和总功率 370W 是否够，**不要多配**）；⑥ 光 AP 本身自带电口，光方案里不要再配一堆 PoE 交换机给光 AP。',
     '3.4 【光方案 · 数量与选型硬规则（v1.8.93，用户多次实证）】全光/光方案/酒店/楼层方案必看：① **分光器数量按「被分光终端数 ÷ 单台分光口数」算**：每台分光器能带的光 AP/ONU 数 = 该 OLT 机型声明的「单分光口最大接入 N 台」（如 RG-NBF5300M-12MFS12MG4XS 单分光口最大 32 台 → RG-SPL2032-SC 1 台 = 32 个光AP）；需要分光器数 = ceil(光AP总数 ÷ N)（**这是下限，不是上限**；只要求不低于这个数，比如 236 间客房 → 236÷32=7.375 → **至少 8 台 2032**）；**楼层方案按「每层 1 台」配（施工方便、每层一个分光点）**：用户给了楼层数（如 15 层）→ 分光器数量 = 楼层数（15 层 → 15 台 RG-SPL2032-SC，每层 1 台带本层光AP，每层约 16 台光AP 外 2032 的 32 口留余量），**不要因为「8 台就够带」就只配 8 台**；同时分光器台数 ≤ OLT 的分光口数（12 个分光口最多接 12 台分光器 → 15 层配 15 台分光器时**要配 2 台 NBF5300M（12+12 分光口）或换分光口更多的 OLT**）；还要满足 OLT「整机最大接入」台数（如 NBF5300M 整机最大接入 256 台，2 台 = 512 台）；② **会议室/大堂/餐厅/前台等公共区 = 高密 AP**（如 RG-RAP2260(E) / RG-RAP2261(G) / RG-APF2261(MG) 这类高密/三射频/吸顶光AP，按区域人数选台数，不拿酒店房间的普通面板/普通吸顶凑）；③ **用户点名的 Wi-Fi 代际必须满足**：要 Wi-Fi 5/11ac → 只能配 Wi-Fi 5 的 AP（RG-APF1250/APF1250-S 是 Wi-Fi 5 光AP，RG-EAP212(G)-V3 是 Wi-Fi 5 吸顶；**不能配 Wi-Fi 6/7 的 APF1261(MG)、APF2261(MG)、RAP2260、RAP2261 等**）；要 Wi-Fi 6 → 才配 APF1261(MG)/APF2261(MG)/RAP2260/RAP2261；④ **光 AP 与光模块成对**：光AP(APF/ONU)的 SC 分光口上联不需要另配光模块；OLT 的 SFP+PON 复用口配 **OM-GE/OM-2.5G（1490nm 以太分光模块）**，数量与所用分光口口数对应（如 12 口 OLT 配 12 个 OM）；光交换机光口才配 OS 系列；⑤ **带机量要求**：用户说「路由器/网关要带 1000 人」→ 网关推荐带机量必须是 1000 台及以上（如带机 800 台的 NBR-N7508-E 不够，应选带机量 ≥1000 的型号），并在备注写明该型号带机量。',
     '3.2 【对话清单 vs 导出工作簿，别混】规则库/口径里提到的「对外报价单 3 个页签」「配单明细工作簿」「绿黄着色」「主色落序号单元格」只用于导出 Excel 工作簿，不用于本对话的 JSON 清单；对话清单的 items 只含 model/qty/note 等正常字段，不要输出「颜色/序号/着色」字段。',
     '3. 回答里可以提价格，但**只能引用商品库摘要里该型号末尾「参考价:…」那个数字**：可以写「¥8」「8 元」这类数字，帮助用户看清多少钱；**绝不能自己编价格、不能用商品库均价/历史价/常识价**。报价直接引用参考价数字即可，重点说明产品参数与选型理由，不展开讲报价背后的计算过程。没有参考价的型号就说「价格待确认」。',
@@ -8471,6 +8471,46 @@ function runCheckWarn(ctx) {
               _checkWarn.push('分光器数量：'+ _floorNeed + ' 层楼建议每层 1 台分光器（方便施工，每层 1 个分光点），现在只有 ' + _sq + ' 台 → 应配 ' + _floorNeed + ' 台（如 RG-SPL2032-SC ×' + _floorNeed + '，每层 1 台带本层光AP）');
             }
           }
+          // ①c v1.8.95：模块化 OLT 光核心（NBF6002M / NBF7003M / NBF7006M）—— 一台模块化 OLT + 线卡 + 电源 顶多台盒式 OLT
+          //   用户口径：「2 台 5300 需要换成一台模块化 OLT 光核心交换机」（盒式 NBF5300M ×2 / NBF5200M ×N 的端口需求 → 用 1 台模块化 OLT）
+          try {
+            const _modOltModels = /NBF6002M|NBF7003M|NBF7006M|模块化(?:光网融合|OLT|光核心)|机框式(?:光网融合|OLT)/i;
+            //   只认机箱本体（排除管理模块/线卡，如 MF7006M-CM 名称里也带 NBF7006M）
+            const _isCardRow0 = function (q) { return /线卡|业务板卡|板卡|管理模块/i.test(String(q.name || '') + ' ' + String(q.model || '')) || /^(?:MF|M)[0-9]{4,5}[A-Z]?M?-/i.test(String(q.model || '').replace(/^RG-/, '')); };
+            const _modOltRows = quoteItems.filter(function (q) { return q && q.matched && _modOltModels.test(_normQ3(q)) && !_isCardRow0(q); });
+            const _isCardRow = function (q) { return /线卡|业务板卡|板卡|管理模块/i.test(String(q.name || '') + ' ' + String(q.model || '')) || /^(?:MF|M)[0-9]{4,5}[A-Z]?M?-/i.test(String(q.model || '').replace(/^RG-/, '')); };
+            const _boxOltRows = quoteItems.filter(function (q) { return q && q.matched && /OLT|光网融合|光线路终端/i.test(_normQ3(q)) && !_isCardRow(q) && !_modOltRows.some(function (x) { return x.model === q.model; }); });
+            const _boxOltQty = _boxOltRows.reduce(function (n, q) { return n + Math.max(1, Number(q.qty) || 1); }, 0);
+            const _cardRows = quoteItems.filter(function (q) { return q && q.matched && _isCardRow(q); });
+            // a) 有模块化 OLT 机箱：必须有 线卡 + 电源（缺则提示）
+            if (_modOltRows.length) {
+              const _cardQty = _cardRows.reduce(function (n, q) { return n + Math.max(1, Number(q.qty) || 1); }, 0);
+              if (!_cardQty) {
+                _checkWarn.push('模块化 OLT 缺线卡：清单里有模块化 OLT 机箱（' + _modOltRows.slice(0, 2).map(function (x) { return x.model; }).join('、') + '）但没有配业务线卡（MF6000M / MF7000M 系列，如 MF7000M-24FS24GT2XS 24 分光口线卡 / MF7000M-48GT2XS 48 电口线卡），机箱空转');
+              }
+              const _modPwr = quoteItems.filter(function (q) { return q && q.matched && /电源|PWR|RG-PAd/i.test(_normQ3(q)); }).reduce(function (n, q) { return n + Math.max(1, Number(q.qty) || 1); }, 0);
+              if (_modPwr < _modOltRows.reduce(function (n, q) { return n + Math.max(2, Number(q.qty) || 1); }, 0)) {
+                _checkWarn.push('模块化 OLT 缺电源：清单里有模块化 OLT 机箱（' + _modOltRows.slice(0, 2).map(function (x) { return x.model; }).join('、') + '）但电源只有 ' + _modPwr + ' 个；机框需要配电源（建议 2 个冗余，如 RG-PA300I-FS / RG-PA600I-FS / RG-PA1000I-FS）');
+              }
+              // b) 模块化 OLT 与盒式 OLT（5300M/5200M…）并存 → 核心重复，盒式的该删掉
+              if (_boxOltQty > 0) {
+                _checkWarn.push('核心重复：清单里同时有模块化 OLT 光核心（' + _modOltRows.slice(0, 2).map(function (x) { return x.model; }).join('、') + '）和盒式 OLT（' + _boxOltRows.slice(0, 2).map(function (x) { return x.model + '×' + Math.max(1, Number(x.qty) || 1); }).join('、') + '）→ 已用模块化 OLT 顶端口，盒式 OLT 应删掉，核心层只留模块化 OLT（+ 线卡 + 电源）');
+              }
+            } else if (_boxOltQty >= 2) {
+              // c) 没有模块化 OLT、但盒式 OLT 配了 ≥2 台 → 提示可换 1 台模块化 OLT
+              const _fsNeed = _splitRows3.length ? _splitRows3.reduce(function (n, q) { return n + Math.max(1, Number(q.qty) || 1); }, 0) : 0;
+              // 盒式 OLT 的分光口合计
+              let _boxFs = 0;
+              _boxOltRows.forEach(function (q) {
+                const t = _normQ3(q);
+                let m = t.match(/(\d{1,3})\s*(?:个|口)?\s*1G\/?2\.5G\s*SFP\s*和?\s*PON/i) || t.match(/(\d{1,3})\s*个?\s*PON\s*口/i) || t.match(/(\d{1,3})\s*(?:个|口)?\s*[12]\.5G\s*分光口/i) || t.match(/(\d{1,3})\s*(?:个|口)\s*千兆分光口/);
+                if (m) _boxFs += (Number(m[1]) || 0) * Math.max(1, Number(q.qty) || 1);
+              });
+              // 线卡建议：按实际需求分光口数推荐够用的线卡（24 分光口 / 16 分光口），不写死型号
+              const _cardHint = _fsNeed > 24 ? 'MF7000M-24FS24GT2XS（24 个 1G 分光口）×' + Math.ceil(_fsNeed / 24) : _fsNeed > 16 ? 'MF7000M-24FS24GT2XS（24 个 1G 分光口）' : 'MF7000M-16MFS8MG2XS（16 个 2.5G 分光口）/ MF7000M-16XFS（16 个 10G 分光口）';
+              _checkWarn.push('模块化 OLT：清单里盒式 OLT（' + _boxOltRows.slice(0, 2).map(function (x) { return x.model + '×' + Math.max(1, Number(x.qty) || 1); }).join('、') + '）配了 ' + _boxOltQty + ' 台' + (_boxFs > 0 ? '（分光口合计约 ' + _boxFs + ' 个）' : '') + (_fsNeed > 0 ? '，分光器 ' + _fsNeed + ' 台' : '') + ' → 应换成 **1 台模块化 OLT 光核心**（NBF6002M 2 槽位 / NBF7003M 3 槽位 / NBF7006M 6 槽位） + 业务线卡（' + _cardHint + '）+ 电源（2 个冗余，如 RG-PA300I-FS / RG-PA600I-FS），盒式 OLT 从清单去掉');
+            }
+          } catch (eModOlt) {}
           // ② 分光器台数 > OLT 分光口数（接不上）
           if (_oltRows3.length && _splitRows3.length) {
             let _fsPorts2 = 0;
@@ -8680,7 +8720,9 @@ function runCheckWarn(ctx) {
             _checkWarn.push('光方案供电：清单里配了光电复合缆（' + _awgRows.slice(0, 2).map(function (x) { return x.model; }).join('、') + '）' + (_poeSplitRows.length ? '，同时还有有源分光器' : '，光方案应用有源分光器（带 PoF 供电，型号带 -P，如 RG-SPL2016-SC-P / RG-SPL2032-SC-P / RG-SPL108-SC-P）给光AP 供电，不需要再配光电复合缆（AWG0.5-2SM-305I 这类是远距离无源备选，不是默认配套）'));
           }
           // ② 框式机框缺业务板卡 / 电源
-          const _chassisRows = quoteItems.filter(function (q) { return q && q.matched && /NBS7003|NBS7006|NBS7008|NBS7009|框式核心交换机|主机箱|机框/i.test(_normQ(q)); });
+          // v1.8.95：模块化 OLT（NBF6002M/7003M/7006M）不走这里（另有「模块化 OLT 缺线卡/缺电源/核心重复」校验），避免重复提示
+          const _isModOltRow = function (q) { return /NBF6002M|NBF7003M|NBF7006M|模块化(?:光网融合|OLT|光核心)/i.test(_normQ(q)); };
+          const _chassisRows = quoteItems.filter(function (q) { return q && q.matched && !_isModOltRow(q) && /NBS7003|NBS7006|NBS7008|NBS7009|框式核心交换机|主机箱|机框/i.test(_normQ(q)); });
           if (_chassisRows.length) {
             const _hasBoard = quoteItems.some(function (q) { return q && q.matched && /M7000|板卡|业务板|线卡/i.test(_normQ(q)) && !/主机箱/i.test(String(q.name || '')); });
             const _hasPwr = quoteItems.filter(function (q) { return q && q.matched && /电源|PWR|RG-PA\d/i.test(_normQ(q)); }).reduce(function (n, q) { return n + Math.max(1, Number(q.qty) || 1); }, 0);

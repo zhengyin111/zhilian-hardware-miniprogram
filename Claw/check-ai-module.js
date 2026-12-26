@@ -3540,6 +3540,32 @@ const _runtimeGuard = (async () => {
   ok(miss174.length === 0, 'v1.8.74 运行期：清单全是面板AP → 不误报');
 }
 
+// ── v1.8.95：模块化 OLT 光核心（NBF6002M/7003M/7006M + MF 线卡 + 电源）—— 多台盒式 OLT 换 1 台模块化 ──
+{
+  const ac195 = read('cloudfunctions/aiChat/index.js');
+  ok(/换 1 台模块化 OLT 光核心/.test(ac195) && /MF7000M-24FS24GT2XS 24 个 1G 分光口/.test(ac195), 'v1.8.95：prompt 3.3 补「2 台盒式 OLT → 1 台模块化 OLT 光核心 + 线卡 + 电源」口径');
+  ok(/模块化 OLT 缺线卡：/.test(ac195) && /模块化 OLT 缺电源：/.test(ac195) && /模块化 OLT：清单里盒式 OLT/.test(ac195), 'v1.8.95：runCheckWarn 新增模块化 OLT 四条（缺线卡/缺电源/与盒式 OLT 并存/多台盒式 OLT 建议换模块化）');
+  const T195 = require('../cloudfunctions/aiChat/index.js')._test;
+  const Q195 = function (o) { return Object.assign({ matched: true, qty: 1, name: '', brand: '锐捷', categoryName: '', summary: '', params: '' }, o); };
+  const run195 = function (msg, items) { return T195.runCheckWarn({ payload: { message: msg }, _isKnowledgeAsk: false, _isRuleAsk: false, rulesRes: { rules: [] }, _brandFilter: [], quoteItems: items }); };
+  const msg195 = '酒店15层 一共236个房间，用锐捷出一套光方案，用wifi5的 路由器用1000人的带机，一个会议室 一个餐厅 一个前台';
+  const olt195 = function (qty) { return Q195({ model: 'RG-NBF5300M-12MFS12MG4XS', name: '三层网管型光网融合交换机（OLT）', categoryName: '易光', summary: '整机最大接入256台光交换机/光AP，单分光口最大接入32台光交换机/光AP，12个 1G/2.5G SFP和PON复用口', qty: qty || 1 }); };
+  const sp195 = function (n) { return Q195({ model: 'RG-SPL2032-SC', name: '2进32出光分路器', categoryName: '易光', qty: n }); };
+  const ap195 = Q195({ model: 'RG-APF1250', name: 'Wi-Fi 5双频壁挂光AP（ONU）', categoryName: '易光', qty: 236 });
+  const dense195 = Q195({ model: 'RG-RAP2260(E)', name: 'AX3200双频吸顶AP', categoryName: '无线AP', qty: 3 });
+  const gw195 = Q195({ model: 'RG-NBR-N7612-EA', name: '网关', categoryName: '网关', summary: '推荐带机终端 1200 台', qty: 1 });
+  const poe195 = Q195({ model: 'RG-ES209GC-P', name: '8口PoE交换机', categoryName: '交换机', qty: 1 });
+  const mod195 = Q195({ model: 'RG-NBF7003M', name: '三槽位机框式光网融合交换机机箱（OLT）', categoryName: '易光', summary: '4U机箱；3个业务板卡插槽；2个电源插槽；配套MF7000M易光系列业务板卡', qty: 1 });
+  const card195 = Q195({ model: 'MF7000M-24FS24GT2XS', name: '24口1G分光24口1G接入2口万兆光上网管型光网融合线卡（OLT）', categoryName: '易光', qty: 1 });
+  const pwr195 = Q195({ model: 'RG-PA600I-FS', name: '电源', categoryName: '电源', qty: 2 });
+  ok(run195(msg195, [olt195(2), sp195(15), ap195, dense195, gw195, poe195]).some(function (w) { return /模块化 OLT：清单里盒式 OLT/.test(w) && /NBF5300M-12MFS12MG4XS×2/.test(w) && /1 台模块化 OLT 光核心/.test(w); }), 'v1.8.95 运行期：2 台 5300M → 报应换 1 台模块化 OLT 光核心 + 线卡 + 电源');
+  ok(run195(msg195, [mod195, card195, pwr195, sp195(15), ap195, dense195, gw195, poe195]).every(function (w) { return !/模块化 OLT|核心重复/.test(w); }), 'v1.8.95 运行期：7003M + 线卡 + 2 电源 → 不报缺件也不报核心重复');
+  const w195c = run195(msg195, [mod195, sp195(15), ap195, dense195, gw195, poe195]);
+  ok(w195c.some(function (w) { return /模块化 OLT 缺线卡/.test(w); }) && w195c.some(function (w) { return /模块化 OLT 缺电源/.test(w); }), 'v1.8.95 运行期：7003M 只有机箱 → 报缺线卡 + 缺电源');
+  ok(run195(msg195, [mod195, card195, pwr195, olt195(2), sp195(15), ap195, dense195, gw195, poe195]).some(function (w) { return /核心重复：清单里同时有模块化 OLT 光核心/.test(w) && /RG-NBF5300M-12MFS12MG4XS×2/.test(w); }), 'v1.8.95 运行期：模块化 7003M 与 2 台 5300M 并存 → 报核心重复（盒式 OLT 应删）');
+  ok(run195(msg195, [Q195({ model: 'RG-NBF7006M', name: '六槽位机框式光网融合交换机机箱（OLT）', categoryName: '易光', summary: '9U机箱；6个业务板卡插槽；4个电源插槽', qty: 1 }), Q195({ model: 'MF7006M-CM', name: 'RG-NBF7006M配套管理模块（OLT）', categoryName: '易光', qty: 1 }), Q195({ model: 'MF7000M-16XFS', name: '16口10G分光网管型光网融合线卡（OLT）', categoryName: '易光', qty: 1 }), Q195({ model: 'RG-PA1000I-FS', name: '电源', categoryName: '电源', qty: 2 })]).every(function (w) { return !/模块化 OLT|核心重复/.test(w); }), 'v1.8.95 运行期：7006M + 管理模块 + 线卡 + 2 电源 → 不误报（管理模块/线卡不被当成机箱或盒式 OLT）');
+}
+
 // ── v1.8.94：楼层方案「每层 1 台分光器」口径（15 层 → 15 台；超 OLT 分光口需加 OLT）──
 {
   const ac194 = read('cloudfunctions/aiChat/index.js');
