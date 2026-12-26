@@ -3540,6 +3540,24 @@ const _runtimeGuard = (async () => {
   ok(miss174.length === 0, 'v1.8.74 运行期：清单全是面板AP → 不误报');
 }
 
+// ── v1.8.97：模块化 OLT 承接的是「分光器/分光模块」个数（15 个），不是盒式 OLT 的分光口数（24 个分光口）──
+{
+  const ac197 = read('cloudfunctions/aiChat/index.js');
+  ok(!/分光口合计约 ' \+/.test(ac197) && /分光器\/分光模块 ' \+ _fsNeed \+ ' 个/.test(ac197), 'v1.8.97：模块化 OLT 提示不再写「分光口合计约 24 个」，改为「分光器/分光模块 N 个」');
+  ok(/承接这/.test(ac197) && /个分光器（每台分光器占 1 个分光口/.test(ac197), 'v1.8.97：模块化 OLT 提示改为「承接 N 个分光器（分光模块）」');
+  ok(/线卡的分光口数 = 能接的分光器（分光模块）个数/.test(ac197), 'v1.8.97：prompt 3.3 补「线卡分光口数 = 分光器（分光模块）个数」口径');
+  const T197 = require('../cloudfunctions/aiChat/index.js')._test;
+  const Q197 = function (o) { return Object.assign({ matched: true, qty: 1, name: '', brand: '锐捷', categoryName: '', summary: '', params: '' }, o); };
+  const run197 = function (msg, items) { return T197.runCheckWarn({ payload: { message: msg }, _isKnowledgeAsk: false, _isRuleAsk: false, rulesRes: { rules: [] }, _brandFilter: [], quoteItems: items }); };
+  const w197 = run197('酒店15层 一共236个房间，用锐捷出一套光方案', [
+    Q197({ model: 'RG-NBF5300M-12MFS12MG4XS', name: '三层网管型光网融合交换机（OLT）', categoryName: '易光', summary: '整机最大接入256台光交换机/光AP，单分光口最大接入32台光交换机/光AP，12个 1G/2.5G SFP和PON复用口', qty: 2 }),
+    Q197({ model: 'RG-SPL2032-SC', name: '2进32出光分路器', categoryName: '易光', qty: 15 }),
+    Q197({ model: 'RG-APF1250', name: 'Wi-Fi 5双频壁挂光AP（ONU）', categoryName: '易光', qty: 236 })
+  ]);
+  const m197 = w197.find(function (w) { return /模块化 OLT/.test(w); }) || '';
+  ok(/承接这 15 个分光器/.test(m197) && !/分光口合计约/.test(m197) && /（分光器\/分光模块 15 个）/.test(m197), 'v1.8.97 运行期：2 台 5300M + 15 台分光器 → 提示「（分光器/分光模块 15 个）…承接这 15 个分光器」，不写分光口合计');
+}
+
 // ── v1.8.96：模块化交换机（6002/7003/7006/8003/6206 + NBF 系列）按需配 = 机箱 + 板卡 + 电源 三件套 ──
 {
   const ac196 = read('cloudfunctions/aiChat/index.js');
