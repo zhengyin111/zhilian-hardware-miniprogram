@@ -3543,7 +3543,7 @@ const _runtimeGuard = (async () => {
 // ── v1.8.109：工程量清单（xlsx 有「工程量」列）→ qty 必须=原表工程量；修 xlsxToText 自闭合单元格吞并导致的列错位；原表替换表头扫多行 ──
 {
   const ac109 = read('cloudfunctions/aiChat/index.js');
-  ok(/function parseMeasureTable/.test(ac109) && /原表工程量（必须逐行照抄数量/.test(ac109), 'v1.8.109：新增 parseMeasureTable + prompt 注入【原表工程量】段（每一行 工程量 摆出）');
+  ok(/function parseMeasureTable/.test(ac109) && /【原表工程量（程序已按此核对 items\[\]\.qty/.test(ac109), 'v1.8.109：新增 parseMeasureTable + prompt 注入【原表工程量】段（每一行 工程量 摆出）');
   ok(/_qtyUse/.test(ac109) && /数量按原表工程量/.test(ac109), 'v1.8.109：quoteItems qty 以原表工程量为准（模型给错时用原表值 + qtyFixNote）');
   ok(/const cells = \(function \(rw\) \{/.test(ac109), 'v1.8.109：xlsxToText 单元格扫描器改为逐字符解析（修自闭合空单元格被吞并 → 列错位）');
   ok(/数量必须照抄原表的「工程量」列/.test(ac109), 'v1.8.109：规则 9 强化「数量必须照抄原表工程量、不许写成 1」');
@@ -4142,12 +4142,52 @@ const _runtimeGuard = (async () => {
     'ok(out[1].slice(-4).join("|") === "我们的品牌|我们的型号|我们的参数|我们的数量", "v1.8.110 运行期：表头右侧追加四列");' +
     'ok(out[2][4] === "华为" && out[2][5] === "AP7060" && out[5][4] === "华为" && out[5][5] === "AC6508", "v1.8.110 运行期：原表原有列（品牌/型号）原样保留不动");' +
     'ok(out[2][3] === 1 && out[3][3] === 8 && out[4][3] === 24 && out[5][3] === 4, "v1.8.110 运行期：原表工程量 1/8/24/4 原样保留不动");' +
-    'ok(out[2][8] === "锐捷" && out[2][9] === "RG-RAP2260(E)" && out[4][9] === "RG-RAP6262(G)" && out[5][9] === "RG-NBC256", "v1.8.110 运行期：追加列写的是我们的型号（第 9 列）");' +
+    'ok(out[2][8] === "锐捷" && out[2][9] === "RG-RAP2260(E)" && out[4][9] === "RG-RAP6262(G)" && out[5][9] === "RG-NBC256", "v1.8.110 运行期：追加列写的是我们的品牌/型号（第 8/9 列）");' +
     'ok(out[2][11] === 1 && out[3][11] === 8 && out[4][11] === 24 && out[5][11] === 4, "v1.8.110 运行期：我们的数量 = 原表工程量 1/8/24/4");' +
     'ok(out[6][8] === undefined && out[6][3] === "", "v1.8.110 运行期：非数据行（小计）不填我们的列");'
   );
   _chk110(rj, ok);
 
+}
+
+
+// ── v1.8.111：原表增补「缺项 / 数量 / 原件」三处 —— ① 数量取原表该行工程量（原表有值就用原表值）；② 未覆盖的数据行列出来（缺项）；③ 原件兜底（path/fileID）+ 模型思考不写数量/原表要求 ──
+{
+  const rj111 = read('miniprogram/pages/ai/result.js');
+  const ac111 = read('cloudfunctions/aiChat/index.js');
+  const tab111 = read('miniprogram/components/tab-ai/tab-ai.js');
+  ok(/v1\.8\.111：★ 我们的数量以「原表该行工程量」为准/.test(rj111) && /oqNum = Number\(String\(oq/.test(rj111), 'v1.8.111：导出「我们的数量」以原表该行工程量为准（原表有值就用原表值）；原表为空才用清单 qty');
+  ok(/missing: missing/.test(rj111) && /v1\.8\.111：缺项/.test(rj111), 'v1.8.111：_appendOurCols 返回 missing（原表数据行里没被清单覆盖的行）');
+  ok(/原表共 ' \+ _measureRows\.length \+ ' 项，本次清单只覆盖了/.test(ac111) && /_measureCoverNote/.test(ac111), 'v1.8.111：aiChat 缺项提示（原表 N 项只覆盖 M 项 → notice 列出没覆盖的行）');
+  ok(/origQty: _origQty \|\| 0/.test(ac111), 'v1.8.111：quoteItems 记录原表工程量 origQty（供导出比对/兜底）');
+  ok(/不要把上面的数量\/工程量原文抄进思考过程/.test(ac111) && /思考过程（reasoning）里不要写任何数量、百分比、原表工程量要求或原表行内容/.test(ac111), 'v1.8.111：prompt 明确「思考里不写数量 / 原表要求 / 原表行内容」——数量只放 items[].qty');
+  ok(/_origMeta\(\)/.test(rj111) && /_readOrigBuf/.test(rj111) && /f\.path/.test(rj111), 'v1.8.111：结果页读原表优先本地原件 path，其次云 fileID（不再因 fileID 过期/丢失退化成另出一张）');
+  ok(/next\.push\(\{ name: name, kind: kind, fileID: up\.fileID, path: f\.path \}\)/.test(tab111) && /ai\.origFile/.test(tab111), 'v1.8.111：上传时保留本地原件 path + 写入 ai.origFile 兜底');
+  ok(/hasOrig/.test(rj111) && /hasOrig \|\| files\.length/.test(read('miniprogram/pages/ai/result.wxml')), 'v1.8.111：结果页按「有原件」显示「原表增补我们的列」（不只看 files 数组）');
+  // 运行期：数量取原表工程量 + 缺项
+  // v1.8.111 运行期：直接在当前作用域构造（避免多层转义）
+  const _src111 = (rj111.match(/function paramTextOfItem[\s\S]*?\n\}\n/) || [''])[0] + '\n' + (rj111.match(/function _appendOurCols[\s\S]*?\n\}\n/) || [''])[0];
+  const _fn111 = new Function(_src111.replace(/function paramTextOfItem/g, 'function _pt').replace(/paramTextOfItem\(/g, '_pt(') + '\nreturn _appendOurCols;')();
+  const _aoa111 = [
+    ['', '园区无线覆盖系统', '', '', '', '', '', '', '', '', '', '', '', ''],
+    ['序号', '项目名称', '项目特征描述', '投标品牌', '投标型号', '单位', '工程量', '不含税综合单价分析', '', '', '', '不含税综合单价', '合计/元', '备注'],
+    ['', '', '', '', '', '', '', '主材费', '辅材费', '人工费', '其他费', '', '', ''],
+    [1, '核心网关', 'x', '', '', '个', 1, '', '', '', '', '', '', ''],
+    [2, 'POE交换机', 'x', '', '', '台', 8, '', '', '', '', '', '', ''],
+    [3, '室外无线AP', 'x', '', '', '套', 24, '', '', '', '', '', '', ''],
+    [4, '室内路由器', 'x', '华为、小米', '华为', '台', 4, '', '', '', '', '', '', '']
+  ];
+  const _items111 = [
+    { model: 'RG-RG150', brand: '锐捷', qty: 1, matched: true, params: '网关', rowIndex: 1, origName: '核心网关' },
+    { model: 'RG-ES209GC-P', brand: '锐捷', qty: 8, matched: true, params: '8口PoE', rowIndex: 2, origName: 'POE交换机' },
+    { model: 'RG-RAP6262(G)', brand: '锐捷', qty: 1, matched: true, params: '室外AP', rowIndex: 3, origName: '室外无线AP' }
+  ];
+  const _r111 = _fn111(_aoa111, _items111);
+  ok(_r111.changed === 3, 'v1.8.111 运行期：3 项落到原表对应行');
+  ok(Number(_r111.aoa[3][17]) === 1 && Number(_r111.aoa[4][17]) === 8 && Number(_r111.aoa[5][17]) === 24, 'v1.8.111 运行期：我们的数量 = 原表工程量 1/8/24（模型给 1 也按原表修正）');
+  ok(_r111.aoa[3][15] === 'RG-RG150' && _r111.aoa[5][15] === 'RG-RAP6262(G)', 'v1.8.111 运行期：我们的型号落在追加列（第 15 列）');
+  ok(_r111.missing && _r111.missing.length === 1 && _r111.missing[0].name === '室内路由器' && String(_r111.missing[0].qty) === '4', 'v1.8.111 运行期：缺项 = 室内路由器（工程量 4）——子表头/小计不算数据行');
+  ok(_r111.aoa[3][3] === '' && _r111.aoa[5][6] === 24, 'v1.8.111 运行期：原表原有列（品牌空/型号空/工程量 24）原样保留不动');
 }
 
 _runtimeGuard.then(function () { return _t178; }).then(function () {}, function (e) { ok(false, 'v1.8.78 运行期用例异常：' + (e && e.message)); });

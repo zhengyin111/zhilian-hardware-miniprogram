@@ -84,7 +84,7 @@ function slimMsgs(messages) {
     return {
       id: m.id, role: m.role,
       text: String(m.text || '').slice(0, 4000),
-      files: (m.files || []).map(function (f) { return { name: f.name || '', kind: f.kind || '', fileID: f.fileID || '', thumb: f.thumb || '' }; }),
+      files: (m.files || []).map(function (f) { return { name: f.name || '', kind: f.kind || '', fileID: f.fileID || '', thumb: f.thumb || '', path: f.path || '' }; }),
       items: m.items || [], kbSources: m.kbSources || [],
       steps: (m.steps || []).slice(-30), thinking: String(m.thinking || '').slice(0, 6000),
       modelSource: m.modelSource || '', modelName: m.modelName || '', modelLabel: m.modelLabel || '',
@@ -1343,7 +1343,8 @@ const __compCfg = ({
                 cloudPath: 'ai/upload/' + Date.now() + '-' + i + '.' + (ext || 'bin'),
                 filePath: f.path
               });
-              next.push({ name: name, kind: kind, fileID: up.fileID });
+              // v1.8.111：同时记住本地上传原件路径 —— 结果页「原表增补」读原表时用本地文件最稳（云端 fileID 会过期/失效），避免「没在原表基础上出」
+              next.push({ name: name, kind: kind, fileID: up.fileID, path: f.path });
             } catch (e3) { wx.showToast({ title: name + ' 上传失败', icon: 'none' }); }
           }
         }
@@ -1463,7 +1464,8 @@ const __compCfg = ({
     }
     // v1.6.22：用户消息带出原附件信息（fileID 用于「工程造价表原地替换」时回读原 xlsx）
     // v1.6.90：用户消息附件带 thumb（图片缩略图，历史里回看用）
-    const userMsg = { id: nextId(), role: 'user', text: text, files: files.map(function (f) { return { name: f.name, kind: f.kind || '', fileID: f.fileID || '', thumb: f.thumb || '' }; }), q: text };
+    // v1.8.111：消息里的附件同时记下本地原件路径 path —— 结果页「原表增补」直接读本地原件，不依赖会过期的云端 fileID
+    const userMsg = { id: nextId(), role: 'user', text: text, files: files.map(function (f) { return { name: f.name, kind: f.kind || '', fileID: f.fileID || '', thumb: f.thumb || '', path: f.path || '' }; }), q: text };
     const messages = this.data.messages.concat([userMsg]);
     // 新对话（没有当前会话）→ 立刻分配会话 id，保证「从第一条消息起」就属于同一个会话、与历史隔离
     if (!currentConvId) currentConvId = convId();
@@ -2406,6 +2408,11 @@ const __compCfg = ({
     const ctx = this._ctxOf(msg.id);
     // v1.8.110：记下用户是否明确要求「另出一张」——默认在原表基础上追加我们的列，仅当有该意图时才给「另出一张」入口
     const _separateAsk = /(另出一张|另外出一张|另出一份|另外出一份|单独出一张|单独出一份|单独成表|另起一张|新出一张|新做一张|拆开|只列我们|只要我们的|不要原表|重新生成一张)/.test(String(ctx.origText || ''));
+    // v1.8.111：把本次原件（含本地路径 path / fileID）单独记一份，结果页读原表时兜底（fileID 过期也不怕）
+    try {
+      const _of = ((rawMsg && rawMsg.files) || []).filter(function (f) { return f && /\.(xlsx?|csv)$/i.test(f.name || ''); })[0];
+      if (_of) wx.setStorageSync('ai.origFile', JSON.stringify({ name: _of.name || '', kind: _of.kind || 'file', fileID: _of.fileID || '', path: _of.path || '' }));
+    } catch (eOf) {}
     wx.setStorageSync('ai.editItems', JSON.stringify({ items: msg.items, reply: msg.text || '', files: (rawMsg && rawMsg.files) || [], origText: ctx.origText, lastReply: ctx.lastReply, history: ctx.history, conversationId: currentConvId || '', convMsgId: msg.id, taskId: msg.taskId || '', steps: msg.steps || [], separateAsk: _separateAsk }));
     wx.navigateTo({ url: '/pages/ai/result' });
   },

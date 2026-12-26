@@ -105,6 +105,7 @@ Page(themed({
     totalQty: 0,
     totalPrice: '0',
     files: [],            // v1.6.22：本轮用户原附件（造价表原地替换用）
+    hasOrig: false,      // v1.8.111：是否有上传的原表原件（files 或 ai.origFile 任一有）——决定是否显示「原表增补我们的列」按钮
     separateAsk: false,  // v1.8.110：用户是否明确要求「另出一张」（默认 false → 原表基础上追加我们的列）
     exporting: false,
     // v1.6.74：本条回答的上下文（重新生成要带着它，否则模型没有记忆）
@@ -128,7 +129,7 @@ Page(themed({
       const d = typeof raw === 'string' ? JSON.parse(raw) : raw;
       items = (d && d.items) || [];
       reply = (d && d.reply) || '';
-      this.setData({ origText: (d && d.origText) || '', files: (d && d.files) || [], lastReply: (d && d.lastReply) || '', history: (d && d.history) || [], conversationId: (d && d.conversationId) || '', convMsgId: (d && d.convMsgId) || 0, taskId: (d && d.taskId) || '', separateAsk: !!(d && d.separateAsk) });
+      this.setData({ origText: (d && d.origText) || '', files: (d && d.files) || [], lastReply: (d && d.lastReply) || '', history: (d && d.history) || [], conversationId: (d && d.conversationId) || '', convMsgId: (d && d.convMsgId) || 0, taskId: (d && d.taskId) || '', separateAsk: !!(d && d.separateAsk), hasOrig: this._origMeta() ? true : false });
     } catch (e) {}
     this._setItems(items);
     this.setData({ reply: reply });
@@ -357,17 +358,13 @@ Page(themed({
     if (!loadXLSX()) { wx.showModal({ title: '读取表格失败', content: '表格引擎（SheetJS）未加载：' + (XLSX_ERR || '未知原因').slice(0, 60) + '。\n请升级到最新版本后重试。', showCancel: false }); return; }
     const items = this.data.items || [];
     if (!items.length) { wx.showToast({ title: '清单为空', icon: 'none' }); return; }
-    const files = this.data.files || [];
-    const src = files.find(function (f) { return f && f.fileID && /\.(xlsx?|csv)$/i.test(f.name || ''); });
+    const src = this._origMeta();
     if (!src) { wx.showToast({ title: '本次没有上传造价表（xlsx/csv），请先上传原件', icon: 'none' }); return; }
     const that = this;
     wx.showLoading({ title: '读取原表…', mask: true });
     try {
-      const dl = await wx.cloud.downloadFile({ fileID: src.fileID });
       const fs = wx.getFileSystemManager();
-      const buf = await new Promise(function (resolve, reject) {
-        fs.readFile({ filePath: dl.tempFilePath, success: function (r) { resolve(r.data); }, fail: reject });
-      });
+      const buf = await this._readOrigBuf(src);
       const wb = XLSX.read(buf, { type: 'array' });
       const wsName = wb.SheetNames[0];
       const ws = wb.Sheets[wsName];
@@ -375,8 +372,20 @@ Page(themed({
       if (!aoa.length) throw new Error('原表为空');
       // v1.8.110：默认「原表基础上修改」——原表原有行列原样保留，只在右侧追加我们的列（_appendOurCols）
       const res = _appendOurCols(aoa, items);
+      // v1.8.111：缺项检查 —— 原表有的项目没被清单覆盖：先问用户是否照原表空白导出，还是去补
+      if (res.missing && res.missing.length) {
+        const _missTxt = res.missing.map(function (m) { return '第' + m.rowNo + '行「' + m.name + '」' + (m.qty ? '（工程量 ' + m.qty + '）' : ''); }).join('、');
+        wx.hideLoading();
+        const _go = await new Promise(function (resolve) {
+          wx.showModal({
+            title: '有 ' + res.missing.length + ' 项没出我们的型号',
+            content: '原表里这些行没有对应到我们的型号：\n' + _missTxt + '\n\n仍然按原表导出（这些行「我们的列」留空）？',
+            confirmText: '仍然导出', cancelText: '去补这几项', success: function (r) { resolve(!!r.confirm); }, fail: function () { resolve(false); }
+          });
+        });
+        if (!_go) { wx.showToast({ title: '缺的项：' + res.missing.map(function (m) { return m.name; }).join('、').slice(0, 20) + '…', icon: 'none', duration: 2500 }); return; }
+      }
       const nws = XLSX.utils.aoa_to_sheet(res.aoa);
-      // 列宽：原表列宽保留，追加列按内容估算
       const cols = (ws['!cols'] || []).slice();
       [res.C_BRAND, res.C_MODEL, res.C_PARAM, res.C_QTY].forEach(function (c) {
         let w = 8;
@@ -395,13 +404,50 @@ Page(themed({
       const fp = wx.env.USER_DATA_PATH + '/原表_已增补我们的型号.xlsx';
       fs.writeFile({ filePath: fp, data: obuf, success: () => {
         that._saveOrOpen(fp, '原表_已增补我们的型号.xlsx');
-        wx.showToast({ title: '已增补 ' + res.changed + ' 行', icon: 'none' });
+        const _tip = res.missing && res.missing.length ? ('已增补 ' + res.changed + ' 行（另有 ' + res.missing.length + ' 项未覆盖，我们的列留空）') : ('已增补 ' + res.changed + ' 行');
+        wx.showToast({ title: _tip, icon: 'none', duration: 2500 });
       }, fail: () => { wx.hideLoading(); wx.showToast({ title: '生成失败，请重试', icon: 'none' }); } });
     } catch (e) { wx.hideLoading(); wx.showToast({ title: '读取原表失败：' + ((e && e.message) || '').slice(0, 30), icon: 'none' }); }
   },
 
-  // v1.8.110：仅当用户明确要求「另出一张 / 单独出一张 / 拆开」时才走「只输出我们的配单清单」（exportList 已有）；
-  //   这里给一个显式入口：原表基础上追加我们的列 之外，用户也可以手动另存一张纯我们的清单。
+  // v1.8.111：确保结果页拿得到「上传的原件」——AI 会改写附件记录（去掉本地 tempFilePath / 换 fileID），
+  //   一旦拿不到原件，导出就退化成「另出一张清单」，看起来「没在原表基础上出」。
+  //   做法：优先用本地原件 path（上传时记下的），没有就按 ai.origFile 里的 fileID / 会话里的 fileID 重新下载一份。
+  _origMeta() {
+    // 返回 { name, path, fileID } —— 按优先级取
+    const files = this.data.files || [];
+    let m = null;
+    files.forEach(function (f) { if (f && /\.(xlsx?|csv)$/i.test(f.name || '') && (f.path || f.fileID)) m = m || { name: f.name || '原表.xlsx', path: f.path || '', fileID: f.fileID || '' }; });
+    try {
+      const saved = wx.getStorageSync('ai.origFile') || '';
+      if (saved) {
+        const g = typeof saved === 'string' ? JSON.parse(saved) : saved;
+        if (g && (g.path || g.fileID)) m = m || { name: g.name || '原表.xlsx', path: g.path || '', fileID: g.fileID || '' };
+      }
+    } catch (e) {}
+    return m;
+  },
+  async _readOrigBuf(meta) {
+    const fs = wx.getFileSystemManager();
+    // ① 本地原件（上传时记下的 path）—— 最稳
+    if (meta && meta.path) {
+      try {
+        const buf = await new Promise(function (resolve, reject) { fs.readFile({ filePath: meta.path, success: function (r) { resolve(r.data); }, fail: reject }); });
+        if (buf && buf.byteLength) return buf;
+      } catch (eP) {}
+    }
+    // ② 云端 fileID 下载
+    if (meta && meta.fileID) {
+      const dl = await wx.cloud.downloadFile({ fileID: meta.fileID });
+      const buf = await new Promise(function (resolve, reject) { fs.readFile({ filePath: dl.tempFilePath, success: function (r) { resolve(r.data); }, fail: reject }); });
+      return buf;
+    }
+    // ③ 扫描本地压缩包（老 data 没记 path/fileID 时）
+    try { const list = fs.readdirSync(wx.env.USER_DATA_PATH); } catch (e) {}
+    throw new Error('找不到上传的原件（请重新上传一次原表）');
+  },
+
+  // v1.8.111：仅当用户明确要求「另出一张 / 单独出一张 / 拆开」时才走「只输出我们的配单清单」（exportList 已有）
   exportSeparate() {
     if (!this.data.files || !this.data.files.length) { wx.showToast({ title: '本次没有上传原件', icon: 'none' }); return; }
     this.exportList();
@@ -444,28 +490,42 @@ function _appendOurCols(aoa, items) {
   let baseW = head.length;
   for (let ri = 0; ri < aoa.length; ri++) { if ((aoa[ri] || []).length > baseW) baseW = aoa[ri].length; }
   const idxModel = head.findIndex(function (h) { return /型号|规格型号|model/i.test(h); });
+  const idxName = head.findIndex(function (h) { return /名称|品名|name/i.test(h); });
   const C_BRAND = baseW, C_MODEL = baseW + 1, C_PARAM = baseW + 2, C_QTY = baseW + 3;
   while (aoa[headIdx].length < baseW) aoa[headIdx].push('');
   aoa[headIdx][C_BRAND] = '我们的品牌';
   aoa[headIdx][C_MODEL] = '我们的型号';
   aoa[headIdx][C_PARAM] = '我们的参数';
   aoa[headIdx][C_QTY] = '我们的数量';
+  // v1.8.111：数据行判定 —— 必须有「项目名称」+「工程量（数字）」，排除子表头（主材费/辅材费…）、小计/合计行
+  const idxQtyCol = head.findIndex(function (h) { return /工程量|数量|qty/i.test(h); });
   const dataRows = [];
   for (let i = headIdx + 1; i < aoa.length; i++) {
-    if ((aoa[i] || []).some(function (c) { return String(c == null ? '' : c).trim() !== ''; })) dataRows.push(i);
+    const row = aoa[i] || [];
+    const nm = (idxName >= 0 ? String(row[idxName] || '') : '').trim();
+    if (!nm) continue;
+    if (/小计|合计|总计|备注|说明|主材费|辅材费|人工费|其他费/.test(nm)) continue;
+    const qv = idxQtyCol >= 0 ? Number(String(row[idxQtyCol] == null ? '' : row[idxQtyCol]).replace(/[^0-9.]/g, '')) : NaN;
+    if (!(isFinite(qv) && qv > 0)) continue;
+    dataRows.push(i);
   }
   function findRow(it, k) {
+    // v1.8.111：优先 origModel/origName 精确匹配（rowIndex 常被模型写成「数据第几行」或按 1 起算，容易错位一行）
+    if (it.origModel && idxModel >= 0) {
+      for (let i = headIdx + 1; i < aoa.length; i++) if (String(aoa[i][idxModel] || '').trim() === String(it.origModel).trim()) return i;
+    }
+    if (it.origName && idxName >= 0) {
+      for (let i = headIdx + 1; i < aoa.length; i++) if (String(aoa[i][idxName] || '').trim() === String(it.origName).trim()) return i;
+    }
     if (it.rowIndex != null) {
       const ri = Number(it.rowIndex);
       const candA = headIdx + ri, candB = ri - 1;
       if (candA < aoa.length && dataRows.indexOf(candA) >= 0) return candA;
       if (candB > headIdx && candB < aoa.length && dataRows.indexOf(candB) >= 0) return candB;
     }
-    if (it.origModel && idxModel >= 0) {
-      for (let i = headIdx + 1; i < aoa.length; i++) if (String(aoa[i][idxModel] || '').trim() === String(it.origModel).trim()) return i;
-    }
     return dataRows[k] != null ? dataRows[k] : -1;
   }
+  const idxQty = head.findIndex(function (h) { return /工程量|数量|qty/i.test(h); });
   let changed = 0;
   const used = {};
   (items || []).forEach(function (it, k) {
@@ -484,11 +544,25 @@ function _appendOurCols(aoa, items) {
     row[C_BRAND] = it.brand || '';
     row[C_MODEL] = it.model || '';
     row[C_PARAM] = paramTextOfItem(it) || it.summary || '';
-    row[C_QTY] = it.qty || 1;
+    // v1.8.111：★ 我们的数量以「原表该行工程量」为准（原表有值就用原表值，保证与原表工程量一致；原表空才用清单 qty）
+    let oq = idxQty >= 0 ? row[idxQty] : '';
+    const oqNum = Number(String(oq == null ? '' : oq).replace(/[^0-9.]/g, ''));
+    if (isFinite(oqNum) && oqNum > 0) oq = oqNum;
+    else if (it.origQty != null && Number(it.origQty) > 0) oq = Number(it.origQty);
+    else oq = it.qty || 1;
+    row[C_QTY] = oq;
     aoa[r] = row;
     changed++;
   });
-  return { aoa: aoa, headIdx: headIdx, baseW: baseW, changed: changed, head: head, C_BRAND: C_BRAND, C_MODEL: C_MODEL, C_PARAM: C_PARAM, C_QTY: C_QTY };
+  // v1.8.111：★ 缺项 —— 原表数据行（非小计/非备注行）里没有任何「我们的型号」的行
+  const missing = [];
+  dataRows.forEach(function (i) {
+    if (used[i]) return;
+    const row = aoa[i] || [];
+    const name = (idxName >= 0 ? String(row[idxName] || '') : '').trim() || ('第 ' + (i + 1) + ' 行');
+    missing.push({ rowNo: i + 1, name: name, qty: idxQty >= 0 ? String(row[idxQty] == null ? '' : row[idxQty]) : '' });
+  });
+  return { aoa: aoa, headIdx: headIdx, baseW: baseW, changed: changed, head: head, C_BRAND: C_BRAND, C_MODEL: C_MODEL, C_PARAM: C_PARAM, C_QTY: C_QTY, missing: missing };
 }
 
 if (typeof module !== 'undefined' && module.exports) module.exports._appendOurCols = _appendOurCols;
