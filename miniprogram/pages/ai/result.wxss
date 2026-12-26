@@ -50,6 +50,10 @@
 /* v1.6.22：导出清单 / 原表替换按钮行 */
 .rs-export-row { display: flex; gap: 16rpx; padding: 0 24rpx 16rpx; }
 .rs-export { flex: 1; text-align: center; padding: 16rpx 0; border-radius: var(--radius-pill); background: var(--color-bg-soft, #F4F6FA); color: var(--color-primary); font-size: 26rpx; font-weight: 600; }
+/* v1.8.110：默认口径「原表增补我们的列」高亮为主按钮；说明文字解释默认在原表基础上修改 */
+.rs-export-pri { background: var(--color-primary); color: #fff; }
+.rs-export-tip { padding: 0 28rpx 12rpx; }
+.rs-export-tip-t { font-size: 22rpx; color: var(--t3, #8A8A93); }
 
 .rs-regen-wrap { padding: 12rpx 28rpx; }
 .rs-regen { height: 76rpx; border-radius: var(--radius-sm); background: var(--color-primary-bg); display: flex; align-items: center; justify-content: center; }

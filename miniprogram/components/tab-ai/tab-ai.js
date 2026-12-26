@@ -2404,7 +2404,9 @@ const __compCfg = ({
     const rawMsg = this.data.messages.find(function (m) { return m.id === id; });
     // v1.6.74：带上这条回答对应的原问题 + 上次回答，结果页「重新生成」有上下文
     const ctx = this._ctxOf(msg.id);
-    wx.setStorageSync('ai.editItems', JSON.stringify({ items: msg.items, reply: msg.text || '', files: (rawMsg && rawMsg.files) || [], origText: ctx.origText, lastReply: ctx.lastReply, history: ctx.history, conversationId: currentConvId || '', convMsgId: msg.id, taskId: msg.taskId || '', steps: msg.steps || [] }));
+    // v1.8.110：记下用户是否明确要求「另出一张」——默认在原表基础上追加我们的列，仅当有该意图时才给「另出一张」入口
+    const _separateAsk = /(另出一张|另外出一张|另出一份|另外出一份|单独出一张|单独出一份|单独成表|另起一张|新出一张|新做一张|拆开|只列我们|只要我们的|不要原表|重新生成一张)/.test(String(ctx.origText || ''));
+    wx.setStorageSync('ai.editItems', JSON.stringify({ items: msg.items, reply: msg.text || '', files: (rawMsg && rawMsg.files) || [], origText: ctx.origText, lastReply: ctx.lastReply, history: ctx.history, conversationId: currentConvId || '', convMsgId: msg.id, taskId: msg.taskId || '', steps: msg.steps || [], separateAsk: _separateAsk }));
     wx.navigateTo({ url: '/pages/ai/result' });
   },
 

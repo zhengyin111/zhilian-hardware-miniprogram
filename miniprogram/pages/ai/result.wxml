@@ -68,11 +68,12 @@
       </view>
     </view>
 
-    <!-- v1.6.22：导出清单表格 / 工程造价表原地替换 -->
+    <!-- v1.6.22 → v1.8.110：导出清单表格 / 原表基础上追加我们的型号参数列（默认口径）；仅当用户明确要求「另出一张」时才给单独一张的入口 -->
     <view class="rs-export-row">
       <view class="rs-export tap-bg" bindtap="exportList" hover-stay-time="80" hover-class="tap-bg-pressed">📤 导出清单表格</view>
-      <view wx:if="{{files.length}}" class="rs-export tap-bg" bindtap="exportReplaced" hover-stay-time="80" hover-class="tap-bg-pressed">🔁 原表替换型号</view>
+      <view wx:if="{{files.length}}" class="rs-export tap-bg {{separateAsk ? '' : 'rs-export-pri'}}" bindtap="exportReplaced" hover-stay-time="80" hover-class="tap-bg-pressed">📎 原表增补我们的列</view>
     </view>
+    <view wx:if="{{files.length && !separateAsk}}" class="rs-export-tip"><text class="rs-export-tip-t">默认在原表基础上修改：原表原有行列不动，右侧追加「我们的品牌 / 型号 / 参数 / 数量」…</text></view>
 
     <!-- 合计（v1.6.86：直接开单 提到 加入购物车 上面一行） -->
     <view class="rs-sum-bar">

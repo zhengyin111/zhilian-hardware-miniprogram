@@ -4118,7 +4118,39 @@ const _runtimeGuard = (async () => {
     ok(r.thinking === '思考：最终结论用 RG-APF1250 连接', 'v1.8.78 运行期：没有自带的 reasoning 时用 lastTurnReasoning（最后一轮）');
     ok(r.thinkMismatch && r.thinkMismatch.inThinking.indexOf('RG-APF1250') >= 0 && r.thinkMismatch.inOutput.indexOf('RG-B') >= 0, 'v1.8.78 运行期：思考定 RG-APF1250、清单出 RG-B → thinkMismatch 命中');
   })();
-  _runtimeGuard.then(function () { return _t178; }).then(function () {}, function (e) { ok(false, 'v1.8.78 运行期用例异常：' + (e && e.message)); });
+  
+// ── v1.8.110：在别的工程量/造价表上替换或增补（除非明确要求另出一张）→ 原表基础上修改，只在原表右侧追加「我们的品牌/型号/参数/数量」四列 ──
+{
+  const ac110 = read('cloudfunctions/aiChat/index.js');
+  ok(/【在别的工程量\/造价表上替换或增补（v1\.8\.110）】/.test(ac110) && /除非用户明确要求「另出一张/.test(ac110), 'v1.8.110：规则 9 改为「默认原表基础上修改：保留原有列，只在原型号参数后追加我们的列；仅明确要求另出一张才脱离原表」');
+  ok(/原表基础上修改 —— 原表原有行列不动，只在原型号参数后追加我们的型号\/参数列，除非用户明确要求「另出一张」/.test(ac110), 'v1.8.110：附件提示同步「原表基础上修改」口径');
+  const rj = read('miniprogram/pages/ai/result.js');
+  ok(/function _appendOurCols\(aoa, items\)/.test(rj) && /我们的品牌/.test(rj) && /我们的型号/.test(rj) && /我们的参数/.test(rj) && /我们的数量/.test(rj), 'v1.8.110：结果页新增 _appendOurCols（原表右侧追加 我们的品牌/型号/参数/数量 四列）');
+  ok(!/row\[idxModel\] = it\.model/.test(rj), 'v1.8.110：旧「原地覆盖原型号/品牌/名称/规格参数」逻辑已移除（原表原有行列不再被改）');
+  ok(/separateAsk/.test(rj) && /separateAsk/.test(read('miniprogram/components/tab-ai/tab-ai.js')), 'v1.8.110：只有明确要求「另出一张/单独出一张/拆开」才标 separateAsk（默认原表增补）');
+  ok(/原表增补我们的列/.test(read('miniprogram/pages/ai/result.wxml')) && /rs-export-pri/.test(read('miniprogram/pages/ai/result.wxss')), 'v1.8.110：结果页按钮改「原表增补我们的列」并高亮为默认口径');
+  // 运行期：_appendOurCols 纯逻辑 —— 原表原有行列不动，仅在右侧追加我们的四列
+  //   样本：首行标题 / 第 2 行表头 / 第 3~6 行数据（1/8/24/4）/ 第 7 行小计
+  const _chk110 = new Function(
+    'rj', 'ok',
+    'var _src = rj.match(/function paramTextOfItem[\\s\\S]*?\\n\\}\\n/)[0] + "\\n" + rj.match(/function _appendOurCols[\\s\\S]*?\\n\\}\\n/)[0];' +
+    'var fn = new Function(_src.replace(/function paramTextOfItem/g, "function _pt").replace(/paramTextOfItem\\(/g, "_pt(") + "\\nreturn _appendOurCols;")();' +
+    'var aoa = [["", "园区无线覆盖系统", "", "", "", "", "", ""], ["序号", "项目名称", "单位", "工程量", "投标品牌", "投标型号", "规格参数", "备注"], [1, "无线AP", "台", 1, "华为", "AP7060", "802.11ax", ""], [2, "无线AP", "台", 8, "华为", "AP7060", "802.11ax", ""], [3, "室外无线AP", "套", 24, "华为", "AP8150", "IP67", ""], [4, "无线控制器", "台", 4, "华为", "AC6508", "", ""], ["", "小计", "", "", "", "", "", ""]];' +
+    'var items = [{ model: "RG-RAP2260(E)", brand: "锐捷", qty: 1, matched: true, params: "吸顶AP", rowIndex: 1 }, { model: "RG-RAP2260(E)", brand: "锐捷", qty: 8, matched: true, params: "吸顶AP", rowIndex: 2 }, { model: "RG-RAP6262(G)", brand: "锐捷", qty: 24, matched: true, params: "室外AP", rowIndex: 3 }, { model: "RG-NBC256", brand: "锐捷", qty: 4, matched: true, params: "控制器", rowIndex: 4 }];' +
+    'var res = fn(aoa, items); var out = res.aoa;' +
+    'ok(res.changed === 4, "v1.8.110 运行期：4 行清单都落到原表对应行");' +
+    'ok(out[1].slice(-4).join("|") === "我们的品牌|我们的型号|我们的参数|我们的数量", "v1.8.110 运行期：表头右侧追加四列");' +
+    'ok(out[2][4] === "华为" && out[2][5] === "AP7060" && out[5][4] === "华为" && out[5][5] === "AC6508", "v1.8.110 运行期：原表原有列（品牌/型号）原样保留不动");' +
+    'ok(out[2][3] === 1 && out[3][3] === 8 && out[4][3] === 24 && out[5][3] === 4, "v1.8.110 运行期：原表工程量 1/8/24/4 原样保留不动");' +
+    'ok(out[2][8] === "锐捷" && out[2][9] === "RG-RAP2260(E)" && out[4][9] === "RG-RAP6262(G)" && out[5][9] === "RG-NBC256", "v1.8.110 运行期：追加列写的是我们的型号（第 9 列）");' +
+    'ok(out[2][11] === 1 && out[3][11] === 8 && out[4][11] === 24 && out[5][11] === 4, "v1.8.110 运行期：我们的数量 = 原表工程量 1/8/24/4");' +
+    'ok(out[6][8] === undefined && out[6][3] === "", "v1.8.110 运行期：非数据行（小计）不填我们的列");'
+  );
+  _chk110(rj, ok);
+
+}
+
+_runtimeGuard.then(function () { return _t178; }).then(function () {}, function (e) { ok(false, 'v1.8.78 运行期用例异常：' + (e && e.message)); });
 }
 
 // ── v1.8.77：摘要参数是「展示压缩」不是数据缺失 → 行尾「…」+ 数据说明 + prompt 口径 ──

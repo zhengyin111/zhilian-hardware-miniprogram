@@ -105,6 +105,7 @@ Page(themed({
     totalQty: 0,
     totalPrice: '0',
     files: [],            // v1.6.22：本轮用户原附件（造价表原地替换用）
+    separateAsk: false,  // v1.8.110：用户是否明确要求「另出一张」（默认 false → 原表基础上追加我们的列）
     exporting: false,
     // v1.6.74：本条回答的上下文（重新生成要带着它，否则模型没有记忆）
     lastReply: '',
@@ -127,7 +128,7 @@ Page(themed({
       const d = typeof raw === 'string' ? JSON.parse(raw) : raw;
       items = (d && d.items) || [];
       reply = (d && d.reply) || '';
-      this.setData({ origText: (d && d.origText) || '', files: (d && d.files) || [], lastReply: (d && d.lastReply) || '', history: (d && d.history) || [], conversationId: (d && d.conversationId) || '', convMsgId: (d && d.convMsgId) || 0, taskId: (d && d.taskId) || '' });
+      this.setData({ origText: (d && d.origText) || '', files: (d && d.files) || [], lastReply: (d && d.lastReply) || '', history: (d && d.history) || [], conversationId: (d && d.conversationId) || '', convMsgId: (d && d.convMsgId) || 0, taskId: (d && d.taskId) || '', separateAsk: !!(d && d.separateAsk) });
     } catch (e) {}
     this._setItems(items);
     this.setData({ reply: reply });
@@ -345,9 +346,13 @@ Page(themed({
     } catch (e) { wx.hideLoading(); wx.showToast({ title: '生成失败：' + ((e && e.message) || '').slice(0, 24), icon: 'none' }); }
   },
 
-  // ===== v1.6.22：工程造价表原地替换 —— 在原表上把其他品牌型号换成我们的型号/参数 =====
-  // 用户给的是造价表（已有别的品牌型号参数）：读原 xlsx → 按清单的 rowIndex / origModel 定位到原行 →
-  // 只改该行的「型号/品牌/名称/规格参数」列，其余列（数量/单价/备注等）保留 → 另存为新文件。
+  // ===== v1.6.22 → v1.8.110：原表基础上修改（默认口径）=====
+  // 用户给的是造价表/工程量清单（已有别的品牌的型号、参数、工程量、单价）：
+  //   ① 除非明确要求「另出一张 / 单独出一张 / 拆开」，一律「原表基础上修改」——
+  //      原表所有原有行列（名称/品牌/型号/参数/工程量/单价/备注）**原样保留不动**（不覆盖旧型号、不重建表），
+  //      只在右侧追加四列：我们的品牌 / 我们的型号 / 我们的参数 / 我们的数量，每个原行对应一行我们的选型。
+  //   ② 定位原行：优先 rowIndex（原表第几行，1 起），其次 origModel，再按原表顺序（第 N 行对第 N 项）兜底。
+  //   ③ 列宽按内容自适应，追加列标注头色以便一眼区分「原表列 / 我们的列」。
   async exportReplaced() {
     if (!loadXLSX()) { wx.showModal({ title: '读取表格失败', content: '表格引擎（SheetJS）未加载：' + (XLSX_ERR || '未知原因').slice(0, 60) + '。\n请升级到最新版本后重试。', showCancel: false }); return; }
     const items = this.data.items || [];
@@ -368,59 +373,38 @@ Page(themed({
       const ws = wb.Sheets[wsName];
       const aoa = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: '' });
       if (!aoa.length) throw new Error('原表为空');
-      // v1.8.109：★★ 表头识别要「扫前几行」—— 工程造价表第 1 行往往是标题（如「园区全网覆盖系统」），
-      //   第 2/3 行才是表头（含「投标品牌 / 投标型号 / 单位 / 工程量」）；原代码只看 aoa[0] → 一个列都没识别到 →
-      //   原表替换 0 行（用户看替换结果时「数量没了/没替换」）。
-      let headIdx = -1;
-      for (let hi = 0; hi < Math.min(aoa.length, 6); hi++) {
-        const hrow = (aoa[hi] || []).map(function (h) { return String(h || ''); });
-        if (hrow.some(function (h) { return /型号|品牌|名称|项目名称|规格/i.test(h); })) { headIdx = hi; break; }
-      }
-      if (headIdx < 0) headIdx = 0;
-      const head = (aoa[headIdx] || []).map(function (h) { return String(h || ''); });
-      const idxModel = head.findIndex(function (h) { return /型号|规格型号|model/i.test(h); });
-      const idxBrand = head.findIndex(function (h) { return /品牌|brand/i.test(h); });
-      const idxName = head.findIndex(function (h) { return /名称|品名|name/i.test(h); });
-      const idxSpec = head.findIndex(function (h) { return /规格|参数|规格型号|描述|spec|param/i.test(h) && !/型号/i.test(h); });
-      let changed = 0;
-      items.forEach(function (it) {
-        if (!it.matched) return;
-        // 定位原行：优先 rowIndex（原表第几行，1 起），否则按 origModel 匹配
-        let r = -1;
-        if (it.rowIndex != null && Number(it.rowIndex) >= 2 && Number(it.rowIndex) <= aoa.length) r = Number(it.rowIndex) - 1;
-        if (r < 0 && it.origModel && idxModel >= 0) {
-          for (let i = headIdx + 1; i < aoa.length; i++) {
-            if (String(aoa[i][idxModel] || '').trim() === String(it.origModel).trim()) { r = i; break; }
-          }
+      // v1.8.110：默认「原表基础上修改」——原表原有行列原样保留，只在右侧追加我们的列（_appendOurCols）
+      const res = _appendOurCols(aoa, items);
+      const nws = XLSX.utils.aoa_to_sheet(res.aoa);
+      // 列宽：原表列宽保留，追加列按内容估算
+      const cols = (ws['!cols'] || []).slice();
+      [res.C_BRAND, res.C_MODEL, res.C_PARAM, res.C_QTY].forEach(function (c) {
+        let w = 8;
+        for (let i = res.headIdx; i < res.aoa.length; i++) {
+          const v = String((res.aoa[i] || [])[c] == null ? '' : res.aoa[i][c]);
+          let l = 0; for (let j = 0; j < v.length; j++) l += v.charCodeAt(j) > 255 ? 2 : 1;
+          if (l > w) w = l;
         }
-        if (r < 0 || r >= aoa.length) return;
-        const row = aoa[r].slice();
-        while (row.length <= Math.max(idxModel, idxBrand, idxName, idxSpec)) row.push('');
-        // 原地替换为我们的型号 / 品牌 / 名称 / 规格参数；其余列（数量/单价/备注等）保留
-        if (idxModel >= 0) row[idxModel] = it.model || '';
-        if (idxBrand >= 0) row[idxBrand] = it.brand || '';
-        if (idxName >= 0) row[idxName] = it.name || '';
-        if (idxSpec >= 0) row[idxSpec] = it.params || it.summary || '';
-        // v1.8.109：★ 数量列（工程量/数量）—— 原表有值就保留；为空则用清单 qty 回填（别让替换后「数量没了」）
-        const idxQty = head.findIndex(function (h) { return /工程量|数量|qty/i.test(h); });
-        if (idxQty >= 0) {
-          while (row.length <= idxQty) row.push('');
-          if (row[idxQty] === '' || row[idxQty] == null) row[idxQty] = it.qty || 1;
-        }
-        aoa[r] = row;
-        changed++;
+        cols[c] = { wch: Math.min(w + 2, 48) };
       });
-      const nws = XLSX.utils.aoa_to_sheet(aoa);
+      nws['!cols'] = cols;
       const nwb = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(nwb, nws, wsName || 'Sheet1');
       const out = XLSX.write(nwb, { type: 'array', bookType: 'xlsx' });
       const obuf = out instanceof ArrayBuffer ? out : (out && out.buffer ? out.buffer : out);
-      const fp = wx.env.USER_DATA_PATH + '/造价表_已替换型号.xlsx';
+      const fp = wx.env.USER_DATA_PATH + '/原表_已增补我们的型号.xlsx';
       fs.writeFile({ filePath: fp, data: obuf, success: () => {
-        that._saveOrOpen(fp, '造价表_已替换型号.xlsx');
-        wx.showToast({ title: '已替换 ' + changed + ' 行', icon: 'none' });
+        that._saveOrOpen(fp, '原表_已增补我们的型号.xlsx');
+        wx.showToast({ title: '已增补 ' + res.changed + ' 行', icon: 'none' });
       }, fail: () => { wx.hideLoading(); wx.showToast({ title: '生成失败，请重试', icon: 'none' }); } });
     } catch (e) { wx.hideLoading(); wx.showToast({ title: '读取原表失败：' + ((e && e.message) || '').slice(0, 30), icon: 'none' }); }
+  },
+
+  // v1.8.110：仅当用户明确要求「另出一张 / 单独出一张 / 拆开」时才走「只输出我们的配单清单」（exportList 已有）；
+  //   这里给一个显式入口：原表基础上追加我们的列 之外，用户也可以手动另存一张纯我们的清单。
+  exportSeparate() {
+    if (!this.data.files || !this.data.files.length) { wx.showToast({ title: '本次没有上传原件', icon: 'none' }); return; }
+    this.exportList();
   },
 
   _saveOrOpen(filePath, name) {
@@ -444,3 +428,67 @@ Page(themed({
     wx.navigateTo({ url: '/pages/order/confirm' });
   }
 }));
+
+// v1.8.110：原表基础上追加我们的列 —— 纯逻辑（不依赖 wx/SheetJS），供结果页与守门共用。
+//   输入：原表 aoa（二维数组）、清单 items（含 model/brand/qty/rowIndex/origModel）
+//   输出：{ aoa, headIdx, baseW, changed, cols }（原表原有单元格原样保留，只在右侧追加 4 列）
+function _appendOurCols(aoa, items) {
+  aoa = (aoa || []).map(function (r) { return (r || []).slice(); });
+  if (!aoa.length) return { aoa: aoa, headIdx: 0, baseW: 0, changed: 0, head: [] };
+  let headIdx = -1;
+  for (let hi = 0; hi < Math.min(aoa.length, 6); hi++) {
+    if ((aoa[hi] || []).some(function (h) { return /型号|品牌|名称|项目名称|规格/i.test(String(h || '')); })) { headIdx = hi; break; }
+  }
+  if (headIdx < 0) headIdx = 0;
+  const head = (aoa[headIdx] || []).map(function (h) { return String(h || ''); });
+  let baseW = head.length;
+  for (let ri = 0; ri < aoa.length; ri++) { if ((aoa[ri] || []).length > baseW) baseW = aoa[ri].length; }
+  const idxModel = head.findIndex(function (h) { return /型号|规格型号|model/i.test(h); });
+  const C_BRAND = baseW, C_MODEL = baseW + 1, C_PARAM = baseW + 2, C_QTY = baseW + 3;
+  while (aoa[headIdx].length < baseW) aoa[headIdx].push('');
+  aoa[headIdx][C_BRAND] = '我们的品牌';
+  aoa[headIdx][C_MODEL] = '我们的型号';
+  aoa[headIdx][C_PARAM] = '我们的参数';
+  aoa[headIdx][C_QTY] = '我们的数量';
+  const dataRows = [];
+  for (let i = headIdx + 1; i < aoa.length; i++) {
+    if ((aoa[i] || []).some(function (c) { return String(c == null ? '' : c).trim() !== ''; })) dataRows.push(i);
+  }
+  function findRow(it, k) {
+    if (it.rowIndex != null) {
+      const ri = Number(it.rowIndex);
+      const candA = headIdx + ri, candB = ri - 1;
+      if (candA < aoa.length && dataRows.indexOf(candA) >= 0) return candA;
+      if (candB > headIdx && candB < aoa.length && dataRows.indexOf(candB) >= 0) return candB;
+    }
+    if (it.origModel && idxModel >= 0) {
+      for (let i = headIdx + 1; i < aoa.length; i++) if (String(aoa[i][idxModel] || '').trim() === String(it.origModel).trim()) return i;
+    }
+    return dataRows[k] != null ? dataRows[k] : -1;
+  }
+  let changed = 0;
+  const used = {};
+  (items || []).forEach(function (it, k) {
+    if (!it || it.matched === false) return;
+    let r = findRow(it, k);
+    if (r < 0 || r >= aoa.length) return;
+    if (used[r]) {
+      let alt = -1;
+      for (let i = r + 1; i < aoa.length; i++) { if (!used[i] && (aoa[i] || []).some(function (c) { return String(c == null ? '' : c).trim() !== ''; })) { alt = i; break; } }
+      if (alt < 0) return;
+      r = alt;
+    }
+    used[r] = true;
+    const row = (aoa[r] || []).slice();
+    while (row.length <= C_QTY) row.push('');
+    row[C_BRAND] = it.brand || '';
+    row[C_MODEL] = it.model || '';
+    row[C_PARAM] = paramTextOfItem(it) || it.summary || '';
+    row[C_QTY] = it.qty || 1;
+    aoa[r] = row;
+    changed++;
+  });
+  return { aoa: aoa, headIdx: headIdx, baseW: baseW, changed: changed, head: head, C_BRAND: C_BRAND, C_MODEL: C_MODEL, C_PARAM: C_PARAM, C_QTY: C_QTY };
+}
+
+if (typeof module !== 'undefined' && module.exports) module.exports._appendOurCols = _appendOurCols;
