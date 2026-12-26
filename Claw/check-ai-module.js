@@ -3540,6 +3540,33 @@ const _runtimeGuard = (async () => {
   ok(miss174.length === 0, 'v1.8.74 运行期：清单全是面板AP → 不误报');
 }
 
+// ── v1.8.85：光AP+光模块误报修正（分清光交换机 OS / 光AP 上联 1G / 通用硬塞）+ 安装方式只认用户原话 ──
+{
+  const ac185 = read('cloudfunctions/aiChat/index.js');
+  ok(/v1\.8\.85：★ 先分清这些光模块「配给谁」/.test(ac185) && /光交换机光口没配 OS 系列/.test(ac185) && /光AP 上联：光AP/.test(ac185) && /_genericForAp/.test(ac185), 'v1.8.85：光AP+光模块校验改为三分（OS 系列 / 1G 上联 / 通用硬塞）');
+  ok(/v1\.8\.85：★ 安装方式只能从「用户原话」里取/.test(ac185) && /_userMsgForForm/.test(ac185), 'v1.8.85：安装方式校验只认用户原话（不被上下文/规则里的「会议室/走廊」带偏）');
+  ok(/光网融合交换机（OLT）自带的是 1G\/2\.5G SFP\+PON 复用口/.test(ac185) && /_isOltDevice/.test(ac185), 'v1.8.85：OLT/光网融合交换机的 SFP+PON 复用口不算「光交换机光口」，不强制 OS 系列');
+  const T185 = require('../cloudfunctions/aiChat/index.js')._test;
+  const Q185 = function (o) { return Object.assign({ matched: true, qty: 1, name: '', brand: '锐捷', categoryName: '', summary: '', params: '' }, o); };
+  const run185 = function (msg, items, extra) { return T185.runCheckWarn(Object.assign({ payload: { message: msg }, _isKnowledgeAsk: false, _isRuleAsk: false, rulesRes: { rules: [] }, _brandFilter: [], quoteItems: items }, extra || {})); };
+  const userMsg185 = '酒店15层 一共236个房间，用锐捷出一套光方案，用wifi5的 路由器用1000人的带机，一个会议室 一个餐厅 一个前台';
+  const inList185 = [
+    Q185({ model: 'RG-NBF5300M-12MFS12MG4XS', name: '三层网管型光网融合交换机（OLT）', categoryName: '易光', summary: '12个 1G/2.5G SFP和PON复用口，固化4个SFP+万兆光口', qty: 2 }),
+    Q185({ model: 'RG-SPL2016-SC', name: '2进16出光分路器', categoryName: '易光', qty: 15 }),
+    Q185({ model: 'OM-GE-SFP-10KM-SM1490', name: '千兆单纤单模以太分光光模块，波长1490/1310nm', categoryName: '易光', qty: 15 }),
+    Q185({ model: 'RG-APF1250-S', name: '壁挂式双频千兆无线光AP（ONU）', categoryName: '易光', summary: '1个千兆SC光口', qty: 236 }),
+    Q185({ model: 'RG-EAP212(G)-V3', name: 'AC1200双频吸顶AP', categoryName: '无线AP', summary: '1000Mbps网口上联', qty: 3 }),
+    Q185({ model: 'RG-ES209GC-P', name: '8口PoE交换机', categoryName: '交换机', qty: 1 }),
+    Q185({ model: 'RG-NBS3100-24GT4SFP-P V2', name: '24口PoE交换机', categoryName: '交换机', qty: 1 })
+  ];
+  const w185 = run185(userMsg185, inList185);
+  ok(w185.every(function (w) { return !/光AP 光模块/.test(w); }), 'v1.8.85 运行期：用户清单（OLT + OM-GE-SFP-10KM-SM1490 + APF1250-S + 吸顶AP）不再误报「光AP 不需要光模块」/「光交换机要 OS 系列」');
+  ok(w185.every(function (w) { return !/安装方式/.test(w); }), 'v1.8.85 运行期：上下文里出现「会议室/走廊」时不再误报「用户说的是吸顶」');
+  ok(run185(userMsg185, inList185, { ub: '思考：会议室 大厅 走廊 通常用吸顶AP；规则 光口配模块 光AP 自带光口' }).every(function (w) { return !/安装方式：RG-APF1250-S 是「面板」，用户说的是「吸顶」/.test(w); }), 'v1.8.85 运行期：ub 里混入场景词，安装方式仍不判成「用户说的是吸顶」');
+  ok(run185('要一台光交换机，全光方案', [Q185({ model: 'RG-ES206GC-P', name: '8口光交换', categoryName: '交换机', summary: '8个千兆光口' }), Q185({ model: 'GE-SFP-10KM', name: '千兆单模光模块', categoryName: '光模块', summary: '1G单模' })]).some(function (w) { return /OS 系列光模块/.test(w); }), 'v1.8.85 运行期：真正的光交换机光口配了非 OS 模块 → 仍提示 OS 系列');
+  ok(run185('配 AP', [Q185({ model: 'RG-APF1250-S', name: '壁挂式光AP', categoryName: '无线AP', summary: '1个千兆SC光口' }), Q185({ model: 'SFP+SM1310', name: '万兆单模光模块', categoryName: 'SFP光模块', summary: '10G' })]).some(function (w) { return /光AP 光模块/.test(w) || /光AP 上联/.test(w); }), 'v1.8.85 运行期：光AP 只配了 10G 通用模块 → 仍提示');
+}
+
 // ── v1.8.84：默认主题改「通用」+ 新增 2027 新年主题（羊年）+ 地址角标改灰色小字 ──
 {
   const th184 = read('miniprogram/utils/theme.js');
@@ -3592,8 +3619,8 @@ const _runtimeGuard = (async () => {
   ok(/参考价:999\.5/.test(_out183) && /…/.test(_out183) && /参考价:999\.5/.test(_out183.split('\n')[0]), 'v1.8.83 运行期：摘要行带参考价 + 截断「…」在参数段（不落在参考价后）');
   const Q183 = function (o) { return Object.assign({ matched: true, qty: 1, name: '', brand: '锐捷', categoryName: '', summary: '', params: '' }, o); };
   const run183 = function (msg, items, extra) { return T183.runCheckWarn(Object.assign({ payload: { message: msg }, _isKnowledgeAsk: false, _isRuleAsk: false, rulesRes: { rules: [] }, _brandFilter: [], quoteItems: items }, extra || {})); };
-  ok(run183('酒店全光方案', [Q183({ model: 'RG-APF1250', name: '壁挂光AP', categoryName: '无线AP', summary: '光AP' }), Q183({ model: 'GE-SFP-10KM', name: '千兆单模光模块', categoryName: '光模块', summary: '1G单模' })]).some(function (w) { return /光AP 光模块/.test(w) && /应去掉给光AP 的光模块/.test(w); }), 'v1.8.83 运行期：光AP + 非 OS 光模块 → 命中「去掉光AP 的光模块」');
-  ok(run183('酒店全光方案', [Q183({ model: 'RG-APF1250', name: '壁挂光AP', categoryName: '无线AP', summary: '光AP' }), Q183({ model: 'OS-GE-SFP-10KM-SM1310', name: '1G分光光模块', categoryName: '光模块', summary: '1G分光' })]).some(function (w) { return /是配给光交换机的，不是给光AP 的/.test(w); }), 'v1.8.83 运行期：光AP + OS 系列 → 提示是给光交换机的（不要求删）');
+  ok(run183('酒店全光方案', [Q183({ model: 'RG-APF1250', name: '壁挂光AP', categoryName: '无线AP', summary: '光AP' }), Q183({ model: 'GE-SFP-10KM', name: '千兆单模光模块', categoryName: '光模块', summary: '1G单模' })]).some(function (w) { return /光AP 光模块/.test(w) && /应去掉/.test(w); }), 'v1.8.85 运行期：光AP + 通用光模块 → 仍提示「去掉通用模块」（GE-SFP-10KM 不算专用 1G 模块）');
+  ok(run183('酒店全光方案', [Q183({ model: 'RG-APF1250', name: '壁挂光AP', categoryName: '无线AP', summary: '光AP' }), Q183({ model: 'OS-GE-SFP-10KM-SM1310', name: '1G分光光模块', categoryName: '光模块', summary: '1G分光' })]).every(function (w) { return !/应去掉给光AP 的光模块/.test(w); }), 'v1.8.85 运行期：光AP + OS 系列 → 不再要求删（OS 是光交换机/对端的）');
   ok(run183('办公室网络', [Q183({ model: 'TG-86A', name: '网络面板 单口', categoryName: '面板', summary: '86型单口面板' })]).some(function (w) { return /面板必带模块/.test(w) && /约 1 个/.test(w); }), 'v1.8.83 运行期：面板无模块 → 命中');
   ok(run183('办公室网络', [Q183({ model: 'TG-86A', name: '网络面板 单口', categoryName: '面板', summary: '86型单口面板' }), Q183({ model: 'M-6-01', name: '六类免打模块', categoryName: '模块', summary: '六类' })]).length === 0, 'v1.8.83 运行期：面板有模块 → 不误报');
   ok(run183('配一个核心交换机', [Q183({ model: 'RG-NBS5200-24GT4XS', name: '24口千兆接入交换机', categoryName: '交换机', summary: '24千兆电口，4万兆光口' })], { ub: '规则：核心端口不够要换端口更多的核心交换机 或 改用框式核心交换机' }).some(function (w) { return /框式交换机：/.test(w); }), 'v1.8.83 运行期：规则/思考上下文里有「核心端口不够→改用框式」→ 命中框式校验');
