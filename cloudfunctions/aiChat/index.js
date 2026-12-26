@@ -3263,6 +3263,7 @@ function buildPrompt(opts) {
     '2.3 【搜不到 ≠ 没有】摘要没有 → 先调工具查；工具查了确实没有 → 才说「此品类/型号商品库暂无，可到商品管理添加」。**绝对不要写「摘要才是权威」「按摘要为准」这类话**，也不要因为摘要没列就改推其它品类顶替。',
     '2.4 【识别度分层 · 冲突特征取舍（v1.8.0）】用户一句话里若出现指向不同品类的特征（例如「1分8」+「切换器」：1分8 更像一进多出分配器，但「切换器」是明确品类词），按识别度从高到低裁决：① 用户点名的实体品类词 / 安装方式词（切换器、分配器、矩阵、面板AP、吸顶AP）识别度最高，是选型的唯一准绳；② 接口数 / 端口规格次之；③ 场景与泛化描述最低。主清单 items **只放识别度最高、与点名品类完全一致**的真实型号；库里没有就如实说明「暂无」，绝不拿识别度低的不同品类顶替。识别度低但规格相近的其他品类型号，放进 alternatives 并写清它的真实品类与方向差异，同时在 followUps 里追问用户「要不要换成 XX（它是 YY）」——由用户决定，不替用户做主。',
     '3.3 【光方案光模块 & 供电怎么配】（全光/POL/以太光方案必看；⚠️ 锐捷的 OLT（光网融合交换机，NBF5300M/NBF5200M/NBF6002M…）**就是核心**——端口不够要换更多端口的核心时，OLT 本身就是那个核心，不要再同时配一台框式核心或盒式核心（两台核心并存＝重复））① 光交换机（光口交换机、以太光）→ 光模块配 **OS 系列**（OS-GE / OS-2.5G / OS-10G，ONU 侧分光光模块）；② 光网融合交换机（OLT，NBF5300/NBF5200 等）/ PON 口 → 配 **OM 系列 1G/2.5G 单模单纤模块**（如 OM-GE-SFP-10KM-SM1490，1490/1310 一对）；③ 光 AP（APF1250 / APF12xx / APF22xx，ONU 型、SC 分光口上联）**自带分光上联光口，不需要另配光模块**；④ 光 AP 数量多、离主弱电箱远的方案，用 **有源分光器（带 PoF 供电，型号带 -P 后缀，如 RG-SPL2016-SC-P / RG-SPL2032-SC-P / RG-SPL108-SC-P）** 给光 AP 供电，**不要**再配光电复合缆（如 RG-AWG0.5-2SM-305I）—— 光电混合缆只是无源方案远距离供电的备选，不是默认配套；⑤ 普通吸顶/壁挂 AP 走 **PoE 交换机**（PoE 交换机只配给真正需要 PoE 的 吸顶AP / 面板AP/壁挂AP / IP 电话 / 摄像头 等，算好「台数 × 每台 PoE 口数」和总功率 370W 是否够，**不要多配**）；⑥ 光 AP 本身自带电口，光方案里不要再配一堆 PoE 交换机给光 AP。',
+    '3.4 【光方案 · 数量与选型硬规则（v1.8.93，用户多次实证）】全光/光方案/酒店/楼层方案必看：① **分光器数量按「被分光终端数 ÷ 单台分光口数」算**：每台分光器能带的光 AP/ONU 数 = 该 OLT 机型声明的「单分光口最大接入 N 台」（如 RG-NBF5300M-12MFS12MG4XS 单分光口最大 32 台 → RG-SPL2032-SC 1 台 = 32 个光AP）；需要分光器数 = ceil(光AP总数 ÷ N)（**这是下限，不是上限**；只要求不低于这个数，比如 236 间客房 → 236÷32=7.375 → **至少 8 台 2032**，配 8 台或更多都行，但不能少于 8 台）；同时分光器台数 ≤ OLT 的分光口数（12 个分光口最多接 12 台分光器，再多要加 OLT 或换分光口更多的 OLT）；还要满足 OLT「整机最大接入」台数（如 NBF5300M 整机最大接入 256 台）；② **会议室/大堂/餐厅/前台等公共区 = 高密 AP**（如 RG-RAP2260(E) / RG-RAP2261(G) / RG-APF2261(MG) 这类高密/三射频/吸顶光AP，按区域人数选台数，不拿酒店房间的普通面板/普通吸顶凑）；③ **用户点名的 Wi-Fi 代际必须满足**：要 Wi-Fi 5/11ac → 只能配 Wi-Fi 5 的 AP（RG-APF1250/APF1250-S 是 Wi-Fi 5 光AP，RG-EAP212(G)-V3 是 Wi-Fi 5 吸顶；**不能配 Wi-Fi 6/7 的 APF1261(MG)、APF2261(MG)、RAP2260、RAP2261 等**）；要 Wi-Fi 6 → 才配 APF1261(MG)/APF2261(MG)/RAP2260/RAP2261；④ **光 AP 与光模块成对**：光AP(APF/ONU)的 SC 分光口上联不需要另配光模块；OLT 的 SFP+PON 复用口配 **OM-GE/OM-2.5G（1490nm 以太分光模块）**，数量与所用分光口口数对应（如 12 口 OLT 配 12 个 OM）；光交换机光口才配 OS 系列；⑤ **带机量要求**：用户说「路由器/网关要带 1000 人」→ 网关推荐带机量必须是 1000 台及以上（如带机 800 台的 NBR-N7508-E 不够，应选带机量 ≥1000 的型号），并在备注写明该型号带机量。',
     '3.2 【对话清单 vs 导出工作簿，别混】规则库/口径里提到的「对外报价单 3 个页签」「配单明细工作簿」「绿黄着色」「主色落序号单元格」只用于导出 Excel 工作簿，不用于本对话的 JSON 清单；对话清单的 items 只含 model/qty/note 等正常字段，不要输出「颜色/序号/着色」字段。',
     '3. 回答里可以提价格，但**只能引用商品库摘要里该型号末尾「参考价:…」那个数字**：可以写「¥8」「8 元」这类数字，帮助用户看清多少钱；**绝不能自己编价格、不能用商品库均价/历史价/常识价**。报价直接引用参考价数字即可，重点说明产品参数与选型理由，不展开讲报价背后的计算过程。没有参考价的型号就说「价格待确认」。',
     '3.1 【按参考价排序】商品库摘要里每行末尾的「参考价:…」是给你判断贵不贵的依据（数值越小越便宜）：用户说「最便宜」「哪款便宜」「性价比」时，**必须真的按参考价从小到大挑**，不能凭型号字母/顺序猜；挑出的那款它的参考价就是候选里最低的。参考价相同/都缺失时按适配性优先并在回答里说明「价格信息不全，按适配性推荐」。',
@@ -8396,6 +8397,163 @@ function runCheckWarn(ctx) {
           });
         }
       }
+      // ══ v1.8.93：光方案「数量与选型」三条确定性校验（用户实证：15层236间酒店光方案）══
+      //   ① 分光器数量必须能带满光 AP：按 OLT「单分光口最大接入 N 台」算 ceil(光AP数 ÷ N)，不够 → 提示
+      //   ② 会议室/大堂/餐厅/前台等公共区 → 应有高密 AP（不拿普通面板/普通吸顶凑）
+      //   ③ 用户点名 Wi-Fi 代际（Wi-Fi 5/11ac）→ AP 代际不符 → 提示
+      //   一律只提示不换型；判定靠商品事实（名称/摘要/参数里的分光口数、Wi-Fi 代际字样），不猜。
+      try {
+        const _normQ3 = function (q) { return [q.model, q.name, q.brand, q.categoryName, q.summary, q.params].join(' '); };
+        const _isOptAp3 = function (q) {
+          const t = _normQ3(q);
+          const mm = String(q.model || '').toUpperCase();
+          const _optMod = /光模块|SFP模块|SFP光模块/i.test(String(q.categoryName || '') + ' ' + String(q.name || ''));
+          //   注意：光AP 名称里常写「分光上联」（SC分光口上联）→ 不能因为「分光」就排除；只排除 OLT/交换机/分光器 本体
+          const _isAp = /AP|无线接入|接入点|吸顶|面板|壁挂|放装/i.test(String(q.name || '') + ' ' + String(q.categoryName || '')) && !/OLT|光网融合|光线路终端|交换机|分光器|分光路器|光分路器|分路器/i.test(String(q.name || '') + ' ' + String(q.categoryName || ''));
+          return _isAp && (/光AP|无线光AP|光猫|ONU/i.test(t) || /^APF\d|^AP\d{3,}.*(?:光|ONU)/i.test(mm)) && !_optMod;
+        };
+        // ① 分光器数量 vs 光 AP 数
+        try {
+          const _optApRows3 = quoteItems.filter(function (q) { return q && q.matched && _isOptAp3(q); });
+          const _splitRows3 = quoteItems.filter(function (q) { return q && q.matched && /分光器|分光路器|光分路器|分路器/.test(_normQ3(q)); });
+          const _oltRows3 = quoteItems.filter(function (q) { return q && q.matched && /OLT|光网融合|光线路终端/i.test(_normQ3(q)); });
+          if (_optApRows3.length && _splitRows3.length) {
+            // 单台分光器能带几路：优先从 OLT 参数「单分光口最大接入 N 台」取；否则从分光器型号/名称「2进32出 / 1:32 / 2分32」取；再否则默认 32
+            let _perSplit = 0;
+            _oltRows3.forEach(function (q) {
+              const t = _normQ3(q);
+              const m = t.match(/单分光口最大接入\s*(\d{1,3})\s*台/) || t.match(/单(?:个)?分光(?:口|器)[^0-9]{0,8}(\d{1,3})\s*台/);
+              if (m) { const n = Number(m[1]) || 0; if (n > _perSplit) _perSplit = n; }
+            });
+            if (!_perSplit) {
+              _splitRows3.forEach(function (q) {
+                const t = _normQ3(q);
+                const m = t.match(/2进(\d{1,3})出/) || t.match(/1进(\d{1,3})出/) || t.match(/1[:：](\d{1,3})/) || t.match(/2分(\d{1,3})/) || t.match(/1分(\d{1,3})/) || t.match(/(\d{1,3})\s*分\s*(\d{1,3})/);
+                if (m) { const n = Number(m[m.length - 1]) || 0; if (n > _perSplit) _perSplit = n; }
+              });
+            }
+            if (!_perSplit) _perSplit = 32;
+            const _optApQty3 = _optApRows3.reduce(function (n, q) { return n + Math.max(1, Number(q.qty) || 1); }, 0);
+            const _splitQty3 = _splitRows3.reduce(function (n, q) { return n + Math.max(1, Number(q.qty) || 1); }, 0);
+            const _splitCap = _splitQty3 * _perSplit;
+            if (_splitCap < _optApQty3) {
+              const _needSplit = Math.ceil(_optApQty3 / _perSplit);
+              let _portNote = '';
+              if (_oltRows3.length) {
+                let _fsPorts = 0;
+                _oltRows3.forEach(function (q) {
+                  const t = _normQ3(q);
+                  // OLT 分光口数：名称/参数里的「12个 1G/2.5G SFP和PON复用口」「12口2.5G分光」「12 2.5G分光口」「N个PON口」
+                  let m = t.match(/(\d{1,3})\s*(?:个|口)?\s*1G\/?2\.5G\s*SFP\s*和?\s*PON/i) || t.match(/(\d{1,3})\s*个?\s*PON\s*口/i) || t.match(/(\d{1,3})\s*(?:个|口)?\s*[12]\.5G\s*分光口/i);
+                  if (!m) { const m2 = t.match(/(\d{1,3})\s*(?:个|口)\s*千兆分光口/); if (m2) m = m2; }
+                  if (m) _fsPorts += (Number(m[1]) || 0) * Math.max(1, Number(q.qty) || 1);
+                });
+                if (_fsPorts > 0) _portNote = '（OLT 的分光口约 ' + _fsPorts + ' 个，' + (_fsPorts >= _needSplit ? '够接' : '只够接 ' + _fsPorts + ' 台、需加大 OLT 或加 OLT') + '）';
+              }
+              _checkWarn.push('分光器数量：清单里有 ' + _optApQty3 + ' 台光AP，但分光器只有 ' + _splitQty3 + ' 台（按单台最多分 ' + _perSplit + ' 路算，只能带 ' + _splitCap + ' 台，差 ' + (_optApQty3 - _splitCap) + ' 台）→ 按「光AP数 ÷ ' + _perSplit + '」向上取整应配约 ' + _needSplit + ' 台（如 RG-SPL2032-SC）' + _portNote);
+              // 只报「配得不够 / 超 OLTP 分光口 / 超整机最大接入」三类；分光器多配 1~2 台不算错（预留/楼层独立机房常见）
+              // ② 分光器数 > OLT 分光口数 → 接不上
+              // ③ OLT 整机最大接入 N 台 < 光AP数 → 需加 OLT
+            }
+          }
+          // ② 分光器台数 > OLT 分光口数（接不上）
+          if (_oltRows3.length && _splitRows3.length) {
+            let _fsPorts2 = 0;
+            _oltRows3.forEach(function (q) {
+              const t = _normQ3(q);
+              let m = t.match(/(\d{1,3})\s*(?:个|口)?\s*1G\/?2\.5G\s*SFP\s*和?\s*PON/i) || t.match(/(\d{1,3})\s*个?\s*PON\s*口/i) || t.match(/(\d{1,3})\s*(?:个|口)?\s*[12]\.5G\s*分光口/i) || t.match(/(\d{1,3})\s*(?:个|口)\s*千兆分光口/);
+              if (m) _fsPorts2 += (Number(m[1]) || 0) * Math.max(1, Number(q.qty) || 1);
+            });
+            const _splitQty2 = _splitRows3.reduce(function (n, q) { return n + Math.max(1, Number(q.qty) || 1); }, 0);
+            if (_fsPorts2 > 0 && _splitQty2 > _fsPorts2) {
+              _checkWarn.push('分光器数量：清单里分光器 ' + _splitQty2 + ' 台，但 OLT（' + _oltRows3.slice(0, 2).map(function (x) { return x.model; }).join('、') + '）只有约 ' + _fsPorts2 + ' 个分光口 → 接不下这么多分光器，需加 OLT 或换分光口更多的型号');
+            }
+            // ③ OLT 整机最大接入 N 台 < 光AP 数 → 需加 OLT
+            let _maxOnu = 0;
+            _oltRows3.forEach(function (q) {
+              const m = _normQ3(q).match(/整机最大接入\s*(\d{1,4})\s*台/);
+              if (m) _maxOnu += (Number(m[1]) || 0) * Math.max(1, Number(q.qty) || 1);
+            });
+            const _optQty2 = _optApRows3.reduce(function (n, q) { return n + Math.max(1, Number(q.qty) || 1); }, 0);
+            if (_maxOnu > 0 && _maxOnu < _optQty2) {
+              _checkWarn.push('OLT 带载：清单里光AP 共 ' + _optQty2 + ' 台，但 OLT（' + _oltRows3.slice(0, 2).map(function (x) { return x.model; }).join('、') + '）整机最大接入只有 ' + _maxOnu + ' 台 → 带不满，需加 1 台 OLT 或换更大带载型号');
+            }
+          }
+        } catch (eSplitChk) {}
+        // ② 会议室/大堂/餐厅/前台 → 应有高密 AP（用户点名了公共区）
+        try {
+          const _userMsg3 = String(payload.message || '') + ' ' + String((regen && regen.feedback) || '');
+          const _pubRe = /会议室|大堂|餐厅|宴会厅|多功能厅|报告厅|前台/;
+          if (_pubRe.test(_userMsg3)) {
+            const _apRows3 = quoteItems.filter(function (q) { return q && q.matched && !_isOptAp3(q) && apFormOfProduct(q, String(q.categoryName || '')) && !/光模块|分光器|分路器/i.test(_normQ3(q)); });
+            const _optAps3 = quoteItems.filter(function (q) { return q && q.matched && _isOptAp3(q); });
+            // 光AP 也算 AP：含光AP 里的吸顶光AP（APF2261 是吸顶高密可用）
+            const _allAp3 = _apRows3.concat(_optAps3);
+            const _denseRe = /高密|三射频|三路|RAP2260|RAP2261|APF2261|RAP7361|RAP7371|RAP2370/i;
+            const _denseRow = _allAp3.find(function (q) { return _denseRe.test(_normQ3(q)); });
+            // 公共区在光方案里通常是吸顶/放装（不是客房面板）；只提示「缺高密」
+            if (_allAp3.length && !_denseRow) {
+              // 用户提到「会议室」但清单里只有客房面板 AP（APF1261/APF1250 面板光AP）或普通吸顶（AC1200 等）→ 提示
+              const _hasRoomPanel = _allAp3.some(function (q) { return /面板|壁挂|86/i.test(_normQ3(q)); });
+              const _hasCeil = _allAp3.some(function (q) { const f = apFormOfProduct(q, String(q.categoryName || '')); return f === '吸顶'; });
+              if (_hasRoomPanel || _hasCeil) {
+                const _pubApList = (_apRows3.length ? _apRows3 : _allAp3).slice(0, 3).map(function (x) { return x.model; }).join('、');
+                _checkWarn.push('高密 AP：你提到「' + (_userMsg3.match(_pubRe) || ['会议室'])[0] + '」等公共区，但清单里的 AP（' + _pubApList + '）没有高密/三射频型号 → 公共区应按人数配高密 AP（如 RG-RAP2260(E) / RG-RAP2261(G) 吸顶，或光方案用 RG-APF2261(MG) 吸顶光AP），不要拿客房面板/普通吸顶凑');
+              }
+            }
+          }
+        } catch (eDenseChk) {}
+        // ③ 用户点名 Wi-Fi 代际（Wi-Fi 5 / 11ac）→ AP 代际不符 → 提示
+        try {
+          const _userMsgW = String(payload.message || '') + ' ' + String((regen && regen.feedback) || '');
+          const _wantWifi5 = /(wifi\s*5|wi-?fi\s*5|11ac|802\.11ac|ac1200|ac1300|ac\s*1200|ac\s*1300)/i.test(_userMsgW);
+          const _wantWifi6 = /(wifi\s*6|wi-?fi\s*6|11ax|802\.11ax|ax\s*(1800|3000|3200|5400|6000))/i.test(_userMsgW);
+          const _genOf = function (q) {
+            const t = _normQ3(q);
+            if (/wi-?fi\s*7|802\.11be|\bBE\s*(3600|5100|6500|13000)/i.test(t)) return 'Wi-Fi 7';
+            if (/wi-?fi\s*6|802\.11ax|\bAX\s*(1800|3000|3200|5400|6000)/i.test(t)) return 'Wi-Fi 6';
+            if (/wi-?fi\s*5|802\.11ac|\bAC\s*(1200|1300|833)/i.test(t)) return 'Wi-Fi 5';
+            return '';
+          };
+          const _apRowsW = quoteItems.filter(function (q) { return q && q.matched && (_isOptAp3(q) || apFormOfProduct(q, String(q.categoryName || ''))) && !/光模块|分光器|分路器/i.test(_normQ3(q)); });
+          if (_wantWifi5 && !_wantWifi6) {
+            //   公共区高密 AP（RAP2260/RAP2261/RAP7361/RAP7371 等）另算，不代扣：用户要 Wi-Fi 5 时客房/普通 AP 必须是 Wi-Fi 5；
+            //   若清单里完全没有 Wi-Fi 5 AP、只有 Wi-Fi 6/7，则提示（高密位可保留，但需说明）
+            const _isDenseAp = function (q) { return /高密|三射频|三路|RAP2260|RAP2261|RAP7361|RAP7371|RAP2370|APF2261/i.test(_normQ3(q)); };
+            const _bad6 = _apRowsW.filter(function (q) { const g = _genOf(q); return (g === 'Wi-Fi 6' || g === 'Wi-Fi 7') && !_isDenseAp(q); });
+            if (_bad6.length) {
+              _checkWarn.push('Wi-Fi 代际：用户要的是 Wi-Fi 5（11ac），但清单里的 AP 是 ' + _bad6.slice(0, 3).map(function (x) { return x.model + '（' + _genOf(x) + '）'; }).join('、') + ' → 应换 Wi-Fi 5 的 AP（光方案客房用 RG-APF1250 / APF1250-S，吸顶用 RG-EAP212(G)-V3 / RG-RAP2200(E) 等）');
+            }
+          }
+          if (_wantWifi6 && !_wantWifi5) {
+            const _bad5 = _apRowsW.filter(function (q) { return _genOf(q) === 'Wi-Fi 5'; });
+            if (_bad5.length) {
+              _checkWarn.push('Wi-Fi 代际：用户要的是 Wi-Fi 6（11ax），但清单里的 AP 是 ' + _bad5.slice(0, 3).map(function (x) { return x.model; }).join('、') + '（Wi-Fi 5）→ 应换 Wi-Fi 6 的 AP（光方案用 RG-APF1261(MG) / RG-APF2261(MG)，吸顶用 RG-EAP262(E) / RG-RAP2260(E) 等）');
+            }
+          }
+        } catch (eWifiChk) {}
+        // ④ 带机量：用户点名「路由器/网关带 1000 人」→ 网关推荐带机量必须 ≥ 要求
+        try {
+          const _userMsgC = String(payload.message || '') + ' ' + String((regen && regen.feedback) || '');
+          let _needClient = 0;
+          // 两种语序都认：「带机 1000 人 / 带机量 1000」或「1000 人的带机」
+          const _mc = _userMsgC.match(/(?:带机(?:量)?|带)\s*(?:人数)?\s*(\d{2,5})\s*(?:人|台|个?(?:终端|用户|设备))?/) || _userMsgC.match(/(\d{2,5})\s*(?:人|台|个?(?:终端|用户|设备))\s*(?:的|同时)?\s*带机/);
+          if (_mc && /路由器|网关|带机/.test(_userMsgC)) { const n = Number(_mc[1]) || 0; if (n >= 50 && n <= 50000) _needClient = n; }
+          if (_needClient > 0) {
+            const _gwRows = quoteItems.filter(function (q) { return q && q.matched && !_isOptAp3(q) && /网关|路由器|路由|gateway|router/i.test(String(q.categoryName || '') + ' ' + String(q.name || '') + ' ' + String(q.model || '')) && !/模块|电源|板卡/i.test(String(q.name || '')); });
+            _gwRows.forEach(function (q) {
+              const t = _normQ3(q);
+              // 带机量：参数里「推荐带机终端 N 台 / 带机 N 台 / 最大带机 N 台 / 带机量 N」
+              let m = t.match(/(?:推荐)?带机(?:终端|量)?\s*(\d{2,5})\s*台?/);
+              if (!m) return;
+              const cap = Number(m[1]) || 0;
+              if (cap > 0 && cap < _needClient) {
+                _checkWarn.push('带机量：你提到需要带机 ' + _needClient + ' 人，但清单里的网关 ' + q.model + ' 推荐带机只有 ' + cap + ' 台 → 带机量不够，应换带机量 ≥' + _needClient + ' 的网关/路由（用 search_products 查「网关 带机」按参数里的带机量挑够的型号）');
+              }
+            });
+          }
+        } catch (eClientChk) {}
+      } catch (eOpt93) { try { console.log('[opt93] ' + String((eOpt93 && eOpt93.message) || eOpt93).slice(0, 120)); } catch (eO93) {} }
       // 4) 成本口径：「最便宜 / 预算低」这类，只做提示（不替换），让 AI 下一轮按用户要求重选
       if (isCheapAsk(_ub)) {
         const _prices = quoteItems.filter(function (q) { return q && q.matched && q.price && Number(q.price.unitPrice) > 0; });

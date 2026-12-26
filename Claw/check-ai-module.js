@@ -3540,6 +3540,48 @@ const _runtimeGuard = (async () => {
   ok(miss174.length === 0, 'v1.8.74 运行期：清单全是面板AP → 不误报');
 }
 
+// ── v1.8.93：光方案「分光器数量 / 公共区高密 / Wi-Fi 代际」三条确定性校验 + prompt 3.4 ──
+{
+  const ac193 = read('cloudfunctions/aiChat/index.js');
+  ok(/3\.4 【光方案 · 数量与选型硬规则（v1\.8\.93/.test(ac193), 'v1.8.93：prompt 新增 3.4 光方案数量与选型硬规则（分光器 ceil(光AP÷单分光口) / 公共区高密 / Wi-Fi 代际 / 光AP 不配模块）');
+  ok(/分光器数量：清单里有/.test(ac193) && /单分光口最大接入/.test(ac193) && /向上取整应配约/.test(ac193), 'v1.8.93：分光器数量校验（按 OLT 单分光口最大接入 N 台算 ceil(光AP数 ÷ N)，不够提示）');
+  ok(/高密 AP：你提到/.test(ac193) && /公共区应按人数配高密 AP/.test(ac193), 'v1.8.93：公共区（会议室/大堂/餐厅/前台）缺高密 AP → 提示');
+  ok(/Wi-Fi 代际：用户要的是 Wi-Fi 5/.test(ac193) && /Wi-Fi 代际：用户要的是 Wi-Fi 6/.test(ac193), 'v1.8.93：用户点名 Wi-Fi 代际 → AP 代际不符提示');
+  const T193 = require('../cloudfunctions/aiChat/index.js')._test;
+  const Q193 = function (o) { return Object.assign({ matched: true, qty: 1, name: '', brand: '锐捷', categoryName: '', summary: '', params: '' }, o); };
+  const run193 = function (msg, items) { return T193.runCheckWarn({ payload: { message: msg }, _isKnowledgeAsk: false, _isRuleAsk: false, rulesRes: { rules: [] }, _brandFilter: [], quoteItems: items }); };
+  const userMsg193 = '酒店15层 一共236个房间，用锐捷出一套光方案，用wifi5的 路由器用1000人的带机，一个会议室 一个餐厅 一个前台';
+  const olt193 = Q193({ model: 'RG-NBF5300M-12MFS12MG4XS', name: '三层网管型光网融合交换机（OLT）', categoryName: '易光', summary: '整机最大接入256台光交换机/光AP，单分光口最大接入32台光交换机/光AP，12个 1G/2.5G SFP和PON复用口，12个100M/1000M/2.5G电口', qty: 1 });
+  const om193 = Q193({ model: 'OM-GE-SFP-10KM-SM1490', name: '千兆单纤单模以太分光光模块', categoryName: '易光', qty: 12 });
+  const sp193 = function (n) { return Q193({ model: 'RG-SPL2032-SC', name: '2进32出光分路器', categoryName: '易光', qty: n }); };
+  const ap1261 = Q193({ model: 'RG-APF1261(MG)', name: '86面板式Wi-Fi6 AX3000无线接入点', categoryName: '易光', summary: '支持无源分光网络，86面板式Wi-Fi6 AX3000无线接入点', qty: 236 });
+  const ap1250 = Q193({ model: 'RG-APF1250', name: '3口千兆接入1口RJ11模拟电话接入1口千兆SC分光上联Wi-Fi 5双频壁挂光AP（ONU）', categoryName: '易光', qty: 236 });
+  const eap212 = Q193({ model: 'RG-EAP212(G)-V3', name: 'AC1200双频吸顶AP', categoryName: '无线AP', qty: 3 });
+  const rap2260 = Q193({ model: 'RG-RAP2260(E)', name: 'AX3200双频吸顶AP', categoryName: '无线AP', qty: 3 });
+  const poe193 = Q193({ model: 'RG-ES209GC-P', name: '8个10/100/1000Mbps电口（支持PoE/PoE+）', categoryName: '交换机', qty: 1 });
+  // 用户实证清单：12台分光器（不够带 236 台光AP）→ 命中
+  const wA = run193(userMsg193, [olt193, om193, sp193(12), ap1261, eap212, poe193]);
+  ok(wA.every(function (w) { return !/分光器数量/.test(w); }), 'v1.8.93 运行期：236 台光AP 配 12 台 2032（12×32=384 够）→ 分光器数量校验不误报');
+  // 6 台分光器 → 报不够
+  const wB = run193(userMsg193, [olt193, sp193(6), ap1250, rap2260, poe193]);
+  ok(wB.some(function (w) { return /分光器数量/.test(w) && /只能带 192 台/.test(w) && /应配约 8 台/.test(w); }), 'v1.8.93 运行期：236 台光AP 只配 6 台 2032 → 报分光器不够、应配约 8 台');
+  // 12 台 + Wi-Fi6 光AP + 普通吸顶 → 报高密 + Wi-Fi 代际
+  ok(wA.some(function (w) { return /高密 AP/.test(w) && /会议室/.test(w); }), 'v1.8.93 运行期：提到会议室但 AP 里无高密/三射频 → 报缺高密');
+  ok(wA.some(function (w) { return /Wi-Fi 代际/.test(w) && /RG-APF1261\(MG\)/.test(w); }), 'v1.8.93 运行期：用户要 Wi-Fi 5 却配了 Wi-Fi 6 的 APF1261(MG) → 报代际不符');
+  // 正确清单：8 台 2032 + 1250(Wi-Fi5) + RAP2260(高密) + PoE → 应无 [分光器/高密/Wi-Fi 代际] 三条
+  const wC = run193(userMsg193, [olt193, om193, sp193(8), ap1250, rap2260, poe193]);
+  ok(wC.every(function (w) { return !/分光器数量|高密 AP|Wi-Fi 代际/.test(w); }), 'v1.8.93 运行期：8 台 2032 + APF1250(Wi-Fi5) + RAP2260(高密) + PoE 交换机 → 三条新校验都不误报');
+  // 无关场景不误报
+  ok(run193('给我配一台48口千兆交换机', [Q193({ model: 'RG-NBS5200-48GT4XS', name: '48口千兆接入交换机', categoryName: '交换机', summary: '48千兆电口，4万兆光口' })]).length === 0, 'v1.8.93 运行期：普通交换机配单不受光方案校验影响');
+  // prompt 3.4 里「12 台就够了」的错误例子必须已改掉（避免把错口径写给模型）
+  ok(/至少 8 台/.test(ac193) && /整机最大接入/.test(ac193) && /带机量必须/.test(ac193), 'v1.8.93：prompt 3.4 口径（分光器 ≥ ceil(光AP÷N) 是下限 / 整机最大接入 / 带机量）');
+  // 分光器超分光口 / OLT 带载不足 / 带机量不足
+  ok(run193(userMsg193, [olt193, sp193(20), ap1250, rap2260, poe193]).some(function (w) { return /分光器数量/.test(w) && /分光口/.test(w); }), 'v1.8.93 运行期：分光器 20 台 > OLT 12 个分光口 → 报接不下');
+  ok(run193(userMsg193, [olt193, sp193(10), Q193({ model: 'RG-APF1250', name: 'Wi-Fi 5双频壁挂光AP（ONU）', categoryName: '易光', qty: 300 }), rap2260]).some(function (w) { return /OLT 带载/.test(w) && /256 台/.test(w); }), 'v1.8.93 运行期：300 台光AP 但 OLT 整机最大接入 256 台 → 报 OLT 带载不足');
+  ok(run193(userMsg193, [olt193, sp193(12), ap1250, rap2260, Q193({ model: 'RG-NBR-N7508-E', name: '网关', categoryName: '网关', summary: '推荐带机终端800台', qty: 1 })]).some(function (w) { return /带机量/.test(w) && /1000/.test(w) && /800/.test(w); }), 'v1.8.93 运行期：用户要带机 1000 人、网关只有 800 台 → 报带机量不够');
+  ok(run193(userMsg193, [olt193, sp193(12), ap1250, rap2260, Q193({ model: 'RG-NBR-N7612-EA', name: '网关', categoryName: '网关', summary: '推荐带机终端 1200 台', qty: 1 })]).every(function (w) { return !/带机量/.test(w); }), 'v1.8.93 运行期：网关带机 1200 ≥ 1000 → 不误报');
+}
+
 // ── v1.8.86：五条用户实证校验（有源分光器/框式缺板卡电源/核心重复/PoE 配多）+ 主题默认修正 + 本地会话瘦身 ──
 {
   const ac186 = read('cloudfunctions/aiChat/index.js');
