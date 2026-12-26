@@ -369,6 +369,10 @@ function saveConvs(list, cur) {
   //   ③ 只把存储资源耗尽（errCode 10 / exceed）才提示；其它异常不动不报
   const all = (list || []).slice(-CONV_LOCAL_MAX);
   const curId = cur || '';
+  // v1.8.102：★ curId 为空 = 空白新对话（还没发第一条）→ 不要用空串覆盖存储里的 cur，
+  //   否则 onShow/重进时 loadConvs().cur 为空，当前会话丢失（用户实证：新会话→选文件→回来变历史会话）
+  const prevCur = (function () { try { return (loadConvs().cur) || ''; } catch (e) { return ''; } })();
+  const storedCur = curId || prevCur;
   const trySet = function (obj) {
     const json = JSON.stringify(obj);
     try { wx.setStorageSync(CONV_KEY, json); return true; } catch (e) {
@@ -387,22 +391,22 @@ function saveConvs(list, cur) {
       return Object.assign({}, c, { msgs: (c.msgs || []).slice(0, 2) });
     };
     const compact = all.slice(-200).map(slimNonCur);
-    ok = trySet({ cur: curId, list: compact });
+    ok = trySet({ cur: storedCur, list: compact });
     if (!ok) {
       // 档 1：去掉思考原文（thinking 是最大头）
       const l1 = compact.map(function (c) { return Object.assign({}, c, { msgs: (c.msgs || []).map(function (m) { return Object.assign({}, m, { thinking: '', steps: (m.steps || []).slice(-12) }); }) }); });
-      ok = trySet({ cur: curId, list: l1 });
+      ok = trySet({ cur: storedCur, list: l1 });
     }
     if (!ok) {
       // 档 2：会话只留最近 20 条（且非当前只留 1 条）
       const l2 = all.slice(-20).map(function (c) { return Object.assign({}, c, { msgs: (c.msgs || []).slice(c.id === curId ? -10 : -1) }); });
-      ok = trySet({ cur: curId, list: l2 });
+      ok = trySet({ cur: storedCur, list: l2 });
     }
     if (!ok) {
       // 档 3：只保当前会话 5 条
       const curHit = all.slice().reverse().find(function (c) { return c.id === curId; }) || all[all.length - 1];
       const l3 = curHit ? [Object.assign({}, curHit, { msgs: (curHit.msgs || []).slice(-5) })] : [];
-      ok = trySet({ cur: curId, list: l3 });
+      ok = trySet({ cur: storedCur, list: l3 });
     }
     saved = ok;
   } catch (eS) { saved = false; }
@@ -781,6 +785,7 @@ const __compCfg = ({
     this._detachThinking();
     // 新对话不绑定历史会话：从空白开始，之前的会话留在「历史配单」里
     currentConvId = '';
+    this._blankNewConv = true;   // v1.8.102：标记空白新对话（防 onShow/_syncCloudHistory 回填历史会话）
     this.setData({
       messages: [], histView: false, input: '', pendingFiles: [], errorTip: '',
       liveSteps: [], liveDraft: '', livePhase: '', livePhaseText: '', curConvId: '', thinking: false,
@@ -976,7 +981,11 @@ const __compCfg = ({
       if (!res || !res.list || !res.list.length) return;
       try { this._refreshHist(res.list, this.data.histKw || ''); } catch (e) {}
       // 当前没有打开任何会话（新设备首次进来）→ 自动恢复最近一条会话，直接看到历史
-      if (!this.data.histView && !currentConvId && !(this.data.messages && this.data.messages.length)) {
+      // v1.8.102：★ 若用户正在「空白新对话」或已选好待发文件（pendingFiles）→ 不自动回填历史会话，
+      //   否则「新对话 → 选文件 → 回来」会被历史会话顶掉（用户实证）
+      const _blankNew = !this.data.histView && !currentConvId && !(this.data.messages && this.data.messages.length);
+      const _guardNew = (this.data.pendingFiles && this.data.pendingFiles.length) || this._blankNewConv;
+      if (_blankNew && !_guardNew) {
         const last = res.list[res.list.length - 1];
         if (last && last.id) {
           currentConvId = last.id;
@@ -1440,6 +1449,7 @@ const __compCfg = ({
     const messages = this.data.messages.concat([userMsg]);
     // 新对话（没有当前会话）→ 立刻分配会话 id，保证「从第一条消息起」就属于同一个会话、与历史隔离
     if (!currentConvId) currentConvId = convId();
+    this._blankNewConv = false;   // v1.8.102：真正发出第一条了，不再是空白新对话
     const cid = currentConvId;
     // 新会话首次出现：先写一条空壳进存储，历史列表立刻能看到它（标题等首条用户消息）
     if (!convOf(cid)) {

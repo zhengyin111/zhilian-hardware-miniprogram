@@ -3540,6 +3540,27 @@ const _runtimeGuard = (async () => {
   ok(miss174.length === 0, 'v1.8.74 运行期：清单全是面板AP → 不误报');
 }
 
+// ── v1.8.102：线卡配多校验（按分光器张数）+ 未匹配型号提示 + 新会话选文件不被历史顶掉 ──
+{
+  const ac102 = read('cloudfunctions/aiChat/index.js');
+  ok(/线卡配多了：线卡合计分光\/复用光口约/.test(ac102) && /_needCards/.test(ac102), 'v1.8.102：模块化 OLT 新增「线卡配多了」校验（线卡张数 > ceil(分光器 ÷ 单卡分光口)）');
+  ok(/未匹配型号：清单里/.test(ac102) && /matched === false/.test(ac102), 'v1.8.102：清单里有未匹配商品库的型号 → 提示');
+  const T102 = require('../cloudfunctions/aiChat/index.js')._test;
+  const Q102 = function (o) { return Object.assign({ matched: true, qty: 1, name: '', brand: '锐捷', categoryName: '', summary: '', params: '' }, o); };
+  const run102 = function (msg, items) { return T102.runCheckWarn({ payload: { message: msg }, _isKnowledgeAsk: false, _isRuleAsk: false, rulesRes: { rules: [] }, _brandFilter: [], quoteItems: items }); };
+  const mk102 = function (cardQty) { return run102('光方案', [
+    Q102({ model: 'RG-NBF6002M', name: '三层网管型模块化光网融合交换机（OLT）', categoryName: '易光', qty: 1 }),
+    Q102({ model: 'MF6000M-16FS8GT2XS', name: 'RG-NBF6002M配套业务线卡', categoryName: '易光', params: '16个1000M/100M SFP/PON复用光口，8个10/100/1000Mbps自适应电口，固化2个SFP+万兆光口', qty: cardQty }),
+    Q102({ model: 'RG-PAF150I-FS', name: 'RG-NBF6002M配套电源模块 (支持1+1冗余，交流，150W)', categoryName: '易光', qty: 2 }),
+    Q102({ model: 'RG-SPL2032-SC', name: '2进32出光分路器', categoryName: '易光', qty: 15 })
+  ]); };
+  ok(mk102(2).some(function (w) { return /线卡配多了/.test(w) && /32 个/.test(w) && /可减到 1 张/.test(w); }), 'v1.8.102 运行期：2 张 16 口线卡带 15 个分光器 → 提示线卡配多（可减到 1 张）');
+  ok(mk102(1).every(function (w) { return !/线卡配多了/.test(w); }), 'v1.8.102 运行期：1 张 16 口线卡带 15 个分光器 → 不误报（16 口够用）');
+  ok(run102('配单', [Q102({ model: 'RG-NBS3000-24GT2SFP-P', name: '', categoryName: '', qty: 1, matched: false })]).some(function (w) { return /未匹配型号/.test(w) && /RG-NBS3000-24GT2SFP-P/.test(w); }), 'v1.8.102 运行期：清单含未匹配型号（参数/单价空）→ 报未匹配');
+  const tab102 = read('miniprogram/components/tab-ai/tab-ai.js');
+  ok(/_blankNewConv/.test(tab102) && /_guardNew/.test(tab102) && /const storedCur = curId \|\| prevCur/.test(tab102), 'v1.8.102：新会话（空白）选文件回来不再被历史会话顶掉（_blankNewConv + saveConvs 不覆盖 cur）');
+}
+
 // ── v1.8.101：配套电源（RG-PAF150I-FS 名称含「RG-NBF6002M配套电源模块」）被当第二台机箱 → 误报缺电源 ──
 {
   const ac101 = read('cloudfunctions/aiChat/index.js');

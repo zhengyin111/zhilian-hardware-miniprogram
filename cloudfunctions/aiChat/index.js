@@ -8727,6 +8727,27 @@ function runCheckWarn(ctx) {
             const _cardRows = quoteItems.filter(function (q) { return q && q.matched && _isCardRow0(q); });
             if (_modOltRows.length) {
               const _cardQty = _cardRows.reduce(function (n, q) { return n + Math.max(1, Number(q.qty) || 1); }, 0);
+              // v1.8.102：★ 线卡配多提示 —— 线卡带的分光/复用口远超分光器台数 → 提示可减
+              try {
+                const _splitN = _splitRows3.length ? _splitRows3.reduce(function (n, q) { return n + Math.max(1, Number(q.qty) || 1); }, 0) : 0;
+                if (_splitN > 0 && _cardQty > 0) {
+                  // 每张线卡的分光/复用光口数：优先从名称/参数里取「N 个 SFP/PON 复用光口 / N 个 1G 分光口 / N 个 2.5G 分光口」
+                  const _cardPorts = _cardRows.reduce(function (n, q) {
+                    const t = [q.name, q.params, q.summary].join(' ');
+                    let m = t.match(/(\d{1,3})\s*个\s*[\dA-Za-z\/]*\s*SFP\/PON\s*复用/i) || t.match(/(\d{1,3})\s*个\s*(?:1G|2\.5G|10G)?\s*分光口/) || t.match(/(\d{1,3})\s*(?:个|口)?\s*[12]\.5G\s*分光口/i) || t.match(/(\d{1,3})\s*口\s*[12]\.5G\s*分光/i);
+                    let pp = m ? Number(m[1]) || 0 : 0;
+                    // 没有明确分光口数的线卡（如 48 电口线卡）不计入
+                    if (pp > 0) return n + pp * Math.max(1, Number(q.qty) || 1);
+                    return n;
+                  }, 0);
+                  // v1.8.102：只在「配多了」时报（> 所需张数才算多，16 口卡带 15 个分光器不算多）；按张数算需求，避免 16 口带 15 台被误报
+                  const _perCard = (function () { let mx = 0; _cardRows.forEach(function (q) { const t = [q.name, q.params, q.summary].join(' '); const mm = t.match(/(\d{1,3})\s*个\s*[\dA-Za-z\/]*\s*SFP\/PON\s*复用/i) || t.match(/(\d{1,3})\s*个\s*(?:1G|2\.5G|10G)?\s*分光口/) || t.match(/(\d{1,3})\s*(?:个|口)?\s*[12]\.5G\s*分光口/i); if (mm) { const nn = Number(mm[1]) || 0; if (nn > mx) mx = nn; } }); return mx; })();
+                  const _needCards = _perCard > 0 ? Math.ceil(_splitN / _perCard) : 0;
+                  if (_cardPorts > 0 && _cardQty > _needCards && _needCards > 0) {
+                    _checkWarn.push('线卡配多了：线卡合计分光/复用光口约 ' + _cardPorts + ' 个（' + _cardRows.slice(0, 2).map(function (x) { return x.model + '×' + Math.max(1, Number(x.qty) || 1); }).join('、') + '），但清单里只有 ' + _splitN + ' 台分光器 → 按 ' + _splitN + ' 个分光器算，1 张卡就够（如 16 口线卡带 15 个分光器），可减到 ' + _needCards + ' 张');
+                  }
+                }
+              } catch (eCardOver) {}
               if (!_cardQty) {
                 const _isB6002 = _modOltRows.some(function (x) { return /NBF6002M/i.test(String(x.model || '')); });
                 const _isB700x = _modOltRows.some(function (x) { return /NBF700[36]M/i.test(String(x.model || '')); });
@@ -8864,6 +8885,13 @@ function runCheckWarn(ctx) {
           }
         } catch (eClientChk) {}
       } catch (eOpt93) { try { console.log('[opt93] ' + String((eOpt93 && eOpt93.message) || eOpt93).slice(0, 120)); } catch (eO93) {} }
+      // 3b) v1.8.102：清单里有「未匹配商品库」的型号（matched=false，参数/单价空白）→ 提示
+      try {
+        const _unmatched = quoteItems.filter(function (q) { return q && q.matched === false && String(q.model || '').trim(); });
+        if (_unmatched.length) {
+          _checkWarn.push('未匹配型号：清单里 ' + _unmatched.slice(0, 3).map(function (x) { return x.model; }).join('、') + ' 在商品库里没匹配到（参数/单价为空）→ 该型号可能不在库内或已下架，请用 search_products 确认并换成本库真实型号（如 RG-NBS3100-24GT4SFP-P / RG-ES209GC-P 等）');
+        }
+      } catch (eUnm) {}
       // 4) 成本口径：「最便宜 / 预算低」这类，只做提示（不替换），让 AI 下一轮按用户要求重选
       if (isCheapAsk(_ubAll)) {
         const _prices = quoteItems.filter(function (q) { return q && q.matched && q.price && Number(q.price.unitPrice) > 0; });
