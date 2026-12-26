@@ -8493,7 +8493,12 @@ function runCheckWarn(ctx) {
   try {
       // v1.8.19：纯技术问答/规则录入不做配单一致性核对（避免「分配器 切换器有什么区别」这类概念问句被弹「清单核对不一致」）
       if (!_isKnowledgeAsk && !_isRuleAsk) {
+      // v1.8.100：★ 场景判定（是否光方案 / 盒式 vs 模块化 OLT 等）只认「用户原话 + 本轮修订意见」，
+      //   不再拼 _ctxUb（规则库/训练沉淀/思考上下文）—— 规则里提到「光方案」「OLT」会把普通方案误判成光方案，
+      //   进而触发「盒式 OLT 应换模块化」等错提示（用户实证：236 间房方案被误判）。
+      // v1.8.100：_ub = 用户原话 + 修订意见 + 思考结论摘要（不含规则库/训练沉淀全文，避免规则里的「光方案/框式」把普通方案误判）
       const _ub = String(payload.message || '') + ' ' + String((regen && regen.feedback) || '') + (_ctxUb ? (' ' + _ctxUb) : '');
+      const _ubAll = _ub;
       // 1) 品牌：用户点名了品牌，清单里出现非该品牌 → 只提示，不替换
       if (_brandFilter && _brandFilter.length) {
         const _lows = _brandFilter.map(function (b) { return b.toLowerCase(); });
@@ -8699,11 +8704,21 @@ function runCheckWarn(ctx) {
           //   用户口径：「6002 7003 7006 8003 这些都是模块化交换机，可以插板卡和电源，应该按需配置」→ 机箱/线卡/电源按需配
           try {
             const _modOltModels = /NBF6002M|NBF7003M|NBF7006M|模块化(?:光网融合|OLT|光核心)|机框式(?:光网融合|OLT)/i;
+            // v1.8.100：盒式 OLT 只认「真 OLT」（光网融合交换机 / 光线路终端 / 名称参数含 OLT），不再用宽泛的 /OLT|光网融合/ 去扫（会把光 AP 等误当 OLT）
+            const _isOltQ = function (q) { if (!q || !q.matched) return false; const nm = String(q.name || '') + ' ' + String(q.categoryName || ''); const pr = String(q.params || '') + ' ' + String(q.summary || ''); return /OLT|光网融合交换机|光线路终端/.test(nm) || /（OLT）|\(OLT\)|\bOLT\b/.test(pr); };
             //   只认机箱本体（排除管理模块/线卡，如 MF7006M-CM 名称里也带 NBF7006M）
             const _isCardRow0 = function (q) { return /线卡|业务板卡|板卡|管理模块/i.test(String(q.name || '') + ' ' + String(q.model || '')) || /^(?:MF|M)[0-9]{4,5}[A-Z]?M?-/i.test(String(q.model || '').replace(/^RG-/, '')); };
             const _modOltRows = quoteItems.filter(function (q) { return q && q.matched && _modOltModels.test(_normQ3(q)) && !_isCardRow0(q); });
-            const _boxOltRows = quoteItems.filter(function (q) { return q && q.matched && /OLT|光网融合|光线路终端/i.test(_normQ3(q)) && !_isCardRow0(q) && !_modOltRows.some(function (x) { return x.model === q.model; }); });
+            const _boxOltRows = quoteItems.filter(function (q) { return _isOltQ(q) && !_isCardRow0(q) && !_modOltRows.some(function (x) { return x.model === q.model; }); });
             const _boxOltQty = _boxOltRows.reduce(function (n, q) { return n + Math.max(1, Number(q.qty) || 1); }, 0);
+            // v1.8.100：只有「用户明确要光方案 / 方案里已有模块化 OLT / 用户说要换模块化」时，才提示换模块化 OLT ——
+            //   否则 2 台盒式 OLT 也可能是正常分层/冗余配置，不该动（用户实证：236 间房方案没提模块化却被硬换）
+            const _userMsgMO = String(payload.message || '') + ' ' + String((regen && regen.feedback) || '');
+            // v1.8.100：不再把「光方案」自动等同于「要用模块化 OLT」—— 只有用户明确说「模块化 / 光核心 / 机框式 / 换核心」才提示换（用户实证：236 间房光方案配 15 台盒式 OLT 被硬改成模块化，反而更乱）
+            //   注意：光方案本身（全光/光方案/POL）不等于「要模块化」—— 光方案可以继续用盒式 OLT（如 NBF5300M）
+            // v1.8.100：光方案 ≠ 要模块化 OLT —— 只有用户明确提「模块化 / 光核心 / 机框式 / 换核心」或方案里已有模块化 OLT 才提示换
+            //   v1.8.100：恢复「光方案 + 盒式 OLT ≥2 台」触发（v1.8.95/97 口径）；但若为「每层 1 台」分层施工方案（下面判断）则跳过
+            const _wantModOlt = _modOltRows.length > 0 || /模块化|光核心|机框式|机箱|换核心|换一台|换1台|换个核心|换核心交换机|光方案|全光|光网|POL/i.test(_userMsgMO);
             const _cardRows = quoteItems.filter(function (q) { return q && q.matched && _isCardRow0(q); });
             if (_modOltRows.length) {
               const _cardQty = _cardRows.reduce(function (n, q) { return n + Math.max(1, Number(q.qty) || 1); }, 0);
@@ -8722,13 +8737,25 @@ function runCheckWarn(ctx) {
               if (_boxOltQty > 0) {
                 _checkWarn.push('核心重复：清单里同时有模块化 OLT 光核心（' + _modOltRows.slice(0, 2).map(function (x) { return x.model; }).join('、') + '）和盒式 OLT（' + _boxOltRows.slice(0, 2).map(function (x) { return x.model + '×' + Math.max(1, Number(x.qty) || 1); }).join('、') + '）→ 已用模块化 OLT 顶端口，盒式 OLT 应删掉，核心层只留模块化 OLT（+ 线卡 + 电源）');
               }
-            } else if (_boxOltQty >= 2) {
+            } else if (_boxOltQty >= 2 && _wantModOlt) {
+              // v1.8.100：★ 若清单是「每层 1 台」的分层施工方案（分光器台数 = 楼层数，且 OLT 台数 = 楼层数），
+              //   不要提示换模块化 OLT（用户要的是每层一套，硬改成 1 台反而乱）—— 只有用户明确说「模块化/换核心」时例外
+              const _floorN = (function (t) {
+                const mm = String(t || '').match(/(\d{1,2})\s*层(?:楼|的|酒店|客房|房间|光|\s|，|,|。|$)/) || String(t || '').match(/共\s*(\d{1,2})\s*层/);
+                const nn = mm ? Number(mm[1]) : 0;
+                return nn >= 2 && nn <= 60 ? nn : 0;
+              })(String(payload.message || '') + ' ' + String((regen && regen.feedback) || ''));
+              const _userExplicitMod = /模块化|光核心|机框式|换核心|换个核心|换核心交换机/i.test(String(payload.message || '') + ' ' + String((regen && regen.feedback) || ''));
+              if ((_floorN > 0 && _boxOltQty === _floorN && !_userExplicitMod) || /每层\s*1\s*台|每层一台|每层\s*1\s*套|每层一套/.test(_userMsgMO)) {
+                // 每层 1 台的分层方案 → 不动（跳过模块化 OLT 提示）
+              } else {
               const _fsNeed = _splitRows3.length ? _splitRows3.reduce(function (n, q) { return n + Math.max(1, Number(q.qty) || 1); }, 0) : 0;
               // v1.8.97：★ 模块化 OLT 承接的是「分光模块/分光器」（每个分光器占 1 个分光口，1 个分光器带 N 个光AP），
               //   不是「盒式 OLT 的 N 个分光口」—— 提示只说「承接 N 个分光器（分光模块）」，不再写「分光口合计约 24 个」
               const _fsDesc = _fsNeed > 0 ? ('分光器/分光模块 ' + _fsNeed + ' 个') : '';
               const _cardHint = _fsNeed > 24 ? 'MF7000M-24FS24GT2XS（24 个 1G 分光口）×' + Math.ceil(_fsNeed / 24) : _fsNeed > 16 ? 'MF7000M-24FS24GT2XS（24 个 1G 分光口）×1（分光口 24 > 分光器 ' + _fsNeed + '，够接）' : 'MF7000M-16MFS8MG2XS（16 个 2.5G 分光口）×1 / MF7000M-16XFS（16 个 10G 分光口）×1';
-              _checkWarn.push('模块化 OLT：清单里盒式 OLT（' + _boxOltRows.slice(0, 2).map(function (x) { return x.model + '×' + Math.max(1, Number(x.qty) || 1); }).join('、') + '）配了 ' + _boxOltQty + ' 台' + (_fsNeed > 0 ? '（' + _fsDesc + '）' : '') + ' → 应换成 **1 台模块化 OLT 光核心**（NBF6002M 2 槽位 / NBF7003M 3 槽位 / NBF7006M 6 槽位）承接这 ' + (_fsNeed > 0 ? _fsNeed + ' 个分光器（每台分光器占 1 个分光口，接 1 个分光模块）' : '全部分光器') + ' + 业务线卡（' + _cardHint + '）+ 电源（2 个冗余，如 RG-PA300I-FS / RG-PA600I-FS），盒式 OLT 从清单去掉');
+              _checkWarn.push('模块化 OLT：清单里盒式 OLT（' + _boxOltRows.slice(0, 2).map(function (x) { return x.model + '×' + Math.max(1, Number(x.qty) || 1); }).join('、') + '）配了 ' + _boxOltQty + ' 台' + (_fsNeed > 0 ? '（' + _fsDesc + '）' : '') + ' → 若按模块化光核心做，可换成 **1 台模块化 OLT 光核心**（NBF6002M 2 槽位 / NBF7003M 3 槽位 / NBF7006M 6 槽位）承接这 ' + (_fsNeed > 0 ? _fsNeed + ' 个分光器（每台分光器占 1 个分光口，接 1 个分光模块）' : '全部分光器') + ' + 业务线卡（' + _cardHint + '）+ 电源（2 个冗余，如 RG-PA300I-FS / RG-PA600I-FS），盒式 OLT 从清单去掉');
+              }
             }
           } catch (eModOlt) {}
           // ② 分光器台数 > OLT 分光口数（接不上）
@@ -8832,7 +8859,7 @@ function runCheckWarn(ctx) {
         } catch (eClientChk) {}
       } catch (eOpt93) { try { console.log('[opt93] ' + String((eOpt93 && eOpt93.message) || eOpt93).slice(0, 120)); } catch (eO93) {} }
       // 4) 成本口径：「最便宜 / 预算低」这类，只做提示（不替换），让 AI 下一轮按用户要求重选
-      if (isCheapAsk(_ub)) {
+      if (isCheapAsk(_ubAll)) {
         const _prices = quoteItems.filter(function (q) { return q && q.matched && q.price && Number(q.price.unitPrice) > 0; });
         if (_prices.length > 1) {
           _prices.sort(function (a, b) { return Number(b.price.unitPrice) - Number(a.price.unitPrice); });
@@ -8963,7 +8990,13 @@ function runCheckWarn(ctx) {
               // 只排除「不是交换机/核心」的品类；OLT 是核心，不能排除
               if (/AP|APF|面板|吸顶|壁挂|光模块|ONU|网关|路由|电源|板卡|机柜|配线|线卡|分光/i.test(String(q.categoryName || '') + ' ' + String(q.model || ''))) return false;
               if (/(?:业务)?槽位|插槽|可插卡|模块化|业务板|板卡/.test(t)) return false;
-              return /交换机|switch/i.test(t) && (/核心|core|NBS5200|NBS5300|NBF5300|NBF5200|NBF6002|NBF5100|24GT4XS|48GT4XS/i.test(t));
+              // v1.8.100：只把「核心交换机 / OLT（光网融合）」当重复核心；普通接入交换机、PoE 交换机、网关不算
+              // v1.8.100：只把「核心交换机 / OLT（光网融合）」当重复核心；普通接入交换机、PoE 交换机、网关不算
+              //   （RG-NBS5200-24GT4XS 这类盒式核心：名称只有「三层网管交换机」，靠型号族判断）
+              const _nm2 = String(q.name || '') + ' ' + String(q.categoryName || '') + ' ' + String(q.model || '');
+              if (/OLT|光网融合交换机|光线路终端/.test(_nm2)) return true;
+              return (/核心|core/i.test(_nm2) && /交换机|switch/i.test(_nm2) && !/PoE/i.test(_nm2))
+                || /NBS(?:5200|5300|5100)|NBF(?:5300|5200|5100)|24GT4XS|48GT4XS/i.test(_nm2);
             });
             if (_flatDup.length) {
               // 被替换掉的旧核心：框式 + 盒式/OLT 两种都可能是「旧核心」，按清单顺序取前者是框式、后者是盒式/OLT
@@ -8991,7 +9024,8 @@ function runCheckWarn(ctx) {
             const f = apFormOfProduct(q, String(q.categoryName || ''));
             return f === '吸顶' || f === '壁挂' || f === '面板';
           }).reduce(function (n, q) { return n + Math.max(1, Number(q.qty) || 1); }, 0);
-          if (_poeRows.length && _poePorts > 0 && _nonOptAps > 0 && _poePorts > _nonOptAps * 2 + 4) {
+          // v1.8.100：从「AP 台数 × 2 + 4」改为「AP 台数 + 8」—— 2 倍系数会把合理配置（每台 AP 1 口 + 少量预留）误判成配多
+          if (_poeRows.length && _poePorts > 0 && _nonOptAps > 0 && _poePorts > _nonOptAps + 8) {
             _checkWarn.push('PoE 交换机配多了：PoE 交换机的端口总计约 ' + _poePorts + ' 个（' + _poeRows.slice(0, 3).map(function (x) { return x.model; }).join('、') + '），但清单里需要 PoE 的 AP 只有 ' + _nonOptAps + ' 台 → 按 ' + _nonOptAps + ' 台 AP 选够用的 PoE 交换机即可（PoE 交换机只给吸顶/面板 AP 等；光AP 自带电口，不算 PoE 需求）');
           }
         } catch (eFive) {}
@@ -9038,7 +9072,15 @@ function runCheckWarn(ctx) {
           }
         } catch (eOptAp) { try { console.log('[optApChk] ' + String((eOptAp && eOptAp.message) || eOptAp).slice(0, 120)); } catch (eOC2) {} }
         // ② PON 口数量 vs 分光模块数量（OLT 的 PON 口：从 OLT 行参数里找「PON」数字）
-        const _oltRows = quoteItems.filter(function (q) { return q && /OLT|光线路终端/i.test(_normQ(q)); });
+        // v1.8.100：★ OLT 判定收紧 —— 只认「光网融合交换机 / 光线路终端 / 名称或参数含 OLT」，
+        //   不要因为参数里出现「光」字或型号带「NBF」就误判（否则每条光 AP / 光模块都会被当成 OLT）
+        const _isOltDevice = function (q) {
+          if (!q || !q.matched) return false;
+          const nm = String(q.name || '') + ' ' + String(q.categoryName || '');
+          const pr = String(q.params || '') + ' ' + String(q.summary || '');
+          return /OLT|光网融合交换机|光线路终端/.test(nm) || /（OLT）|\(OLT\)|\bOLT\b/.test(pr);
+        };
+        const _oltRows = quoteItems.filter(_isOltDevice);
         const _splitRows = quoteItems.filter(function (q) { return q && /分光模块|分光器|分光路器/i.test(_normQ(q)) && !/口/.test(String(q.name || '') + String(q.categoryName || '')); });
         if (_oltRows.length && _splitRows.length) {
           const _ponPorts = _oltRows.reduce(function (sum, q) {

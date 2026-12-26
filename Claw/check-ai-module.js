@@ -2218,7 +2218,7 @@ const RI137 = require('../miniprogram/utils/rules-import.js');
   ok(/\.ai-bom-data \{[^}]*padding: 14rpx 0/.test(c185) && /\.ai-bom-param \{[^}]*padding: 10rpx 8rpx/.test(c185)
     && /\.ai-prod-bar \{[^}]*flex-wrap: nowrap; gap: 8rpx/.test(c185),
     'v1.8.5/18：清单行上下内边距 20→14rpx（v1.8.18 收紧），参数点击热区保留，底部操作栏单行不换行');
-  ok(/const FALLBACK = '1\.8\.(2[2-9]|[3-9]\d)';/.test(read('miniprogram/utils/version.js')), 'v1.8.22：版本号兜底已同步（v1.8.40 起放宽到 3x/更高）');
+  ok(/const FALLBACK = '1\.8\.(2[2-9]|[3-9]\d|\d{3,})';/.test(read('miniprogram/utils/version.js')), 'v1.8.22：版本号兜底已同步（v1.8.40 起放宽到 3x/更高）');
 }
 
 // ── 161. v1.8.2：纯问答（无清单）必须显示回答正文，不再因隐藏 reply 看起来「只有思考、没有结论」──
@@ -3258,7 +3258,7 @@ const _runtimeGuard = (async () => {
     'v1.8.54：AI 配单对话框顶部技能入口常驻（技能库为空也显示「技能」胶囊 + 空态说明，不再整体消失）');
   ok(/sourceLabel: x\.source === 'chatAutoRelation'/.test(relJs54) && /ru-card-src/.test(relWxml54) && /scopeLabel: SCOPE_LABEL\[x\.scope/.test(relJs54),
     'v1.8.54：产品关联库卡片标「AI 自动」来源与范围（平台/本公司/个人），避免「AI 说写入了却看不到」');
-  ok(/const FALLBACK = '1\.8\.(5[4-9]|6\d|[7-9]\d)'/.test(read('miniprogram/utils/version.js')), 'v1.8.54：版本号 FALLBACK 已升');
+  ok(/const FALLBACK = '1\.8\.(5[4-9]|6\d|[7-9]\d|\d{3,})'/.test(read('miniprogram/utils/version.js')), 'v1.8.54：版本号 FALLBACK 已升');
 }
 
 // ── v1.8.55：根治关联分支裸变量 qtyLink（ReferenceError 被包成「内部错误（代码逻辑异常）」）──
@@ -3538,6 +3538,44 @@ const _runtimeGuard = (async () => {
   ok(hit174.indexOf('吸顶AP') >= 0, 'v1.8.74 运行期：规则「禁止使用吸顶AP」+ 清单含吸顶AP → 命中');
   const miss174 = rcRun([{ title: '客房不要用吸顶AP', content: '客房区域禁止使用吸顶AP，必须用面板AP' }], [{ model: 'RG-AP120', name: '面板AP', brand: '锐捷', categoryName: '无线AP', summary: '面板AP', params: '入墙86' }]);
   ok(miss174.length === 0, 'v1.8.74 运行期：清单全是面板AP → 不误报');
+}
+
+// ── v1.8.100：OLT 判定收紧（不误伤光 AP/光模块）+ 模块化 OLT 只在光方案/明确要求时触发（每层1台分梯方案跳过）+ PoE 配多阈值 AP+8 ──
+{
+  const ac200 = read('cloudfunctions/aiChat/index.js');
+  ok(/const _isOltQ = function/.test(ac200) && /_isOltDevice = function/.test(ac200), 'v1.8.100：OLT 判定新增 _isOltQ/_isOltDevice（名称参数含 OLT/光网融合交换机/光线路终端才算 OLT）');
+  ok(/每层\s*1\s*台|每层一台/.test(ac200) && /分层施工方案/.test(ac200), 'v1.8.100：每层 1 台的分层方案 → 跳过模块化 OLT 提示');
+  ok(/PoE 交换机的端口总计约 ' \+ _poePorts \+ ' 个/.test(ac200) && /_nonOptAps \+ 8/.test(ac200), 'v1.8.100：PoE 配多阈值从 AP×2+4 改为 AP+8');
+  const T200 = require('../cloudfunctions/aiChat/index.js')._test;
+  const Q200 = function (o) { return Object.assign({ matched: true, qty: 1, name: '', brand: '锐捷', categoryName: '', summary: '', params: '' }, o); };
+  const run200 = function (msg, items) { return T200.runCheckWarn({ payload: { message: msg }, _isKnowledgeAsk: false, _isRuleAsk: false, rulesRes: { rules: [] }, _brandFilter: [], quoteItems: items }); };
+  // 用户实证：15 层 236 间光方案（每层 1 套：15 台 5300M/15 台分光器/15 台 APF1250/24 个 OM/15 台 RAP2261/15 台 8 口 PoE）
+  const msg200 = '酒店15层 一共236个房间，用锐捷出一套光方案，房间内用wifi5的 路由器用1000人的带机，一个会议室 一个餐厅 一个前台';
+  const items200 = [
+    Q200({ model: 'RG-NBR-N7612-E', name: '网关', categoryName: '网关', summary: '推荐带机终端1200台', qty: 15 }),
+    Q200({ model: 'RG-NBF5300M-12MFS12MG4XS', name: '三层网管型光网融合交换机（OLT）', categoryName: '易光', summary: '12个 1G/2.5G SFP和PON复用口，固化4个SFP+万兆光口。整机最大接入256台光交换机/光AP，单分光口最大接入32台光交换机/光AP', qty: 15 }),
+    Q200({ model: 'RG-SPL2032-SC', name: '2进32出光分路器', categoryName: '易光', qty: 15 }),
+    Q200({ model: 'RG-APF1250', name: '壁挂式双频千兆无线光AP（ONU）', categoryName: '易光', summary: '支持无源分光网络，本地12V/1.5A DC供电，3个10/100/1000Mbps电口，1个千兆SC光口', qty: 15 }),
+    Q200({ model: 'OM-GE-SFP-10KM-SM1490', name: '千兆单纤单模以太分光光模块', categoryName: '易光', qty: 24 }),
+    Q200({ model: 'RG-RAP2261(G)', name: 'Wi-Fi 6 3000M双频2.5G吸顶AP', categoryName: '无线AP', summary: '推荐接入终端数110台，适用高密环境。支持802.3at PoE标准供电', qty: 15 }),
+    Q200({ model: 'RG-NBS3100-8GT2SFP-P V2', name: '二层网管交换机', categoryName: '交换机', summary: '8口10/100/1000Mbps自适应电口交换机（支持PoE/PoE+，PoE功率125W），固化2个SFP千兆光口', qty: 15 })
+  ];
+  const w200 = run200(msg200, items200);
+  ok(!/模块化 OLT/.test(w200.join('|')), 'v1.8.100 运行期：15 层每层 1 套（15 台 5300M）→ 不再误报「模块化 OLT 应换 1 台」');
+  ok(w200.some(function (w) { return /PoE 交换机配多了/.test(w) && /约 120 个/.test(w); }), 'v1.8.100 运行期：15 台 8 口 PoE（120 口）带 15 台吸顶 AP → 仍提示 PoE 配多');
+  // 光方案里 2 台 5300M + 15 分光器 → 仍触发模块化 OLT 建议
+  const w200b = run200('酒店15层 一共236个房间，用锐捷出一套光方案', [
+    Q200({ model: 'RG-NBF5300M-12MFS12MG4XS', name: '三层网管型光网融合交换机（OLT）', categoryName: '易光', summary: '整机最大接入256台光交换机/光AP，单分光口最大接入32台光交换机/光AP，12个 1G/2.5G SFP和PON复用口', qty: 2 }),
+    Q200({ model: 'RG-SPL2032-SC', name: '2进32出光分路器', categoryName: '易光', qty: 15 }),
+    Q200({ model: 'RG-APF1250', name: 'Wi-Fi 5双频壁挂光AP（ONU）', categoryName: '易光', qty: 236 })
+  ]);
+  ok(w200b.some(function (w) { return /模块化 OLT/.test(w) && /2 台/.test(w); }), 'v1.8.100 运行期：光方案 + 2 台盒式 OLT（非分层）→ 仍给「可换 1 台模块化 OLT」建议');
+  // OLT 判定不误伤：光 AP / 光模块 不当 OLT
+  const w200c = run200('出个光方案', [
+    Q200({ model: 'RG-APF1250', name: '壁挂式双频千兆无线光AP（ONU）', categoryName: '易光', qty: 10 }),
+    Q200({ model: 'OM-GE-SFP-10KM-SM1490', name: '千兆单纤单模以太分光光模块', categoryName: '易光', qty: 6 })
+  ]);
+  ok(w200c.every(function (w) { return !/模块化 OLT|分光器数量/.test(w); }), 'v1.8.100 运行期：只有光 AP + 光模块（无 OLT）→ 不误报模块化 OLT / 分光器数量');
 }
 
 // ── v1.8.98：商品库「配套关系」自动识别（配套/匹配/搭配）—— NBF6002 板卡 MF6000M、电源 PA150I-FS、7003/7006 共用 MF7000M 等 ——
