@@ -3540,6 +3540,23 @@ const _runtimeGuard = (async () => {
   ok(miss174.length === 0, 'v1.8.74 运行期：清单全是面板AP → 不误报');
 }
 
+// ── v1.8.101：配套电源（RG-PAF150I-FS 名称含「RG-NBF6002M配套电源模块」）被当第二台机箱 → 误报缺电源 ──
+{
+  const ac101 = read('cloudfunctions/aiChat/index.js');
+  ok(/const _isPwrRow0 = function/.test(ac101) && /!\s*_isPwrRow0\(q\)/.test(ac101), 'v1.8.101：模块化 OLT 机箱判定排除电源行（配套电源不再算机箱）');
+  ok(/\^RG-PA\/i\.test\(String\(q\.model \|\| ''\)\)/.test(ac101), 'v1.8.101：电源识别兼容 RG-PA 型号系列（RG-PAF150I-FS 等）');
+  const T101 = require('../cloudfunctions/aiChat/index.js')._test;
+  const Q101 = function (o) { return Object.assign({ matched: true, qty: 1, name: '', brand: '锐捷', categoryName: '', summary: '', params: '' }, o); };
+  const run101 = function (msg, items) { return T101.runCheckWarn({ payload: { message: msg }, _isKnowledgeAsk: false, _isRuleAsk: false, rulesRes: { rules: [] }, _brandFilter: [], quoteItems: items }); };
+  const box = Q101({ model: 'RG-NBF6002M', name: '三层网管型模块化光网融合交换机（OLT）', categoryName: '易光', qty: 1 });
+  const card = Q101({ model: 'MF6000M-16FS8GT2XS', name: 'RG-NBF6002M配套业务线卡', categoryName: '易光', qty: 1 });
+  const pwr2 = Q101({ model: 'RG-PAF150I-FS', name: 'RG-NBF6002M配套电源模块 (支持1+1冗余，交流，150W)', categoryName: '易光', qty: 2 });
+  const pwr1 = Q101({ model: 'RG-PAF150I-FS', name: 'RG-NBF6002M配套电源模块 (支持1+1冗余，交流，150W)', categoryName: '易光', qty: 1 });
+  ok(run101('光方案 NBF6002M', [box, card, pwr2]).every(function (w) { return !/缺电源|缺线卡|缺板卡/.test(w); }), 'v1.8.101 运行期：NBF6002M + 线卡 + PAF150×2 → 不误报缺电源');
+  ok(run101('光方案 NBF6002M', [box, card, pwr1]).some(function (w) { return /模块化 OLT 缺电源/.test(w) && /电源只有 1 个/.test(w); }), 'v1.8.101 运行期：NBF6002M + 线卡 + PAF150×1 → 仍报缺电源（需 2 个冗余）');
+  ok(run101('光方案 NBF6002M', [box, pwr2]).some(function (w) { return /模块化 OLT 缺线卡/.test(w) && /MF6000M/.test(w); }), 'v1.8.101 运行期：NBF6002M + PAF150×2 但没线卡 → 仍报缺线卡');
+}
+
 // ── v1.8.100：OLT 判定收紧（不误伤光 AP/光模块）+ 模块化 OLT 只在光方案/明确要求时触发（每层1台分梯方案跳过）+ PoE 配多阈值 AP+8 ──
 {
   const ac200 = read('cloudfunctions/aiChat/index.js');

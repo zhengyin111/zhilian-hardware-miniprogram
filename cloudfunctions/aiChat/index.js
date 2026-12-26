@@ -8644,6 +8644,8 @@ function runCheckWarn(ctx) {
               if (!q || !q.matched) return false;
               const t = _normQ3(q);
               if (_isCardMod(q)) return false;
+              // v1.8.101：电源行（品类/名称含电源 或 RG-PA 系列）不是机箱
+              if (/电源|PWR/i.test(String(q.categoryName || '') + ' ' + String(q.name || '')) || /^RG-PA/i.test(String(q.model || ''))) return false;
               if (/NBS(?:6002|7003|7006|8003|6206)|NBF(?:6002M|7003M|7006M)|S7505|S7508/i.test(String(q.model || '') + ' ' + String(q.name || ''))) return true;
               if (/模块化|框式核心交换机|机框式|机箱|主机箱|双槽|三槽|六槽|槽位.*交换机|交换机.*槽位/i.test(t) && /交换机|OLT|光网融合|光接入/i.test(t)) return true;
               return false;
@@ -8703,12 +8705,15 @@ function runCheckWarn(ctx) {
           // ①c v1.8.96：模块化 OLT 光核心（NBF6002M / NBF7003M / NBF7006M）—— 一台模块化 OLT + 线卡 + 电源 顶多台盒式 OLT
           //   用户口径：「6002 7003 7006 8003 这些都是模块化交换机，可以插板卡和电源，应该按需配置」→ 机箱/线卡/电源按需配
           try {
+            // v1.8.101：★ 机箱判定排除「配套电源/板卡」（源名含「配套电源」「配套业务线卡」）——
+            //   之前 RG-PAF150I-FS 名称里带「RG-NBF6002M配套电源模块」，被当成第二台机箱 → 去扫电源槽位 → 误报缺电源
             const _modOltModels = /NBF6002M|NBF7003M|NBF7006M|模块化(?:光网融合|OLT|光核心)|机框式(?:光网融合|OLT)/i;
+            const _isPwrRow0 = function (q) { return /电源|PWR/i.test(String(q.categoryName || '') + ' ' + String(q.name || '')) || /^RG-PA/i.test(String(q.model || '')); };
             // v1.8.100：盒式 OLT 只认「真 OLT」（光网融合交换机 / 光线路终端 / 名称参数含 OLT），不再用宽泛的 /OLT|光网融合/ 去扫（会把光 AP 等误当 OLT）
             const _isOltQ = function (q) { if (!q || !q.matched) return false; const nm = String(q.name || '') + ' ' + String(q.categoryName || ''); const pr = String(q.params || '') + ' ' + String(q.summary || ''); return /OLT|光网融合交换机|光线路终端/.test(nm) || /（OLT）|\(OLT\)|\bOLT\b/.test(pr); };
             //   只认机箱本体（排除管理模块/线卡，如 MF7006M-CM 名称里也带 NBF7006M）
             const _isCardRow0 = function (q) { return /线卡|业务板卡|板卡|管理模块/i.test(String(q.name || '') + ' ' + String(q.model || '')) || /^(?:MF|M)[0-9]{4,5}[A-Z]?M?-/i.test(String(q.model || '').replace(/^RG-/, '')); };
-            const _modOltRows = quoteItems.filter(function (q) { return q && q.matched && _modOltModels.test(_normQ3(q)) && !_isCardRow0(q); });
+            const _modOltRows = quoteItems.filter(function (q) { return q && q.matched && _modOltModels.test(_normQ3(q)) && !_isCardRow0(q) && !_isPwrRow0(q); });
             const _boxOltRows = quoteItems.filter(function (q) { return _isOltQ(q) && !_isCardRow0(q) && !_modOltRows.some(function (x) { return x.model === q.model; }); });
             const _boxOltQty = _boxOltRows.reduce(function (n, q) { return n + Math.max(1, Number(q.qty) || 1); }, 0);
             // v1.8.100：只有「用户明确要光方案 / 方案里已有模块化 OLT / 用户说要换模块化」时，才提示换模块化 OLT ——
@@ -8730,7 +8735,8 @@ function runCheckWarn(ctx) {
                 if (_isB700x) _cardByBox.push('MF7000M 系列（NBF7003M/7006M 共用：MF7000M-24FS24GT2XS 24 分光口 / MF7000M-16MFS8MG2XS 16 个 2.5G 分光口 / MF7000M-16XFS 16 个 10G 分光口 / MF7000M-48GT2XS 48 电口）');
                 _checkWarn.push('模块化 OLT 缺线卡：清单里有模块化 OLT 机箱（' + _modOltRows.slice(0, 2).map(function (x) { return x.model; }).join('、') + '）但没有配业务线卡 → 应按机箱配：' + (_cardByBox.join('；') || 'MF6000M / MF7000M 系列线卡') + '，机箱空转');
               }
-              const _modPwr = quoteItems.filter(function (q) { return q && q.matched && /电源|PWR/i.test(String(q.categoryName || '') + ' ' + String(q.name || '')) && !/插槽|槽位/i.test(String(q.name || '') + ' ' + String(q.model || '')); }).reduce(function (n, q) { return n + Math.max(1, Number(q.qty) || 1); }, 0);
+              // v1.8.101：电源识别兼容 RG-PA 型号系列（RG-PAF150I-FS / RG-PA150I-FS / RG-PA300I-FS …）
+              const _modPwr = quoteItems.filter(function (q) { return q && q.matched && (/电源|PWR/i.test(String(q.categoryName || '') + ' ' + String(q.name || '')) || /^RG-PA/i.test(String(q.model || ''))) && !/插槽|槽位/i.test(String(q.name || '') + ' ' + String(q.model || '')); }).reduce(function (n, q) { return n + Math.max(1, Number(q.qty) || 1); }, 0);
               if (_modPwr < _modOltRows.reduce(function (n, q) { return n + Math.max(2, Number(q.qty) || 1); }, 0)) {
                 _checkWarn.push('模块化 OLT 缺电源：清单里有模块化 OLT 机箱（' + _modOltRows.slice(0, 2).map(function (x) { return x.model; }).join('、') + '）但电源只有 ' + _modPwr + ' 个；机框需要配电源（建议 2 个冗余，如 RG-PA300I-FS / RG-PA600I-FS / RG-PA1000I-FS）');
               }
