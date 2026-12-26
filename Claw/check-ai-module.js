@@ -3540,6 +3540,19 @@ const _runtimeGuard = (async () => {
   ok(miss174.length === 0, 'v1.8.74 运行期：清单全是面板AP → 不误报');
 }
 
+// ── v1.8.108：tries 到顶不丢已查结果（先用 ckpt 工具事实出清单）+ 思考里列了型号的自愈 + 重试不切主 system + 配单只出 JSON 不画表格 ──
+{
+  const ac108 = read('cloudfunctions/aiChat/index.js');
+  ok(/let _salvagedFromDocs = null/.test(ac108) && /已根据前几次查库结果整理出清单/.test(ac108), 'v1.8.108：tries 超过上限时先用 ckpt 的已查工具结果再出一次清单（不再直接丢空 items）');
+  ok(/salvaged items from thinking/.test(ac108) && /_okThk/.test(ac108), 'v1.8.108：思考（reasoning）里成行列出型号且能匹配商品库 → 自动整理成 items');
+  ok(/const _rbKeep = _retryBase\.filter/.test(ac108) && /const _rbMain = _rbKeep\.length/.test(ac108), 'v1.8.108：输出契约重试保留主 system（规则/输出格式），不被 slice(-8) 切掉');
+  ok(/5\.0 【配单只出 JSON，不要画 Markdown 表格】/.test(ac108), 'v1.8.108：系统提示 5.0 明确配单只出 JSON、不画 Markdown 表格（表格由前端生成 xlsx）');
+  // 顺序检查：思考抢救块必须在 thinking 赋值之后（否则读到空串）
+  const _iThkAssign = ac108.indexOf('thinking = String(_lastTurnThkOut');
+  const _iSalvage = ac108.indexOf('salvaged items from thinking');
+  ok(_iSalvage > _iThkAssign && _iThkAssign > 0, 'v1.8.108：思考抢救块位于 thinking 赋值之后（读到真实思考）');
+}
+
 // ── v1.8.107：整表替换（带 xlsx + 短句）不再被「简单问法」限成 3 轮 + 收束给足工具结果 + 重复调用 2 次即收束 ──
 {
   const ac107 = read('cloudfunctions/aiChat/index.js');

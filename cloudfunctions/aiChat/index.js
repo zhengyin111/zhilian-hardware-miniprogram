@@ -3271,6 +3271,7 @@ function buildPrompt(opts) {
     '3.1 【按参考价排序】商品库摘要里每行末尾的「参考价:…」是给你判断贵不贵的依据（数值越小越便宜）：用户说「最便宜」「哪款便宜」「性价比」时，**必须真的按参考价从小到大挑**，不能凭型号字母/顺序猜；挑出的那款它的参考价就是候选里最低的。参考价相同/都缺失时按适配性优先并在回答里说明「价格信息不全，按适配性推荐」。',
     '4. 库存仅作参考值：优先推荐有货型号；无货且难以替换时，仍按适配性选合适型号（不要为了凑库存乱换型号）。',
     '5. 输出必须包含两部分：① 给用户看的简短回答（中文，≤200字）② 如需配单，用 JSON 代码块输出清单。',
+    '5.0 【配单只出 JSON，不要画 Markdown 表格】系统会自动把 items 渲染成表格并生成 Excel 文件（xlsx）。模型不要在正文里写 Markdown 表格、也不要在思考里写「表格中/输出表格」——那会浪费 token 把 JSON 挤掉。思考里想清楚了就直接把型号与数量写进 items。',
     '5.1 【追问建议】给用户的回答末尾给「继续问」的「直接要求」（用户点一下就等于把这句话发给 AI，所以必须是可以直接执行的祈使句/要求句，≤18 字；**不要写成疑问句**，不要带问号）。**每一条都必须紧扣「本次回答的具体内容」**（回答里提到的型号/参数/结论/下一步操作），换一条别的回答就接不上的、泛泛而谈的一律不要写；给 0~3 条：确实有值得顺着答下去的关联追问才给，没有就留空数组 `[]`，**宁缺毋滥**。例：回答在推 RG-S5750-24GT4XS 时写「换成 48 口的型号」「列出它的替代型号」「补上对应光模块」；答的是路由器是否支持 IPv6 时写「列出支持 IPv6 的家用型号」「说明如何开启 IPv6」。JSON 里追加 "followUps":["…"…]，可为空数组。',
     '6. 清单 JSON 格式（严格按此结构）：',
     '```json',
@@ -4685,6 +4686,61 @@ async function runTask(taskId, payload, openid, preHost) {
   const _hasImgTask = (payload.files || []).some(function (f) { return f && (f.kind === 'image' || /\.(jpg|jpeg|png|webp|gif|bmp)$/i.test(String(f.name || ''))); });
   const _maxTries = _hasImgTask ? CHAT_VISION_MAX_ATTEMPTS : CHAT_TEXT_MAX_ATTEMPTS;   // v1.8.11：文本任务也收口到 3 次，杜绝无上限从头重跑
   if (tries > _maxTries) {
+    // v1.8.108：★ 续跑次数到顶时，**不要白白丢掉前几次已经查到的结果** ——
+    //   先看任务里有没有「已查到的工具结果 / 候选型号」；有就直接用最后一份工具事实 + 不思考，让模型出一次完整清单
+    //   （用户截图：思考里 4 行替换方案都想清楚了，只因为「第 5 次进入」被直接判死、清单被丢）。
+    //   只尝试一次（不再进入 agent 循环）；拿到清单也照样走正常收尾路径（return 之前写 result）。
+    let _salvagedFromDocs = null;
+    if ((Date.now() - _tStart) < CHAT_FN_BUDGET_MS - 60000) {
+      try {
+        const _profS = await loadUserProfile(openid);
+        const _cfgS = await resolveModelConfig(openid, await myCompany(openid), payload.useMode, await isSuperAdmin(openid), (_profS && _profS.role) || '');
+        const _msgsPrev = (curT && curT.ckpt && curT.ckpt.turns && Array.isArray(curT.ckpt.turns.msgs)) ? curT.ckpt.turns.msgs : [];
+        const _factsS = [];
+        for (let _si = 0; _si < _msgsPrev.length; _si++) {
+          const _sm2 = _msgsPrev[_si];
+          if (_sm2 && _sm2.role === 'tool' && _sm2.content) _factsS.push(String(_sm2.content).slice(0, 2500));
+        }
+        const _factS = _factsS.slice(-14).join('\n').slice(-22000);
+        const _lastThinkS = (function () { for (let _ti2 = _msgsPrev.length - 1; _ti2 >= 0; _ti2--) { const _mm = _msgsPrev[_ti2]; if (_mm && _mm.role === 'assistant' && _mm.content) return String(_mm.content); } return ''; })();
+        if (_cfgS && _cfgS.apiKey && (_factS || _lastThinkS)) {
+          const _fbS = await callChatModel(_cfgS, [
+            { role: 'system', content: '你是锐捷睿易配单助手。只根据「已查到的工具结果」输出配单方案，不要调用任何工具、不要解释过程。' },
+            { role: 'user', content: '用户需求：' + String(payload.message || '') + '\n\n【已查到的商品库结果 · 只能从这里选型】\n' + (_factS || '(无)') + '\n\n请直接输出一个完整的 ```json 代码块（含 reply/strategy/items/alternatives/followUps），items 每项含 model/qty/reason/note；JSON 必须完整。' }
+          ], { model: _cfgS.model, maxTokens: 6000, temperature: 0.2, thinking: false, timeout: 40000, idleMs: 30000 });
+          const _txtS = String((_fbS && _fbS.content) || '');
+          const _parsedS = parseModelOutput(_txtS);
+          if (_parsedS && Array.isArray(_parsedS.items) && _parsedS.items.length) _salvagedFromDocs = { text: _txtS, parsed: _parsedS, cfg: _cfgS };
+        }
+      } catch (eSalvIdx) {}
+    }
+    if (_salvagedFromDocs) {
+      // 写回成「第 4 次已完成」的结果：直接走正常收尾路径（不重复造一套）
+      try { await setTask(taskId, { chatAttempts: tries - 1, status: 'running' }); } catch (eSA0) {}
+      // 用简化收尾：把清单落库（匹配商品 + 价格）并写 done
+      try {
+        const _cfgS2 = _salvagedFromDocs.cfg;
+        const _itemsS = _salvagedFromDocs.parsed.items;
+        const _matchedS = await matchProducts(_itemsS.map(function (it) { return it.model; }));
+        const _profS2 = await loadUserProfile(openid);
+        const _catMapS = await loadCategoryNames();
+        const _qS = _itemsS.map(function (it) {
+          const _p = _matchedS[normModel(it.model)] || null;
+          const _pr = _p ? priceOfProduct(_p, _profS2) : null;
+          return { model: it.model, qty: Math.max(1, Number(it.qty) || 1), reason: String(it.reason || '').slice(0, 120), note: String(it.note || '').slice(0, 120), matched: !!_p, productId: _p ? (_p.id || _p._id) : '', name: _p ? (_p.name || '') : '', brand: _p ? (_p.brand || '') : '', unit: '', summary: _p ? (_p.summary || '') : '', params: _p ? paramColTextOf(_p).slice(0, 2000) : '', image: (_p && _p.images && _p.images[0]) || '', categoryId: _p ? (_p.categoryId || '') : '', categoryName: _p ? (_catMapS[_p.categoryId] || _p.categoryId || '') : '', price: _pr };
+        }).filter(function (x) { return x && x.model; });
+        const _replyS = String(_salvagedFromDocs.parsed.reply || '').trim() || '已根据前面的查库结果整理出配单清单。';
+        await setTask(taskId, { status: 'done', result: {
+          reply: _replyS, notice: '', items: _qS, kbSources: [], kbUsed: 0, embUsed: false, modelSource: '', modelName: _cfgS2.model, thinking: '',
+          followUps: Array.isArray(_salvagedFromDocs.parsed.followUps) ? _salvagedFromDocs.parsed.followUps.slice(0, 6) : [],
+          strategy: String(_salvagedFromDocs.parsed.strategy || ''), alternatives: Array.isArray(_salvagedFromDocs.parsed.alternatives) ? _salvagedFromDocs.parsed.alternatives.slice(0, 12) : [],
+          costMs: Math.max(0, Date.now() - _tStart), stepsCount: 0, degraded: false
+        }, finishedAt: Date.now() });
+        try { await pushStep(taskId, 'think', '整理最终结论', '已根据前几次查库结果整理出清单（' + _qS.length + ' 项）'); } catch (eSPS) {}
+        try { await releaseTaskLease(taskId, host); } catch (eRLS) {}
+        return;
+      } catch (eSalvDone) {}
+    }
     // 把「已经记在任务里的思考流水」整理成一条结论（不再调模型），并写 notice 说明原因
     let _tl = [];
     try { _tl = Array.isArray(curT && curT.thinkLog) ? curT.thinkLog : []; } catch (eTL0) {}
@@ -6083,7 +6139,14 @@ async function runTask(taskId, payload, openid, preHost) {
           if (_tm && _tm.role === 'tool' && _tm.content) _toolFacts.push(String(_tm.content).slice(0, 2000));
         }
         const _toolFactText = _toolFacts.slice(-12).join('\n').slice(-20000);
-        const retryMsgs = _retryBase.filter(function (m) { return m && (m.role === 'system' || m.role === 'user' || (m.role === 'assistant' && !Array.isArray(m.tool_calls))); }).slice(-8).map(function (m) { return { role: m.role, content: String(m.content || '').slice(0, 12000) }; });
+        // v1.8.108：★ 重试消息别把主 system（规则 + 输出契约）切掉 —— 原来 filter 后 .slice(-8)：system 有很多块，
+        //   只留尾部 8 条 → 主 system（含「配单只出 JSON」规则）、用户附件文本 全被切走，
+        //   重试时模型既不知道格式也不知道附件 → 又只输出半截/闲聊 → 重试仍拿不到 items。
+        //   现在：保留「第一条 system（主系统提示）+ 最后 6 条其余消息」。
+        const _rbKeep = _retryBase.filter(function (m) { return m && (m.role === 'system' || m.role === 'user' || (m.role === 'assistant' && !Array.isArray(m.tool_calls))); });
+        const _rbMain = _rbKeep.length ? _rbKeep[0] : null;
+        const _rbRest = _rbKeep.slice(1).slice(-6);
+        const retryMsgs = (_rbMain ? [_rbMain] : []).concat(_rbRest).map(function (m) { return { role: m.role, content: String(m.content || '').slice(0, 12000) }; });
         if (_toolFactText) retryMsgs.push({ role: 'system', content: '【已查到的商品库/核对工具结果 · 直接采用这里面的型号与数量】\n' + _toolFactText });
         // v1.8.74：★ 输出契约重试也带上规则/沉淀要点（同收束消息）—— 重试时模型容易只盯格式、忘掉规则
         try {
@@ -6129,6 +6192,44 @@ async function runTask(taskId, payload, openid, preHost) {
     // v1.6.157：先剥掉思考里的 Markdown 表格/JSON 草稿再清洗（展开不再像乱码）
     thinking = cleanThoughtNoise(thinking);
     thinking = cleanSensitiveText(thinking).slice(0, 6000);
+    // v1.8.108：★ 最后一道自愈 —— 若仍然没有 items，但模型思考（reasoning）里已经把型号列成清单
+    //   （如「1. RG-NBF6002M ×1」「- RG-APF1250-S ×236」这类行），且这些型号在商品库里能匹配上 →
+    //   直接按思考里的型号 + 数量生成 items（标明「据思考整理」），不让一次查库白跑。
+    //   只在「思考里明确成行列出型号」时用，不做模糊猜测。
+    if (!parsed.items.length && thinking) {
+      try {
+        const _thkLines = String(thinking).split(/\n/).map(function (x) { return String(x || '').replace(/^[\s*\-•·]+/, '').trim(); }).filter(function (x) { return /[A-Z]{2,}[A-Z0-9]*-[A-Z0-9]+/.test(x) && /\d/.test(x); });
+        const _thkFound = [];
+        _thkLines.forEach(function (ln) {
+          // 提取型号 + 数量：型号后跟 ×N / xN / N台 / N个 / N件
+          // ① 严格口径：型号后面紧跟 ×N / xN / *N（思考里的清单行通常这样写）
+          let mm = ln.match(/([A-Z]{2,}[A-Z0-9]*(?:-[A-Z0-9]+)+)\s*[×xX*]\s*(\d{1,4})/);
+          let qtyTok = mm ? Number(mm[2]) : 0;
+          // ② 次严格：行首是编号/短横（「1. 型号 2 台」/「- 型号 ×2」）且行里被匹配到的型号是完整 token（后面不是字母数字/连字符）
+          if (!mm) {
+            const lead = ln.match(/^(?:\d{1,2}[.、)）]|[-•·])\s*/);
+            const mm2 = ln.match(/([A-Z]{2,}[A-Z0-9]*(?:-[A-Z0-9]+)+)(?![A-Za-z0-9-])/);
+            if (lead && mm2) {
+              const after = ln.slice(ln.indexOf(mm2[1]) + mm2[1].length);
+              const qm = after.match(/[^0-9]{0,8}(\d{1,4})\s*(?:台|个|件|只|套|块|根|条|口)?/);
+              if (qm) { mm = mm2; qtyTok = Number(qm[1]); }
+            }
+          }
+          if (!mm) return;
+          const md = String(mm[1]).toUpperCase().replace(/[)）]+$/, '');
+          const qty = Math.max(1, qtyTok || 1);
+          if (!_thkFound.some(function (x) { return x.model === md; })) _thkFound.push({ model: md, qty: qty });
+        });
+        if (_thkFound.length) {
+          const _mchk = await matchProducts(_thkFound.map(function (x) { return x.model; }));
+          const _okThk = _thkFound.filter(function (x) { return _mchk[normModel(x.model)]; });
+          if (_okThk.length) {
+            parsed = { items: _okThk.map(function (x) { return { model: x.model, qty: x.qty, reason: '据思考整理', note: '据思考过程整理，未写入 JSON 清单' }; }), reply: String(parsed.reply || '').trim() || '已根据思考过程整理出配单清单，请核对型号与数量。', followUps: [] };
+            console.log('[agent] salvaged items from thinking: ' + _okThk.length);
+          }
+        }
+      } catch (eThkSal) {}
+    }
     if (!thinking) {
       // v1.6.152：诊断 —— 分清是「流式没收到 reasoning」还是「out 里没有」
       const _t1 = Date.now();
