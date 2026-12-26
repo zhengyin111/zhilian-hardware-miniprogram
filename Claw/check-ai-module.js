@@ -3540,6 +3540,15 @@ const _runtimeGuard = (async () => {
   ok(miss174.length === 0, 'v1.8.74 运行期：清单全是面板AP → 不误报');
 }
 
+// ── v1.8.103：新会话选文件回来不再跳历史会话（pullConvsFromCloud 不回填 / onShow 保留空白 / 选完强制对话页）──
+{
+  const tab103 = read('miniprogram/components/tab-ai/tab-ai.js');
+  ok(/currentConvId === '' && curOk/.test(tab103), 'v1.8.103：pullConvsFromCloud 空白新对话不把 cur 指回最后一条历史');
+  ok(/_keepBlank = this\._blankNewConv/.test(tab103), 'v1.8.103：onShow 空白新对话/有待发文件时不回填历史会话');
+  ok(/_skipCloudHistOnce = true/.test(tab103) && /if \(!this\._skipCloudHistOnce\)/.test(tab103), 'v1.8.103：选文件/选图返回那一次 onShow 不拉云端历史');
+  ok(/pendingFiles: merged\.slice\(0, 9\), histView: false/.test(tab103), 'v1.8.103：选完文件强制回对话页（histView:false）');
+}
+
 // ── v1.8.102：线卡配多校验（按分光器张数）+ 未匹配型号提示 + 新会话选文件不被历史顶掉 ──
 {
   const ac102 = read('cloudfunctions/aiChat/index.js');

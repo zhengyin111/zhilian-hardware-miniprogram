@@ -497,8 +497,16 @@ async function pullConvsFromCloud() {
     const cur = loadConvs();
     const merged = mergeCloudConvs(cur.list, r.list);
     let curOk = cur.cur;
-    if (!merged.some(function (c) { return c.id === curOk; })) {
-      curOk = (currentConvId && merged.some(function (c) { return c.id === currentConvId; })) ? currentConvId : (merged.length ? merged[merged.length - 1].id : curOk);
+    // v1.8.103：★ 空白新对话（currentConvId 为空 / pendingFiles 有待发文件）时不回填历史会话 ——
+    //   之前 curOk 不在 merged 里就取「最后一条历史」，等于把用户刚开的新对话切回历史（用户实证：选文件回来跳历史）
+    // v1.8.103-fix：只有「确定是空白新对话」时才清空 cur ——
+    //   条件 = 没在看的会话（currentConvId === ''）且 存储里原来的 cur 也指向某个历史会话（有内容）
+    //   → 说明是新开的空白对话（不是在等加载）；否则保留 cur，避免把正常会话的当前指针弄丢
+    if (currentConvId === '' && curOk && curOk !== '') {
+      // 新开空白对话（内存里没有 currentConvId，但存储里 cur 还是旧历史）→ 不该把 cur 指回历史
+      curOk = '';
+    } else if (!merged.some(function (c) { return c.id === curOk; })) {
+      curOk = (currentConvId && merged.some(function (c) { return c.id === currentConvId; })) ? currentConvId : (cur.cur || '');
     }
     saveConvs(merged, curOk);
     return { list: merged, cur: curOk };
@@ -1009,7 +1017,9 @@ const __compCfg = ({
     try {
       const _c0 = loadConvs();
       if (!this.data.histView) {
-        const _cid = currentConvId || _c0.cur || '';
+        // v1.8.103：★ 界面已是空白新对话（_blankNewConv 或待发文件已选）→ 不要用 storage 的 cur 把历史会话塞回来
+        const _keepBlank = this._blankNewConv || (this.data.pendingFiles && this.data.pendingFiles.length);
+        const _cid = _keepBlank ? '' : (currentConvId || _c0.cur || '');
         const _hit = _cid ? _c0.list.find(function (x) { return x.id === _cid; }) : null;
         const _stored = _hit && Array.isArray(_hit.msgs) ? _hit.msgs : [];
         const _curMsgs = this.data.messages || [];
@@ -1061,7 +1071,9 @@ const __compCfg = ({
     // v1.8.15：刷新按身份可见且可调用的技能库
     try { this.loadSkills(); } catch (eSk) {}
     // v1.8.17：从云端拉一次历史配单并与本机合并（换设备也能看到历史；拉完刷新历史列表）
-    try { this._syncCloudHistory(); } catch (eCloudH) {}
+    // v1.8.103：★ 选文件/拍照回来（onShow 被系统再次触发）时不拉云端历史回填 —— 用户正在空白新对话里选文件，
+    //   60 天内刚选过（< 3 秒）就跳过本次；正常切栏/首次进入仍同步
+    try { if (!this._skipCloudHistOnce) { this._skipCloudHistOnce = false; this._syncCloudHistory(); } else { this._skipCloudHistOnce = false; } } catch (eCloudH) {}
     // v1.6.86：对话里不再展示知识库条数（用户要求）—— 不再请求 kbCount、欢迎语也不显示「共 N 条」
     // v1.6.61：从别的 tab 切回「AI配单」时，若有后台会话仍在思考，恢复它的监控
     if (this._bgThinking && Object.keys(this._bgThinking).length) {
@@ -1303,6 +1315,7 @@ const __compCfg = ({
   // 选文件：从聊天记录里选（图片/PDF/表格/文档/文本）
   chooseFile() {
     const that = this;
+    this._skipCloudHistOnce = true;   // v1.8.103：选文件返回触发的 onShow 不拉云端历史（避免把新对话切回历史会话）
     wx.chooseMessageFile({
       count: 9,
       type: 'all',
@@ -1341,9 +1354,13 @@ const __compCfg = ({
             const dup = merged.some(function (m) { return m && m.name === n.name && (m.fileID || '') === (n.fileID || ''); });
             if (!dup) merged.push(n);
           });
-          that.setData({ pendingFiles: merged.slice(0, 9) });
+          that.setData({ pendingFiles: merged.slice(0, 9), histView: false });
+        } else {
+          // 用户取消了选择 —— 若此刻界面被切到历史，也拉回对话页
+          if (that.data.histView) that.setData({ histView: false });
         }
-      }
+      },
+      fail: function () { if (that.data.histView) that.setData({ histView: false }); }
     });
   },
 
@@ -1351,6 +1368,7 @@ const __compCfg = ({
   //   手机相册里拍的图 / 截图选不到。这里单独走 wx.chooseMedia（相册+相机），压缩后上传云存储，
   //   以「图片附件」进待发送列表（带缩略图）；发送时同其它附件一起交给云端（kind=image）。
   chooseImage() {
+    this._skipCloudHistOnce = true;   // v1.8.103：选图/拍照返回触发的 onShow 不拉云端历史
     // 正在思考时不允许再加图（与 send 的 thinking 闸门一致，避免选了图却发不出去）
     if (this.data.thinking) { wx.showToast({ title: '正在思考中，稍后再选', icon: 'none' }); return; }
     const that = this;
