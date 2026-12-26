@@ -3540,6 +3540,12 @@ const _runtimeGuard = (async () => {
   ok(miss174.length === 0, 'v1.8.74 运行期：清单全是面板AP → 不误报');
 }
 
+// ── v1.8.105：PON 口不够 → 向上换「分光口（PON 口）够的 OLT」（不是堆多台盒式 OLT）──
+{
+  const ac105 = read('cloudfunctions/aiChat/index.js');
+  ok(/PON 口不够（分光器接不下）/.test(ac105) && /向上换分光口（PON 口）够的 OLT/.test(ac105) && /不要靠多堆盒式 OLT 凑/.test(ac105), 'v1.8.105：分光器接不下时提示「向上换分光口够的 OLT」（盒式换更多口 / 换模块化 OLT）');
+}
+
 // ── v1.8.104：2 台 5300M 带 15 台分光器（12+12=24 口够）是合理配置 → 不再提示换 1 台模块化 OLT ──
 {
   const T104 = require('../cloudfunctions/aiChat/index.js')._test;
@@ -3554,7 +3560,7 @@ const _runtimeGuard = (async () => {
   const poe104 = Q104({ model: 'RG-NBS3000-10GT1SFP-P-E', name: '网管型交换机', categoryName: '交换机', summary: '8个10/100/1000Mbps自适应电口+2个10/100/1000Mbps自适应上联电口+1个1000Mbps上联光口，其中8个口支持PoE/PoE+供电', qty: 1 });
   const w104a = run104(msg104, [olt104(2), sp104(15), ap104, gw104, rap104, poe104]);
   ok(w104a.every(function (w) { return !/模块化 OLT/.test(w); }), 'v1.8.104 运行期：2 台 5300M（24 分光口）带 15 台分光器 → 不提示换模块化 OLT（核心合理）');
-  ok(run104(msg104, [olt104(1), sp104(15), ap104, gw104, rap104, poe104]).some(function (w) { return /分光器数量/.test(w) && /12 个分光口/.test(w); }), 'v1.8.104 运行期：1 台 5300M（12 分光口）带 15 台分光器 → 仍报接不下（需加 OLT）');
+  ok(run104(msg104, [olt104(1), sp104(15), ap104, gw104, rap104, poe104]).some(function (w) { return (/PON 口不够/.test(w) || /分光器数量/.test(w)) && /12 个分光口/.test(w); }), 'v1.8.104/105 运行期：1 台 5300M（12 分光口）带 15 台分光器 → 报 PON 口不够、向上换 OLT（或加 1 台）');
   ok(run104(msg104, [olt104(2), sp104(25), ap104, gw104, rap104, poe104]).some(function (w) { return /模块化 OLT/.test(w) || /OLT 带载|分光器数量/.test(w); }), 'v1.8.104 运行期：2 台 5300M 带 25 台分光器（24 口不够）→ 仍给模块化/加 OLT 提示');
 }
 
@@ -3766,7 +3772,7 @@ const _runtimeGuard = (async () => {
   const w194b = run194(msg194, [olt194(2), sp194(15), ap194, dense194, gw194]);
   ok(w194b.every(function (w) { return !/分光器数量/.test(w); }), 'v1.8.94 运行期：15 层配 15 台分光器 + 2 台 OLT → 不报');
   const w194c = run194(msg194, [olt194(1), sp194(15), ap194, dense194, gw194]);
-  ok(w194c.some(function (w) { return /分光器数量/.test(w) && /需再加 1 台 OLT/.test(w); }), 'v1.8.94 运行期：15 台分光器配 1 台 5300（12 分光口）→ 报接不下、需再加 1 台 OLT');
+  ok(w194c.some(function (x) { return /(PON 口不够|分光器数量)/.test(x) && /需再加 1 台 OLT/.test(x); }), 'v1.8.94/105 运行期：15 台分光器配 1 台 5300（12 分光口）→ 报 PON 口不够、向上换 OLT（或加 1 台）');
   ok(run194('给我配一台48口千兆交换机', [Q194({ model: 'RG-NBS5200-48GT4XS', name: '48口千兆接入交换机', categoryName: '交换机', summary: '48千兆电口', qty: 1 })]).length === 0, 'v1.8.94 运行期：普通配单不受楼层分光器校验影响');
 }
 
@@ -3806,7 +3812,7 @@ const _runtimeGuard = (async () => {
   // prompt 3.4 里「12 台就够了」的错误例子必须已改掉（避免把错口径写给模型）
   ok(/至少 8 台/.test(ac193) && /整机最大接入/.test(ac193) && /带机量必须/.test(ac193), 'v1.8.93：prompt 3.4 口径（分光器 ≥ ceil(光AP÷N) 是下限 / 整机最大接入 / 带机量）');
   // 分光器超分光口 / OLT 带载不足 / 带机量不足
-  ok(run193(userMsg193, [olt193, sp193(20), ap1250, rap2260, poe193]).some(function (w) { return /分光器数量/.test(w) && /分光口/.test(w); }), 'v1.8.93 运行期：分光器 20 台 > OLT 12 个分光口 → 报接不下');
+  ok(run193(userMsg193, [olt193, sp193(20), ap1250, rap2260, poe193]).some(function (w) { return (/PON 口不够|分光器数量/.test(w)) && /分光口/.test(w); }), 'v1.8.93/105 运行期：分光器 20 台 > OLT 12 个分光口 → 报 PON 口不够、向上换 OLT');
   ok(run193(userMsg193, [olt193, sp193(10), Q193({ model: 'RG-APF1250', name: 'Wi-Fi 5双频壁挂光AP（ONU）', categoryName: '易光', qty: 300 }), rap2260]).some(function (w) { return /OLT 带载/.test(w) && /256 台/.test(w); }), 'v1.8.93 运行期：300 台光AP 但 OLT 整机最大接入 256 台 → 报 OLT 带载不足');
   ok(run193(userMsg193, [olt193, sp193(12), ap1250, rap2260, Q193({ model: 'RG-NBR-N7508-E', name: '网关', categoryName: '网关', summary: '推荐带机终端800台', qty: 1 })]).some(function (w) { return /带机量/.test(w) && /1000/.test(w) && /800/.test(w); }), 'v1.8.93 运行期：用户要带机 1000 人、网关只有 800 台 → 报带机量不够');
   ok(run193(userMsg193, [olt193, sp193(12), ap1250, rap2260, Q193({ model: 'RG-NBR-N7612-EA', name: '网关', categoryName: '网关', summary: '推荐带机终端 1200 台', qty: 1 })]).every(function (w) { return !/带机量/.test(w); }), 'v1.8.93 运行期：网关带机 1200 ≥ 1000 → 不误报');

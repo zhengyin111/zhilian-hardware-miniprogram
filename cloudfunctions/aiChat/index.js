@@ -8812,7 +8812,7 @@ function runCheckWarn(ctx) {
             if (_fsPorts2 > 0 && _splitQty2 > _fsPorts2) {
               const _oltPer = Math.max(1, Number(_fsPorts2) / Math.max(1, _oltRows3.reduce(function (n, q) { return n + Math.max(1, Number(q.qty) || 1); }, 0)));
               const _oltAdd = Math.ceil(_splitQty2 / _oltPer) - _oltRows3.reduce(function (n, q) { return n + Math.max(1, Number(q.qty) || 1); }, 0);
-              _checkWarn.push('分光器数量：清单里分光器 ' + _splitQty2 + ' 台，但 OLT（' + _oltRows3.slice(0, 2).map(function (x) { return x.model; }).join('、') + '）只有约 ' + _fsPorts2 + ' 个分光口 → 接不下这么多分光器' + (_oltAdd > 0 ? '（按每台 ' + _oltPer + ' 个分光口算需再加 ' + _oltAdd + ' 台 OLT，或换分光口更多的型号）' : '，需加 OLT 或换分光口更多的型号'));
+              _checkWarn.push('PON 口不够（分光器接不下）：清单里分光器 ' + _splitQty2 + ' 台，但 OLT（' + _oltRows3.slice(0, 2).map(function (x) { return x.model; }).join('、') + '）只有 ' + _fsPorts2 + ' 个分光口 → 不要靠多堆盒式 OLT 凑，应**向上换分光口（PON 口）够的 OLT**：盒式换更多分光口的型号，或换**模块化 OLT**（NBF6002M 2 槽 / NBF7003M 3 槽 / NBF7006M 6 槽 + MF6000M/MF7000M 业务线卡，按分光器台数选线卡：15 台分光器用 MF6000M-16FS8GT2XS 16 口 ×1）；若坚持用现型号则需再加 ' + Math.max(1, _oltAdd) + ' 台 OLT');
             }
             // ③ OLT 整机最大接入 N 台 < 光AP 数 → 需加 OLT
             let _maxOnu = 0;
