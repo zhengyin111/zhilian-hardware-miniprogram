@@ -2035,7 +2035,7 @@ const RI137 = require('../miniprogram/utils/rules-import.js');
   const taJ161 = read('miniprogram/components/tab-ai/tab-ai.js');
   ok(/v1\.6\.161：\* 视觉（图片）也走 agent 工具循环/.test(ac161) || /视觉（图片）也走 agent 工具循环/.test(ac161), 'v1.6.161：视觉路径也走 agent（之前 useVision→单次流式无 tools）');
   ok(/const doAgent = !!cfg\.apiKey;/.test(ac161) && !/const doAgent = !useVision && !!cfg\.apiKey/.test(ac161), 'v1.6.161：doAgent 不再排除视觉（doAgent = !!cfg.apiKey）');
-  ok(/const _maxLoops = \(useVision \|\| _hasAttachFiles\) \? AGENT_MAX_LOOPS :/.test(ac161) && /maxLoops: \(_isSkillMode \? 1 : _maxLoops\)/.test(ac161), 'v1.6.161/v1.8.106：带图片/带文件给满 agent 轮次（AGENT_MAX_LOOPS），不被“简单问题”限成 3 轮（v1.8.46 技能模式固定单轮）');
+  ok(/const _maxLoops = \(useVision \|\| _hasAttachFiles \|\| _looksLikeQuote\) \? AGENT_QUOTE_MAX_LOOPS :/.test(ac161) && /maxLoops: \(_isSkillMode \? 1 : _maxLoops\)/.test(ac161), 'v1.6.161/v1.8.107：带图片/带文件/配单调令给满 agent 轮次（AGENT_QUOTE_MAX_LOOPS = 8），不被“简单问题”限成 3 轮（v1.8.46 技能模式固定单轮）');
   ok(/带图片时视觉模型可能不支持工具调用或输出被截断/.test(ac161), 'v1.6.161：视觉空结论的兜底文案（提示换识图模型）');
   ok(/const _modelHasText = !!\(out && String\(out\.content \|\| ''\)\.trim\(\)\);/.test(ac161) && /if \(!quoteItems\.length && !_modelHasText && !_noticeOut\)/.test(ac161), 'v1.6.161：既无清单也无正文 → 兜底提示进 notice（卡片可见）');
   ok(/notice: _noticeOut/.test(ac161) && /notice: String\(res\.notice \|\| ''\)/.test(taJ161), 'v1.6.161：result.notice 链路保留（前端显示）');
@@ -3540,11 +3540,46 @@ const _runtimeGuard = (async () => {
   ok(miss174.length === 0, 'v1.8.74 运行期：清单全是面板AP → 不误报');
 }
 
+// ── v1.8.107：整表替换（带 xlsx + 短句）不再被「简单问法」限成 3 轮 + 收束给足工具结果 + 重复调用 2 次即收束 ──
+{
+  const ac107 = read('cloudfunctions/aiChat/index.js');
+  ok(/AGENT_QUOTE_MAX_LOOPS = 8/.test(ac107) && /_looksLikeQuote = _hasAttachFiles \|\|/.test(ac107), 'v1.8.107：配单/带文件的短句（配成我们的设备）→ 满 8 轮（AGENT_QUOTE_MAX_LOOPS），不再判成简单问法只给 3 轮');
+  ok(/slice\(-12\)/.test(ac107) && /slice\(0, 1600\)/.test(ac107) && /不要再调工具，也不要在思考里说/.test(ac107), 'v1.8.107：强制收尾给足已查工具结果（12 条×1600 字）并明令「不要再调工具/别再说要去查」');
+  ok(/loopSkipCount >= 2 && !forceToolFree/.test(ac107) && /repeat-stop/.test(ac107), 'v1.8.107：同一调用重复 2 次累计 → 直接收束（不等 6 轮）');
+  ok(/trace \|\| \[\]\)\.length >= 10/.test(ac107) && /tool-budget/.test(ac107), 'v1.8.107：工具调用累计 ≥10 次 → 收束出清单（工具预算上限，防换参数无限查库）');
+  const T107 = require('../cloudfunctions/aiChat/index.js')._test;
+  (async function () {})();
+  // 正常流程回归：1 轮工具 + 收尾 JSON → 不误判循环
+  const _run = async function () {
+    let calls = 0;
+    const fakeChat = async function (cfg, msgs, opts) { calls++;
+      if (calls === 1) return { content: '', tool_calls: [{ id: 't1', type: 'function', function: { name: 'list_categories', arguments: '{}' } }] };
+      return { content: '```json\n{"reply":"ok","items":[{"model":"X-1","qty":1}]}\n```', finish_reason: 'stop' };
+    };
+    return await T107.runAgentLoop({ apiKey: 'x', model: 'm' }, [{ role: 'user', content: 'x' }], { chat: fakeChat, tools: [{ name: 'list_categories', description: 'x', parameters: {} }], maxLoops: 8, ctx: { catMap: {}, profile: {} } });
+  };
+  _run().then(function (r) {
+    ok(r.loopStopped === false && /"items"/.test(String(r.final && r.final.content)), 'v1.8.107 运行期：正常流程（1 轮工具 + 收尾 JSON）不误判循环');
+  }).catch(function (e) { ok(false, 'v1.8.107 运行期异常: ' + (e && e.message)); });
+  // 每轮 2 个不同参数调用 → 10 次工具预算收束
+  const _run2 = async function () {
+    let calls = 0;
+    const fakeChat = async function (cfg, msgs, opts) { calls++;
+      if (!opts.tools) return { content: '```json\n{"reply":"ok","items":[{"model":"X-1","qty":1}]}\n```', finish_reason: 'stop' };
+      return { content: '', tool_calls: [{ id: 'a' + calls, type: 'function', function: { name: 'list_categories', arguments: '{"n":' + calls + '}' } }, { id: 'b' + calls, type: 'function', function: { name: 'list_categories', arguments: '{"m":' + calls + '}' } }] };
+    };
+    return await T107.runAgentLoop({ apiKey: 'x', model: 'm' }, [{ role: 'user', content: 'x' }], { chat: fakeChat, tools: [{ name: 'list_categories', description: 'x', parameters: {} }], maxLoops: 8, ctx: { catMap: {}, profile: {} } });
+  };
+  _run2().then(function (r) {
+    ok(r.loopStopped === true && r.ranLoops < 8 && /"items"/.test(String(r.final && r.final.content)), 'v1.8.107 运行期：每轮 2 个新调用 → 累计 10 次工具预算收束（不再跑满 8 轮）');
+  }).catch(function (e) { ok(false, 'v1.8.107 运行期2 异常: ' + (e && e.message)); });
+}
+
 // ── v1.8.106：反复查库循环 + 无清单失败 根治（整轮签名重复→强制收束 / 带文件短句给满 6 轮 / 截断块可解析 / 重试加大 maxTokens / agent 抛错用工具事实直接出清单）──
 {
   const ac106 = read('cloudfunctions/aiChat/index.js');
   ok(/loopRoundSigs/.test(ac106) && /same-round-repeat/.test(ac106) && /loopStopped: !!/.test(ac106), 'v1.8.106：runAgentLoop 新增整轮签名重复检测（同一轮工具调用与上一轮完全一致 → forceToolFree 收束出清单）');
-  ok(/_hasAttachFiles && _qt\.length < 26/.test(ac106) && /useVision \|\| _hasAttachFiles\) \? AGENT_MAX_LOOPS/.test(ac106), 'v1.8.106：带文件的短句（如「配成我们的设备」）给满 AGENT_MAX_LOOPS 轮，不再按简单问法只给 3 轮');
+  ok(/_hasAttachFiles[\s\S]{0,200}_looksLikeQuote/.test(ac106) && /AGENT_QUOTE_MAX_LOOPS/.test(ac106), 'v1.8.107：带文件或配单动作词（如「配成我们的设备」）→ 满 8 轮，不再按简单问法只给 3 轮');
   ok(/if \(!_lastBlkOk\)/.test(ac106) && /const _ti = text\.lastIndexOf\('```json'\)/.test(ac106), 'v1.8.106：parseModelOutput 多 JSON 块最后一个解析失败时回退前面的块 / 未闭合截断块直接取尾段');
   ok(/const _retryCall = async function \(maxTok\)/.test(ac106) && /_retryCall\(8192\)/.test(ac106), 'v1.8.106：输出契约重试仍无 items → maxTokens 4096→8192 再试一次');
   ok(/_agErrSaved/.test(ac106) && /已查到的商品库\/核对工具结果 · 只能从材料范围选型/.test(ac106), 'v1.8.106：agent 抛错时用已查到的工具事实摘要（不思考）直接出清单，不再整轮重跑');

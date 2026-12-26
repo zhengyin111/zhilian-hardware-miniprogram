@@ -3917,6 +3917,8 @@ function specKeyOf(p) {
 //   ⑦ 工具失败降级（借鉴 savefood-ai）—— 某工具挂了不整单废
 // ══════════════════════════════════════════════════════════════════════════════
 const AGENT_MAX_LOOPS = 6;          // ② 单轮工具循环上限（v1.6.151：8→6，减少无谓往返与耗时）
+// v1.8.107：整表替换（带 xlsx + 短句）要按行替换 4~8 个型号，每行要查库+核对，6 轮容易不够 → 给到 8 轮
+const AGENT_QUOTE_MAX_LOOPS = 8;
 const AGENT_SIMPLE_MAX_LOOPS = 3;   // v1.6.151：简单问法（短消息、没提楼层/间/整套）少调几轮，避免拖 2 分钟
 const AGENT_MAX_REPEATS = 2;        // ② 同一个工具+同参数 连续重复上限
 const AGENT_TOOL_WHITELIST = ['search_products', 'get_product_detail', 'match_product', 'list_categories', 'check_duplicate', 'verify_quote'];
@@ -4383,6 +4385,12 @@ async function runAgentLoop(cfg, msgs, opts) {
         trace.push({ name: name, args: args, ok: false, note: 'repeat-skip' });
         loopSkipCount++;
         if (name === 'verify_quote') forceToolFree = true;   // 核对模型集合已反复核对 → 下一轮强制输出清单
+        // v1.8.107：★ 同一调用已重复 2 次以上（模型在打转）→ 累计 2 个不同的重复调用直接收束出清单（不再等 6 轮跑满）
+        if (loopSkipCount >= 2 && !forceToolFree) {
+          forceToolFree = true;
+          try { if (typeof opts.onLoopStop === 'function') opts.onLoopStop(loop); } catch (eLS3) {}
+          trace.push({ name: '__loop_guard__', args: {}, ok: false, note: 'repeat-stop' });
+        }
         continue;
       }
       if (forceToolFree) {
@@ -4435,6 +4443,12 @@ async function runAgentLoop(cfg, msgs, opts) {
         try { console.log('[agent] loop-guard: round ' + loop + ' repeats previous round'); } catch (eLG2) {}
       }
       if (loopSkipCount >= 4) { forceToolFree = true; }
+      // v1.8.107：★ 工具调用「总次数」也设上限（防止模型每轮换参数无限查库）：同一任务累计 ≥ 10 次工具调用 → 收束
+      if ((trace || []).length >= 10 && !forceToolFree) {
+        forceToolFree = true; loopSkipCount++;
+        try { if (typeof opts.onLoopStop === 'function') opts.onLoopStop(loop); } catch (eLS2) {}
+        trace.push({ name: '__loop_guard__', args: {}, ok: false, note: 'tool-budget' });
+      }
     } catch (eLG3) {}
     // v1.8.27：一轮工具全部执行完 → 回调上层写断点（msgs 已含本轮 tool_calls + tool 结果）
     if (typeof opts.onCheckpoint === 'function') {
@@ -4709,7 +4723,12 @@ async function runTask(taskId, payload, openid, preHost) {
         });
         if (_parts.length) _whyTxt = '（原因：' + _parts.join('；') + '）';
         // v1.8.33：★ 若「原因」为空（旧任务没写 attemptLog 或结构异常）→ 给出原始条数，避免用户只看到「已停止重试」却不知道发生了什么
-        if (!_whyTxt && _at.length === 0) _whyTxt = '（原因：未记录到尝试日志，可能任务被清理或旧版本数据）';
+        if (!_whyTxt && _at.length === 0) {
+          // v1.8.107：无 attemptLog 时用任务上的循环/工具调用痕迹兜底，别只写「未记录到尝试日志」
+          const _calls = Number((curT && curT.lastLoopCalls) || 0);
+          const _stopped = !!((curT && curT.lastLoopStopped) || (curT && curT.loopStopped));
+          _whyTxt = '（原因：' + (_stopped ? '模型反复查同一批型号被打转收束、仍未拿到完整清单' : (_calls ? ('模型已调用工具 ' + _calls + ' 次仍未收束') : '未记录到尝试日志，可能任务被清理或旧版本数据')) + '）';
+        }
       }
     } catch (eWhy) {}
     // v1.8.106：若本次各次尝试都是「模型侧出错/超时」→ 文案里直接点出「不是网络问题、是模型这一轮反复查库没收敛」，
@@ -5672,12 +5691,16 @@ async function runTask(taskId, payload, openid, preHost) {
         await pushStep(taskId, 'think-live', '模型思考', '正在思考…', 'running', _liveThinkStepId);
         // v1.6.151：简单问题收紧循环上限（复杂方案才给 6 轮），既快又不丢质量
         const _qt = String(payload.message || '');
-        // v1.8.106：★「配成我们的设备 / 按这个表配 / 帮我换一批」这类短句 + 带文件 → 是整张表替换（多品类、要逐个核对），
-        //   绝不能按「简单问法」只给 3 轮（用户截图就是这个场景：只给 3 轮 → 模型查不完就又循环/超时）
+        // v1.8.107：★「简单问法」判定修正 —— 旧口径看「字数 < 26 且不含 配/方案/楼/层」，
+        //   而「配成我们的设备」「按这个表换成我们设备」「照表格出方案」这类**短句 + 带文件**恰恰是最重的整表替换任务，
+        //   被误判成简单问法只给 3 轮工具（用户截图 21:30：4 次尝试都没拿到完整清单，思考里 4 行待换）。
+        //   新口径：只要「在配单」（用户话含 配/换/改/方案/清单/表/设备/型号…，或带文件）就不是简单问法；
+        //   简单问法只留给「纯知识/参数/怎么选」这类短问句（且不带文件、不要求出清单）。
         const _hasAttachFiles = Array.isArray(payload.files) && payload.files.length > 0;
-        const _isSimpleAsk = !_hasAttachFiles && _qt.length < 26 && !/(楼层|楼|层|间|会议室|大厅|整套|全|方案|配|系统)/.test(_qt);
+        const _looksLikeQuote = _hasAttachFiles || /(配|换|改|替换|代|方[案法]|清单|报价|选型|设备|型号|表格|表里|按表|批量|一套|整套|全部|都换|出个|给我|帮我)/.test(_qt);
+        const _isSimpleAsk = !_looksLikeQuote && _qt.length < 26 && !/(楼层|楼|层|间|会议室|大厅|系统)/.test(_qt);
         // v1.6.161：带图片/带文件（替换表格多行）→ 需要查多个品类，至少给满轮次
-        const _maxLoops = (useVision || _hasAttachFiles) ? AGENT_MAX_LOOPS : (_isSimpleAsk ? AGENT_SIMPLE_MAX_LOOPS : AGENT_MAX_LOOPS);
+        const _maxLoops = (useVision || _hasAttachFiles || _looksLikeQuote) ? AGENT_QUOTE_MAX_LOOPS : (_isSimpleAsk ? AGENT_SIMPLE_MAX_LOOPS : AGENT_MAX_LOOPS);
         // v1.6.152：用户点「确认继续」→ confirmNames 里的写操作工具本次放行（一次性，5 分钟有效）
         const _confirmObj = {};
         (Array.isArray(payload.confirmNames) ? payload.confirmNames : []).forEach(function (nm) {
@@ -5863,6 +5886,8 @@ async function runTask(taskId, payload, openid, preHost) {
         // v1.8.106：记录循环护栏结果（收尾失败时用来给「循环」原因）
         _modLoopStopped = !!(_agRes && _agRes.loopStopped);
         _modLoopCalls = Number(_agRes && _agRes.loopCalls) || 0;
+        // v1.8.107：把循环痕迹也写进任务（下次 tries 上限时兜底原因、排查用）
+        try { await setTask(taskId, { lastLoopStopped: _modLoopStopped, lastLoopCalls: _modLoopCalls }); } catch (eLS4) {}
         const _final = _agRes && _agRes.final ? _agRes.final : null;
         // v1.6.165：★ 「配单中途停掉、没有结果」兜底 ——
         //   agent 循环常因预算耗尽（leftMs<30s）或某轮调用失败在 tool_calls 轮被 break，
@@ -5881,11 +5906,13 @@ async function runTask(taskId, payload, openid, preHost) {
             // 把已查到的小结（tool 消息）摘一句带进提示，避免信息丢失
             let _toolHint = '';
             try {
-              const _ts = _agMsgs.filter(function (m) { return m && m.role === 'tool'; }).slice(-4);
-              _toolHint = _ts.map(function (m) { return String(m.content || '').slice(0, 400); }).join('\n').slice(0, 1500);
+              // v1.8.107：强制收尾时给模型「完整的已查工具结果」（原来只给最后 4 条×400 字，4 行替换（每行型号+参数）
+              //   的查库结果被截掉 → 收尾时模型「不知道型号长啥样」又去查 → 再次循环）。这里放宽到 12 条×1600 字 / 总 9000 字。
+              const _ts = _agMsgs.filter(function (m) { return m && m.role === 'tool'; }).slice(-12);
+              _toolHint = _ts.map(function (m) { return String(m.content || '').slice(0, 1600); }).join('\n').slice(-9000);
             } catch (eTH) {}
-            _forceMsgs.push({ role: 'user', content: '系统提示：工具查询已经结束。现在不要再调用任何工具，直接输出最终回答 + 一个完整清单 JSON（至少包含必配型号与数量）；如果确实信息不足，就在 reply 里说明还缺什么。\n【思考与清单必须一致 · 最重要】你前面思考里已经定好的那份清单就是最终答案：items 的型号、数量、顺序逐行照它输出，不要再换一版；确实要改就在 reply/strategy 里说明为什么改。' + (_toolHint ? ('\n【已查到的工具结果片段】\n' + _toolHint) : '') });
-            const _forceOut = await callChatModel(cfg, _forceMsgs, { model: modelToUse, maxTokens: 3072, temperature: 0.2, thinking: false, timeout: Math.max(20000, Math.min(90000, __leftMs() - 30000)), idleMs: 30000 });
+            _forceMsgs.push({ role: 'user', content: '系统提示：工具查询已经结束（不要再调工具，也不要在思考里说「先查一下/再去搜索」）。下面「已查到的工具结果」里有你需要的型号与参数，直接用它组装清单。现在直接输出最终回答 + 一个完整清单 JSON（至少包含必配型号与数量）；如果确实信息不足，就在 reply 里说明还缺什么。\n【思考与清单必须一致 · 最重要】你前面思考里已经定好的那份清单就是最终答案：items 的型号、数量、顺序逐行照它输出，不要再换一版；确实要改就在 reply/strategy 里说明为什么改。' + (_toolHint ? ('\n【已查到的工具结果片段】\n' + _toolHint) : '') });
+            const _forceOut = await callChatModel(cfg, _forceMsgs, { model: modelToUse, maxTokens: 4096, temperature: 0.2, thinking: false, timeout: Math.max(20000, Math.min(90000, __leftMs() - 30000)), idleMs: 30000 });
             const _forceText = String((_forceOut && _forceOut.content) || '').trim();
             if (_forceText) {
               out = { content: _forceText, reasoning_content: String(_final && (_final.reasoning_content || _final.reasoning) || ''), finish_reason: String((_forceOut && _forceOut.finish_reason) || '') };
