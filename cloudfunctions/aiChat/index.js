@@ -3262,6 +3262,7 @@ function buildPrompt(opts) {
     '2.2 【逐品类核对】用户点名的每个品类（如「网关」「吸顶AP」「24口POE交换机」「网管交换机」）都要先在「商品库摘要」里按 [类别] / 名称 / 参数核对；**摘要里没有就用工具 search_products 查全库再挑**（按品类关键词 / 类别名 / 品牌）——绝不能因为摘要里没写就回答「暂无该品类」。同一品类型号多时按容量/端口/带机量等参数挑适配的。',
     '2.3 【搜不到 ≠ 没有】摘要没有 → 先调工具查；工具查了确实没有 → 才说「此品类/型号商品库暂无，可到商品管理添加」。**绝对不要写「摘要才是权威」「按摘要为准」这类话**，也不要因为摘要没列就改推其它品类顶替。',
     '2.4 【识别度分层 · 冲突特征取舍（v1.8.0）】用户一句话里若出现指向不同品类的特征（例如「1分8」+「切换器」：1分8 更像一进多出分配器，但「切换器」是明确品类词），按识别度从高到低裁决：① 用户点名的实体品类词 / 安装方式词（切换器、分配器、矩阵、面板AP、吸顶AP）识别度最高，是选型的唯一准绳；② 接口数 / 端口规格次之；③ 场景与泛化描述最低。主清单 items **只放识别度最高、与点名品类完全一致**的真实型号；库里没有就如实说明「暂无」，绝不拿识别度低的不同品类顶替。识别度低但规格相近的其他品类型号，放进 alternatives 并写清它的真实品类与方向差异，同时在 followUps 里追问用户「要不要换成 XX（它是 YY）」——由用户决定，不替用户做主。',
+    '3.3.1 【模块化机箱的配套板卡/电源 · 用户口径（v1.8.98）】NBF6002M 的板卡是 **MF6000M 系列**（如 MF6000M-…），电源是 **RG-PA150I-FS**（即 PAF150）；NBF7003M 与 NBF7006M **共用 MF7000M 系列板卡**（MF7000M-24FS24GT2XS / MF7000M-16MFS8MG2XS / MF7000M-16XFS / MF7000M-48GT2XS 等，参数里写「RG-NBF7003M和RG-NBF7006M配套业务接口板」），电源 RG-PA300I-FS（7003）/ RG-PA600I-FS（7006）；NBS6002 的板卡是 **M6000 系列**，电源 RG-PA150I-FS；NBS7003/7006 共用 **M7000 系列**（M7000-24GT2XS-EA / 48GT2XS-EA / 24GT24SFP2XS-EA，参数写「搭配RG-NBS7003和RG-NBS7006使用」），电源 RG-PA300I-FS / RG-PA600I-FS；NBS8003 用 **M8000 系列**（M8000-24GT4XS-EA / M8000-48GT4XS-EA 等），电源 RG-PA1000I-FS；NBS6206 用 **M6200 系列**，电源 RG-PA180I-FS。查不到配套件时不要直接说「库里没有」：先用 search_products 搜机箱型号（如 NBF6002M / RG-NBF7003M，工具会返回配套关系 companionOf），或搜「板卡 / 电源」按参数里的「配套/匹配/搭配」字样找。',
     '3.3 【光方案光模块 & 供电怎么配】（全光/POL/以太光方案必看；⚠️ 锐捷的 OLT（光网融合交换机，NBF5300M/NBF5200M/NBF6002M…）**就是核心**——端口不够要换更多端口的核心时，OLT 本身就是那个核心，不要再同时配一台框式核心或盒式核心（两台核心并存＝重复）；**端口/分光口需求超过 1 台盒式 OLT 时（如 2 台 NBF5300M），不要堆多台盒式 OLT，换 1 台模块化 OLT 光核心（NBF6002M 2 槽位 / NBF7003M 3 槽位 / NBF7006M 6 槽位 + MF6000M/MF7000M 业务线卡 + 电源，线卡按分光口需求选：MF7000M-24FS24GT2XS 24 个 1G 分光口 / MF7000M-16MFS8MG2XS 16 个 2.5G 分光口 / MF7000M-16XFS 16 个 10G 分光口；**线卡的分光口数 = 能接的分光器（分光模块）个数，例：15 台分光器 → 选 ≥15 个分光口的线卡，如 MF7000M-24FS24GT2XS 24 口 / MF7000M-16MFS8MG2XS 16 口，不要按「盒式 OLT 原来的 24 个分光口」去配**）**）① 光交换机（光口交换机、以太光）→ 光模块配 **OS 系列**（OS-GE / OS-2.5G / OS-10G，ONU 侧分光光模块）；② 光网融合交换机（OLT，NBF5300/NBF5200 等）/ PON 口 → 配 **OM 系列 1G/2.5G 单模单纤模块**（如 OM-GE-SFP-10KM-SM1490，1490/1310 一对）；③ 光 AP（APF1250 / APF12xx / APF22xx，ONU 型、SC 分光口上联）**自带分光上联光口，不需要另配光模块**；④ 光 AP 数量多、离主弱电箱远的方案，用 **有源分光器（带 PoF 供电，型号带 -P 后缀，如 RG-SPL2016-SC-P / RG-SPL2032-SC-P / RG-SPL108-SC-P）** 给光 AP 供电，**不要**再配光电复合缆（如 RG-AWG0.5-2SM-305I）—— 光电混合缆只是无源方案远距离供电的备选，不是默认配套；⑤ 普通吸顶/壁挂 AP 走 **PoE 交换机**（PoE 交换机只配给真正需要 PoE 的 吸顶AP / 面板AP/壁挂AP / IP 电话 / 摄像头 等，算好「台数 × 每台 PoE 口数」和总功率 370W 是否够，**不要多配**）；⑥ 光 AP 本身自带电口，光方案里不要再配一堆 PoE 交换机给光 AP。',
     '3.5 【模块化/框式交换机按需配 · 必须配齐三件套（v1.8.96）】以下都是**模块化交换机**（可插板卡和电源，机箱本身没有业务端口）：NBS6002（2 槽，M6000 系列板卡）、NBS7003 / NBS7006（3/6 槽，M7000 系列板卡 + 引擎）、NBS8003（3 槽，M8000 系列板卡）、NBS6206（6 槽，M6200 系列板卡）、NBF6002M（2 槽，MF6000M 线卡）、NBF7003M / NBF7006M（3/6 槽，MF7000M 线卡 + 管理模块 MF7006M-CM）。**配一台模块化交换机 = 机箱 + 业务板卡（每箱至少 1 张，按端口需求选型号与数量）+ 电源（每箱 2 个冗余，如 RG-PA300I-FS / RG-PA600I-FS / RG-PA1000I-FS），三样按需配齐、缺一不可**；只列机箱不配板卡/电源＝空机箱，必错。板卡选型按系列对应：NBS6002→M6000-24GT2XS / M6000-16SFP8GT2XS / M6000-16GT8SFP2XS；NBS7003/7006→M7000-24GT2XS-EA / M7000-48GT2XS-EA / M7000-24GT24SFP2XS-EA / M7000-48SFP2XS-EA / M7000-8XS-EA / M7000-16XS-EA；NBS8003→M8000-24GT4XS-EA / M8000-48GT4XS-EA / M8000-24SFP4XS-EA / M8000-50XS-EA；NBS6206→M6200-8GT-EA / M6200-8SFP-EA / M6200-4XS-EA；NBF7003M/7006M→MF7000M-24FS24GT2XS（24 个 1G 分光口）/ MF7000M-16MFS8MG2XS（16 个 2.5G 分光口）/ MF7000M-16XFS（16 个 10G 分光口）/ MF7000M-48GT2XS（48 电口）；NBF6002M→MF6000M 系列。',
     '3.4 【光方案 · 数量与选型硬规则（v1.8.93，用户多次实证）】全光/光方案/酒店/楼层方案必看：① **分光器数量按「被分光终端数 ÷ 单台分光口数」算**：每台分光器能带的光 AP/ONU 数 = 该 OLT 机型声明的「单分光口最大接入 N 台」（如 RG-NBF5300M-12MFS12MG4XS 单分光口最大 32 台 → RG-SPL2032-SC 1 台 = 32 个光AP）；需要分光器数 = ceil(光AP总数 ÷ N)（**这是下限，不是上限**；只要求不低于这个数，比如 236 间客房 → 236÷32=7.375 → **至少 8 台 2032**）；**楼层方案按「每层 1 台」配（施工方便、每层一个分光点）**：用户给了楼层数（如 15 层）→ 分光器数量 = 楼层数（15 层 → 15 台 RG-SPL2032-SC，每层 1 台带本层光AP，每层约 16 台光AP 外 2032 的 32 口留余量），**不要因为「8 台就够带」就只配 8 台**；同时分光器台数 ≤ OLT 的分光口数（12 个分光口最多接 12 台分光器 → 15 层配 15 台分光器时**要配 2 台 NBF5300M（12+12 分光口）或换分光口更多的 OLT**）；还要满足 OLT「整机最大接入」台数（如 NBF5300M 整机最大接入 256 台，2 台 = 512 台）；② **会议室/大堂/餐厅/前台等公共区 = 高密 AP**（如 RG-RAP2260(E) / RG-RAP2261(G) / RG-APF2261(MG) 这类高密/三射频/吸顶光AP，按区域人数选台数，不拿酒店房间的普通面板/普通吸顶凑）；③ **用户点名的 Wi-Fi 代际必须满足**：要 Wi-Fi 5/11ac → 只能配 Wi-Fi 5 的 AP（RG-APF1250/APF1250-S 是 Wi-Fi 5 光AP，RG-EAP212(G)-V3 是 Wi-Fi 5 吸顶；**不能配 Wi-Fi 6/7 的 APF1261(MG)、APF2261(MG)、RAP2260、RAP2261 等**）；要 Wi-Fi 6 → 才配 APF1261(MG)/APF2261(MG)/RAP2260/RAP2261；④ **光 AP 与光模块成对**：光AP(APF/ONU)的 SC 分光口上联不需要另配光模块；OLT 的 SFP+PON 复用口配 **OM-GE/OM-2.5G（1490nm 以太分光模块）**，数量与所用分光口口数对应（如 12 口 OLT 配 12 个 OM）；光交换机光口才配 OS 系列；⑤ **带机量要求**：用户说「路由器/网关要带 1000 人」→ 网关推荐带机量必须是 1000 台及以上（如带机 800 台的 NBR-N7508-E 不够，应选带机量 ≥1000 的型号），并在备注写明该型号带机量。',
@@ -3393,6 +3394,10 @@ function buildPrompt(opts) {
   // v1.8.54：数量联动口径（perItem）也在这里说清 —— 必配项数量必须跟着父项数量走
   if (opts.relationsBlock) {
     msgs.push({ role: 'system', content: '【产品关联 · 必配关系（用户点名的父型号/系列/类别出现在清单里时，必须把必配项一起配上，缺一不可；缺型号就说明「暂无 XX，可到商品管理添加」，不要跳过）】\n' + opts.relationsBlock + '\n⚠️ 凡写「数量与「X」1:1 同数 / 每个「X」配 N 个」的必配项：数量必须按对应父项行数量等比算（如 4 个分光模块 → 至少 4 个分光口），不能一律写 1。' });
+  }
+  // v1.8.98：★ 商品库「配套关系」块（从商品页 scene/remarks 抽出来的「配套/匹配/搭配/适用于」事实）
+  if (opts.companionBlock) {
+    msgs.push({ role: 'system', content: '【商品库配套关系（商品页自带的「配套/匹配/搭配」事实，选配件、找板卡/电源时以此为准）】\n' + opts.companionBlock });
   }
   // v1.8.23：★ 训练沉淀二次置顶（贴近用户问题处）—— 模型注意力对最近的消息最强，确保「沉淀优先于通用知识」
   if (opts.trainingBlock) {
@@ -4034,13 +4039,18 @@ async function execAgentTool(toolName, args, ctx) {
       // v1.8.23：记录「用户/模型叫法 → 库里真实叫法」的自动学习（同一请求内去重；引擎里统一做）
       const _synLearn = { pairs: [], learned: [] };
       const _synProbe = [];
+      // v1.8.98：★ 配套关系检索 —— 搜「NBF6002M 板卡/电源」时，板卡/电源页只写「配套MF6000M…」「匹配RG-NBS6002…」，
+      //   用户搜的是机箱型号 → 反向命中：blob 里拼上「它配套的型号（fwd）」与「配套它的型号（rev）」
+      const _compAll = buildCompanionMaps(all || []);
       (all || []).forEach(function (p) {
         const cat = String(catMap[p.categoryId] || '').toLowerCase();
         const name = String(p.name || '').toLowerCase();
         const model = String(p.model || '').toLowerCase();
         const summary = String(p.summary || '').toLowerCase();
         // v1.8.18：检索词也覆盖完整参数（很多规格/分光比/型号只写在 params 里，只搜名称+摘要会漏）
-        const blob = model + ' ' + name + ' ' + String(p.brand || '').toLowerCase() + ' ' + summary + ' ' + cat + ' ' + paramTextOf(p).toLowerCase();
+        const _cmKey = String(p.model || '').toUpperCase();
+        const _cmTxt = ((_compAll.fwd && _compAll.fwd[_cmKey]) || []).concat((_compAll.rev && _compAll.rev[_cmKey]) || []).join(' ').toLowerCase();
+        const blob = model + ' ' + name + ' ' + String(p.brand || '').toLowerCase() + ' ' + summary + ' ' + cat + ' ' + paramTextOf(p).toLowerCase() + ' ' + _cmTxt;
         // 同义组里任一说法出现在 blob 中即视为命中该组
         const hitGroup = function (grp) { return (grp || []).some(function (w) { return w && blob.indexOf(String(w).toLowerCase()) >= 0; }); };
         const hitAny = kwGroups.some(function (grp) { return hitGroup(grp); });
@@ -4067,7 +4077,14 @@ async function execAgentTool(toolName, args, ctx) {
       const hit = scored.slice(0, lim).map(function (x) { return x.p; }).map(function (p) {
         // ⑥ 价格由服务端算（按 profile），模型只能看到算好的参考价
         const rp = priceOfProduct(p, profile);
-        return { model: p.model, name: p.name || '', brand: p.brand || '', category: catMap[p.categoryId] || '', summary: String(p.summary || '').slice(0, 60), params: paramTextOf(p).slice(0, 800), refPrice: rp && rp.unitPrice != null ? rp.unitPrice : null };
+        const _mk = String(p.model || '').toUpperCase();
+        const _compF = (_compAll.fwd && _compAll.fwd[_mk]) || [];
+        const _compR = (_compAll.rev && _compAll.rev[_mk]) || [];
+        const _item = { model: p.model, name: p.name || '', brand: p.brand || '', category: catMap[p.categoryId] || '', summary: String(p.summary || '').slice(0, 60), params: paramTextOf(p).slice(0, 800), refPrice: rp && rp.unitPrice != null ? rp.unitPrice : null };
+        // v1.8.98：带上配套关系（板卡/电源/同类配套件），AI 搜「NBF6002M 的板卡」时直接就能看到 MF6000M / PA150
+        if (_compF.length) _item.companionWith = _compF.slice(0, 6);
+        if (_compR.length) _item.companionOf = _compR.slice(0, 8);
+        return _item;
       });
       // v1.6.159：无结果时明确告诉模型「这是全库检索（不是摘要）」，换关键词/类别再试，别直接判「库里没有」
       if (!hit.length) {
@@ -4128,7 +4145,19 @@ async function execAgentTool(toolName, args, ctx) {
       const p = m[normModel(model)] || null;
       if (!p) return { ok: true, data: { found: false, model: model } };
       const rp = priceOfProduct(p, profile);
-      return { ok: true, data: { found: true, model: p.model, name: p.name || '', brand: p.brand || '', category: catMap[p.categoryId] || '', params: paramTextOf(p).slice(0, 2000), refPrice: rp && rp.unitPrice != null ? rp.unitPrice : null } };
+      // v1.8.98：带上配套关系（该商品配套谁 / 谁配套它），如 NBF6002M → 板卡 MF6000M、电源 PA150
+      let _compF = []; let _compR = [];
+      try {
+        const _allC = (typeof ctx.loadAll === 'function') ? await ctx.loadAll() : await loadAllProducts();
+        const _cmC = buildCompanionMaps(_allC || []);
+        const _mkC = String(p.model || '').toUpperCase();
+        _compF = (_cmC.fwd && _cmC.fwd[_mkC]) || [];
+        _compR = (_cmC.rev && _cmC.rev[_mkC]) || [];
+      } catch (eCmp) {}
+      const _det = { found: true, model: p.model, name: p.name || '', brand: p.brand || '', category: catMap[p.categoryId] || '', params: paramTextOf(p).slice(0, 2000), refPrice: rp && rp.unitPrice != null ? rp.unitPrice : null };
+      if (_compF.length) _det.companionWith = _compF.slice(0, 8);
+      if (_compR.length) _det.companionOf = _compR.slice(0, 10);
+      return { ok: true, data: _det };
     }
     if (toolName === 'match_product') {
       const model = String(args.model || '').trim();
@@ -4883,6 +4912,27 @@ async function runTask(taskId, payload, openid, preHost) {
       _relRows = (_relRes && _relRes.relations) || [];
       _relationsBlock = RELS.formatRelationsBlock(_relRows);
     } catch (eRel) { _relationsBlock = ''; }
+    // v1.8.98：构造「配套关系」块（只列与用户消息/上下文里提到型号相关的配套件）—— 数据来自本任务已加载的商品全量
+    let _companionBlock = '';
+    try {
+      const _allC2 = (typeof _allProdsForRun !== 'undefined' && Array.isArray(_allProdsForRun)) ? _allProdsForRun : [];
+      if (_allC2.length) {
+        const _cm2 = buildCompanionMaps(_allC2);
+        const _um = String(payload.message || '') + ' ' + String((regen && regen.feedback) || '');
+        const _lines2 = [];
+        Object.keys(_cm2.rev).forEach(function (host) {
+          if (_um.indexOf(host) >= 0 || _um.indexOf(host.replace(/^RG-/, '')) >= 0) {
+            _lines2.push('- ' + host + ' 的配套件：' + _cm2.rev[host].slice(0, 8).join('、'));
+          }
+        });
+        Object.keys(_cm2.fwd).forEach(function (it) {
+          if (_um.indexOf(it) >= 0 || _um.indexOf(it.replace(/^RG-/, '')) >= 0) {
+            _lines2.push('- ' + it + ' 配套到：' + _cm2.fwd[it].slice(0, 6).join('、'));
+          }
+        });
+        _companionBlock = _lines2.join('\n');
+      }
+    } catch (eCmpB) { _companionBlock = ''; }
     // v1.8.15：技能库 —— 按当前用户身份取「可调用」技能：用户点了技能（payload.skillId）注入该技能；
     //   否则注入可用技能清单（名称 + 简介）让模型知道有这些技能可选。
     let _skillsForPrompt = [];
@@ -5056,6 +5106,7 @@ async function runTask(taskId, payload, openid, preHost) {
       ctx: { companyName: co ? co.name : '', roleLabel: roleLabelOf(profile) },
       history: payload.history || [],
       relationsBlock: _relationsBlock,
+      companionBlock: _companionBlock,
       trainingBlock: _trainingBlock,
       trainingRulesBlock: _trainingRules,
       kb: kbRes.items,
@@ -6918,6 +6969,120 @@ function selectDigestProducts(all, text, catMap, limit) {
 
 // 商品摘要的紧凑行（v1.8.68：全库输出时的压缩格式 —— 型号|类别|品牌 + 极短参数；参数在摘要里只做「认出来」用，
 //   详细参数模型会走 get_product_detail 工具查全量，不会因摘要压缩而丢信息）
+// ══ v1.8.98：★ 商品库「配套关系」自动识别（从 scene/remarks/label/名字 里抽「配套/匹配/搭配/适用/兼容 了谁」）
+//   背景：用户问「NBF6002M 的板卡/电源是哪个」时，板卡页写着「配套MF6000M易光系列业务板卡」、
+//   电源页写着「匹配RG-NBS6002使用」、MF7000M 线卡页写着「RG-NBF7003M和RG-NBF7006M配套业务接口板」——
+//   这些是**商品库自带的配套事实**，但原来只藏在 summary 里、摘要截断看不到，search_products 也查不到反向关系 →
+//   于是 AI 只能空着或说「库里没有」。这里把关系抽出来，供摘要/搜索/工具/校验共用。
+//   输出：{ 型号 → [配套到的型号列表] }，另有 revIndex：{ 型号 → 配套到它的商品型号列表 }
+function extractCompanionModels(p) {
+  const out = [];
+  const self = String(p && p.model || '').toUpperCase();
+  // v1.8.98：只认「配套 / 匹配 / 搭配」关系；每种关系分别匹配（N 个型号都要抓），支持 系列名（M6000/MF6000M/M7000/MF7000M）、电源/管理模块名（RG-PA150I-FS / MF7006M-CM / RG-PA300I-FS）、机箱名（RG-NBS6002 / RG-NBF7003M）
+  const MODEL_RE = '((?:RG-[A-Z0-9]+(?:-[A-Z0-9().]+)?)|(?:M(?:6000|6200|7000|8000|7500)-[A-Z0-9-]+)|(?:MF(?:6000|7000)M?-[A-Z0-9-]+))';
+  const SERIES_RE = '(M(?:6000|6200|7000|8000|7500)|MF(?:6000|7000)M)';
+  const fields = [String(p && p.modeLabel || ''), String(p && p.remarks || ''), String(p && p.scene || ''), String(p && p.name || '')].join(' ');
+  const collect = function (re, isModel) {
+    let m;
+    while ((m = re.exec(fields))) {
+      if (isModel) {
+        const code = String(m[1] || '').toUpperCase().replace(/[）)]+$/, '');
+        if (code && code !== self && out.indexOf(code) < 0) out.push(code);
+      } else {
+        const ser = String(m[1] || '').toUpperCase();
+        if (ser && ser !== self && out.indexOf(ser) < 0) out.push(ser);
+      }
+    }
+  };
+  // 1) 关键词后面是具体型号（可多个、用和/、/ 连接）：配套|匹配|搭配 (xxx)型号
+  const kw = '(?:配套|匹配|搭配)';
+  collect(new RegExp(kw + '[^。；;\\n]{0,40}?' + MODEL_RE, 'g'), true);
+  // 2) 关键词后面是系列名（M6000系列 / MF7000M 系列 / M7000 系列）
+  collect(new RegExp(kw + '\\s*' + SERIES_RE, 'g'), false);
+  // 3) 反向位置：型号在前、关键词在后 —— 「RG-NBF7003M和RG-NBF7006M配套业务接口板」（线卡页）
+  collect(new RegExp(MODEL_RE + '(?:和|、|与|/|,|，| )?' + MODEL_RE + '?' + kw, 'g'), true);
+  // 4) 两个型号并列 + 关键词在后的第一种写法已由 3 抓到第一个；再单独抓第二个：和|与 + 型号 + 配套
+  collect(new RegExp('(?:和|与|、)\\s*' + MODEL_RE + kw, 'g'), true);
+  // 4b) v1.8.98：关键词在前，后面并列多个型号用 和/与/、/及/ 连接（如「搭配RG-NBS7003和RG-NBS7006使用」）
+  collect(new RegExp(kw + '[^。；;\\n]{0,10}?' + MODEL_RE + '(?:和|与|、|及|/)\\s*' + MODEL_RE, 'g'), true);
+  collect(new RegExp('(?:和|与|、|及)\\s*' + MODEL_RE + '[^。；;\\n]{0,14}?(?:使用|配套|匹配|接口板)', 'g'), true);
+  // 5) v1.8.98：库内有同系列型号时，把「系列名」换成具体型号（如 MF6000M → 库内 MF6000M-xxx）
+  try {
+    const _serAll = (Array.isArray(p && p.__allModels) ? p.__allModels : []);
+    if (_serAll.length) {
+      out.slice().forEach(function (code) {
+        if (/^(?:M(?:6000|6200|7000|8000|7500)|MF(?:6000|7000)M)$/.test(code)) {
+          _serAll.forEach(function (md) { if (String(md).toUpperCase().indexOf(code + '-') === 0 && out.indexOf(md) < 0) out.push(md); });
+        }
+      });
+    }
+  } catch (eSer5) {}
+  return out;
+}
+
+// 给定商品数组，返回 { fwd: {型号: [配套型号]}, rev: {型号: [被配套型号]}, seriesOf: {型号: 系列前缀} }
+function buildCompanionMaps(all) {
+  const fwd = {}; const rev = {}; const seriesOf = {};
+  const _allModels = (Array.isArray(all) ? all : []).map(function (x) { return String(x && x.model || '').toUpperCase(); }).filter(Boolean);
+  (Array.isArray(all) ? all : []).forEach(function (p) { try { if (p && !p.__allModels) p.__allModels = _allModels; } catch (eAM) {} });
+  (Array.isArray(all) ? all : []).forEach(function (p) {
+    const model = String(p && p.model || '').toUpperCase();
+    if (!model) return;
+    // 系列前缀：M7000 / MF7000M / M8000 / M6000 / M6200 / M7500
+    // v1.8.98-fix：MF7000M-xxx 的系列是 MF7000M（不是 MF7000）—— 否则 rev['MF7000M'] 展开不到
+    const sm = model.match(/^(MF\d{4}M|M\d{4})/);
+    if (sm) seriesOf[model] = sm[1];
+    const list0 = extractCompanionModels(p);
+    if (!list0.length) return;
+    // v1.8.98：fwd 里的系列名（M6000 / MF6000M …）先保留原样；rev 用「具体型号」+「系列名」都登记（后面统一展开）
+    fwd[model] = list0.slice();
+    list0.forEach(function (t) { if (!rev[t]) rev[t] = []; if (rev[t].indexOf(model) < 0) rev[t].push(model); });
+  });
+  // v1.8.98-b：fwd 里展开出的「具体型号」（如 M6000-24GT2XS / MF7000M-24FS24GT2XS）同步登记到 rev，
+  //   保证 宿主 → 配套件、配套件 → 宿主 两个方向都能查到
+  Object.keys(fwd).forEach(function (host) {
+    fwd[host].forEach(function (it) {
+      const up = String(it || '').toUpperCase();
+      if (/^(?:M(?:6000|6200|7000|8000|7500)-|MF(?:6000|7000)M-)/.test(up)) {
+        if (!rev[up]) rev[up] = [];
+        if (rev[up].indexOf(host) < 0) rev[up].push(host);
+      }
+    });
+  });
+  // v1.8.98：系列名（rev 里如 M6000 / MF7000M）展开成同系列真实型号（库内有哪些算哪些）
+  const _expandSeries = function (series) {
+    const out = [];
+    const up = String(series || '').toUpperCase();
+    Object.keys(seriesOf).forEach(function (md) { if (seriesOf[md] === up && out.indexOf(md) < 0) out.push(md); });
+    return out;
+  };
+  // rev 追加「按系列展开」的条目（同系列型号也能按机箱反查到）
+  Object.keys(rev).forEach(function (host) {
+    const list0 = rev[host].slice();
+    list0.forEach(function (it) {
+      const up = String(it || '').toUpperCase();
+      if (/^(?:M(?:6000|6200|7000|8000|7500)|MF(?:6000|7000)M)$/.test(up)) {
+        _expandSeries(up).forEach(function (md) { if (rev[host].indexOf(md) < 0) rev[host].push(md); });
+      }
+    });
+  });
+  // v1.8.98-c：rev[host] 去掉 host 自身（避免「自己配套自己」）；同时把纯系列名 key（M6000 等）保留作参考不用于展示
+  Object.keys(rev).forEach(function (k) { rev[k] = rev[k].filter(function (x) { return String(x || '').toUpperCase() !== String(k || '').toUpperCase(); }); });
+  return { fwd: fwd, rev: rev, seriesOf: seriesOf };
+}
+// 摘要行里给「配套型号」补一段：如 NBF6002M 行尾加「配套:MF6000M*; 电源:RG-PA150I-FS」
+function companionHintOf(p, maps) {
+  if (!p || !maps) return '';
+  const model = String(p.model || '').toUpperCase();
+  const bits = [];
+  // 正向：该商品配套到谁（板卡→「搭配 RG-NBS7003 和 RG-NBS7006」）
+  const f = maps.fwd && maps.fwd[model];
+  if (f && f.length) bits.push('搭配:' + f.slice(0, 3).join('/'));
+  // 反向：谁的配套是它（NBF6002M ← MF6000M 板卡 / RG-PA150I-FS 电源 / M6000 系列）
+  const r = maps.rev && maps.rev[model];
+  if (r && r.length) bits.push('配套件:' + r.slice(0, 6).join('/'));
+  return bits.join('; ');
+}
 function productDigestLine(p, profile, catMap, maxParams) {
   const cat = p.categoryId ? '[' + String((catMap && catMap[p.categoryId]) || p.categoryId).slice(0, 20) + ']' : '';
   const ptxt = paramTextOf(p);
@@ -6929,6 +7094,11 @@ function productDigestLine(p, profile, catMap, maxParams) {
   const sm = String(p.summary || '').slice(0, 36);
   if (nm || sm) parts.push((nm + (sm ? ' ' + sm : '')).trim());
   if (ptxt) parts.push(ptxt.slice(0, cap));
+  // v1.8.98：摘要行补「配套/搭配」关系（让 AI 看到 NBF6002M 的板卡电源、7003/7006 的共用板卡）
+  try {
+    const _cm = p.__companion || null;
+    if (_cm) { const ch = companionHintOf(p, _cm); if (ch) parts.push(ch); }
+  } catch (eCh) {}
   // v1.8.83：★ 摘要行末尾补回「参考价:N」—— 之前换成全库紧凑行时丢了价格，
   //   而规则/提示词都要求「按摘要末尾参考价核价、最便宜按参考价升序」，两边对不上会让模型瞎编价或说无法比价
   try {
@@ -6943,6 +7113,8 @@ function productDigestLine(p, profile, catMap, maxParams) {
 // v1.8.77：把「摘要行」加上截断标记（行尾「…」）与数据说明 —— 模型看到「…」就知道参数没显示全，
 //   不会把它当成“参数被截断/缺数据”；同时避免把截断后的半句当完整事实引用。
 function formatDigestLines(uniq, profile, catMap, cap) {
+  const _cm = buildCompanionMaps(uniq || []);
+  (uniq || []).forEach(function (p) { try { if (p && !p.__companion) p.__companion = _cm; } catch (e0) {} });
   const lines = (Array.isArray(uniq) ? uniq : []).map(function (p) {
     const line = productDigestLine(p, profile, catMap, cap);
     try {
@@ -8474,9 +8646,16 @@ function runCheckWarn(ctx) {
             // 只处理非 OLT 的模块化交换机机箱（NBS6002/7003/7006/8003/6206）；OLT 机箱走 ①c（模块化 OLT 缺线卡/缺电源）
             const _boxList = quoteItems.filter(_modBox).filter(function (q) { return !/NBF(?:6002M|7003M|7006M)|模块化(?:光网融合|OLT|光核心)|机框式(?:光网融合|OLT)/i.test(_normQ3(q)); });
             if (_boxList.length) {
-              const _cardList = quoteItems.filter(function (q) { return q && q.matched && _isCardMod(q); });
+              // v1.8.98：按配套关系识别（商品页 scene/remarks 的「配套/匹配」）—— NBF/NBS 机箱的配套件也算板卡/电源
+              const _modCompMaps = (function () { try { return buildCompanionMaps(quoteItems || []); } catch (eBcm) { return { fwd: {}, rev: {} }; } })();
+              const _boxIsCompanion = function (q, roleRe) {
+                const bm = String(q && q.model || '').toUpperCase();
+                const cps = (_modCompMaps.rev && _modCompMaps.rev[bm]) || [];
+                return cps.some(function (c) { return roleRe.test(String(c || '')) || roleRe.test(String((quoteItems.find(function (x) { return String(x && x.model || '').toUpperCase() === c; }) || {}).name || '')); });
+              };
+              const _cardList = quoteItems.filter(function (q) { return q && q.matched && (_isCardMod(q) || _boxIsCompanion(q, /^(?:M(?:6000|6200|7000|8000|7500)-|MF(?:6000|7000)M-)/)); });
               // v1.8.96：电源识别只认「电源行」（品类/名称含 电源/PA 型号），不被机箱参数里的「2个电源插槽」误算成电源
-              const _pwrList = quoteItems.filter(function (q) { return q && q.matched && /电源|PWR/i.test(String(q.categoryName || '') + ' ' + String(q.name || '')) && !/插槽|槽位/i.test(String(q.name || '') + ' ' + String(q.model || '')); });
+              const _pwrList = quoteItems.filter(function (q) { return q && q.matched && (/电源|PWR/i.test(String(q.categoryName || '') + ' ' + String(q.name || '')) && !/插槽|槽位/i.test(String(q.name || '') + ' ' + String(q.model || '')) || /^(?:RG-)?PA\d/i.test(String(q.model || ''))); });
               const _cardCnt = _cardList.reduce(function (n, q) { return n + Math.max(1, Number(q.qty) || 1); }, 0);
               const _pwrCnt = _pwrList.reduce(function (n, q) { return n + Math.max(1, Number(q.qty) || 1); }, 0);
               const _boxCnt = _boxList.reduce(function (n, q) { return n + Math.max(1, Number(q.qty) || 1); }, 0);
@@ -8488,8 +8667,9 @@ function runCheckWarn(ctx) {
                   if (/NBS(?:7003|7006)/.test(m)) return 'M7000 系列如 M7000-24GT2XS-EA / M7000-48GT2XS-EA / M7000-24GT24SFP2XS-EA';
                   if (/NBS(?:6002)/.test(m)) return 'M6000 系列如 M6000-24GT2XS / M6000-16SFP8GT2XS';
                   if (/NBS6206/.test(m)) return 'M6200 系列如 M6200-8GT-EA / M6200-8SFP-EA / M6200-4XS-EA';
-                  if (/NBF(?:6002M)/.test(m)) return 'MF6000M 系列业务板卡';
-                  if (/NBF(?:7003M|7006M)/.test(m)) return 'MF7000M 系列如 MF7000M-24FS24GT2XS / MF7000M-48GT2XS / MF7000M-16XFS';
+                  // v1.8.98：用户口径「MF6000 的板卡就是 NBF6002 的」「PAF150 是 NBF6002 的电源」「7003/7006 共用板卡」
+                  if (/NBF(?:6002M)/.test(m)) return 'MF6000M 系列业务板卡（与 NBF6002M 配套；同时货名标「与任意业务板卡搭配」的板卡也兼容）';
+                  if (/NBF(?:7003M|7006M)/.test(m)) return 'MF7000M 系列如 MF7000M-24FS24GT2XS / MF7000M-48GT2XS / MF7000M-16XFS（7003 与 7006 共用板卡，参数里写「RG-NBF7003M 和 RG-NBF7006M 配套业务接口板」）';
                   return '对应系列业务板卡';
                 }).join('') + '），空机箱会空转');
               }
@@ -8528,7 +8708,12 @@ function runCheckWarn(ctx) {
             if (_modOltRows.length) {
               const _cardQty = _cardRows.reduce(function (n, q) { return n + Math.max(1, Number(q.qty) || 1); }, 0);
               if (!_cardQty) {
-                _checkWarn.push('模块化 OLT 缺线卡：清单里有模块化 OLT 机箱（' + _modOltRows.slice(0, 2).map(function (x) { return x.model; }).join('、') + '）但没有配业务线卡（MF6000M / MF7000M 系列，如 MF7000M-24FS24GT2XS 24 分光口线卡 / MF7000M-48GT2XS 48 电口线卡），机箱空转');
+                const _isB6002 = _modOltRows.some(function (x) { return /NBF6002M/i.test(String(x.model || '')); });
+                const _isB700x = _modOltRows.some(function (x) { return /NBF700[36]M/i.test(String(x.model || '')); });
+                const _cardByBox = [];
+                if (_isB6002) _cardByBox.push('MF6000M 系列（NBF6002M 的板卡：MF6000M-…，含 24 口 1G 分光 / 48 口电口等）');
+                if (_isB700x) _cardByBox.push('MF7000M 系列（NBF7003M/7006M 共用：MF7000M-24FS24GT2XS 24 分光口 / MF7000M-16MFS8MG2XS 16 个 2.5G 分光口 / MF7000M-16XFS 16 个 10G 分光口 / MF7000M-48GT2XS 48 电口）');
+                _checkWarn.push('模块化 OLT 缺线卡：清单里有模块化 OLT 机箱（' + _modOltRows.slice(0, 2).map(function (x) { return x.model; }).join('、') + '）但没有配业务线卡 → 应按机箱配：' + (_cardByBox.join('；') || 'MF6000M / MF7000M 系列线卡') + '，机箱空转');
               }
               const _modPwr = quoteItems.filter(function (q) { return q && q.matched && /电源|PWR/i.test(String(q.categoryName || '') + ' ' + String(q.name || '')) && !/插槽|槽位/i.test(String(q.name || '') + ' ' + String(q.model || '')); }).reduce(function (n, q) { return n + Math.max(1, Number(q.qty) || 1); }, 0);
               if (_modPwr < _modOltRows.reduce(function (n, q) { return n + Math.max(2, Number(q.qty) || 1); }, 0)) {
@@ -8759,7 +8944,8 @@ function runCheckWarn(ctx) {
           const _isModOltRow = function (q) { return /NBF6002M|NBF7003M|NBF7006M|模块化(?:光网融合|OLT|光核心)/i.test(_normQ(q)); };
           const _chassisRows = quoteItems.filter(function (q) { return q && q.matched && !_isModOltRow(q) && /NBS7003|NBS7006|NBS7008|NBS7009|框式核心交换机|主机箱|机框/i.test(_normQ(q)); });
           if (_chassisRows.length) {
-            const _hasBoard = quoteItems.some(function (q) { return q && q.matched && /M7000|板卡|业务板|线卡/i.test(_normQ(q)) && !/主机箱/i.test(String(q.name || '')); });
+            // v1.8.98：板卡识别扩到各系列（M6000/M7000/M8000/M6200/MF/M7500），且「配套板卡」按机箱系列匹配
+            const _hasBoard = quoteItems.some(function (q) { return q && q.matched && /M(?:6000|6200|7000|8000|7500)-|MF(?:6000|7000)M?|板卡|业务板|线卡|业务模块/i.test(_normQ(q)) && !/主机箱/i.test(String(q.name || '')); });
             const _hasPwr = quoteItems.filter(function (q) { return q && q.matched && /电源|PWR|RG-PA\d/i.test(_normQ(q)); }).reduce(function (n, q) { return n + Math.max(1, Number(q.qty) || 1); }, 0);
             if (!_hasBoard) _checkWarn.push('框式主机缺板卡：清单里有框式核心主机（' + _chassisRows.slice(0, 2).map(function (x) { return x.model; }).join('、') + '），但没有配业务板卡（M7000 系列，如 M7000-24GT2XS-EA / M7000-48GT2XS-EA / M7000-24GT24SFP2XS-EA），机框会空转');
             if (_hasPwr < _chassisRows.reduce(function (n, q) { return n + Math.max(1, Number(q.qty) || 1); }, 0)) {
@@ -9022,4 +9208,4 @@ function runCheckWarn(ctx) {
   return _checkWarn;
 }
 
-exports._test = { runCheckWarn: runCheckWarn, CATEGORY_SYNONYMS: CATEGORY_SYNONYMS, parseQtyLinkRules: parseQtyLinkRules, applyTrainingQtyRules: applyTrainingQtyRules, applyTrainingQtyRulesEx: applyTrainingQtyRulesEx, qtyLinkKey: qtyLinkKey, synonymGroupOf: synonymGroupOf, expandSynonyms: expandSynonyms, detectSynonymPairs: detectSynonymPairs, isTrainingMemory: isTrainingMemory, formatTrainingMemoryBlock: formatTrainingMemoryBlock, trainingMemoryRow: trainingMemoryRow, _setLearnedSynonymsForTest: function (g) { _learnedSynonyms = g; _learnedSynAt = Date.now(); }, quickUnits: quickUnits, runScheduledChatResume: runScheduledChatResume, kbUnitsFromMatrix: kbUnitsFromMatrix, tableHeadModel: tableHeadModel, productKbItem: productKbItem, simpleHash: simpleHash, loadAllProducts: loadAllProducts, productSummaryLine: productSummaryLine, callChatModelStream: callChatModelStream, deriveFollowUps: deriveFollowUps, followUpNorm: followUpNorm, followUpsRelevant: followUpsRelevant, extractTextFollowUps: extractTextFollowUps, paramTextOf: paramTextOf, toChineseThought: toChineseThought, parseModelOutput: parseModelOutput, buildPrompt: buildPrompt, regenQuery: regenQuery, cleanSensitiveText: cleanSensitiveText, cleanKbCountClaim: cleanKbCountClaim, cleanDbClaim: cleanDbClaim, isKbCountQuestion: isKbCountQuestion, isDbQuestion: isDbQuestion, normModel: normModel, stockHintOf: stockHintOf, priceOfProduct: priceOfProduct, xlsxToText: xlsxToText, pdfToText: pdfToText, docxToText: docxToText, textToItems: textToItems, tableTextToItems: tableTextToItems, searchKnowledge: searchKnowledge, resolveEmbedConfig: resolveEmbedConfig, rankByEmbedding: rankByEmbedding, rankByEmbedding2: rankByEmbedding2, kwScoreOf: kwScoreOf, isCheapAsk: isCheapAsk, seriesKeyOf: seriesKeyOf, specKeyOf: specKeyOf, salvageModelJson: salvageModelJson, buildSlowModelHint: buildSlowModelHint, normalizeOpenRoles: normalizeOpenRoles, platformOpenForRole: platformOpenForRole, imageMimeOf: imageMimeOf, fileToDataUrl: fileToDataUrl, coreTermsOf: coreTermsOf, mentionedBrandsOf: mentionedBrandsOf, selectDigestProducts: selectDigestProducts, productDigestLine: productDigestLine, formatDigestLines: formatDigestLines, agentToolsFor: agentToolsFor, execAgentTool: execAgentTool, runAgentLoop: runAgentLoop, runAgentLoopStream: runAgentLoopStream, stripCodeNoise: stripCodeNoise, stripDsml: stripDsml, cleanThoughtNoise: cleanThoughtNoise, isPreferenceMemory: isPreferenceMemory, prefRuleLine: prefRuleLine, brandFilterOf: brandFilterOf, buildAuthoritativeFacts: buildAuthoritativeFacts, AGENT_MAX_LOOPS: AGENT_MAX_LOOPS, AGENT_TOOL_WHITELIST: AGENT_TOOL_WHITELIST, AGENT_DANGER_TOOLS: AGENT_DANGER_TOOLS, callChatModel: callChatModel };
+exports._test = { extractCompanionModels: extractCompanionModels, buildCompanionMaps: buildCompanionMaps, companionHintOf: companionHintOf, runCheckWarn: runCheckWarn, CATEGORY_SYNONYMS: CATEGORY_SYNONYMS, parseQtyLinkRules: parseQtyLinkRules, applyTrainingQtyRules: applyTrainingQtyRules, applyTrainingQtyRulesEx: applyTrainingQtyRulesEx, qtyLinkKey: qtyLinkKey, synonymGroupOf: synonymGroupOf, expandSynonyms: expandSynonyms, detectSynonymPairs: detectSynonymPairs, isTrainingMemory: isTrainingMemory, formatTrainingMemoryBlock: formatTrainingMemoryBlock, trainingMemoryRow: trainingMemoryRow, _setLearnedSynonymsForTest: function (g) { _learnedSynonyms = g; _learnedSynAt = Date.now(); }, quickUnits: quickUnits, runScheduledChatResume: runScheduledChatResume, kbUnitsFromMatrix: kbUnitsFromMatrix, tableHeadModel: tableHeadModel, productKbItem: productKbItem, simpleHash: simpleHash, loadAllProducts: loadAllProducts, productSummaryLine: productSummaryLine, callChatModelStream: callChatModelStream, deriveFollowUps: deriveFollowUps, followUpNorm: followUpNorm, followUpsRelevant: followUpsRelevant, extractTextFollowUps: extractTextFollowUps, paramTextOf: paramTextOf, toChineseThought: toChineseThought, parseModelOutput: parseModelOutput, buildPrompt: buildPrompt, regenQuery: regenQuery, cleanSensitiveText: cleanSensitiveText, cleanKbCountClaim: cleanKbCountClaim, cleanDbClaim: cleanDbClaim, isKbCountQuestion: isKbCountQuestion, isDbQuestion: isDbQuestion, normModel: normModel, stockHintOf: stockHintOf, priceOfProduct: priceOfProduct, xlsxToText: xlsxToText, pdfToText: pdfToText, docxToText: docxToText, textToItems: textToItems, tableTextToItems: tableTextToItems, searchKnowledge: searchKnowledge, resolveEmbedConfig: resolveEmbedConfig, rankByEmbedding: rankByEmbedding, rankByEmbedding2: rankByEmbedding2, kwScoreOf: kwScoreOf, isCheapAsk: isCheapAsk, seriesKeyOf: seriesKeyOf, specKeyOf: specKeyOf, salvageModelJson: salvageModelJson, buildSlowModelHint: buildSlowModelHint, normalizeOpenRoles: normalizeOpenRoles, platformOpenForRole: platformOpenForRole, imageMimeOf: imageMimeOf, fileToDataUrl: fileToDataUrl, coreTermsOf: coreTermsOf, mentionedBrandsOf: mentionedBrandsOf, selectDigestProducts: selectDigestProducts, productDigestLine: productDigestLine, formatDigestLines: formatDigestLines, agentToolsFor: agentToolsFor, execAgentTool: execAgentTool, runAgentLoop: runAgentLoop, runAgentLoopStream: runAgentLoopStream, stripCodeNoise: stripCodeNoise, stripDsml: stripDsml, cleanThoughtNoise: cleanThoughtNoise, isPreferenceMemory: isPreferenceMemory, prefRuleLine: prefRuleLine, brandFilterOf: brandFilterOf, buildAuthoritativeFacts: buildAuthoritativeFacts, AGENT_MAX_LOOPS: AGENT_MAX_LOOPS, AGENT_TOOL_WHITELIST: AGENT_TOOL_WHITELIST, AGENT_DANGER_TOOLS: AGENT_DANGER_TOOLS, callChatModel: callChatModel };

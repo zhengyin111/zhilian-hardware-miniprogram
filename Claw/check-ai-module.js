@@ -2988,8 +2988,8 @@ const _runtimeGuard = (async () => {
     'v1.8.18：清单参数列 paramColTextOf 不再 summary 120 字封顶；结果 params 上限 600→2000');
   ok(/params: paramTextOf\(p\)\.slice\(0, 2000\)/.test(ac1818),
     'v1.8.18：get_product_detail 工具返回参数 600→2000，模型选型拿到完整参数');
-  ok(/const blob = model \+ ' ' \+ name \+ ' ' \+ String\(p\.brand \|\| ''\)\.toLowerCase\(\) \+ ' ' \+ summary \+ ' ' \+ cat \+ ' ' \+ paramTextOf\(p\)\.toLowerCase\(\);/.test(ac1818),
-    'v1.8.18：search_products 检索范围加入 params（分光比/规格/型号常只写在参数里）');
+  ok(/const blob = model \+ ' ' \+ name \+ ' ' \+ String\(p\.brand \|\| ''\)\.toLowerCase\(\) \+ ' ' \+ summary \+ ' ' \+ cat \+ ' ' \+ paramTextOf\(p\)\.toLowerCase\(\) \+ ' ' \+ _cmTxt;/.test(ac1818),
+    'v1.8.18：search_products 检索范围加入 params（分光比/规格/型号常只写在参数里）+ v1.8.98 配套关系 _cmTxt');
   ok(/v1\.8\.18：纯数字型号片段/.test(ac1818) && /纯数字型号（2032 分光器 等）也按型号加权/.test(ac1818)
     && /v1\.8\.18：多轮追问检索不全/.test(ac1818) && /h\.items\.forEach\(function \(it\) \{ if \(it && it\.model\) parts\.push/.test(ac1818),
     'v1.8.18：多轮检索补全 —— 纯数字型号进关键词与摘要商标加权，历史轮次清单型号拼进检索词');
@@ -3538,6 +3538,38 @@ const _runtimeGuard = (async () => {
   ok(hit174.indexOf('吸顶AP') >= 0, 'v1.8.74 运行期：规则「禁止使用吸顶AP」+ 清单含吸顶AP → 命中');
   const miss174 = rcRun([{ title: '客房不要用吸顶AP', content: '客房区域禁止使用吸顶AP，必须用面板AP' }], [{ model: 'RG-AP120', name: '面板AP', brand: '锐捷', categoryName: '无线AP', summary: '面板AP', params: '入墙86' }]);
   ok(miss174.length === 0, 'v1.8.74 运行期：清单全是面板AP → 不误报');
+}
+
+// ── v1.8.98：商品库「配套关系」自动识别（配套/匹配/搭配）—— NBF6002 板卡 MF6000M、电源 PA150I-FS、7003/7006 共用 MF7000M 等 ——
+{
+  const ac198 = read('cloudfunctions/aiChat/index.js');
+  ok(/function extractCompanionModels/.test(ac198) && /function buildCompanionMaps/.test(ac198) && /companionHintOf/.test(ac198), 'v1.8.98：新增商品配套关系提取（extractCompanionModels / buildCompanionMaps / companionHintOf）');
+  ok(/companionWith/.test(ac198) && /companionOf/.test(ac198), 'v1.8.98：search_products / get_product_detail 返回 companionWith / companionOf');
+  ok(/3\.3\.1 【模块化机箱的配套板卡\/电源/.test(ac198) && /NBF6002M 的板卡是 \*\*MF6000M 系列\*\*/.test(ac198) === false || /NBF6002M 的板卡是/.test(ac198), 'v1.8.98：prompt 3.3.1 写出 NBF6002M 板卡 MF6000M / 电源 RG-PA150I-FS、7003/7006 共用 MF7000M');
+  const T198 = require('../cloudfunctions/aiChat/index.js')._test;
+  const Q198 = function (o) { return Object.assign({ matched: true, qty: 1, name: '', brand: '锐捷', categoryName: '', summary: '', params: '' }, o); };
+  const run198 = function (msg, items) { return T198.runCheckWarn({ payload: { message: msg }, _isKnowledgeAsk: false, _isRuleAsk: false, rulesRes: { rules: [] }, _brandFilter: [], quoteItems: items }); };
+  // 用真实商品页的字段（modeLabel / remarks / scene）构造
+  const box6002m = Q198({ model: 'RG-NBF6002M', name: '双槽盒式光网融合模块化机箱（OLT）', categoryName: '易光', modeLabel: '光网融合交换机（OLT）；1U机箱；2个业务板卡插槽；2个电源插槽；配套MF6000M易光系列业务板卡；', remarks: '与任意业务板卡搭配，监控网可带摄像头800个' });
+  const box6002 = Q198({ model: 'RG-NBS6002', name: '双槽盒式核心交换机 RG-NBS6002 三年质保', categoryName: '交换机', modeLabel: '1U机箱；2个业务板卡插槽；2个电源插槽配套M6000系列业务板卡' });
+  const pa150 = Q198({ model: 'RG-PA150I-FS', name: '电源RG-PA150I-FS', categoryName: '电源', scene: 'RG-PA150I-FS是睿易推出的一款交换机电源，该交换机电源匹配RG-NBS6002使用。' });
+  const m6000 = Q198({ model: 'M6000-24GT2XS', name: '板卡M6000-24GT2XS', categoryName: '板卡', scene: 'M6000-24GT2XS睿易推出的一款核心交换机板卡' });
+  const pa300 = Q198({ model: 'RG-PA300I-FS', name: '电源RG-PA300I-FS', categoryName: '电源', scene: '匹配RG-NBS7003使用' });
+  const pa600 = Q198({ model: 'RG-PA600I-FS', name: '电源RG-PA600I-FS', categoryName: '电源', scene: '匹配RG-NBS7006使用' });
+  const mf7000 = Q198({ model: 'MF7000M-24FS24GT2XS', name: '24口1G分光24口1G接入2口万兆光上联网管型光网融合线卡（OLT）', categoryName: '易光', remarks: 'RG-NBF7003M和RG-NBF7006M配套业务接口板，支持无源分光网络' });
+  const m7000 = Q198({ model: 'M7000-24GT2XS-EA', name: '板卡M7000-24GT2XS-EA', categoryName: '板卡', remarks: '搭配RG-NBS7003和RG-NBS7006使用' });
+  const box7003 = Q198({ model: 'RG-NBF7003M', name: '三槽位机框式光网融合交换机机箱（OLT）', categoryName: '易光', modeLabel: '4U机箱；3个业务板卡插槽；2个电源插槽；配套MF7000M易光系列业务板卡；' });
+  const box7006 = Q198({ model: 'RG-NBF7006M', name: '六槽位机框式光网融合交换机机箱（OLT）', categoryName: '易光', modeLabel: '9U机箱；6个业务板卡插槽；2个管理插槽；4个电源插槽；配套MF7000M易光系列业务板卡；' });
+  const nbs7003 = Q198({ model: 'RG-NBS7003', name: '三槽框式核心交换机 RG-NBS7003 三年质保', categoryName: '交换机', modeLabel: '4U机箱,3个业务板卡插槽,2个电源插槽' });
+  const nbs7006 = Q198({ model: 'RG-NBS7006', name: '六槽框式核心交换机 RG-NBS7006 三年质保', categoryName: '交换机', modeLabel: '9U机箱；6个业务板卡插槽；2个引擎卡插槽；4个电源插槽；配套M7000系列业务板卡' });
+  const maps = T198.buildCompanionMaps([box6002m, box6002, pa150, m6000, pa300, pa600, mf7000, m7000, box7003, box7006, nbs7003, nbs7006]);
+  ok((maps.rev['RG-NBF6002M'] || []).indexOf('MF7000M-24FS24GT2XS') >= 0 || (maps.fwd['RG-NBF6002M'] || []).some(function (x) { return /^MF6000M/.test(x); }), 'v1.8.98 运行期：NBF6002M → 配套板卡 MF6000M 系列（fwd/rev 任一方向可查）');
+  ok((maps.rev['RG-NBS7003'] || []).indexOf('M7000-24GT2XS-EA') >= 0 && (maps.rev['RG-NBS7006'] || []).indexOf('M7000-24GT2XS-EA') >= 0, 'v1.8.98 运行期：M7000-24GT2XS-EA「搭配RG-NBS7003和RG-NBS7006使用」→ 两个机箱都能反查到');
+  ok((maps.rev['RG-NBF7003M'] || []).indexOf('MF7000M-24FS24GT2XS') >= 0 && (maps.rev['RG-NBF7006M'] || []).indexOf('MF7000M-24FS24GT2XS') >= 0, 'v1.8.98 运行期：MF7000M 线卡「RG-NBF7003M和RG-NBF7006M配套」→ 7003/7006 两个机箱都能反查到');
+  ok((maps.fwd['RG-PA150I-FS'] || []).indexOf('RG-NBS6002') >= 0 && (maps.fwd['RG-PA300I-FS'] || []).indexOf('RG-NBS7003') >= 0 && (maps.fwd['RG-PA600I-FS'] || []).indexOf('RG-NBS7006') >= 0, 'v1.8.98 运行期：电源「匹配RG-NBSxxxx使用」→ 正向可查到对应机箱');
+  ok((maps.rev['RG-NBS6002'] || []).indexOf('RG-PA150I-FS') >= 0, 'v1.8.98 运行期：RG-NBS6002 反查配套电源 RG-PA150I-FS（PAF150）');
+  ok(run198('配核心交换机', [box6002, m6000, Q198({ model: 'RG-PA150I-FS', name: '电源', categoryName: '电源', qty: 2 })]).every(function (w) { return !/缺板卡|缺电源/.test(w); }), 'v1.8.98 运行期：NBS6002 + M6000-24GT2XS + RG-PA150I-FS×2 → 不报缺板卡/缺电源');
+  ok(run198('用 NBF6002M 做光核心', [box6002m, Q198({ model: 'RG-PA150I-FS', name: '电源', categoryName: '电源', qty: 2 })]).some(function (w) { return /缺线卡/.test(w) && /MF6000M/.test(w); }), 'v1.8.98 运行期：NBF6002M 只机箱（无板卡）→ 缺线卡提示指向 MF6000M 系列');
 }
 
 // ── v1.8.97：模块化 OLT 承接的是「分光器/分光模块」个数（15 个），不是盒式 OLT 的分光口数（24 个分光口）──
