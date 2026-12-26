@@ -368,8 +368,16 @@ Page(themed({
       const ws = wb.Sheets[wsName];
       const aoa = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: '' });
       if (!aoa.length) throw new Error('原表为空');
-      // 识别表头列：型号 / 品牌 / 名称 / 规格参数
-      const head = (aoa[0] || []).map(function (h) { return String(h || ''); });
+      // v1.8.109：★★ 表头识别要「扫前几行」—— 工程造价表第 1 行往往是标题（如「园区全网覆盖系统」），
+      //   第 2/3 行才是表头（含「投标品牌 / 投标型号 / 单位 / 工程量」）；原代码只看 aoa[0] → 一个列都没识别到 →
+      //   原表替换 0 行（用户看替换结果时「数量没了/没替换」）。
+      let headIdx = -1;
+      for (let hi = 0; hi < Math.min(aoa.length, 6); hi++) {
+        const hrow = (aoa[hi] || []).map(function (h) { return String(h || ''); });
+        if (hrow.some(function (h) { return /型号|品牌|名称|项目名称|规格/i.test(h); })) { headIdx = hi; break; }
+      }
+      if (headIdx < 0) headIdx = 0;
+      const head = (aoa[headIdx] || []).map(function (h) { return String(h || ''); });
       const idxModel = head.findIndex(function (h) { return /型号|规格型号|model/i.test(h); });
       const idxBrand = head.findIndex(function (h) { return /品牌|brand/i.test(h); });
       const idxName = head.findIndex(function (h) { return /名称|品名|name/i.test(h); });
@@ -381,7 +389,7 @@ Page(themed({
         let r = -1;
         if (it.rowIndex != null && Number(it.rowIndex) >= 2 && Number(it.rowIndex) <= aoa.length) r = Number(it.rowIndex) - 1;
         if (r < 0 && it.origModel && idxModel >= 0) {
-          for (let i = 1; i < aoa.length; i++) {
+          for (let i = headIdx + 1; i < aoa.length; i++) {
             if (String(aoa[i][idxModel] || '').trim() === String(it.origModel).trim()) { r = i; break; }
           }
         }
@@ -393,6 +401,12 @@ Page(themed({
         if (idxBrand >= 0) row[idxBrand] = it.brand || '';
         if (idxName >= 0) row[idxName] = it.name || '';
         if (idxSpec >= 0) row[idxSpec] = it.params || it.summary || '';
+        // v1.8.109：★ 数量列（工程量/数量）—— 原表有值就保留；为空则用清单 qty 回填（别让替换后「数量没了」）
+        const idxQty = head.findIndex(function (h) { return /工程量|数量|qty/i.test(h); });
+        if (idxQty >= 0) {
+          while (row.length <= idxQty) row.push('');
+          if (row[idxQty] === '' || row[idxQty] == null) row[idxQty] = it.qty || 1;
+        }
         aoa[r] = row;
         changed++;
       });

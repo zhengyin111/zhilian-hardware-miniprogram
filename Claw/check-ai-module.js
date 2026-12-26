@@ -3540,6 +3540,23 @@ const _runtimeGuard = (async () => {
   ok(miss174.length === 0, 'v1.8.74 运行期：清单全是面板AP → 不误报');
 }
 
+// ── v1.8.109：工程量清单（xlsx 有「工程量」列）→ qty 必须=原表工程量；修 xlsxToText 自闭合单元格吞并导致的列错位；原表替换表头扫多行 ──
+{
+  const ac109 = read('cloudfunctions/aiChat/index.js');
+  ok(/function parseMeasureTable/.test(ac109) && /原表工程量（必须逐行照抄数量/.test(ac109), 'v1.8.109：新增 parseMeasureTable + prompt 注入【原表工程量】段（每一行 工程量 摆出）');
+  ok(/_qtyUse/.test(ac109) && /数量按原表工程量/.test(ac109), 'v1.8.109：quoteItems qty 以原表工程量为准（模型给错时用原表值 + qtyFixNote）');
+  ok(/const cells = \(function \(rw\) \{/.test(ac109), 'v1.8.109：xlsxToText 单元格扫描器改为逐字符解析（修自闭合空单元格被吞并 → 列错位）');
+  ok(/数量必须照抄原表的「工程量」列/.test(ac109), 'v1.8.109：规则 9 强化「数量必须照抄原表工程量、不许写成 1」');
+  const T109 = require('../cloudfunctions/aiChat/index.js')._test;
+  const fs109 = require('fs');
+  const buf = fs109.readFileSync(require('path').join(__dirname, '../../../../../../tmp/xl_in/无线覆盖.xlsx'));
+  const t109 = T109.xlsxToText(buf, 20000);
+  const mt = T109.parseMeasureTable(t109);
+  ok(!!mt && mt.rows && mt.rows.length === 4, 'v1.8.109 运行期：真实上传「无线覆盖.xlsx」解析出 4 行工程量');
+  ok(mt && mt.rows && mt.rows.map(function (r) { return r.qty; }).join(',') === '1,8,24,4', 'v1.8.109 运行期：4 行工程量 = 1/8/24/4（用户原表值），不再全 1');
+  ok(mt && mt.rows && mt.rows[2].name === '室外无线AP' && mt.rows[2].qty === 24 && mt.rows[2].unit === '套', 'v1.8.109 运行期：第 3 行 室外无线AP 24 套（列对齐正确）');
+}
+
 // ── v1.8.108：tries 到顶不丢已查结果（先用 ckpt 工具事实出清单）+ 思考里列了型号的自愈 + 重试不切主 system + 配单只出 JSON 不画表格 ──
 {
   const ac108 = read('cloudfunctions/aiChat/index.js');

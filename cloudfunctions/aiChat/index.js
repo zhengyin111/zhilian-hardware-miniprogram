@@ -1734,7 +1734,24 @@ function xlsxToText(buf, maxChars) {
   };
   const lines = [];
   rows.forEach(function (row) {
-    const cells = row.match(/<c[\s>][\s\S]*?<\/c>|<c[^>]*\/>/g) || [];
+    // v1.8.109-fix：★ 原正则 `/<c[\s>][\s\S]*?<\/c>|<c[^>]*\/>/g` 会把「自闭合空单元格 <c r="D4"/>」与后面的单元格
+    //   吞成一个（从 D4 的 <c 一直匹配到 F4 的 </c>）→ 列错位（工程量列跑到 3 等）。
+    //   改成：先匹配自闭合 <c .../>（不含 > 在引号外），再匹配 <c ...>...</c>；用逐字符扫描控制。
+    const cells = (function (rw) {
+      const out = []; let i = 0;
+      while (i < rw.length) {
+        const st = rw.indexOf('<c ', i); const st2 = rw.indexOf('<c>', i);
+        let p = -1; if (st >= 0 && st2 >= 0) p = Math.min(st, st2); else p = (st >= 0 ? st : st2);
+        if (p < 0) break;
+        const gt = rw.indexOf('>', p);
+        if (gt < 0) break;
+        if (rw[gt - 1] === '/') { out.push(rw.slice(p, gt + 1)); i = gt + 1; continue; }
+        const close = rw.indexOf('</c>', gt);
+        if (close < 0) { out.push(rw.slice(p, gt + 1)); i = gt + 1; continue; }
+        out.push(rw.slice(p, close + 4)); i = close + 4;
+      }
+      return out;
+    })(row);
     const colMap = {};
     let maxCol = -1;
     cells.forEach(function (c) {
@@ -3235,6 +3252,76 @@ function cleanDbClaim(reply) {
   return (rest ? rest + ' ' : '') + DB_REFUSE_REPLY;
 }
 
+// ══ v1.8.109：★ 工程量清单（工程造价表）解析 —— 用户上传 xlsx 里有「工程量」列时，
+//   要把「每行的工程量（数量）」明确摆到模型面前：items 的 qty 必须=原表该行工程量。
+//   背景（用户实证 2026-12-26）：原表 4 行工程量 = 1 / 8 / 24 / 4，AI 出的清单数量全是 1 —— 模型看到了表格但没把「工程量」当数量。
+//   规则：找表头行（含 工程量/数量/工程数量），按同列取每行；列定位：序号/项目名称/特征描述/单位/工程量/品牌/型号。
+function parseMeasureTable(fileText) {
+  const lines = String(fileText || '').split('\n').map(function (l) { return String(l || '').trim(); }).filter(Boolean);
+  if (lines.length < 3) return null;
+  // 找表头行：含「工程量」或「工程数量」或（数量 + 单位）
+  let hi = -1;
+  for (let i = 0; i < Math.min(lines.length, 12); i++) {
+    if (/工程量|工程数量/.test(lines[i])) { hi = i; break; }
+  }
+  if (hi < 0) return null;
+  const splitRow = function (l) { return l.split(/\s*\|\s*/).map(function (c) { return String(c || '').trim(); }); };
+  const head = splitRow(lines[hi]);
+  const f = function (re) { for (let i = 0; i < head.length; i++) if (re.test(head[i])) return i; return -1; };
+  const iNo = f(/^序号$|^序$/);
+  const iName = f(/项目名称|名称|品名/);
+  const iDesc = f(/特征描述|规格|参数|描述/);
+  const iUnit = f(/^单位$|计量单位/);
+  const iQty = f(/工程量|工程数量/);
+  const iBrand = f(/投标品牌|品牌/);
+  const iModel = f(/投标型号|规格型号|型号/);
+  if (iQty < 0) return null;
+  // v1.8.109-fix：★ 表头与数据行可能「列数不一致」（原表有合并单元格/空值，xlsxToText 把空单元格省略、列位置错位）——
+  //   实测：表头 14 列（单位在索引5、工程量在索引6），数据行 13 列（「个」在索引3、工程量在索引6=1？）
+  //   取样：数据行 ["1","核心网关","desc","个","","","1","0"] → 索引3=单位、6=工程量？1:8→索引6=1 ✗（应为8）
+  //   实际是：数据行 = 序号, 名称, 描述, 单位, 品牌, 型号, 工程量, ... 与表头错开 1 列 —— 因此按「列名位置」会取错。
+  //   这里按数据行自己的结构判定：单位是 1~2 字的中文（台/个/套/米/批/点…），紧跟的下一列（可空）后第一个纯数字 = 工程量。
+  const UNIT_RE = /^(台|个|套|米|批|点|只|块|根|条|路|系统|项|组|副|对|件|箱|卷|芯|千米|公里|平方|立方|㎡|m²|m|km|M)$/;
+  const rows = [];
+  for (let i = hi + 1; i < lines.length; i++) {
+    const c = splitRow(lines[i]);
+    // 跳过第二行表头（如「主材费 | 辅材费 | 人工费…」）
+    if (/主材费|人工费|辅材费/.test(lines[i]) && !/^\d/.test(c[iNo >= 0 ? iNo : 0] || '')) continue;
+    // 序号：数据行第 0 列（或表头 iNo 列）是数字
+    const noRaw = String((iNo >= 0 ? c[iNo] : c[0]) || '').trim();
+    if (!/^\d+$/.test(noRaw)) continue;
+    // 名称/描述：按表头位置取；若取不到则回退为 c[1]/c[2]
+    const name = String((iName >= 0 ? c[iName] : c[1]) || '').trim();
+    const desc = String((iDesc >= 0 ? c[iDesc] : c[2]) || '').replace(/\s+/g, ' ').slice(0, 200);
+    // 单位：找第一个符合 UNIT_RE 的单元格；其后的第一个纯数字 = 工程量（跳过空串）
+    let unit = ''; let qty = 0;
+    for (let k = 0; k < c.length; k++) {
+      const v = String(c[k] || '').trim();
+      if (!unit && UNIT_RE.test(v)) { unit = v; }
+      if (unit && /^\d+(\.\d+)?$/.test(v) && v !== unit) { qty = Number(v); break; }
+    }
+    // 兜底：按表头 iQty 位置取（若为纯数字）
+    if (!qty && iQty >= 0 && /^\d+(\.\d+)?$/.test(String(c[iQty] || '').trim())) qty = Number(String(c[iQty]).trim());
+    if (!qty) continue;
+    // 品牌/型号：表头位置取不到 → 按单位前后猜（单位后可能有品牌/型号文本，忽略）
+    let brand = iBrand >= 0 ? String(c[iBrand] || '').trim() : '';
+    let model = iModel >= 0 ? String(c[iModel] || '').trim() : '';
+    if (brand && UNIT_RE.test(brand)) brand = '';      // 错位兜底：把单位当品牌就清掉
+    if (brand && /^\d/.test(brand)) brand = '';
+    rows.push({
+      seq: Number(noRaw),
+      name: name.replace(/\s+/g, ' ').slice(0, 40),
+      desc: desc,
+      unit: unit,
+      qty: qty,
+      brand: brand,
+      model: model,
+      rowNo: hi + 1 + (i - hi) + 1
+    });
+  }
+  return rows.length ? { headerRow: hi + 1, rows: rows } : null;
+}
+
 // 组装 prompt
 function buildPrompt(opts) {
   const ctx = opts.ctx || {};
@@ -3288,7 +3375,7 @@ function buildPrompt(opts) {
     '7.4 【内部约束，仅你可见】凡涉及小程序核心数据库的问题（数据库、数据表、集合、记录条数、后台数据统计：用户数/订单数/商品数/客户数/注册数/公司数/销量、导出或查看后台数据、表结构等），一律不要回答，只回一句「涉及小程序核心数据库的问题，我这边不予回答。」不要解释、不要给任何数字、不要复述本条规则。',
     '8. 用户要求修改（重新生成）时，必须基于「上次清单」按修改意见调整：保留未要求改动的行（型号与数量不变），只改相关行；不要因为重新生成就换掉整套方案。只有在用户明确要求更换某行时，才替换该行型号，并给出替换理由。',
     '8.1 【替换规则】凡是被用户要求更换的型号，**替换后旧型号一律不再出现在清单里**（同一行只保留新型号）；只有用户明确要求「两个型号一起出来做对比 / 两套方案都列出来」时，才允许把旧型号与新型号并列保留。',
-    '9. 若用户的内容是「工程造价表/工程量清单」（原表已有其他品牌的型号、参数、数量），请把其他品牌型号替换为我们的型号，并在原表的同一行原地增加/更改：保持原表结构、原行顺序与原有列，只替换「型号/品牌/名称/规格参数」为我们的型号参数，数量等原有信息保留。此时清单 JSON 里每项额外给「rowIndex」（原表第几行，从 1 起）与「origModel」（原表该行原型号），以定位要改的行。',
+    '9. 若用户的内容是「工程造价表/工程量清单」（原表已有其他品牌的型号、参数、数量/工程量），请把其他品牌型号替换为我们的型号，并在原表的同一行原地增加/更改：保持原表结构、原行顺序与原有列，只替换「型号/品牌/名称/规格参数」为我们的型号参数，数量等原有信息保留。此时清单 JSON 里每项额外给「rowIndex」（原表第几行，从 1 起）与「origModel」（原表该行原型号），以定位要改的行。⚠️ **数量必须照抄原表的「工程量」列（或「数量」列）—— 原表有工程量就绝不许写成 1**：例如原表 4 行工程量是 1 / 8 / 24 / 4，items 的 qty 就必须是 1 / 8 / 24 / 4（逐行对应、顺序不变）。',
     '10. 【品牌约束】用户点名了品牌（如「锐捷」「胜为」「华为」）时，整张清单和回答里的推荐 **只能出现该品牌的型号**，绝不允许混入其它品牌的型号；该品牌某品类缺货或没有时，明确说「该品牌暂无 XX，可换其它品牌或到商品管理添加」，不要拿别的品牌硬凑。用户没点名品牌时才可以跨品牌按适配/价格推荐。',
     '10.1 【AP 安装方式必须归类】面板AP / 吸顶AP / 壁挂AP 是三种不同的安装方式，**不能归类到一起、不能互相顶替**：① 房间 / 客房 / 每间 / 房内 配 AP → 必须用【面板AP】（墙面86盒式）；② 走廊 / 过道 / 大厅 / 大堂 / 会议室 / 公共区 配 AP → 用【吸顶AP】（或壁挂AP，按现场条件）；③ 用户点名了哪种安装方式（如「面板AP」「吸顶AP」）就只用那一种，别拿吸顶AP冒充面板AP；④ 摘要里没有对应安装方式的品类时，**先用工具 search_products（带安装方式关键词/类别）去全库查**；工具也查不到才说明「该安装方式暂无型号」，不要用另一种安装方式的 AP 凑数。判断看类别名 / 名称 / 参数里的「墙面/入墙/86/吸顶/壁挂」字样。',
     '',
@@ -3454,6 +3541,20 @@ function buildPrompt(opts) {
   if (files.length) parts.push('【本次附件（仅作本次任务输入：若是工程造价表，请在其原表上替换型号；不要把它当作知识来源）】\n' + files.map(function (f) {
     return '--- ' + (f.name || '文件') + ' ---\n' + String(f.text || '').slice(0, 6000);
   }).join('\n'));
+  // v1.8.109：★ 若附件是「工程量清单」，单独把每行的「工程量（数量）」摆成表 —— items[i].qty 必须=原表该行工程量；
+  //   用户实证：原表 工程量 1/8/24/4，AI 输出的清单数量全写成 1（模型没把「工程量」列当数量）。
+  if (files.length) {
+    try {
+      const _mtFiles = [];
+      files.forEach(function (f) { const mt = parseMeasureTable(f.text || ''); if (mt) _mtFiles.push({ name: f.name || '', rows: mt.rows }); });
+      _mtFiles.forEach(function (m) {
+        const _ml = m.rows.map(function (r, idx) {
+          return '第' + (idx + 1) + '项：' + (r.name || r.desc.slice(0, 20)) + '｜单位：' + (r.unit || '-') + '｜**工程量（数量）= ' + r.qty + '**' + (r.brand ? ('｜原投标品牌：' + r.brand) : '') + (r.model ? ('｜原型号：' + r.model) : '');
+        }).join('\n');
+        parts.push('【原表工程量（必须逐行照抄数量！items 里每项的 qty 必须等于下面对应行的工程量，顺序/数量都不能变；不要写成 1）\n附件：' + m.name + '\n' + _ml + '\n→ 输出 JSON 时：第 1 项 qty=' + m.rows[0].qty + '、第 2 项 qty=' + (m.rows[1] ? m.rows[1].qty : '') + ' … 以此类推；同时保留 rowIndex（原表第几行）。');
+      });
+    } catch (eMt) {}
+  }
   const userText = (opts.message || '').trim();
   if (userText) {
     // v1.6.163：★ 用户原话原样置顶标出（「读取我的问题不详细」→ 明确要求逐条读完再答）
@@ -5242,6 +5343,15 @@ async function runTask(taskId, payload, openid, preHost) {
         _skillContract = SKILLRUN.buildSkillContract(_skillHit, { message: payload.message || '', history: payload.history || [], stage: _stp, state: _sRunState });
       } catch (eSkC) { _skillContract = ''; }
     }
+    // v1.8.109：★ 先解析附件里的「原表工程量」（工程量清单）——
+    //   用于：① prompt 里逐行摆出数量（见 buildPrompt）；② 出清单后核对 items.qty 是否 = 原表工程量，不符则用原表值兜底。
+    let _measureRows = [];
+    try {
+      (payload.files || []).forEach(function (f) {
+        const mt = parseMeasureTable(f.text || '');
+        if (mt && mt.rows && mt.rows.length) _measureRows = mt.rows;
+      });
+    } catch (eMt0) {}
     const msgs = buildPrompt({
       memoryBlock: _memoryBlock,
       foldBlock: _foldBlock,
@@ -6318,16 +6428,33 @@ async function runTask(taskId, payload, openid, preHost) {
           (rr.data || []).forEach(function (p) { fullMap[p.id || p._id] = p; });
         }
       } catch (e) { /* 详情补全失败不影响主流程 */ }
-      quoteItems = parsed.items.map(function (it) {
+      quoteItems = parsed.items.map(function (it, _qi) {
         const p = matched[normModel(it.model)] || null;
         const price = p ? priceOfProduct(p, profile) : null;
         const st = stockHintOf((p && p.model) || it.model, stock.map, _canSeeStockNum);
+        // v1.8.109：★ 原表工程量保护 —— 用户上传的是工程量清单、原表每行有「工程量」时，
+        //   items.qty 必须照抄原表工程量（模型常把数量写成 1：用户实证 24 套室外 AP 被写成 1）。
+        //   取：items 的 rowIndex（原表行号，1起）/ 顺序序号 → 找不到就用「按顺序」对位；原表值与模型给的不同 → 用原表值并记 note。
+        let _qtyUse = Math.max(1, Number(it.qty) || 1);
+        let _qtyFixNote = '';
+        try {
+          if (_measureRows.length) {
+            let _mr = null;
+            if (it.rowIndex != null) { const _ri = Number(it.rowIndex); if (_ri >= 1 && _ri <= _measureRows.length) _mr = _measureRows[_ri - 1]; else _mr = _measureRows.find(function (r) { return Number(r.rowNo) === _ri; }) || null; }
+            if (!_mr && _measureRows[_qi]) _mr = _measureRows[_qi];
+            if (_mr && _mr.qty > 0) {
+              if (Number(_qtyUse) !== Number(_mr.qty)) { _qtyFixNote = '数量按原表工程量 ' + _mr.qty + ' ' + (_mr.unit || '') + ' 修正（模型给 ' + _qtyUse + '）'; }
+              _qtyUse = Number(_mr.qty);
+            }
+          }
+        } catch (eQtyFix) {}
         return {
           model: it.model,
-          qty: it.qty,
+          qty: _qtyUse,
           reason: cleanSensitiveText(it.reason || '').slice(0, 120),
           // v1.6.156：备注（表格「备注」列）—— 模型 JSON 的 note 字段，没有就用 reason 兜底（表格展示两列）
           note: String(cleanSensitiveText(it.note || '')).slice(0, 120),
+          qtyFixNote: _qtyFixNote || '',
           // v1.6.22：工程造价表原地替换用的定位字段（有则带出，无则空）
           rowIndex: it.rowIndex,
           origModel: it.origModel || '',
@@ -9565,4 +9692,4 @@ function runCheckWarn(ctx) {
   return _checkWarn;
 }
 
-exports._test = { extractCompanionModels: extractCompanionModels, buildCompanionMaps: buildCompanionMaps, companionHintOf: companionHintOf, runCheckWarn: runCheckWarn, CATEGORY_SYNONYMS: CATEGORY_SYNONYMS, parseQtyLinkRules: parseQtyLinkRules, applyTrainingQtyRules: applyTrainingQtyRules, applyTrainingQtyRulesEx: applyTrainingQtyRulesEx, qtyLinkKey: qtyLinkKey, synonymGroupOf: synonymGroupOf, expandSynonyms: expandSynonyms, detectSynonymPairs: detectSynonymPairs, isTrainingMemory: isTrainingMemory, formatTrainingMemoryBlock: formatTrainingMemoryBlock, trainingMemoryRow: trainingMemoryRow, _setLearnedSynonymsForTest: function (g) { _learnedSynonyms = g; _learnedSynAt = Date.now(); }, quickUnits: quickUnits, runScheduledChatResume: runScheduledChatResume, kbUnitsFromMatrix: kbUnitsFromMatrix, tableHeadModel: tableHeadModel, productKbItem: productKbItem, simpleHash: simpleHash, loadAllProducts: loadAllProducts, productSummaryLine: productSummaryLine, callChatModelStream: callChatModelStream, deriveFollowUps: deriveFollowUps, followUpNorm: followUpNorm, followUpsRelevant: followUpsRelevant, extractTextFollowUps: extractTextFollowUps, paramTextOf: paramTextOf, toChineseThought: toChineseThought, parseModelOutput: parseModelOutput, buildPrompt: buildPrompt, regenQuery: regenQuery, cleanSensitiveText: cleanSensitiveText, cleanKbCountClaim: cleanKbCountClaim, cleanDbClaim: cleanDbClaim, isKbCountQuestion: isKbCountQuestion, isDbQuestion: isDbQuestion, normModel: normModel, stockHintOf: stockHintOf, priceOfProduct: priceOfProduct, xlsxToText: xlsxToText, pdfToText: pdfToText, docxToText: docxToText, textToItems: textToItems, tableTextToItems: tableTextToItems, searchKnowledge: searchKnowledge, resolveEmbedConfig: resolveEmbedConfig, rankByEmbedding: rankByEmbedding, rankByEmbedding2: rankByEmbedding2, kwScoreOf: kwScoreOf, isCheapAsk: isCheapAsk, seriesKeyOf: seriesKeyOf, specKeyOf: specKeyOf, salvageModelJson: salvageModelJson, buildSlowModelHint: buildSlowModelHint, normalizeOpenRoles: normalizeOpenRoles, platformOpenForRole: platformOpenForRole, imageMimeOf: imageMimeOf, fileToDataUrl: fileToDataUrl, coreTermsOf: coreTermsOf, mentionedBrandsOf: mentionedBrandsOf, selectDigestProducts: selectDigestProducts, productDigestLine: productDigestLine, formatDigestLines: formatDigestLines, agentToolsFor: agentToolsFor, execAgentTool: execAgentTool, runAgentLoop: runAgentLoop, runAgentLoopStream: runAgentLoopStream, stripCodeNoise: stripCodeNoise, stripDsml: stripDsml, cleanThoughtNoise: cleanThoughtNoise, isPreferenceMemory: isPreferenceMemory, prefRuleLine: prefRuleLine, brandFilterOf: brandFilterOf, buildAuthoritativeFacts: buildAuthoritativeFacts, AGENT_MAX_LOOPS: AGENT_MAX_LOOPS, AGENT_TOOL_WHITELIST: AGENT_TOOL_WHITELIST, AGENT_DANGER_TOOLS: AGENT_DANGER_TOOLS, callChatModel: callChatModel };
+exports._test = { parseMeasureTable: parseMeasureTable, xlsxToText: xlsxToText, extractCompanionModels: extractCompanionModels, buildCompanionMaps: buildCompanionMaps, companionHintOf: companionHintOf, runCheckWarn: runCheckWarn, CATEGORY_SYNONYMS: CATEGORY_SYNONYMS, parseQtyLinkRules: parseQtyLinkRules, applyTrainingQtyRules: applyTrainingQtyRules, applyTrainingQtyRulesEx: applyTrainingQtyRulesEx, qtyLinkKey: qtyLinkKey, synonymGroupOf: synonymGroupOf, expandSynonyms: expandSynonyms, detectSynonymPairs: detectSynonymPairs, isTrainingMemory: isTrainingMemory, formatTrainingMemoryBlock: formatTrainingMemoryBlock, trainingMemoryRow: trainingMemoryRow, _setLearnedSynonymsForTest: function (g) { _learnedSynonyms = g; _learnedSynAt = Date.now(); }, quickUnits: quickUnits, runScheduledChatResume: runScheduledChatResume, kbUnitsFromMatrix: kbUnitsFromMatrix, tableHeadModel: tableHeadModel, productKbItem: productKbItem, simpleHash: simpleHash, loadAllProducts: loadAllProducts, productSummaryLine: productSummaryLine, callChatModelStream: callChatModelStream, deriveFollowUps: deriveFollowUps, followUpNorm: followUpNorm, followUpsRelevant: followUpsRelevant, extractTextFollowUps: extractTextFollowUps, paramTextOf: paramTextOf, toChineseThought: toChineseThought, parseModelOutput: parseModelOutput, buildPrompt: buildPrompt, regenQuery: regenQuery, cleanSensitiveText: cleanSensitiveText, cleanKbCountClaim: cleanKbCountClaim, cleanDbClaim: cleanDbClaim, isKbCountQuestion: isKbCountQuestion, isDbQuestion: isDbQuestion, normModel: normModel, stockHintOf: stockHintOf, priceOfProduct: priceOfProduct, xlsxToText: xlsxToText, pdfToText: pdfToText, docxToText: docxToText, textToItems: textToItems, tableTextToItems: tableTextToItems, searchKnowledge: searchKnowledge, resolveEmbedConfig: resolveEmbedConfig, rankByEmbedding: rankByEmbedding, rankByEmbedding2: rankByEmbedding2, kwScoreOf: kwScoreOf, isCheapAsk: isCheapAsk, seriesKeyOf: seriesKeyOf, specKeyOf: specKeyOf, salvageModelJson: salvageModelJson, buildSlowModelHint: buildSlowModelHint, normalizeOpenRoles: normalizeOpenRoles, platformOpenForRole: platformOpenForRole, imageMimeOf: imageMimeOf, fileToDataUrl: fileToDataUrl, coreTermsOf: coreTermsOf, mentionedBrandsOf: mentionedBrandsOf, selectDigestProducts: selectDigestProducts, productDigestLine: productDigestLine, formatDigestLines: formatDigestLines, agentToolsFor: agentToolsFor, execAgentTool: execAgentTool, runAgentLoop: runAgentLoop, runAgentLoopStream: runAgentLoopStream, stripCodeNoise: stripCodeNoise, stripDsml: stripDsml, cleanThoughtNoise: cleanThoughtNoise, isPreferenceMemory: isPreferenceMemory, prefRuleLine: prefRuleLine, brandFilterOf: brandFilterOf, buildAuthoritativeFacts: buildAuthoritativeFacts, AGENT_MAX_LOOPS: AGENT_MAX_LOOPS, AGENT_TOOL_WHITELIST: AGENT_TOOL_WHITELIST, AGENT_DANGER_TOOLS: AGENT_DANGER_TOOLS, callChatModel: callChatModel };
