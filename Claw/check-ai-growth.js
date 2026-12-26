@@ -234,8 +234,9 @@ try {
 // v1.8.60 按用户决定：地址管理入口只在「我的公司」内（守门 R2 口径），
 //   地址条数角标挂到公司页「📍 地址管理（公司共享）」行（addrCount）；「我的」页不再有该入口。
 ok(/addrCount/.test(read('miniprogram/pages/company/company.js')) && /addrCount/.test(read('miniprogram/pages/company/company.wxml'))
-  && /addr-badge/.test(read('miniprogram/pages/company/company.wxml')) && /\.addr-badge/.test(read('miniprogram/pages/company/company.wxss')),
-  'v1.8.60：地址条数角标挂在「我的公司」地址管理行（company.addrCount → addr-badge）');
+  && /addr-count/.test(read('miniprogram/pages/company/company.wxml')) && /\.addr-count/.test(read('miniprogram/pages/company/company.wxss'))
+  && !/addr-badge/.test(read('miniprogram/pages/company/company.wxml')),
+  'v1.8.60/84：地址条数挂在「我的公司」地址管理行，v1.8.84 起改为灰色小字「N 条地址」（addr-count），不再用红色角标');
 ok(!/goAddresses/.test(read('miniprogram/components/tab-mine/tab-mine.wxml')) && !/badgeAddresses/.test(read('miniprogram/components/tab-mine/tab-mine.js'))
   && !/myAddresses/.test(read('cloudfunctions/pendingCounts/index.js')) && !/myAddresses/.test(read('miniprogram/utils/todos.js')),
   'v1.8.60：撤销「我的」页「我的位置」入口与 pendingCounts.myAddresses（地址管理只在「我的公司」内）');

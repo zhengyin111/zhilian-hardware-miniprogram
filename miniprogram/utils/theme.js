@@ -1,4 +1,4 @@
-// utils/theme.js —— 外观模式（日间/夜间/跟随系统）+ 主题（默认/圣诞）· v1.5.118
+// utils/theme.js —— 外观模式（日间/夜间/跟随系统）+ 主题（通用/圣诞/2027 新年）· v1.5.118 / v1.8.84
 //
 // 机制：
 //   · 模式与主题都持久化在本机 storage；任何页面/组件都能读，也能订阅变化。
@@ -11,7 +11,7 @@
 //   · themed(PageConfig)：页面包装器 —— 注入 themeStyle 数据 + 订阅变化，页面 wxml
 //     第一行加 <page-meta page-style="{{themeStyle}}" /> 即可全页生效。
 const MODE_KEY = 'ui.appearanceMode'; // light | dark | system
-const THEME_KEY = 'ui.theme';         // default | christmas
+const THEME_KEY = 'ui.theme';         // default | christmas | newyear
 
 const LIGHT_VARS = [
   '--glass-card: linear-gradient(180deg, rgba(255, 255, 255, 0.42) 0%, rgba(255, 255, 255, 0.20) 100%)',
@@ -76,6 +76,22 @@ const XMAS_RING = [
 // 雪层容器同步去掉左右 10rpx 内收（与卡片彩带同宽），雪泪落到卡片左右角上。
 const SNOW_SVG_B64 = 'PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA0MDAgMTIwIiBwcmVzZXJ2ZUFzcGVjdFJhdGlvPSJub25lIj4KPGRlZnM+CjxsaW5lYXJHcmFkaWVudCBpZD0iZyIgeDE9IjAiIHkxPSIwIiB4Mj0iMCIgeTI9IjEiPgo8c3RvcCBvZmZzZXQ9IjAiIHN0b3AtY29sb3I9IiNmZmZmZmYiLz4KPHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjZWFmMmZmIi8+CjwvbGluZWFyR3JhZGllbnQ+CjwvZGVmcz4KPHBhdGggZmlsbD0idXJsKCNnKSIgZD0iTTAgMzAKIEMgMzAgNiwgNzAgNCwgMTAwIDI0CiBDIDEyNSA0MCwgMTUwIDE0LCAxODUgMjAKIEMgMjE1IDI1LCAyMzUgOCwgMjY4IDE4CiBDIDMwMCAyOCwgMzMwIDEwLCAzNjAgMjIKIEMgMzc4IDI5LCAzOTAgMjgsIDQwMCAyNAogTDQwMCAzNAogTDM5OS40IDM0CiBDIDM5OS4yIDM0IDM5OSAzOSAzOTguNyA0OCBDIDM5OC40IDU4IDM5NS4yIDU4IDM5NC45IDQ4IEMgMzk0LjYgMzkgMzkzLjggMzQgMzkyLjYgMzQKIEwzODggMzQKIEMgMzg3IDM0IDM4NiA0MCAzODUgNzggQyAzODQgOTIgMzc2IDkyIDM3NSA3OCBDIDM3MyA0NCAzNzIgMzYgMzY2IDM2CiBMMzU4IDM2IEMgMzU0IDM2IDM1MiA0NCAzNTEgNjQgQyAzNTAgNzYgMzQzIDc2IDM0MiA2NCBDIDM0MCA0NCAzMzggMzggMzMyIDM4CiBMMzAwIDM4IEMgMjk2IDM4IDI5NCA0NiAyOTMgNzAgQyAyOTIgODQgMjg0IDg0IDI4MyA3MCBDIDI4MSA0NiAyNzkgNDAgMjcyIDQwCiBMMTIwIDQwIEMgMTE0IDQwIDExMiA0OCAxMTEgODggQyAxMTAgMTA0IDEwMSAxMDQgMTAwIDg4IEMgOTggNTAgOTYgNDIgODggNDIKIEw2MCA0MiBDIDU1IDQyIDUzIDUwIDUyIDcyIEMgNTEgODYgNDMgODYgNDIgNzIgQyA0MCA1MCAzOCA0NCAzMCA0NAogTDkgNDQKIEMgNy40IDQ0IDcgNDkgNi42IDU4IEMgNi4yIDY4IDEuMiA2OCAwLjggNTggQyAwLjUgNDkgMC4yIDQ0IDAgNDQKIEwwIDMwIFoiLz4KPC9zdmc+';
 const XMAS_SNOW_CAP = '--snow-cap: url("data:image/svg+xml;base64,' + SNOW_SVG_B64 + '")';
+
+// ══ v1.8.84：2027 新年主题（羊年）══
+//   2027 = 丁未（羊）年 —— 整体红金，三件装饰都走内联 SVG（与圣诞同机制）：
+//     ① 卡片内沿金边：--card-ring / --xmas-edge 复用同一组切片变量（.card::before 无需新增选择器）
+//     ② 卡顶金云纹金边：--snow-cap（同一挂点 .card.snow-top::after）
+//     ③ dock 左：新年小羊（红围巾 + 金铃铛，羊年吉祥物）/ 右：红灯笼（金穗）
+const NEWYEAR_RING = [
+  '--xmas-edge: 6rpx',
+  '--card-ring: linear-gradient(90deg, #F7C948 0%, #FFF2C6 25%, #F7C948 50%, #FFF2C6 75%, #F7C948 100%)'
+].join('; ');
+const SHEEP_SVG_B64 = 'PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxNjAgMTgwIj4KICA8IS0tIOWwj+e+iu+8mue6oumHkeaWsOW5tO+8iDIwMjcg576K5bm077yJLS0+CiAgPGRlZnM+CiAgICA8bGluZWFyR3JhZGllbnQgaWQ9Indvb2wiIHgxPSIwIiB5MT0iMCIgeDI9IjAiIHkyPSIxIj4KICAgICAgPHN0b3Agb2Zmc2V0PSIwIiBzdG9wLWNvbG9yPSIjRkZGRkZGIi8+CiAgICAgIDxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iI0YyRTZEMiIvPgogICAgPC9saW5lYXJHcmFkaWVudD4KICAgIDxsaW5lYXJHcmFkaWVudCBpZD0iZ29sZCIgeDE9IjAiIHkxPSIwIiB4Mj0iMCIgeTI9IjEiPgogICAgICA8c3RvcCBvZmZzZXQ9IjAiIHN0b3AtY29sb3I9IiNGRkU1OEEiLz4KICAgICAgPHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjRjBBODFFIi8+CiAgICA8L2xpbmVhckdyYWRpZW50PgogIDwvZGVmcz4KICA8IS0tIOWbm+i2syAtLT4KICA8cmVjdCB4PSI1MiIgeT0iMTMyIiB3aWR0aD0iMTQiIGhlaWdodD0iMzAiIHJ4PSI2IiBmaWxsPSIjNEEzQTMyIi8+CiAgPHJlY3QgeD0iOTYiIHk9IjEzMiIgd2lkdGg9IjE0IiBoZWlnaHQ9IjMwIiByeD0iNiIgZmlsbD0iIzRBM0EzMiIvPgogIDxyZWN0IHg9IjY2IiB5PSIxMzgiIHdpZHRoPSIxMyIgaGVpZ2h0PSIyNCIgcng9IjYiIGZpbGw9IiM2MzUwNEEiLz4KICA8cmVjdCB4PSI4NCIgeT0iMTM4IiB3aWR0aD0iMTMiIGhlaWdodD0iMjQiIHJ4PSI2IiBmaWxsPSIjNjM1MDRBIi8+CiAgPCEtLSDouqvkvZPnu5Lmr5sgLS0+CiAgPGNpcmNsZSBjeD0iNjAiIGN5PSIxMTIiIHI9IjI2IiBmaWxsPSJ1cmwoI3dvb2wpIi8+CiAgPGNpcmNsZSBjeD0iOTIiIGN5PSIxMTIiIHI9IjI2IiBmaWxsPSJ1cmwoI3dvb2wpIi8+CiAgPGNpcmNsZSBjeD0iNDYiIGN5PSIxMjIiIHI9IjE1IiBmaWxsPSJ1cmwoI3dvb2wpIi8+CiAgPGNpcmNsZSBjeD0iMTEyIiBjeT0iMTIyIiByPSIxNSIgZmlsbD0idXJsKCN3b29sKSIvPgogIDxjaXJjbGUgY3g9Ijc2IiBjeT0iMTAwIiByPSIyNiIgZmlsbD0idXJsKCN3b29sKSIvPgogIDxjaXJjbGUgY3g9IjEwNCIgY3k9IjEwMCIgcj0iMjAiIGZpbGw9InVybCgjd29vbCkiLz4KICA8IS0tIOe6ouWbtOW3viAtLT4KICA8cGF0aCBkPSJNNDYgMTAwIEM2MCAxMTIgOTYgMTEyIDExMiA5OCBMMTE2IDExMCBDOTggMTI0IDU4IDEyNCA0MiAxMTIgWiIgZmlsbD0iI0U1MzUyQiIvPgogIDxwYXRoIGQ9Ik0xMDYgMTA4IEwxMzIgMTE4IEwxMjggMTM0IEwxMDQgMTIwIFoiIGZpbGw9IiNDODFFMUUiLz4KICA8Y2lyY2xlIGN4PSIxMjIiIGN5PSIxMjIiIHI9IjMuMiIgZmlsbD0idXJsKCNnb2xkKSIvPgogIDwhLS0g5aS0IC0tPgogIDxlbGxpcHNlIGN4PSIxMDIiIGN5PSI2MiIgcng9IjMwIiByeT0iMjgiIGZpbGw9InVybCgjd29vbCkiLz4KICA8IS0tIOiAs+actSAtLT4KICA8ZWxsaXBzZSBjeD0iNjgiIGN5PSI2NCIgcng9IjEzIiByeT0iNyIgZmlsbD0iIzRBM0EzMiIgdHJhbnNmb3JtPSJyb3RhdGUoLTI4IDY4IDY0KSIvPgogIDxlbGxpcHNlIGN4PSIxMzQiIGN5PSI2NCIgcng9IjEzIiByeT0iNyIgZmlsbD0iIzRBM0EzMiIgdHJhbnNmb3JtPSJyb3RhdGUoMjggMTM0IDY0KSIvPgogIDwhLS0g6IS4IC0tPgogIDxlbGxpcHNlIGN4PSIxMDAiIGN5PSI3MCIgcng9IjE3IiByeT0iMTYiIGZpbGw9IiNGN0RGQzYiLz4KICA8IS0tIOmineWJjee7kuavmyAtLT4KICA8Y2lyY2xlIGN4PSI4NCIgY3k9IjQ2IiByPSIxMSIgZmlsbD0idXJsKCN3b29sKSIvPgogIDxjaXJjbGUgY3g9Ijk4IiBjeT0iNDAiIHI9IjEyIiBmaWxsPSJ1cmwoI3dvb2wpIi8+CiAgPGNpcmNsZSBjeD0iMTEyIiBjeT0iNDQiIHI9IjEwIiBmaWxsPSJ1cmwoI3dvb2wpIi8+CiAgPCEtLSDnnLznnZsv6by7L+iFrue6oiAtLT4KICA8Y2lyY2xlIGN4PSI5MCIgY3k9IjY4IiByPSIzLjIiIGZpbGw9IiMyQjJBMjgiLz4KICA8Y2lyY2xlIGN4PSIxMTAiIGN5PSI2OCIgcj0iMy4yIiBmaWxsPSIjMkIyQTI4Ii8+CiAgPGNpcmNsZSBjeD0iOTEuMiIgY3k9IjY2LjgiIHI9IjEuMSIgZmlsbD0iI0ZGRkZGRiIvPgogIDxjaXJjbGUgY3g9IjExMS4yIiBjeT0iNjYuOCIgcj0iMS4xIiBmaWxsPSIjRkZGRkZGIi8+CiAgPGVsbGlwc2UgY3g9IjEwMCIgY3k9Ijc4IiByeD0iNC4yIiByeT0iMy4yIiBmaWxsPSIjQzk3QTVFIi8+CiAgPGNpcmNsZSBjeD0iODAiIGN5PSI3OCIgcj0iNC4yIiBmaWxsPSIjRjI5QzhDIiBvcGFjaXR5PSIuNTUiLz4KICA8Y2lyY2xlIGN4PSIxMjAiIGN5PSI3OCIgcj0iNC4yIiBmaWxsPSIjRjI5QzhDIiBvcGFjaXR5PSIuNTUiLz4KICA8IS0tIOmHkemTg+mTmyAtLT4KICA8Y2lyY2xlIGN4PSIxMDAiIGN5PSI5MiIgcj0iNS40IiBmaWxsPSJ1cmwoI2dvbGQpIiBzdHJva2U9IiNEOThFMTYiIHN0cm9rZS13aWR0aD0iMS40Ii8+CiAgPGNpcmNsZSBjeD0iMTAwIiBjeT0iOTUuNCIgcj0iMS40IiBmaWxsPSIjOEE1QTEwIi8+CiAgPCEtLSDlpLTpobbph5Hnrpfnm5gv56Wl5LqR5bCP6aWw77ya57qi5a6d55+z5bi957uTIC0tPgogIDxjaXJjbGUgY3g9IjEwMCIgY3k9IjMwIiByPSI2LjQiIGZpbGw9IiNFNTM1MkIiLz4KICA8Y2lyY2xlIGN4PSIxMDAiIGN5PSIzMCIgcj0iMi42IiBmaWxsPSJ1cmwoI2dvbGQpIi8+Cjwvc3ZnPgo=';
+const NEWYEAR_SHEEP = '--xmas-sheep: url("data:image/svg+xml;base64,' + SHEEP_SVG_B64 + '")';
+const LANTERN_SVG_B64 = 'PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDAgMTYwIj4KICA8ZGVmcz4KICAgIDxsaW5lYXJHcmFkaWVudCBpZD0ibGIiIHgxPSIwIiB5MT0iMCIgeDI9IjAiIHkyPSIxIj4KICAgICAgPHN0b3Agb2Zmc2V0PSIwIiBzdG9wLWNvbG9yPSIjRkY3QTZCIi8+CiAgICAgIDxzdG9wIG9mZnNldD0iMC41IiBzdG9wLWNvbG9yPSIjRTUzNTJCIi8+CiAgICAgIDxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iI0I1MTcxNyIvPgogICAgPC9saW5lYXJHcmFkaWVudD4KICAgIDxsaW5lYXJHcmFkaWVudCBpZD0ibGciIHgxPSIwIiB5MT0iMCIgeDI9IjAiIHkyPSIxIj4KICAgICAgPHN0b3Agb2Zmc2V0PSIwIiBzdG9wLWNvbG9yPSIjRkZFNThBIi8+CiAgICAgIDxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iI0VGOUYxQyIvPgogICAgPC9saW5lYXJHcmFkaWVudD4KICA8L2RlZnM+CiAgPCEtLSDmjILnu7MgLS0+CiAgPHBhdGggZD0iTTUwIDIgTDUwIDIyIiBzdHJva2U9IiNFRjlGMUMiIHN0cm9rZS13aWR0aD0iMyIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+CiAgPGNpcmNsZSBjeD0iNTAiIGN5PSI4IiByPSI0LjQiIGZpbGw9InVybCgjbGcpIi8+CiAgPCEtLSDkuIrluL0gLS0+CiAgPHJlY3QgeD0iMzQiIHk9IjIyIiB3aWR0aD0iMzIiIGhlaWdodD0iOSIgcng9IjQiIGZpbGw9InVybCgjbGcpIi8+CiAgPCEtLSDnga/nrLzkuLvkvZMgLS0+CiAgPGVsbGlwc2UgY3g9IjUwIiBjeT0iNzIiIHJ4PSIzNiIgcnk9IjQyIiBmaWxsPSJ1cmwoI2xiKSIvPgogIDwhLS0g56uW5qOxIC0tPgogIDxwYXRoIGQ9Ik01MCAzMCBDMzYgNDQgMzYgMTAwIDUwIDExNCIgc3Ryb2tlPSJyZ2JhKDI1NSwyNTUsMjU1LC4yOCkiIHN0cm9rZS13aWR0aD0iMyIgZmlsbD0ibm9uZSIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+CiAgPHBhdGggZD0iTTUwIDMwIEM2NCA0NCA2NCAxMDAgNTAgMTE0IiBzdHJva2U9InJnYmEoMjU1LDI1NSwyNTUsLjI4KSIgc3Ryb2tlLXdpZHRoPSIzIiBmaWxsPSJub25lIiBzdHJva2UtbGluZWNhcD0icm91bmQiLz4KICA8ZWxsaXBzZSBjeD0iNTAiIGN5PSI3MiIgcng9IjIwIiByeT0iNDIiIGZpbGw9Im5vbmUiIHN0cm9rZT0icmdiYSgyNTUsMjU1LDI1NSwuMTgpIiBzdHJva2Utd2lkdGg9IjIuNCIvPgogIDwhLS0g6auY5YWJIC0tPgogIDxlbGxpcHNlIGN4PSIzOCIgY3k9IjU2IiByeD0iOCIgcnk9IjE0IiBmaWxsPSIjRkZGRkZGIiBvcGFjaXR5PSIwLjI4IiB0cmFuc2Zvcm09InJvdGF0ZSgtMTggMzggNTYpIi8+CiAgPCEtLSDkuIvluL0gLS0+CiAgPHJlY3QgeD0iMzYiIHk9IjExMiIgd2lkdGg9IjI4IiBoZWlnaHQ9IjkiIHJ4PSI0IiBmaWxsPSJ1cmwoI2xnKSIvPgogIDwhLS0g6YeR56mXIC0tPgogIDxwYXRoIGQ9Ik01MCAxMjEgTDUwIDEyOCIgc3Ryb2tlPSIjRUY5RjFDIiBzdHJva2Utd2lkdGg9IjMiLz4KICA8cGF0aCBkPSJNNDQgMTI4IEw0MCAxNTIgTTQ3IDEyOCBMNDYgMTU1IE01MCAxMjggTDUwIDE1NyBNNTMgMTI4IEw1NCAxNTUgTTU2IDEyOCBMNjAgMTUyIiBzdHJva2U9InVybCgjbGcpIiBzdHJva2Utd2lkdGg9IjMuMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+CiAgPGNpcmNsZSBjeD0iNTAiIGN5PSIxMjgiIHI9IjQuNCIgZmlsbD0idXJsKCNsZykiLz4KPC9zdmc+Cg==';
+const NEWYEAR_LANTERN = '--xmas-lantern: url("data:image/svg+xml;base64,' + LANTERN_SVG_B64 + '")';
+const NY_CAP_SVG_B64 = 'PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA0MDAgMTIwIiBwcmVzZXJ2ZUFzcGVjdFJhdGlvPSJub25lIj4KICA8ZGVmcz4KICAgIDxsaW5lYXJHcmFkaWVudCBpZD0iYyIgeDE9IjAiIHkxPSIwIiB4Mj0iMCIgeTI9IjEiPgogICAgICA8c3RvcCBvZmZzZXQ9IjAiIHN0b3AtY29sb3I9IiNGRkY3RTYiLz4KICAgICAgPHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjRkZFM0IwIi8+CiAgICA8L2xpbmVhckdyYWRpZW50PgogIDwvZGVmcz4KICA8IS0tIOmhtumDqOmHkei+ueS6keW4pu+8mui0tOedgOWNoeeJh+S4iuayv++8jOWuveW6puS4juWNoeeJh+WQjOWuve+8jOS4pOerr+W5s+aUtiAtLT4KICA8cGF0aCBmaWxsPSJ1cmwoI2MpIiBkPSJNMCAyNCBDIDI2IDgsIDYyIDYsIDkyIDIwIEMgMTE4IDMyLCAxNDQgMTQsIDE3NiAyMCBDIDIwMiAyNSwgMjIyIDEwLCAyNTIgMTggQyAyODIgMjYsIDMwOCAxMiwgMzM4IDIyIEMgMzYwIDI5LCAzODIgMjYsIDQwMCAyMiBMIDQwMCAzNCBMIDAgMzQgWiIvPgogIDwhLS0g5Lit5aSu57qi57uTICsg5Lik5L6n5rWB5LqRIC0tPgogIDxlbGxpcHNlIGN4PSIyMDAiIGN5PSIxNCIgcng9IjI2IiByeT0iOSIgZmlsbD0iI0U1MzUyQiIvPgogIDxlbGxpcHNlIGN4PSIyMDAiIGN5PSIxNCIgcng9IjI2IiByeT0iOSIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjRjBBODFFIiBzdHJva2Utd2lkdGg9IjIuMiIvPgogIDxwYXRoIGQ9Ik0xNzggMTQgTDIwMCAyIEwyMjIgMTQgTDIwMCAyNiBaIiBmaWxsPSIjRjBBODFFIi8+CiAgPGNpcmNsZSBjeD0iMjAwIiBjeT0iMTQiIHI9IjQuNiIgZmlsbD0iI0ZGRjdFNiIvPgogIDwhLS0g5Lik5L6n5bCP5LqR5py1IC0tPgogIDxnIGZpbGw9IiNGRkZGRkYiIG9wYWNpdHk9IjAuOTYiPgogICAgPGVsbGlwc2UgY3g9Ijg4IiBjeT0iMjciIHJ4PSIxNiIgcnk9IjYiLz4KICAgIDxlbGxpcHNlIGN4PSIxMDAiIGN5PSIyNCIgcng9IjEwIiByeT0iNSIvPgogICAgPGVsbGlwc2UgY3g9IjMxMiIgY3k9IjI3IiByeD0iMTYiIHJ5PSI2Ii8+CiAgICA8ZWxsaXBzZSBjeD0iMzAwIiBjeT0iMjQiIHJ4PSIxMCIgcnk9IjUiLz4KICA8L2c+CiAgPCEtLSDmqpDkuIvlnoIgMyDmnaHph5HnqZcgLS0+CiAgPGcgZmlsbD0iI0YwQTgxRSI+CiAgICA8cmVjdCB4PSIxNTAiIHk9IjMyIiB3aWR0aD0iNSIgaGVpZ2h0PSIxMiIgcng9IjIuNSIvPgogICAgPHJlY3QgeD0iMjQ3IiB5PSIzMiIgd2lkdGg9IjUiIGhlaWdodD0iMTIiIHJ4PSIyLjUiLz4KICAgIDxyZWN0IHg9IjY2IiB5PSIzMiIgd2lkdGg9IjQiIGhlaWdodD0iOSIgcng9IjIiLz4KICAgIDxyZWN0IHg9IjMzMSIgeT0iMzIiIHdpZHRoPSI0IiBoZWlnaHQ9IjkiIHJ4PSIyIi8+CiAgPC9nPgo8L3N2Zz4K';
+const NEWYEAR_CAP = '--snow-cap: url("data:image/svg+xml;base64,' + NY_CAP_SVG_B64 + '")';
 
 let systemDark = false;
 try {
@@ -151,12 +167,16 @@ function setMode(m) {
   try { wx.setStorageSync(MODE_KEY, m === 'dark' || m === 'light' ? m : 'system'); } catch (e) { /* 忽略 */ }
   notify();
 }
+const THEMES = ['default', 'christmas', 'newyear'];
+function normalizeTheme(t) {
+  return (t === 'christmas' || t === 'newyear') ? t : 'default';
+}
 function getTheme() {
-  // v1.5.120：首次进入默认开启圣诞主题；用户手动切回「通用」会落盘 'default'，之后尊重选择
-  try { return wx.getStorageSync(THEME_KEY) || 'christmas'; } catch (e) { return 'christmas'; }
+  // v1.8.84：首次进入默认「通用」；用户手动选过（圣诞 / 2027 新年）会落盘，之后尊重选择
+  try { return normalizeTheme(wx.getStorageSync(THEME_KEY) || 'default'); } catch (e) { return 'default'; }
 }
 function setTheme(t) {
-  try { wx.setStorageSync(THEME_KEY, t === 'christmas' ? 'christmas' : 'default'); } catch (e) { /* 忽略 */ }
+  try { wx.setStorageSync(THEME_KEY, normalizeTheme(t)); } catch (e) { /* 忽略 */ }
   notify();
 }
 function isDark() {
@@ -168,7 +188,10 @@ function isDark() {
 function pageStyle() {
   const parts = [];
   parts.push(isDark() ? DARK_VARS : LIGHT_VARS); // 手动模式显式覆写；system 模式也写出当前解析值（跟随变化即时刷新）
-  if (getTheme() === 'christmas') parts.push(XMAS_RING, XMAS_SNOW_CAP);
+  const _th = getTheme();
+  if (_th === 'christmas') parts.push(XMAS_RING, XMAS_SNOW_CAP);
+  // v1.8.84：2027 新年主题（羊年）——金边 + 金云纹卡顶 + 小羊/灯笼图形变量
+  if (_th === 'newyear') parts.push(NEWYEAR_RING, NEWYEAR_CAP, NEWYEAR_SHEEP, NEWYEAR_LANTERN);
   return parts.join('; ') + ';';
 }
 
@@ -224,6 +247,6 @@ function onChange(fn) {
 }
 
 module.exports = {
-  getMode, setMode, getTheme, setTheme, isDark,
+  getMode, setMode, getTheme, setTheme, normalizeTheme, THEMES, isDark,
   pageStyle, pageChrome, themed, onChange, applyNativeChrome
 };

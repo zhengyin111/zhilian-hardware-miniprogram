@@ -174,7 +174,7 @@ function visionPick(provider, saved) {
 Page(themed({
   data: {
     mode: 'system',   // light | dark | system（v1.8.21 默认跟随系统）
-    theme: 'christmas', // default | christmas（首次默认开启圣诞）
+    theme: 'default', // default | christmas | newyear（v1.8.84 首次默认「通用」；圣诞 / 2027 新年手动选）
     modes: [
       { key: 'light', label: '日间' },
       { key: 'dark', label: '夜间' },
@@ -254,13 +254,16 @@ Page(themed({
   onLoad() {
     const mode = theme.getMode();
     const t = theme.getTheme();
-    this.setData({ mode: mode, theme: t, modeLabel: this._modeLabel(mode), themeLabel: t === 'christmas' ? '圣诞' : '通用', appVersion: version.getVersionLabel() });
+    this.setData({ mode: mode, theme: t, modeLabel: this._modeLabel(mode), themeLabel: this._themeLabel(t), appVersion: version.getVersionLabel() });
     // v1.8.39：历史配单摘要（本机留存条数）
     try { this.refreshHistStats(); } catch (eH0) {}
   },
 
   _modeLabel(m) {
     return m === 'dark' ? '夜间' : (m === 'light' ? '日间' : '跟随系统');
+  },
+  _themeLabel(t) {
+    return t === 'christmas' ? '圣诞' : (t === 'newyear' ? '2027 新年' : '通用');
   },
 
   // 折叠/展开：只切一个字段，两组互不联动，用户展开提交日志时外观仍保持折叠
@@ -318,10 +321,11 @@ Page(themed({
   },
 
   onTheme(e) {
-    const t = e.currentTarget.dataset.t;
+    const t = theme.normalizeTheme(e.currentTarget.dataset.t);
     theme.setTheme(t);
-    this.setData({ theme: t, themeLabel: t === 'christmas' ? '圣诞' : '通用' });
-    wx.showToast({ title: t === 'christmas' ? '🎄 圣诞主题已开启' : '已切回通用主题', icon: 'none' });
+    this.setData({ theme: t, themeLabel: this._themeLabel(t) });
+    const _toast = t === 'christmas' ? '🎄 圣诞主题已开启' : (t === 'newyear' ? '🐑 2027 新年主题已开启' : '已切回通用主题');
+    wx.showToast({ title: _toast, icon: 'none' });
   },
 
   // ── v1.6.30：AI 设置（模型配置 + 知识库）全部收进本页折叠卡 ──

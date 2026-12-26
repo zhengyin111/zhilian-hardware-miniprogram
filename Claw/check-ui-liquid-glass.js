@@ -1146,9 +1146,11 @@ t('G29 圣诞雪堆内联 SVG 仅圣诞注入 --snow-cap + 夜间下拉刷新不
   // ① 圣诞雪堆（v1.5.150）：theme.js 内联 SVG 仅圣诞主题注入 --snow-cap
   ok(/const SNOW_SVG_B64 = '[A-Za-z0-9+/=]+';/.test(themeSrc2), 'theme.js 缺少 SNOW_SVG_B64');
   ok(/const XMAS_SNOW_CAP = '--snow-cap: url\("data:image\/svg\+xml;base64,' \+ SNOW_SVG_B64 \+ '"\)';/.test(themeSrc2), 'theme.js 缺少 XMAS_SNOW_CAP 注入串');
-  ok(/if \(getTheme\(\) === 'christmas'\) parts\.push\(XMAS_RING, XMAS_SNOW_CAP\);/.test(themeSrc2), '--snow-cap 未限定仅在圣诞主题注入');
+  // v1.8.84：pageStyle 改为读到 theme 再分支（圣诞 / 2027 新年各注入自己的 --snow-cap）—— 断言改为看分支本身
+  const nySnowOk = (src) => /const _th = getTheme\(\);/.test(src) && /if \(_th === 'christmas'\) parts\.push\(XMAS_RING, XMAS_SNOW_CAP\);/.test(src) && /if \(_th === 'newyear'\) parts\.push\(NEWYEAR_RING, NEWYEAR_CAP/.test(src);
+  ok(nySnowOk(themeSrc2), '--snow-cap 未限定仅在圣诞 / 2027 新年主题注入');
   ok(!/--snow-fill|scaleY\(-1\)/.test(themeSrc2), 'theme.js 残留 v1.5.147 渐变/翻转雪堆旧方案');
-  ok(!/if \(getTheme\(\) === 'christmas'\) parts\.push\(XMAS_RING, XMAS_SNOW_CAP\);/.test(themeSrc2.replace('parts.push(XMAS_RING, XMAS_SNOW_CAP);', 'parts.push(XMAS_RING);')), '判据失效：圣诞主题不注入 --snow-cap 竟然通过');
+  ok(!nySnowOk(themeSrc2.replace('parts.push(XMAS_RING, XMAS_SNOW_CAP);', 'parts.push(XMAS_RING);')), '判据失效：圣诞主题不注入 --snow-cap 竟然通过');
 
   // ② 下拉刷新底色/转圈不再写死 transparent 或落回原生默认白底，绑定主题数据
   const refreshBindOk = (w) => /refresher-background="\{\{themeRefresherBg\}\}"/.test(w)

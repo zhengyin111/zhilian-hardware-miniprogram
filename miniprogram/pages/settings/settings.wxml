@@ -40,8 +40,13 @@
           <view class="theme-dot theme-dot-xmas">🎄</view>
           <text class="theme-t">圣诞</text>
         </view>
+        <view class="theme-opt {{theme === 'newyear' ? 'on' : ''}} tap-scale" hover-class="tap-scale-pressed" hover-stay-time="80" data-t="newyear" bindtap="onTheme">
+          <view class="theme-dot theme-dot-ny">🐑</view>
+          <text class="theme-t">2027 新年</text>
+        </view>
       </view>
       <text class="set-note">圣诞主题：卡片彩带边框 + 卡顶积雪 + 全屏雪花 + dock 圣诞树与圣诞老人。</text>
+      <text class="set-note">2027 新年（羊年）：红金卡片金边 + 卡顶金云纹 + dock 小羊与红灯笼；2027 年是丁未羊年。</text>
     </view>
   </view>
 

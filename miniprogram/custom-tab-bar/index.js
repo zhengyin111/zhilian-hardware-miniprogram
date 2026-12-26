@@ -45,7 +45,10 @@ const tabHost = require('../utils/tab-host');
 // v1.5.127：首帧就带当前主题变量/圣诞开关（模块加载时求值）——
 // 初始 data 留空会让选中页的 dock 在第一帧按默认日间玻璃渲染，暗色下先闪一下亮底。
 const INIT_THEME_STYLE = themeUtil.pageStyle();
-const INIT_XMAS = themeUtil.getTheme() === 'christmas';
+const INIT_THM = themeUtil.getTheme();
+const INIT_XMAS = INIT_THM === 'christmas';
+// v1.8.84：2027 新年主题（羊年）—— 金边 dock + 小羊/灯笼摆件（与圣诞同一套挂点，换一张图）
+const INIT_NEWYEAR = INIT_THM === 'newyear';
 
 // 顺序必须与 app.json tabBar.list 完全一致：[0]=产品 [1]=AI配单 [2]=购物车 [3]=我的
 // v1.6.2：AI 配单入口放到 dock 栏「购物车和产品之间」（索引 1），原购物车 1→2、我的 2→3。
@@ -88,6 +91,7 @@ Component({
     dropNoAnim: false, // 临时关掉 transition（改由 keyframes 驱动）
     dropHidden: false, // 本页不在前台时藏掉滑块：缓存页回显不能先画上次终位（v1.5.91）
     xmas: INIT_XMAS,   // 圣诞主题（v1.5.111）：雪花层 + dock 圣诞树/圣诞老人
+    newyear: INIT_NEWYEAR, // 2027 新年主题（v1.8.84）：金边 + 小羊/灯笼
     // 组件不在 page 树内，拿不到 <page-meta> 注入的全局变量；把整组主题变量内联到根节点
     themeStyle: INIT_THEME_STYLE,    // 夜间 / 日间 / 跟随系统 + 圣诞彩带都由它带进 dock
     lit: 0,            // 点亮栏位（图标/文字变蓝跟随它）：滑行中停在旧栏位，动画播完才切新栏位；-1=全灭
@@ -101,10 +105,14 @@ Component({
       this._tryStart(to);
       // 主题（v1.5.113）：组件拿不到页面内联变量，直接把 pageStyle() 挂到根节点；
       // 设置页切换模式/主题时 dock 的玻璃、文字、彩带同步换装。
-      const applyTheme = () => this.setData({
-        xmas: themeUtil.getTheme() === 'christmas',
-        themeStyle: themeUtil.pageStyle()
-      });
+      const applyTheme = () => {
+        const _th = themeUtil.getTheme();
+        this.setData({
+          xmas: _th === 'christmas',
+          newyear: _th === 'newyear',
+          themeStyle: themeUtil.pageStyle()
+        });
+      };
       applyTheme();
       this._offTheme = themeUtil.onChange(applyTheme);
       // 角标是 cart / 待办列表的派生状态：实例一创建就先算一次（首屏就能看到已有数量）

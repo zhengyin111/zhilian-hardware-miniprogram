@@ -191,11 +191,11 @@
       </block>
 
       <!-- v1.6.59：地址管理收归「我的公司」——公司管理员维护共享地址簿，普通员工只读选用 -->
-      <!-- v1.8.60：「我的位置」入口从「我的」页撤回，地址条数角标改挂到这一行（0 不渲染） -->
+      <!-- v1.8.60：「我的位置」入口从「我的」页撤回，地址条数挂到这一行；v1.8.83：红色角标改为灰色小字「N 条地址」（0 不渲染） -->
       <view class="card menu-card card-tap" bindtap="goAddresses" hover-class="card-tap-pressed" hover-start-time="0" hover-stay-time="80">
         <view class="menu-row">
           <text class="menu-label">📍 地址管理（公司共享）</text>
-          <text wx:if="{{addrCount > 0}}" class="addr-badge">{{addrCount > 99 ? '99+' : addrCount}}</text>
+          <text wx:if="{{addrCount > 0}}" class="addr-count">{{addrCount > 99 ? '99+' : addrCount}} 条地址</text>
           <text class="co-arrow">›</text>
         </view>
       </view>

@@ -3540,6 +3540,29 @@ const _runtimeGuard = (async () => {
   ok(miss174.length === 0, 'v1.8.74 运行期：清单全是面板AP → 不误报');
 }
 
+// ── v1.8.84：默认主题改「通用」+ 新增 2027 新年主题（羊年）+ 地址角标改灰色小字 ──
+{
+  const th184 = read('miniprogram/utils/theme.js');
+  const tbJs184 = read('miniprogram/custom-tab-bar/index.js');
+  const tbWxml184 = read('miniprogram/custom-tab-bar/index.wxml');
+  const tbCss184 = read('miniprogram/custom-tab-bar/index.wxss');
+  const setJs184 = read('miniprogram/pages/settings/settings.js');
+  const setWxml184 = read('miniprogram/pages/settings/settings.wxml');
+  const setCss184 = read('miniprogram/pages/settings/settings.wxss');
+  const coWxml184 = read('miniprogram/pages/company/company.wxml');
+  const coCss184 = read('miniprogram/pages/company/company.wxss');
+  ok(/const THEMES = \['default', 'christmas', 'newyear'\];/.test(th184) && /function normalizeTheme\(t\)/.test(th184) && /function getTheme\(\) \{[\s\S]{0,160}normalizeTheme\(wx\.getStorageSync\(THEME_KEY\) \|\| 'default'\)/.test(th184), 'v1.8.84：主题默认「通用」（getTheme 缺省返回 default），合法值含 newyear');
+  ok(/NEWYEAR_RING/.test(th184) && /SHEEP_SVG_B64/.test(th184) && /LANTERN_SVG_B64/.test(th184) && /NY_CAP_SVG_B64/.test(th184) && /NEWYEAR_SHEEP/.test(th184) && /NEWYEAR_LANTERN/.test(th184), 'v1.8.84：新年主题 4 组变量（金边/云纹金边/小羊/灯笼）内联 SVG 就绪');
+  ok(/if \(_th === 'newyear'\) parts\.push\(NEWYEAR_RING, NEWYEAR_CAP, NEWYEAR_SHEEP, NEWYEAR_LANTERN\);/.test(th184) && /if \(_th === 'christmas'\) parts\.push\(XMAS_RING, XMAS_SNOW_CAP\);/.test(th184), 'v1.8.84：pageStyle 按主题分派注入（圣诞 / 2027 新年互不串味）');
+  ok(/const THEMES/.test(th184) && /normalizeTheme, THEMES/.test(th184), 'v1.8.84：theme.js 导出 normalizeTheme / THEMES');
+  ok(/INIT_NEWYEAR = INIT_THM === 'newyear'/.test(tbJs184) && /newyear: _th === 'newyear'/.test(tbJs184), 'v1.8.84：tab-bar 新增 newyear 状态（与 xmas 并列）');
+  ok(/class="xmas-deco ny-sheep"/.test(tbWxml184) && /class="xmas-deco ny-lantern"/.test(tbWxml184), 'v1.8.84：tab-bar WXML 新增小羊 / 灯笼摆件（newyear 时才渲染）');
+  ok(/\.gt-wrap\.ny-on \.gt-bar::before/.test(tbCss184) && /\.ny-sheep\s*\{[^}]*var\(--xmas-sheep/.test(tbCss184) && /\.ny-lantern\s*\{[^}]*var\(--xmas-lantern/.test(tbCss184), 'v1.8.84：tab-bar WXSS 金边 + 小羊/灯笼图形，走内联 SVG 变量');
+  ok(/data-t="newyear"/.test(setWxml184) && /2027 新年/.test(setWxml184) && /羊年/.test(setWxml184), 'v1.8.84：设置页主题区新增「2027 新年」选项与说明（提示羊年）');
+  ok(/\.theme-dot-ny/.test(setCss184) && /2027 新年/.test(setJs184) && /_themeLabel\(t\)/.test(setJs184), 'v1.8.84：设置页 JS/CSS 支持 newyear 标签与色点');
+  ok(/addr-count/.test(coWxml184) && !/addr-badge/.test(coWxml184) && /\{\{addrCount > 99 \? '99\+' : addrCount\}\} 条地址/.test(coWxml184) && /\.addr-count\s*\{[^}]*font-size:\s*22rpx[^}]*color:\s*var\(--t3/.test(coCss184), 'v1.8.83：地址条数从红色角标改为灰色小字「N 条地址」');
+}
+
 // ── v1.8.83：规则+技能 24 条口径修正落地（代码侧）──
 {
   const ac183 = read('cloudfunctions/aiChat/index.js');

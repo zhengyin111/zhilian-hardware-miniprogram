@@ -6,9 +6,12 @@
   <view class="xs-layer xs-l2"></view>
   <view class="xs-layer xs-l3"></view>
 </view>
-<view class="gt-wrap {{xmas ? 'xmas-on' : ''}}" style="{{themeStyle}}">
+<view class="gt-wrap {{xmas ? 'xmas-on' : ''}} {{newyear ? 'ny-on' : ''}}" style="{{themeStyle}}">
   <!-- 圣诞树（v1.5.119）：换成内联 SVG 矢量卡通树，按最终尺寸直接渲染，不再用表情放大导致发虚 -->
   <view wx:if="{{xmas}}" class="xmas-deco xmas-tree" aria-hidden="true"></view>
+  <!-- 2027 新年主题（v1.8.84，羊年）：dock 左小羊 / 右红灯笼（图标变量在 themeStyle 里） -->
+  <view wx:if="{{newyear}}" class="xmas-deco ny-sheep" aria-hidden="true"></view>
+  <view wx:if="{{newyear}}" class="xmas-deco ny-lantern" aria-hidden="true"></view>
   <!-- 圣诞老人（v1.5.156）：换成内联 SVG 矢量「经典 Q 版招手」造型（白眉豆豆眼/蓬松白胡子/黑腰带金扣/一手抬起招手），
        不再用几块 CSS 色块拼装；整张矢量图直接按 72×96rpx 成品尺寸渲染，头与帽子是同一张图，天然不会穿模 -->
   <view wx:if="{{xmas}}" class="xmas-deco xmas-santa" aria-hidden="true"></view>

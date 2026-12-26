@@ -311,6 +311,58 @@
   pointer-events: none;
 }
 
+/* ══ 2027 新年主题（v1.8.84，羊年）══════════════════════════════════
+   dock 外沿金边（与卡片同一条 --card-ring）；摆件：左小羊（红围巾金铃铛）、右红灯笼（金穗） */
+.gt-wrap.ny-on .gt-bar::before {
+  content: '';
+  position: absolute;
+  left: -8rpx; right: -8rpx; top: -8rpx; bottom: -8rpx;
+  border-radius: calc(var(--radius-card) + 8rpx);
+  background-image:
+    var(--card-ring, none), var(--card-ring, none),
+    var(--card-ring, none), var(--card-ring, none);
+  background-size: 100% 8rpx, 100% 8rpx, 8rpx 100%, 8rpx 100%;
+  background-position: 0 0, 0 100%, 0 0, 100% 0;
+  background-repeat: no-repeat;
+  z-index: -1;
+  pointer-events: none;
+}
+.ny-sheep {
+  left: 0rpx;
+  bottom: calc(24rpx + env(safe-area-inset-bottom, 0rpx));
+  width: 144rpx;
+  height: 184rpx;
+  font-size: 0;
+  background-image: var(--xmas-sheep, none);
+  background-repeat: no-repeat;
+  background-size: 100% 100%;
+  z-index: 1002;
+  transform-origin: bottom center;
+  animation: ny-sheep-bob 2.8s ease-in-out infinite;
+}
+.ny-lantern {
+  right: 6rpx;
+  bottom: calc(20rpx + env(safe-area-inset-bottom, 0rpx));
+  width: 88rpx;
+  height: 140rpx;
+  font-size: 0;
+  background-image: var(--xmas-lantern, none);
+  background-repeat: no-repeat;
+  background-size: 100% 100%;
+  z-index: 1002;
+  transform-origin: top center;
+  animation: ny-lantern-sway 2.6s ease-in-out infinite;
+  animation-delay: 0.5s;
+}
+@keyframes ny-sheep-bob {
+  0%, 100% { transform: translateY(0) rotate(-2.5deg); }
+  50%      { transform: translateY(-5rpx) rotate(2.5deg); }
+}
+@keyframes ny-lantern-sway {
+  0%, 100% { transform: rotate(-5deg); }
+  50%      { transform: rotate(5deg); }
+}
+
 /* dock 摆件：圣诞树放大后塞到胶囊**背后**（z 低于 .gt-bar），只从顶上探出半截；
    圣诞老人仍在右侧外面，两者都不吃点击。 */
 .xmas-deco {

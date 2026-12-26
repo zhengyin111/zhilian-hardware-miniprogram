@@ -63,7 +63,7 @@
 .seg3-item.on { background: #2563EB; color: #fff; font-weight: 600; }
 
 /* 主题选择 */
-.theme-row { display: flex; gap: 24rpx; }
+.theme-row { display: flex; gap: 16rpx; flex-wrap: wrap; }
 .theme-opt {
   flex: 1; display: flex; align-items: center; gap: 16rpx;
   padding: 24rpx; border-radius: var(--radius-card);
@@ -78,6 +78,7 @@
   flex: none;
 }
 .theme-dot-xmas { background: linear-gradient(135deg, rgba(224,49,49,0.2), rgba(47,158,68,0.2)); }
+.theme-dot-ny { background: linear-gradient(135deg, rgba(229,53,43,0.22), rgba(240,168,30,0.26)); }
 .theme-t { font-size: 28rpx; color: var(--t1, #18191C); }
 
 /* 发给开发者 */
