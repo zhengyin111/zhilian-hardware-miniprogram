@@ -4249,6 +4249,22 @@ const _runtimeGuard = (async () => {
   ok(_l114b.indexOf('PoE:') >= 0 && _l114b.indexOf('PoE:') < _l114b.indexOf('重量:'), 'v1.8.114 运行期：PoE 排在重量前面');
 }
 
+
+// ── v1.815：v1.8.114 补 —— 安装方式（吸顶/壁挂/面板/入墙/86盒/导轨/机架…）进 P0，排在尺寸/重量/温度前 ──
+{
+  const ac115 = read('cloudfunctions/aiChat/index.js');
+  ok(/安装方式\|安装类型\|吸顶\|壁挂\|挂墙\|入墙\|面板\|86盒\|86型\|导轨\|机架\|桌面\|落地\|放装/.test(ac115), 'v1.8.115：安装方式（含 吸顶/壁挂/面板/入墙/86盒/导轨/机架…）已并入 P0 正则');
+  ok(/尺寸\|重量\|工作温度\|ONU\|OLT\|AC\|AP\)\/i/.test(ac115) && !/工作温度\|安装方式/.test(ac115), 'v1.8.115：P1 里的「安装方式」已移除（只在 P0）');
+  ok(/天线\/槽位\/速率\/安装方式 排在最前/.test(ac115), 'v1.8.115：prompt 摘要说明的「主要参数」列表补上安装方式');
+  const _T115 = require('../cloudfunctions/aiChat/index.js')._test;
+  const _mk115 = function (params) { return { model: 'RG-AP-X', name: '面板AP', brand: '锐捷', categoryId: 'c', summary: '', params: params }; };
+  const _l115 = _T115.formatDigestLines([_mk115([{ label: '尺寸', value: '86×86mm' }, { label: '重量', value: '0.2kg' }, { label: 'Wi-Fi', value: 'Wi-Fi 6' }, { label: '安装方式', value: '86盒入墙' }, { label: '端口', value: '1个千兆电口' }])], { role: 'visitor' }, { c: 'AP' }, 40).split('\n')[0];
+  ok(_l115.indexOf('安装方式:') >= 0 && _l115.indexOf('安装方式:') < _l115.indexOf('尺寸:'), 'v1.8.115 运行期：安装方式排在尺寸前面');
+  ok(_l115.indexOf('安装方式:') < _l115.indexOf('重量:'), 'v1.8.115 运行期：安装方式排在重量前面');
+  const _l115b = _T115.formatDigestLines([_mk115([{ label: '重量', value: '2kg' }, { label: '安装类型', value: '导轨安装' }])], { role: 'visitor' }, { c: 'AP' }, 40).split('\n')[0];
+  ok(_l115b.indexOf('安装类型:') >= 0 && _l115b.indexOf('安装类型:') < _l115b.indexOf('重量:'), 'v1.8.115 运行期：安装类型（导轨安装）排在重量前面');
+}
+
 _runtimeGuard.then(function () { return _t178; }).then(function () {}, function (e) { ok(false, 'v1.8.78 运行期用例异常：' + (e && e.message)); });
 }
 
