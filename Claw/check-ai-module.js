@@ -4265,6 +4265,33 @@ const _runtimeGuard = (async () => {
   ok(_l115b.indexOf('安装类型:') >= 0 && _l115b.indexOf('安装类型:') < _l115b.indexOf('重量:'), 'v1.8.115 运行期：安装类型（导轨安装）排在重量前面');
 }
 
+
+// ── v1.8.116：「又用两个核心了」—— 2 台 5300M 但清单里还没配分光器时，护栏条件 _splitNeedV104 > 0 为假 → 又误报换模块化 ──
+{
+  const ac116 = read('cloudfunctions/aiChat/index.js');
+  ok(/_fsPortsBoxV104 > 0 && _splitNeedV104 >= 0 && _fsPortsBoxV104 >= _splitNeedV104/.test(ac116), 'v1.8.116：护栏改为 _splitNeedV104 >= 0（无分光器时也按「分光口够不够」判断，不跳过）');
+  ok(/v1\.8\.116：★ 护栏补「清单里没有分光器」的情况/.test(ac116), 'v1.8.116：注释写明「只有 2 台盒式 OLT、还没配分光器」场景');
+  const _T116 = require('../cloudfunctions/aiChat/index.js')._test;
+  const Q116 = function (o) { return Object.assign({ matched: true, qty: 1, name: '', brand: '锐捷', categoryName: '', summary: '', params: '' }, o); };
+  const _olt116 = function (q) { return Q116({ model: 'RG-NBF5300M-12MFS12MG4XS', name: '三层网管型光网融合交换机（OLT）', categoryName: '光网融合交换机', summary: '12个 1G/2.5G SFP和PON复用口', qty: q }); };
+  const _sp116 = function (n) { return Q116({ model: 'RG-SPL2032-SC-P', name: '有源分光器', categoryName: '分光器', summary: '32个SC光口', qty: n }); };
+  // 核心场景：2 台 5300M + 0 分光器 → 不再劝换模块化
+  const _w116a = _T116.runCheckWarn({ payload: { message: '酒店15层光方案' }, quoteItems: [_olt116(2)] });
+  ok(Array.isArray(_w116a) && _w116a.every(function (w) { return !/模块化 OLT/.test(w); }), 'v1.8.116 运行期：2 台 5300M、清单里还没配分光器 → 不再误报「换 1 台模块化 OLT」');
+  // 2 台 + 15 分光器 → 仍不劝（24 口够）
+  const _w116b = _T116.runCheckWarn({ payload: { message: '酒店15层光方案' }, quoteItems: [_olt116(2), _sp116(15)] });
+  ok(_w116b.every(function (w) { return !/模块化 OLT/.test(w); }), 'v1.8.116 运行期：2 台 5300M + 15 分光器 → 仍不劝换模块化');
+  // 1 台 + 15 分光器 → 仍报 PON 口不够
+  const _w116c = _T116.runCheckWarn({ payload: { message: '酒店15层光方案' }, quoteItems: [_olt116(1), _sp116(15)] });
+  ok(_w116c.some(function (w) { return /PON 口不够/.test(w); }), 'v1.8.116 运行期：1 台 5300M + 15 分光器 → 仍报 PON 口不够（护栏没有误伤）');
+  // 2 台 + 25 分光器（不够）→ 仍提示
+  const _w116d = _T116.runCheckWarn({ payload: { message: '酒店15层光方案' }, quoteItems: [_olt116(2), _sp116(25)] });
+  ok(_w116d.some(function (w) { return /模块化 OLT/.test(w); }), 'v1.8.116 运行期：2 台 5300M + 25 分光器（24 口不够）→ 仍提示模块化/加 OLT');
+  // 用户明确要模块化 → 仍提示
+  const _w116e = _T116.runCheckWarn({ payload: { message: '酒店光方案，换成模块化光核心' }, quoteItems: [_olt116(2), _sp116(15)] });
+  ok(_w116e.some(function (w) { return /模块化 OLT/.test(w); }), 'v1.8.116 运行期：用户明确说「模块化」时仍给提示（护栏不拦用户诉求）');
+}
+
 _runtimeGuard.then(function () { return _t178; }).then(function () {}, function (e) { ok(false, 'v1.8.78 运行期用例异常：' + (e && e.message)); });
 }
 

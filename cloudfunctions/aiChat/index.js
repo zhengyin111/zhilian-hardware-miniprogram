@@ -9266,7 +9266,11 @@ function runCheckWarn(ctx) {
               })();
               const _splitNeedV104 = _splitRows3.length ? _splitRows3.reduce(function (n, q) { return n + Math.max(1, Number(q.qty) || 1); }, 0) : 0;
               const _userExplicitModV104 = /模块化|光核心|机框式|换核心|换个核心|换核心交换机/i.test(String(payload.message || '') + ' ' + String((regen && regen.feedback) || ''));
-              if (!(_fsPortsBoxV104 > 0 && _splitNeedV104 > 0 && _fsPortsBoxV104 >= _splitNeedV104 && !_userExplicitModV104)) {
+              // v1.8.116：★ 护栏补「清单里没有分光器」的情况 —— 只有 2 台盒式 OLT、还没配分光器时（_splitNeedV104=0），
+              //   之前第一个条件就 false → 护栏被跳过 → 又提示「换 1 台模块化 OLT」（用户实证「又用两个核心了」）。
+              //   口径：盒式 OLT 自己带的端口/带载冗余够用（≥2 台=≥24 口、没有分光器要接）→ 也是合理配置，不劝换模块化；
+              //   只有「盒式 OLT 分光口合计 < 分光器台数」或用户明确要模块化，才提示换 1 台模块化。
+              if (!(_fsPortsBoxV104 > 0 && _splitNeedV104 >= 0 && _fsPortsBoxV104 >= _splitNeedV104 && !_userExplicitModV104)) {
               // v1.8.100：★ 若清单是「每层 1 台」的分层施工方案（分光器台数 = 楼层数，且 OLT 台数 = 楼层数），
               //   不要提示换模块化 OLT（用户要的是每层一套，硬改成 1 台反而乱）—— 只有用户明确说「模块化/换核心」时例外
               const _floorN = (function (t) {
