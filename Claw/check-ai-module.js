@@ -4326,6 +4326,50 @@ const _runtimeGuard = (async () => {
   ok(_r5.merged === 0 && _it5[0].qty === 1, 'v1.8.117 运行期：只有 1 台 OLT → 不动');
 }
 
+
+// ── v1.8.118：「不是要提示，是要结果就是一台，一个项目只让存在一台核心」—— 程序把结果收口为 1 台核心（不是 warning）──
+{
+  const ac118 = read('cloudfunctions/aiChat/index.js');
+  ok(/3\.3\.2 【一个项目只允许一台核心 · 硬规则（v1\.8\.118）】/.test(ac118) && /只能出现 1 个核心型号、数量 1 台/.test(ac118), 'v1.8.118：prompt 新增 3.3.2「一个项目只允许一台核心」硬规则（OLT/框式核心/核心网关都算核心）');
+  ok(/不再教模型堆多台|不要配 2 台同号/.test(ac118) || /不要配 2 台盒式 OLT/.test(ac118), 'v1.8.118：prompt 3.3/3.4 口径仍是「不够换 1 台更多口核心」');
+  ok(/const _isCore = function \(q\)/.test(ac118) && /一个项目只保留 1 台核心/.test(ac118), 'v1.8.118：collapseMultiCore 改为「一个项目只留 1 台核心」（跨型号/框式/网关都算核心）');
+  const _T118 = require('../cloudfunctions/aiChat/index.js')._test;
+  const Q118 = function (o) { return Object.assign({ matched: true, qty: 1, name: '', categoryName: '', summary: '', params: '' }, o); };
+  const _olt118 = function (q) { return Q118({ model: 'RG-NBF5300M-12MFS12MG4XS', name: '三层网管型光网融合交换机（OLT）', categoryName: '光网融合交换机', qty: q }); };
+  const _mod118 = function (q) { return Q118({ model: 'RG-NBF6002M', name: '模块化光网融合交换机（OLT）', categoryName: '光网融合交换机', qty: q }); };
+  const _card118 = Q118({ model: 'MF6000M-16FS8GT2XS', name: '业务线卡', categoryName: '线卡', qty: 1 });
+  const _pwr118 = Q118({ model: 'RG-PAF150I-FS', name: '电源模块', categoryName: '电源', qty: 2 });
+  const _sp118 = Q118({ model: 'RG-SPL2032-SC-P', name: '有源分光器', categoryName: '分光器', qty: 15 });
+  const _core118 = Q118({ model: 'RG-NBS7003', name: '模块化核心交换机', categoryName: '交换机', qty: 1 });
+  // 1) 2 台同型号 OLT → 结果只剩 1 台
+  let _it1 = [_olt118(2), _sp118];
+  const _r1 = _T118.collapseMultiCore(_it1, '酒店15层光方案');
+  ok(_r1.merged === 1 && _it1.filter(function (x) { return /OLT|NBF/.test(x.model || ''); }).length === 1 && _it1[0].qty === 1, 'v1.8.118 运行期：2 台同型号 OLT → 结果只剩 1 台 OLT×1');
+  // 2) 盒式 OLT + 模块化 OLT 并存 → 只留 1 台核心（模块化优先，带线卡电源）
+  let _it2 = [_olt118(1), _mod118(1), _card118, _pwr118, _sp118];
+  const _r2 = _T118.collapseMultiCore(_it2, '酒店光方案');
+  const _coresLeft2 = _it2.filter(function (x) { return /NBF5300M|NBF6002M/.test(x.model || ''); });
+  ok(_r2.merged === 1 && _coresLeft2.length === 1 && _coresLeft2[0].model === 'RG-NBF6002M' && _coresLeft2[0].qty === 1, 'v1.8.118 运行期：盒式 OLT + 模块化 OLT → 只留 1 台（模块化优先），不并存');
+  ok(_it2.some(function (x) { return x.model === 'MF6000M-16FS8GT2XS'; }) && _it2.some(function (x) { return x.model === 'RG-PAF150I-FS'; }), 'v1.8.118 运行期：合并核心不误删板卡/电源（配套件保留）');
+  // 3) OLT + 框式核心 → 只留 1 台核心
+  let _it3 = [_olt118(2), _core118, _sp118];
+  const _r3 = _T118.collapseMultiCore(_it3, '酒店光方案');
+  const _coresLeft3 = _it3.filter(function (x) { return /NBF5300M|NBS7003/.test(x.model || ''); });
+  ok(_r3.merged === 2 && _coresLeft3.length === 1 && _coresLeft3[0].qty === 1, 'v1.8.118 运行期：OLT×2 + 框式核心 → 结果只剩 1 台核心');
+  // 4) 用户明确「每层 1 套」→ 不动
+  let _it4 = [_olt118(2), _sp118];
+  const _r4 = _T118.collapseMultiCore(_it4, '15层 每层 1 套');
+  ok(_r4.merged === 0 && _it4[0].qty === 2, 'v1.8.118 运行期：用户明确「每层 1 套」→ 保留多台（不破坏分层方案）');
+  // 5) 用户点名核心型号 → 保留点名的
+  let _it5 = [_olt118(1), _mod118(1), _card118, _pwr118];
+  const _r5 = _T118.collapseMultiCore(_it5, '配成 RG-NBF6002M 方案');
+  ok(_r5.kept === 'RG-NBF6002M' && _it5.filter(function (x) { return /NBF5300M|NBF6002M/.test(x.model || ''); }).length === 1, 'v1.8.118 运行期：用户点名型号 → 保留点名的核心，删除另一台');
+  // 6) 只有 1 台 → 不动
+  let _it6 = [_olt118(1), _sp118];
+  const _r6 = _T118.collapseMultiCore(_it6, '酒店光方案');
+  ok(_r6.merged === 0 && _it6[0].qty === 1, 'v1.8.118 运行期：只有 1 台核心 → 不动');
+}
+
 _runtimeGuard.then(function () { return _t178; }).then(function () {}, function (e) { ok(false, 'v1.8.78 运行期用例异常：' + (e && e.message)); });
 }
 

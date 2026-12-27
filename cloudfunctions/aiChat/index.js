@@ -3352,6 +3352,7 @@ function buildPrompt(opts) {
     '3.3.1 【模块化机箱的配套板卡/电源 · 用户口径（v1.8.98）】NBF6002M 的板卡是 **MF6000M 系列**（如 MF6000M-…），电源是 **RG-PA150I-FS**（即 PAF150）；NBF7003M 与 NBF7006M **共用 MF7000M 系列板卡**（MF7000M-24FS24GT2XS / MF7000M-16MFS8MG2XS / MF7000M-16XFS / MF7000M-48GT2XS 等，参数里写「RG-NBF7003M和RG-NBF7006M配套业务接口板」），电源 RG-PA300I-FS（7003）/ RG-PA600I-FS（7006）；NBS6002 的板卡是 **M6000 系列**，电源 RG-PA150I-FS；NBS7003/7006 共用 **M7000 系列**（M7000-24GT2XS-EA / 48GT2XS-EA / 24GT24SFP2XS-EA，参数写「搭配RG-NBS7003和RG-NBS7006使用」），电源 RG-PA300I-FS / RG-PA600I-FS；NBS8003 用 **M8000 系列**（M8000-24GT4XS-EA / M8000-48GT4XS-EA 等），电源 RG-PA1000I-FS；NBS6206 用 **M6200 系列**，电源 RG-PA180I-FS。查不到配套件时不要直接说「库里没有」：先用 search_products 搜机箱型号（如 NBF6002M / RG-NBF7003M，工具会返回配套关系 companionOf），或搜「板卡 / 电源」按参数里的「配套/匹配/搭配」字样找。',
     '3.3 【光方案光模块 & 供电怎么配】（全光/POL/以太光方案必看；⚠️ 锐捷的 OLT（光网融合交换机，NBF5300M/NBF5200M/NBF6002M…）**就是核心**——端口不够要换更多端口的核心时，OLT 本身就是那个核心，不要再同时配一台框式核心或盒式核心（两台核心并存＝重复）；**只在「1 台盒式 OLT 的分光口接不下全部分光器」时（分光器台数 > 单台分光口数）才考虑换 1 台模块化 OLT 光核心（NBF6002M 2 槽位 / NBF7003M 3 槽位 / NBF7006M 6 槽位 + MF6000M/MF7000M 业务线卡 + 电源，线卡按分光口需求选：MF7000M-24FS24GT2XS 24 个 1G 分光口 / MF7000M-16MFS8MG2XS 16 个 2.5G 分光口 / MF7000M-16XFS 16 个 10G 分光口；**线卡的分光口数 = 能接的分光器（分光模块）个数，例：15 台分光器 → 选 ≥15 个分光口的线卡，如 MF7000M-24FS24GT2XS 24 口 / MF7000M-16MFS8MG2XS 16 口**）；**判断口径（按分光器台数，v1.8.117 用户实证「不要再堆多台核心」）：**默认只配 1 台 OLT 作为核心**——1 台盒式 OLT 的分光口够接 → 就 1 台；不够（如 15 台分光器 > 12 个分光口）→ **优先换成 1 台分光口更多的单台 OLT**（盒式换更多口型号，或 1 台模块化 OLT 光核心：NBF6002M+MF6000M 线卡 / NBF7003M·7006M+MF7000M 线卡，按分光器台数选线卡）；**不要配 2 台盒式 OLT 当「两台核心」**（除非用户明确要求「每层 1 台 / 每层一套」分层独立机房，或明确要多台冗余/多活）；带载不够（整机最大接入 < 光 AP 数）时同样优先换带载更大的单台 OLT，而不是加 1 台同型号**）① 光交换机（光口交换机、以太光）→ 光模块配 **OS 系列**（OS-GE / OS-2.5G / OS-10G，ONU 侧分光光模块）；② 光网融合交换机（OLT，NBF5300/NBF5200 等）/ PON 口 → 配 **OM 系列 1G/2.5G 单模单纤模块**（如 OM-GE-SFP-10KM-SM1490，1490/1310 一对）；③ 光 AP（APF1250 / APF12xx / APF22xx，ONU 型、SC 分光口上联）**自带分光上联光口，不需要另配光模块**；④ 光 AP 数量多、离主弱电箱远的方案，用 **有源分光器（带 PoF 供电，型号带 -P 后缀，如 RG-SPL2016-SC-P / RG-SPL2032-SC-P / RG-SPL108-SC-P）** 给光 AP 供电，**不要**再配光电复合缆（如 RG-AWG0.5-2SM-305I）—— 光电混合缆只是无源方案远距离供电的备选，不是默认配套；⑤ 普通吸顶/壁挂 AP 走 **PoE 交换机**（PoE 交换机只配给真正需要 PoE 的 吸顶AP / 面板AP/壁挂AP / IP 电话 / 摄像头 等，算好「台数 × 每台 PoE 口数」和总功率 370W 是否够，**不要多配**）；⑥ 光 AP 本身自带电口，光方案里不要再配一堆 PoE 交换机给光 AP。',
     '3.5 【模块化/框式交换机按需配 · 必须配齐三件套（v1.8.96）】以下都是**模块化交换机**（可插板卡和电源，机箱本身没有业务端口）：NBS6002（2 槽，M6000 系列板卡）、NBS7003 / NBS7006（3/6 槽，M7000 系列板卡 + 引擎）、NBS8003（3 槽，M8000 系列板卡）、NBS6206（6 槽，M6200 系列板卡）、NBF6002M（2 槽，MF6000M 线卡）、NBF7003M / NBF7006M（3/6 槽，MF7000M 线卡 + 管理模块 MF7006M-CM）。**配一台模块化交换机 = 机箱 + 业务板卡（每箱至少 1 张，按端口需求选型号与数量）+ 电源（每箱 2 个冗余，如 RG-PA300I-FS / RG-PA600I-FS / RG-PA1000I-FS），三样按需配齐、缺一不可**；只列机箱不配板卡/电源＝空机箱，必错。板卡选型按系列对应：NBS6002→M6000-24GT2XS / M6000-16SFP8GT2XS / M6000-16GT8SFP2XS；NBS7003/7006→M7000-24GT2XS-EA / M7000-48GT2XS-EA / M7000-24GT24SFP2XS-EA / M7000-48SFP2XS-EA / M7000-8XS-EA / M7000-16XS-EA；NBS8003→M8000-24GT4XS-EA / M8000-48GT4XS-EA / M8000-24SFP4XS-EA / M8000-50XS-EA；NBS6206→M6200-8GT-EA / M6200-8SFP-EA / M6200-4XS-EA；NBF7003M/7006M→MF7000M-24FS24GT2XS（24 个 1G 分光口）/ MF7000M-16MFS8MG2XS（16 个 2.5G 分光口）/ MF7000M-16XFS（16 个 10G 分光口）/ MF7000M-48GT2XS（48 电口）；NBF6002M→MF6000M 系列。',
+    '3.3.2 【一个项目只允许一台核心 · 硬规则（v1.8.118）】一份清单里**只能有 1 台核心**：OLT（光网融合交换机 NBF5300M/NBF5200M/NBF6002M/NBF7003M…）、模块化/框式核心交换机（NBS6002/7003/7006/8003/6206）、核心网关（NBR）都算核心。**只能出现 1 个核心型号、数量 1 台**：不要配 2 台同型号 OLT，也不要「盒式 OLT + 模块化 OLT」「OLT + 框式核心」「OLT + 核心网关」并存的组合。分光口/带载不够时 → **换一台分光口更多 / 带载更大的单台核心**（如盒式换更多口型号，或 1 台模块化 OLT 光核心 NBF6002M+MF6000M 线卡 / NBF7003M·7006M + MF7000M 线卡），而不是加第 2 台。只有用户**明确**说「每层 1 台 / 每层一套 / 分层独立机房 / 双核心冗余 / 双机热备 / 多活」时才允许多台核心；否则一律 1 台。',
     '3.4 【光方案 · 数量与选型硬规则（v1.8.93，用户多次实证）】全光/光方案/酒店/楼层方案必看：① **分光器数量按「被分光终端数 ÷ 单台分光口数」算**：每台分光器能带的光 AP/ONU 数 = 该 OLT 机型声明的「单分光口最大接入 N 台」（如 RG-NBF5300M-12MFS12MG4XS 单分光口最大 32 台 → RG-SPL2032-SC 1 台 = 32 个光AP）；需要分光器数 = ceil(光AP总数 ÷ N)（**这是下限，不是上限**；只要求不低于这个数，比如 236 间客房 → 236÷32=7.375 → **至少 8 台 2032**）；**楼层方案按「每层 1 台」配（施工方便、每层一个分光点）**：用户给了楼层数（如 15 层）→ 分光器数量 = 楼层数（15 层 → 15 台 RG-SPL2032-SC，每层 1 台带本层光AP，每层约 16 台光AP 外 2032 的 32 口留余量），**不要因为「8 台就够带」就只配 8 台**；同时分光器台数 ≤ OLT 的分光口数（12 个分光口最多接 12 台分光器 → 15 层配 15 台分光器时，**要换 1 台分光口更多的 OLT**，如模块化 OLT 光核心或分光口 ≥15 的盒式型号；**不要配 2 台 NBF5300M 当两台核心**）；还要满足 OLT「整机最大接入」台数（如 NBF5300M 整机最大接入 256 台；带载不够时换带载更大的单台 OLT，不要加同型号）；② **会议室/大堂/餐厅/前台等公共区 = 高密 AP**（如 RG-RAP2260(E) / RG-RAP2261(G) / RG-APF2261(MG) 这类高密/三射频/吸顶光AP，按区域人数选台数，不拿酒店房间的普通面板/普通吸顶凑）；③ **用户点名的 Wi-Fi 代际必须满足**：要 Wi-Fi 5/11ac → 只能配 Wi-Fi 5 的 AP（RG-APF1250/APF1250-S 是 Wi-Fi 5 光AP，RG-EAP212(G)-V3 是 Wi-Fi 5 吸顶；**不能配 Wi-Fi 6/7 的 APF1261(MG)、APF2261(MG)、RAP2260、RAP2261 等**）；要 Wi-Fi 6 → 才配 APF1261(MG)/APF2261(MG)/RAP2260/RAP2261；④ **光 AP 与光模块成对**：光AP(APF/ONU)的 SC 分光口上联不需要另配光模块；OLT 的 SFP+PON 复用口配 **OM-GE/OM-2.5G（1490nm 以太分光模块）**，数量与所用分光口口数对应（如 12 口 OLT 配 12 个 OM）；光交换机光口才配 OS 系列；⑤ **带机量要求**：用户说「路由器/网关要带 1000 人」→ 网关推荐带机量必须是 1000 台及以上（如带机 800 台的 NBR-N7508-E 不够，应选带机量 ≥1000 的型号），并在备注写明该型号带机量。',
     '3.2 【对话清单 vs 导出工作簿，别混】规则库/口径里提到的「对外报价单 3 个页签」「配单明细工作簿」「绿黄着色」「主色落序号单元格」只用于导出 Excel 工作簿，不用于本对话的 JSON 清单；对话清单的 items 只含 model/qty/note 等正常字段，不要输出「颜色/序号/着色」字段。',
     '3. 回答里可以提价格，但**只能引用商品库摘要里该型号末尾「参考价:…」那个数字**：可以写「¥8」「8 元」这类数字，帮助用户看清多少钱；**绝不能自己编价格、不能用商品库均价/历史价/常识价**。报价直接引用参考价数字即可，重点说明产品参数与选型理由，不展开讲报价背后的计算过程。没有参考价的型号就说「价格待确认」。',
@@ -6608,14 +6609,14 @@ async function runTask(taskId, payload, openid, preHost) {
       try { await pushStep(taskId, 'price', '清单核对', _checkWarn.slice(0, 6).join('；').slice(0, 300)); } catch (eCW) {}
     }
 
-    // v1.8.117：★ 用户实证「还是两台，为什么一直用多台核心」—— 模型仍会配 2 台同型号盒式 OLT。
-    //   程序兜底：清单里出现「同型号盒式 OLT 配 ≥2 台」且用户没有要求「每层 1 台 / 每层一套 / 分层独立机房 / 多台冗余」时，
-    //   合并成 1 台（在 notice 里说明原因，并在 steps 记录）；用户明确要求分层/多台时不动。
+    // v1.8.118：★ 用户口径「不是要提示，是要结果就是一台，一个项目只让存在一台核心」——
+    //   结果收口：清单里核心（OLT / 模块化·框式核心 / 核心网关）多于 1 台 → 只保留 1 台（跨型号并存也只留 1 台），
+    //   用户明确「每层 1 套 / 双核心 / 冗余 / 分层」时不动。
     try {
       const _c117 = collapseMultiCore(quoteItems, String(payload.message || '') + ' ' + String((regen && regen.feedback) || ''));
       if (_c117.merged > 0) {
         _mergedNote117 = _c117.note;
-        try { await pushStep(taskId, 'price', '核心数量校正', '同型号 OLT 配了多台 → 已合并为 1 台单台核心（如需每层 1 台/双机冗余，请说明「每层 1 套」或「双核心」）', 'done'); } catch (eM117) {}
+        try { await pushStep(taskId, 'price', '核心数量校正', '核心多于 1 台 → 已收口为 1 台核心（' + (_c117.kept || '') + '）；如需每层 1 台/双机冗余请回复「每层 1 套」或「双核心」', 'done'); } catch (eM117) {}
       }
     } catch (eM117) {}
     const matchedCount = (quoteItems || []).filter(function (x) { return x.matched; }).length;
@@ -8969,35 +8970,68 @@ exports.main = async (event) => {
 //   ctx: { payload, regen, _isKnowledgeAsk, _isRuleAsk, rulesRes, _brandFilter, quoteItems, _ub? }
 //   → 返回 warnings: string[]
 
-// v1.8.117：★ 单台核心 —— 同型号盒式 OLT 配了多台（≥2）且用户没要求分层/冗余时，合并成 1 台。
-//   返回 { merged: 合并掉了几台, note: 说明文案 }；原地修改 items。
+// v1.8.118：★ 「一个项目只让存在一台核心」—— 不是提示，是**结果**：
+//   清单里最终只保留 **1 台核心**（OLT / 盒式或模块化核心 / 框式核心交换机 / 核心网关 NBR 只算 1 个核心位）。
+//   · 同型号多台 → 合并为 1 台；不同型号并存（盒式 OLT + 模块化 OLT / 框式核心 + OLT）→ 只留 1 条。
+//   · 保留优先级：① 用户明确点名的核心型号 → ② 已配线卡/电源的模块化核心 → ③ 分光口更多的那台（能接更多分光器）→ ④ 排在前面的。
+//   · 用户明确要求「每层 1 套 / 每层 1 台 / 分层独立 / 双核心 / 双机冗余 / 多活 / 热备」→ 不合并。
+//   返回 { merged: 合并掉了几台, note: 说明文案, kept: 保留的型号 }；原地修改 items。
 function collapseMultiCore(items, ub) {
-  const out = { merged: 0, note: '' };
+  const out = { merged: 0, note: '', kept: '' };
   try {
     const _ub = String(ub || '');
-    const _multiOk = /(每层\s*1\s*台|每层一台|每层\s*1\s*套|每层一套|分层|每层独立|冗余|双机|双核心|多活|备用核心|热备|两台核心|两台)/i.test(_ub);
+    const _multiOk = /(每层\s*1\s*台|每层一台|每层\s*1\s*套|每层一套|分层|每层独立|冗余|双机|双核心|双核心|多活|备用核心|热备|两台核心|两台)/i.test(_ub);
     if (_multiOk || !Array.isArray(items) || !items.length) return out;
-    const _isOlt = function (q) {
-      if (!q || !q.matched) return false;
-      const nm = String(q.name || '') + ' ' + String(q.categoryName || '');
-      const pr = String(q.params || '') + ' ' + String(q.summary || '');
-      const isCard = /线卡|业务板卡|板卡|管理模块/i.test(nm + ' ' + String(q.model || '')) || /^(?:MF|M)[0-9]{4,5}[A-Z]?M?-/i.test(String(q.model || '').replace(/^RG-/, ''));
-      const isPwr = /电源|PWR/i.test(nm) || /^RG-PA/i.test(String(q.model || ''));
-      return !isCard && !isPwr && (/OLT|光网融合交换机|光线路终端/.test(nm) || /（OLT）|\(OLT\)|\bOLT\b/.test(pr));
+    const _blobOf = function (q) { return [q.model, q.name, q.brand, q.categoryName, q.summary, q.params].join(' '); };
+    const _isCard = function (q) { return /线卡|业务板卡|板卡|管理模块|引擎|主控/i.test(String(q.name || '') + ' ' + String(q.model || '')) || /^(?:MF|M)[0-9]{4,5}[A-Z]?M?-/i.test(String(q.model || '').replace(/^RG-/, '')); };
+    const _isPwr = function (q) { return /电源|PWR/i.test(String(q.name || '') + ' ' + String(q.categoryName || '')) || /^RG-PA/i.test(String(q.model || '')); };
+    // 核心位：OLT / 光网融合 / 框式·模块化核心交换机 / 核心网关（NBR 系列）
+    const _isCore = function (q) {
+      if (!q || q.matched === false) return false;
+      if (_isCard(q) || _isPwr(q)) return false;
+      const t = _blobOf(q);
+      if (/NBS(?:6002|7003|7006|8003|6206)|NBF(?:6002M|7003M|7006M)/i.test(String(q.model || '') + ' ' + String(q.name || ''))) return true;   // 框式/模块化核心
+      if (/OLT|光网融合交换机|光线路终端/.test(t)) return true;
+      if (/核心交换机|核心路由|框式核心|机框式|模块化(?:核心|交换)/.test(t)) return true;
+      if (/^(?:RG-)?NBR/i.test(String(q.model || '')) && /网关|路由器|核心/i.test(String(q.name || '') + ' ' + String(q.categoryName || ''))) return true;
+      return false;
     };
-    const _byModel = {};
-    items.filter(_isOlt).forEach(function (q) { const k = String(q.model || '').toUpperCase(); if (!k) return; if (!_byModel[k]) _byModel[k] = []; _byModel[k].push(q); });
-    Object.keys(_byModel).forEach(function (k) {
-      const rows = _byModel[k];
-      const total = rows.reduce(function (n, q) { return n + Math.max(1, Number(q.qty) || 1); }, 0);
-      if (rows.length === 1 && total <= 1) return;
-      const keep = rows[0];
-      keep.qty = 1;
-      keep.note = String(keep.note || '') + (keep.note ? '；' : '') + '单台核心（合并 ' + total + ' 台）';
-      for (let ri = 1; ri < rows.length; ri++) { const idx = items.indexOf(rows[ri]); if (idx >= 0) items.splice(idx, 1); }
-      out.merged += (total - 1);
-    });
-    if (out.merged > 0) out.note = '核心已按「单台核心」处理：清单里同型号 OLT 原本配了多台，已合并为 1 台；如需要每层 1 台或双机冗余，请回复「每层 1 套」或「双核心」。';
+    const _cores = items.filter(_isCore);
+    if (!_cores.length) return out;
+    // 已经只有 1 台 → 不动
+    if (_cores.length === 1 && Math.max(1, Number(_cores[0].qty) || 1) <= 1) return out;
+    // 选保留哪一台
+    const _portsOf = function (q) {
+      const t = _blobOf(q);
+      let m = t.match(/(\d{1,3})\s*(?:个|口)?\s*1G\/?2\.5G\s*SFP\s*和?\s*PON/i) || t.match(/(\d{1,3})\s*个?\s*PON\s*口/i) || t.match(/(\d{1,3})\s*(?:个|口)?\s*[12]\.5G\s*分光口/i) || t.match(/(\d{1,3})\s*(?:个|口)\s*千兆分光口/) || t.match(/(\d{1,3})\s*(?:个|口)?\s*分光口/);
+      if (m) return Number(m[1]) || 0;
+      const mm = (String(q.model || '') + ' ' + String(q.name || '')).match(/(\d{1,2})\s*MFS/i);
+      if (mm) return Number(mm[1]) || 0;
+      return 0;
+    };
+    const _namedIn = function (q) { const md = String(q.model || '').toUpperCase(); return !!md && _ub.toUpperCase().indexOf(md) >= 0; };
+    const _rank = function (q) {
+      let sc = 0;
+      if (_namedIn(q)) sc += 1000;                              // 用户点名了这个型号
+      if (_isCard(q) === false && /NBF(?:6002M|7003M|7006M)|模块化/.test(_blobOf(q))) sc += 50;   // 模块化（已带线卡/电源更好）
+      const hasCard = items.some(function (x) { return x && x !== q && /线卡|业务板卡|板卡|MF\d|M(?:6000|6200|7000|8000)-/i.test(String(x.name || '') + ' ' + String(x.model || '')); });
+      if (hasCard && /NBF(?:6002M|7003M|7006M)|模块化/.test(_blobOf(q))) sc += 30;
+      sc += Math.min(80, _portsOf(q));                          // 分光口更多 → 更能接分光器
+      return sc;
+    };
+    const _sorted = _cores.slice().sort(function (a, b) { return _rank(b) - _rank(a) || (items.indexOf(a) - items.indexOf(b)); });
+    const keep = _sorted[0];
+    const totalCores = _cores.reduce(function (n, q) { return n + Math.max(1, Number(q.qty) || 1); }, 0);
+    // 保留这台 = qty 1；其余核心行全部移除
+    keep.qty = 1;
+    keep.note = String(keep.note || '') + (keep.note ? '；' : '') + '单台核心（共 ' + totalCores + ' 台核心合并为 1 台）';
+    _cores.forEach(function (q) { if (q === keep) return; const idx = items.indexOf(q); if (idx >= 0) items.splice(idx, 1); });
+    out.merged = totalCores - 1;
+    out.kept = String(keep.model || '');
+    if (out.merged > 0) {
+      const dropped = _cores.filter(function (q) { return q !== keep; }).map(function (q) { return String(q.model || '') + '×' + Math.max(1, Number(q.qty) || 1); }).join('、');
+      out.note = '一个项目只保留 1 台核心：清单里的核心（' + String(keep.model || '') + '×1' + (dropped ? '，已移除 ' + dropped : '') + '）已按单台核心处理；如需要每层 1 台或双机冗余，请回复「每层 1 套」或「双核心」。';
+    }
   } catch (eC) {}
   return out;
 }
