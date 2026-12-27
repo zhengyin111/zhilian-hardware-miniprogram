@@ -4292,6 +4292,40 @@ const _runtimeGuard = (async () => {
   ok(_w116e.some(function (w) { return /模块化 OLT/.test(w); }), 'v1.8.116 运行期：用户明确说「模块化」时仍给提示（护栏不拦用户诉求）');
 }
 
+
+// ── v1.8.117：「还是两台，为什么一直用多台核心」—— prompt 改为「默认单台核心」（不再教模型堆多台盒式 OLT）+ 程序兜底合并同型号多台 OLT ──
+{
+  const ac117 = read('cloudfunctions/aiChat/index.js');
+  ok(/默认只配 1 台 OLT 作为核心/.test(ac117) && /不要配 2 台盒式 OLT 当「两台核心」/.test(ac117), 'v1.8.117：prompt 3.3 改为「默认 1 台 OLT 核心；不够换分光口更多/带载更大的单台 OLT，不堆 2 台盒式」');
+  ok(/要换 1 台分光口更多的 OLT/.test(ac117) && !/要配 2 台 NBF5300M（12\+12 分光口）或换分光口更多的 OLT/.test(ac117), 'v1.8.117：prompt 3.4 同步（15 台分光器→换 1 台更多口 OLT，不再写「配 2 台 NBF5300M」）');
+  ok(/function collapseMultiCore\(items, ub\)/.test(ac117) && /_mergedNote117/.test(ac117), 'v1.8.117：新增 collapseMultiCore 程序兜底（同型号盒式 OLT 多台 → 合并 1 台 + notice 说明）');
+  const _T117 = require('../cloudfunctions/aiChat/index.js')._test;
+  const Q117 = function (o) { return Object.assign({ matched: true, qty: 1, name: '', categoryName: '', summary: '', params: '' }, o); };
+  const _olt117 = function (q) { return Q117({ model: 'RG-NBF5300M-12MFS12MG4XS', name: '三层网管型光网融合交换机（OLT）', categoryName: '光网融合交换机', qty: q }); };
+  const _sp117 = Q117({ model: 'RG-SPL2032-SC-P', name: '有源分光器', categoryName: '分光器', qty: 15 });
+  // 1) 普通需求：2 台同型号 OLT → 合并成 1 台
+  let _it1 = [_olt117(2), _sp117];
+  const _r1 = _T117.collapseMultiCore(_it1, '酒店15层光方案');
+  ok(_r1.merged === 1 && _it1[0].qty === 1 && _it1.length === 2, 'v1.8.117 运行期：同型号 OLT 配 2 台 → 合并为 1 台（不误删分光器）');
+  ok(!!_r1.note && /单台核心/.test(_r1.note), 'v1.8.117 运行期：合并后给出「单台核心」说明');
+  // 2) 两行同型号（各 1 台）→ 合 1 台
+  let _it2 = [_olt117(1), _olt117(1), _sp117];
+  const _r2 = _T117.collapseMultiCore(_it2, '酒店光方案');
+  ok(_r2.merged === 1 && _it2.length === 2 && _it2[0].qty === 1, 'v1.8.117 运行期：两行同型号 OLT（各 1 台）→ 合并为 1 行 1 台');
+  // 3) 用户明确要「每层 1 套」→ 不动
+  let _it3 = [_olt117(2), _sp117];
+  const _r3 = _T117.collapseMultiCore(_it3, '15层，每层 1 套');
+  ok(_r3.merged === 0 && _it3[0].qty === 2, 'v1.8.117 运行期：用户明确「每层 1 套」→ 不合并（保留分层方案）');
+  // 4) 用户要「双核心冗余」→ 不动
+  let _it4 = [_olt117(2), _sp117];
+  const _r4 = _T117.collapseMultiCore(_it4, '要双核心冗余');
+  ok(_r4.merged === 0 && _it4[0].qty === 2, 'v1.8.117 运行期：用户明确「双核心冗余」→ 不合并');
+  // 5) 只有 1 台 → 不动
+  let _it5 = [_olt117(1), _sp117];
+  const _r5 = _T117.collapseMultiCore(_it5, '酒店光方案');
+  ok(_r5.merged === 0 && _it5[0].qty === 1, 'v1.8.117 运行期：只有 1 台 OLT → 不动');
+}
+
 _runtimeGuard.then(function () { return _t178; }).then(function () {}, function (e) { ok(false, 'v1.8.78 运行期用例异常：' + (e && e.message)); });
 }
 
