@@ -8993,6 +8993,17 @@ function runCheckWarn(ctx) {
       //   一律只提示不换型；判定靠商品事实（名称/摘要/参数里的分光口数、Wi-Fi 代际字样），不猜。
       try {
         const _normQ3 = function (q) { return [q.model, q.name, q.brand, q.categoryName, q.summary, q.params].join(' '); };
+        // v1.8.112：★ 盒式 OLT / 线卡的「分光口（PON 口）数」解析 —— 先按文本里的「N 个分光口 / N 个 PON 口 / N 个 1G/2.5G SFP 和 PON 复用口」，
+        //   文本里没有（商品参数被压缩/改写、或只留了型号）→ 按型号命名兜底：12MFS12MG4XS 的「12MFS」= 12 个分光口、8MFS=8 个、
+        //   线卡 16MFS8MG2XS 的 16MFS=16 个。否则护栏会把「分光口够的 2 台 5300M」误算成 0 口 → 误报劝换模块化 OLT。
+        const _boxOltPortsOf = function (q) {
+          const t = [q.model, q.name, q.brand, q.categoryName, q.summary, q.params].join(' ');
+          let m = t.match(/(\d{1,3})\s*(?:个|口)?\s*1G\/?2\.5G\s*SFP\s*和?\s*PON/i) || t.match(/(\d{1,3})\s*个?\s*PON\s*口/i) || t.match(/(\d{1,3})\s*(?:个|口)?\s*[12]\.5G\s*分光口/i) || t.match(/(\d{1,3})\s*(?:个|口)\s*千兆分光口/) || t.match(/(\d{1,3})\s*(?:个|口)?\s*分光口/);
+          if (m) return (Number(m[1]) || 0) * Math.max(1, Number(q && q.qty) || 1);
+          const mm = (String((q && q.model) || '') + ' ' + String((q && q.name) || '')).match(/(\d{1,2})\s*MFS/i);
+          if (mm) return (Number(mm[1]) || 0) * Math.max(1, Number(q && q.qty) || 1);
+          return 0;
+        };
         const _isOptAp3 = function (q) {
           const t = _normQ3(q);
           const mm = String(q.model || '').toUpperCase();
@@ -9147,6 +9158,8 @@ function runCheckWarn(ctx) {
                     const t = [q.name, q.params, q.summary].join(' ');
                     let m = t.match(/(\d{1,3})\s*个\s*[\dA-Za-z\/]*\s*SFP\/PON\s*复用/i) || t.match(/(\d{1,3})\s*个\s*(?:1G|2\.5G|10G)?\s*分光口/) || t.match(/(\d{1,3})\s*(?:个|口)?\s*[12]\.5G\s*分光口/i) || t.match(/(\d{1,3})\s*口\s*[12]\.5G\s*分光/i);
                     let pp = m ? Number(m[1]) || 0 : 0;
+                    // v1.8.112：线卡型号兜底（MF7000M-16MFS8MG2XS 的 16MFS = 16 个分光口 / 24FS24GT2XS 的 24FS = 24 个）
+                    if (!pp) { const mm = (String(q.model || '') + ' ' + String(q.name || '')).match(/(\d{1,2})\s*(?:MFS|FS)/i); if (mm) pp = Number(mm[1]) || 0; }
                     // 没有明确分光口数的线卡（如 48 电口线卡）不计入
                     if (pp > 0) return n + pp * Math.max(1, Number(q.qty) || 1);
                     return n;
@@ -9180,11 +9193,7 @@ function runCheckWarn(ctx) {
               //   不该提示换成 1 台模块化；只有「盒式 OLT 分光口合计 < 分光器台数」或 用户明确说「模块化/换核心」才提示
               const _fsPortsBoxV104 = (function () {
                 let n = 0;
-                _boxOltRows.forEach(function (q) {
-                  const t = _normQ3(q);
-                  let m = t.match(/(\d{1,3})\s*(?:个|口)?\s*1G\/?2\.5G\s*SFP\s*和?\s*PON/i) || t.match(/(\d{1,3})\s*个?\s*PON\s*口/i) || t.match(/(\d{1,3})\s*(?:个|口)?\s*[12]\.5G\s*分光口/i) || t.match(/(\d{1,3})\s*(?:个|口)\s*千兆分光口/);
-                  if (m) n += (Number(m[1]) || 0) * Math.max(1, Number(q.qty) || 1);
-                });
+                _boxOltRows.forEach(function (q) { n += _boxOltPortsOf(q); });
                 return n;
               })();
               const _splitNeedV104 = _splitRows3.length ? _splitRows3.reduce(function (n, q) { return n + Math.max(1, Number(q.qty) || 1); }, 0) : 0;
@@ -9214,11 +9223,7 @@ function runCheckWarn(ctx) {
           // ② 分光器台数 > OLT 分光口数（接不上）
           if (_oltRows3.length && _splitRows3.length) {
             let _fsPorts2 = 0;
-            _oltRows3.forEach(function (q) {
-              const t = _normQ3(q);
-              let m = t.match(/(\d{1,3})\s*(?:个|口)?\s*1G\/?2\.5G\s*SFP\s*和?\s*PON/i) || t.match(/(\d{1,3})\s*个?\s*PON\s*口/i) || t.match(/(\d{1,3})\s*(?:个|口)?\s*[12]\.5G\s*分光口/i) || t.match(/(\d{1,3})\s*(?:个|口)\s*千兆分光口/);
-              if (m) _fsPorts2 += (Number(m[1]) || 0) * Math.max(1, Number(q.qty) || 1);
-            });
+            _oltRows3.forEach(function (q) { _fsPorts2 += _boxOltPortsOf(q); });
             const _splitQty2 = _splitRows3.reduce(function (n, q) { return n + Math.max(1, Number(q.qty) || 1); }, 0);
             if (_fsPorts2 > 0 && _splitQty2 > _fsPorts2) {
               const _oltPer = Math.max(1, Number(_fsPorts2) / Math.max(1, _oltRows3.reduce(function (n, q) { return n + Math.max(1, Number(q.qty) || 1); }, 0)));

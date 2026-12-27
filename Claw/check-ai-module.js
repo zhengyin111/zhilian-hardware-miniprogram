@@ -4190,6 +4190,27 @@ const _runtimeGuard = (async () => {
   ok(_r111.aoa[3][3] === '' && _r111.aoa[5][6] === 24, 'v1.8.111 运行期：原表原有列（品牌空/型号空/工程量 24）原样保留不动');
 }
 
+
+// ── v1.8.112：2 台 5300M + 15 分光器又报「换模块化」→ 分光口数解析加型号兜底（12MFS=12 个分光口），护栏不再失效 ──
+{
+  const ac112 = read('cloudfunctions/aiChat/index.js');
+  ok(/const _boxOltPortsOf = function \(q\)/.test(ac112) && /match\(\/\(\\d\{1,2\}\)\\s\*MFS\/i\)/.test(ac112), 'v1.8.112：新增 _boxOltPortsOf（分光口数解析 + 型号 12MFS/8MFS 兜底）');
+  ok(/_boxOltRows\.forEach\(function \(q\) \{ n \+= _boxOltPortsOf\(q\); \}\);/.test(ac112), 'v1.8.112：模块化 OLT 护栏改用 _boxOltPortsOf（文本没写分光口时按型号算）');
+  ok(/_oltRows3\.forEach\(function \(q\) \{ _fsPorts2 \+= _boxOltPortsOf\(q\); \}\);/.test(ac112), 'v1.8.112：② PON 口不够 校验同样用 _boxOltPortsOf（口径一致）');
+  ok(/const mm = \(String\(q\.model \|\| ''\) \+ ' ' \+ String\(q\.name \|\| ''\)\)\.match\(\/\(\\d\{1,2\}\)\\s\*\(\?:MFS\|FS\)\/i\)/.test(ac112), 'v1.8.112：线卡分光口数也加型号兜底（16MFS / 24FS）');
+  const _T112 = require('../cloudfunctions/aiChat/index.js')._test;
+  const Q112 = function (o) { return Object.assign({ matched: true, qty: 1, name: '', brand: '锐捷', categoryName: '', summary: '', params: '' }, o); };
+  // 参数里没有任何「分光口 / PON 口」字样，只有型号 12MFS12MG4XS（截图场景）
+  const _oltNoTxt = function (q) { return Q112({ model: 'RG-NBF5300M-12MFS12MG4XS', name: 'RG-NBF5300M-12MFS12MG4XS 三层网管型光网融合交换机', categoryName: '光网融合交换机', qty: q }); };
+  const _sp112 = function (n) { return Q112({ model: 'RG-SPL2032-SC-P', name: '分光器', categoryName: '分光器', summary: '2个SC光口上联，32个SC光口', qty: n }); };
+  const _w112a = _T112.runCheckWarn({ payload: { message: '配光方案' }, quoteItems: [_oltNoTxt(2), _sp112(15)] });
+  ok(Array.isArray(_w112a) && _w112a.every(function (w) { return !/模块化 OLT/.test(w); }), 'v1.8.112 运行期：2 台 5300M（参数无「分光口」字样、仅型号 12MFS）+ 15 分光器 → 不再误报换模块化（24 口够接）');
+  const _w112b = _T112.runCheckWarn({ payload: { message: '配光方案' }, quoteItems: [_oltNoTxt(1), _sp112(15)] });
+  ok(_w112b.some(function (w) { return /PON 口不够/.test(w) && /12 个分光口/.test(w); }), 'v1.8.112 运行期：1 台 5300M（12 口）+ 15 分光器 → 仍报 PON 口不够（型号兜底也算出 12 口）');
+  const _w112c = _T112.runCheckWarn({ payload: { message: '配光方案' }, quoteItems: [_oltNoTxt(2), _sp112(25)] });
+  ok(_w112c.some(function (w) { return /PON 口不够/.test(w) && /24 个分光口/.test(w); }), 'v1.8.112 运行期：2 台 5300M + 25 分光器（24 口不够）→ 仍报 PON 口不够');
+}
+
 _runtimeGuard.then(function () { return _t178; }).then(function () {}, function (e) { ok(false, 'v1.8.78 运行期用例异常：' + (e && e.message)); });
 }
 
