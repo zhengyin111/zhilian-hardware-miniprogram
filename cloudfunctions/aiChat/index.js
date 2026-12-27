@@ -3474,7 +3474,7 @@ function buildPrompt(opts) {
     // v1.8.68：候选已放开为**全库召回**（不再只给 80 条候选）→ 提示措辞同步改口径：
     //   摘要 = 全库（按相关度排序）；只有字预算裁行时尾部才可能缺，缺了再用工具查。
     msgs.push({ role: 'system', content: '【商品库型号摘要（**全库召回，已按本次需求相关度排序**：型号 | [类别] | 品牌 | 名称+摘要 | 短参数|参考价:…（元，商品库给出的参考单价，直接引用，别自己编）】\n'
-      + '⭐ 这份摘要就是商品库**全量**（除本轮品牌约束过滤外，库里每个型号都在这里出现，不是抽样候选）——选型优先直接在这份摘要里找，按 [类别] / 名称 / 参数比对。**摘要参数是展示压缩：参数列只截取前几十字、行尾带「…」的只是没显示全，不是数据缺失，更不是“参数被截断”**——要完整参数就调 get_product_detail 查该型号（以工具返回为准），不要凭半句参数下结论。摘要行整体被字数裁掉的尾部（极少见）才用 search_products / list_categories 补齐；工具也查不到才说「库里暂无」。\n'
+      + '⭐ 这份摘要就是商品库**全量**（除本轮品牌约束过滤外，库里每个型号都在这里出现，不是抽样候选）——选型优先直接在这份摘要里找，按 [类别] / 名称 / 参数比对。**摘要参数是展示压缩：参数列已按「选型主要参数」排序——端口/口数/分光口/PON/带机量/功率/PoE/WiFi 代际/天线/槽位/速率 排在最前（这些就是配单选型要看的），尺寸/温度/重量等排最后**；参数列只截取前几十字、行尾带「…」的只是没显示全，不是数据缺失，更不是“参数被截断”——要完整参数就调 get_product_detail 查该型号（以工具返回为准），不要凭半句参数下结论。摘要行整体被字数裁掉的尾部（极少见）才用 search_products / list_categories 补齐；工具也查不到才说「库里暂无」。\n'
       + (opts.brandConstraint ? ('本轮品牌约束：' + opts.brandConstraint + '\n') : '') + opts.productDigest });
   }
 
@@ -7498,7 +7498,15 @@ function companionHintOf(p, maps) {
 //   截断后常只剩开头几项（「电源: 2个」这种），端口数/带机量/分光口/WiFi 代际/配套关系全被切掉 → 模型只能猜或走工具。
 //   这里把参数拆成「关键事实」：① 关键词优先的参数（标签或取值命中：端口/口数/分光/带机/接入/功率/速率/槽位/电源/PoE/Fi/天线…）；
 //   ② 其余按原顺序；③ 每项标签≤8字、值≤28字；关键项先放，最多 8 项。
-const DIGEST_KEY_FACT_RE = /(端口|口数|分光|PON|带机|接入|功率|\d+(?:\.\d+)?\s*[WM]|PoE|WIFI|Wi-?Fi|天线|频|槽位|插槽|速率|万兆|千兆|2\.5G|10G|电口|光口|SFP|RJ-?45|上下行|背板|交换容量|包转发|复用|供电|APS|AC|AP|ONU|OLT|管理|冗余|支持|接口|Console|USB|MAC|VLAN)/i;
+// v1.8.114：★ 摘要「主要参数」分档 —— 配单/选型最先要看的排最前（用户口径：把配单和选型要看的主要参数放前面）
+//   P0 硬指标：端口/口数/分光口/PON/单分光口最大接入/带机量/整机最大接入/功率/PoE/WiFi 代际/天线/槽位/速率(千兆/万兆/2.5G/10G)/光口/电口
+//   P1 选型依据：接口类型(SC/LC/LC/UPC/SFP/RJ45)/复用/供电/交换容量/包转发/管理/冗余/Console/USB
+//   P2 其它：尺寸/重量/温度/湿度… 排最后，放不下就省略
+const DIGEST_FACT_TIERS = [
+  /(端口|口数|几口|多少个?口|分光口|分光比|分光器|PON|带机|带载|接入|终端数|并发|用户数|功率|瓦|\d+(?:\.\d+)?\s*[WM](?![a-zA-Z])|PoE|PoE\+|WIFI|Wi-?Fi|802\.11|天线|槽位|插槽|速率|千兆|万兆|2\.5G|10G|1G|电口|光口|SFP|上行|下行)/i,
+  /(接口|SC\/?UPC|LC\/?UPC|RJ-?45|Console|USB|VLAN|MAC|复用|供电|交换容量|包转发|背板|管理|冗余|尺寸|重量|工作温度|安装方式|ONU|OLT|AC|AP)/i
+];
+const DIGEST_KEY_FACT_RE = DIGEST_FACT_TIERS[0];
 function digestParamFacts(p, cap) {
   const raw = paramTextOf(p) || '';
   if (!raw) return '';
@@ -7530,20 +7538,28 @@ function digestParamFacts(p, cap) {
       if (!/…$/.test(v)) v += '…';
     }
     if (!k && !v) return;
-    const important = DIGEST_KEY_FACT_RE.test(sg);
-    facts.push({ k: k, v: v, w: important ? 1 : 0, i: facts.length, len: (k + v).length });
+    // v1.8.114：分档 0（P0 硬指标）/ 1（P1 选型依据）/ 2（其它），数字越小越靠前
+    let tier = 2;
+    if (DIGEST_FACT_TIERS[0].test(sg)) tier = 0;
+    else if (DIGEST_FACT_TIERS[1].test(sg)) tier = 1;
+    facts.push({ k: k, v: v, w: tier, i: facts.length, len: (k + v).length });
   });
   if (!facts.length) return String(raw).replace(/\s+/g, ' ').slice(0, cap);
   // 关键项优先（保持原顺序），再补非关键项直到字数上限
-  const imp = facts.filter(function (f) { return f.w; });
-  const rest = facts.filter(function (f) { return !f.w; });
+  // v1.8.114：按档位排序（P0 硬指标 → P1 选型依据 → P2 其它），同档保持原顺序
+  const ordered = facts.sort(function (a, b) { return (a.w - b.w) || (a.i - b.i); });
   const out = [], seenV = {};
   let used = 0;
   const budget = Math.max(20, Math.round(cap * 2.4));
-  const push = function (f) { const t = (f.k + (f.k && f.v ? ': ' : '')) + f.v; if (!t || seenV[t]) return; if (used + t.length > budget + 8 && out.length) return; seenV[t] = 1; out.push(t); used += t.length; };
-  imp.forEach(function (f) { if (used < budget) push(f); });
-  rest.forEach(function (f) { if (used < budget) push(f); });
-  return out.join('；').slice(0, budget);
+  const labelOf = function (f) { return (f.k + (f.k && f.v ? ': ' : '')) + f.v; };
+  // v1.8.114：★ P0（主要参数）先列且尽量完整 —— 预算不够时 P0 至少保留（宁可 P1/P2 不列，也不让「尺寸/温度」把「端口/带载」挤掉）
+  const p0 = ordered.filter(function (f) { return f.w === 0; });
+  const p1 = ordered.filter(function (f) { return f.w > 0; });
+  const p0Budget = Math.max(budget, Math.round(cap * 3));   // P0 允许占用更大额度
+  p0.forEach(function (f) { const t = labelOf(f); if (!t || seenV[t]) return; if (used + t.length > p0Budget + 8 && out.length) return; seenV[t] = 1; out.push(t); used += t.length; });
+  p1.forEach(function (f) { if (used >= budget) return; const t = labelOf(f); if (!t || seenV[t]) return; if (used + t.length > budget + 8 && out.length) return; seenV[t] = 1; out.push(t); used += t.length; });
+  const res = out.join('；');
+  return res.length > Math.round(budget * 1.6) ? res.slice(0, Math.round(budget * 1.6)) : res;
 }
 
 function productDigestLine(p, profile, catMap, maxParams) {

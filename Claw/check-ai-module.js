@@ -4229,6 +4229,26 @@ const _runtimeGuard = (async () => {
   ok(!/……/.test(_l113), 'v1.8.113 运行期：摘要行不出现重复省略号');
 }
 
+
+// ── v1.8.114：摘要「主要参数」放前面 —— 三档优先级（P0 端口/分光/带机/功率/PoE/WiFi/速率；P1 接口/供电/交换容量…；P2 尺寸/温度…）──
+{
+  const ac114 = read('cloudfunctions/aiChat/index.js');
+  ok(/const DIGEST_FACT_TIERS = \[/.test(ac114) && /const DIGEST_KEY_FACT_RE = DIGEST_FACT_TIERS\[0\]/.test(ac114), 'v1.8.114：摘要参数改为三档优先级（DIGEST_FACT_TIERS：P0 硬指标 / P1 选型依据 / P2 其它）');
+  ok(/let tier = 2;/.test(ac114) && /facts\.push\(\{ k: k, v: v, w: tier/.test(ac114), 'v1.8.114：参数片段按档位打分（tier 0 排最前）');
+  ok(/const p0 = ordered\.filter/.test(ac114) && /p0Budget/.test(ac114), 'v1.8.114：P0（主要参数）优先保底，不被尺寸/温度挤掉');
+  ok(/参数列已按「选型主要参数」排序/.test(ac114), 'v1.8.114：prompt 摘要说明补「主要参数排序」口径');
+  const _T114 = require('../cloudfunctions/aiChat/index.js')._test;
+  const _mk114 = function (params) { return { model: 'RG-X', name: '测试', brand: '锐捷', categoryId: 'c', summary: '', params: params }; };
+  // 运行期：尺寸/温度 放前面，端口/带载 必须被提到前面
+  const _l114 = _T114.formatDigestLines([_mk114([{ label: '尺寸', value: '440×280×44mm' }, { label: '工作温度', value: '-10~50℃' }, { label: '端口', value: '24个千兆电口' }, { label: '带载', value: '整机最大接入256台' }])], { role: 'visitor' }, { c: '品类' }, 40).split('\n')[0];
+  ok(_l114.indexOf('端口:') >= 0 && _l114.indexOf('端口:') < _l114.indexOf('尺寸:'), 'v1.8.114 运行期：端口（主要参数）排在尺寸前面');
+  ok(_l114.indexOf('带载:') >= 0 && _l114.indexOf('带载:') < _l114.indexOf('尺寸:'), 'v1.8.114 运行期：带载（主要参数）排在尺寸前面');
+  // 运行期：WiFi 代际/功率/PoE 也属于主要参数（排前）
+  const _l114b = _T114.formatDigestLines([_mk114([{ label: '重量', value: '3.5kg' }, { label: 'Wi-Fi', value: '802.11ac 双频' }, { label: 'PoE', value: '8口PoE+ 125W' }, { label: '功率', value: '整机供电输出380W' }])], { role: 'visitor' }, { c: '品类' }, 40).split('\n')[0];
+  ok(_l114b.indexOf('Wi-Fi:') >= 0 && _l114b.indexOf('Wi-Fi:') < _l114b.indexOf('重量:'), 'v1.8.114 运行期：WiFi 代际排在重量前面');
+  ok(_l114b.indexOf('PoE:') >= 0 && _l114b.indexOf('PoE:') < _l114b.indexOf('重量:'), 'v1.8.114 运行期：PoE 排在重量前面');
+}
+
 _runtimeGuard.then(function () { return _t178; }).then(function () {}, function (e) { ok(false, 'v1.8.78 运行期用例异常：' + (e && e.message)); });
 }
 
