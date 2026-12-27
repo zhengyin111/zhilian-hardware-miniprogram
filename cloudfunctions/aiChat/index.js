@@ -7494,6 +7494,58 @@ function companionHintOf(p, maps) {
   if (r && r.length) bits.push('配套件:' + r.slice(0, 6).join('/'));
   return bits.join('; ');
 }
+// v1.8.113：★ 摘要行「参数」结构化 —— 原来整段 paramTextOf 拼成一行、截到 40/24/12 字，
+//   截断后常只剩开头几项（「电源: 2个」这种），端口数/带机量/分光口/WiFi 代际/配套关系全被切掉 → 模型只能猜或走工具。
+//   这里把参数拆成「关键事实」：① 关键词优先的参数（标签或取值命中：端口/口数/分光/带机/接入/功率/速率/槽位/电源/PoE/Fi/天线…）；
+//   ② 其余按原顺序；③ 每项标签≤8字、值≤28字；关键项先放，最多 8 项。
+const DIGEST_KEY_FACT_RE = /(端口|口数|分光|PON|带机|接入|功率|\d+(?:\.\d+)?\s*[WM]|PoE|WIFI|Wi-?Fi|天线|频|槽位|插槽|速率|万兆|千兆|2\.5G|10G|电口|光口|SFP|RJ-?45|上下行|背板|交换容量|包转发|复用|供电|APS|AC|AP|ONU|OLT|管理|冗余|支持|接口|Console|USB|MAC|VLAN)/i;
+function digestParamFacts(p, cap) {
+  const raw = paramTextOf(p) || '';
+  if (!raw) return '';
+  // 按 ; ； 换行 拆成「标签:值」片段
+  const segs = raw.split(/[;；\n]+/).map(function (x) { return String(x || '').trim(); }).filter(Boolean);
+  const facts = [];
+  segs.forEach(function (sg) {
+    const mi = sg.search(/[:：]/);
+    let k = '', v = sg;
+    if (mi > 0 && mi <= 14) { k = sg.slice(0, mi).trim(); v = sg.slice(mi + 1).trim(); }
+    // 无标签时也允许「一个片段里分号没有」的长串：整体当值
+    k = k.replace(/\s+/g, ' ').slice(0, 10);
+    v = v.replace(/\s+/g, ' ');
+    // v1.8.113：段内截断尽量落在标点/数字边界，不把「500台」切成「50」、「2.5G」切成「2.5」；截断的段加「…」
+    if (v.length > Math.max(8, cap)) {
+      const lim = Math.max(8, cap);
+      let cut = lim;
+      const head = v.slice(0, lim + 6);
+      // 先找标点；否则退到最近的「数字/A-Za-z 连续串」的结尾（不把 32 切成 3、不把 PON 切成 PO）
+      let pm = -1;
+      for (let pi = 0; pi < head.length; pi++) { if (/[，,、；;。]/.test(head[pi])) pm = pi; }
+      if (pm >= lim * 0.4) cut = pm + 1;
+      else {
+        const tokRe = /[0-9A-Za-z]+/g; let m2, last = -1;
+        while ((m2 = tokRe.exec(v.slice(0, lim + 6))) && m2.index < lim) { last = m2.index + m2[0].length; }
+        if (last > lim * 0.35) cut = last;
+      }
+      v = v.slice(0, cut).trim();
+      if (!/…$/.test(v)) v += '…';
+    }
+    if (!k && !v) return;
+    const important = DIGEST_KEY_FACT_RE.test(sg);
+    facts.push({ k: k, v: v, w: important ? 1 : 0, i: facts.length, len: (k + v).length });
+  });
+  if (!facts.length) return String(raw).replace(/\s+/g, ' ').slice(0, cap);
+  // 关键项优先（保持原顺序），再补非关键项直到字数上限
+  const imp = facts.filter(function (f) { return f.w; });
+  const rest = facts.filter(function (f) { return !f.w; });
+  const out = [], seenV = {};
+  let used = 0;
+  const budget = Math.max(20, Math.round(cap * 2.4));
+  const push = function (f) { const t = (f.k + (f.k && f.v ? ': ' : '')) + f.v; if (!t || seenV[t]) return; if (used + t.length > budget + 8 && out.length) return; seenV[t] = 1; out.push(t); used += t.length; };
+  imp.forEach(function (f) { if (used < budget) push(f); });
+  rest.forEach(function (f) { if (used < budget) push(f); });
+  return out.join('；').slice(0, budget);
+}
+
 function productDigestLine(p, profile, catMap, maxParams) {
   const cat = p.categoryId ? '[' + String((catMap && catMap[p.categoryId]) || p.categoryId).slice(0, 20) + ']' : '';
   const ptxt = paramTextOf(p);
@@ -7501,10 +7553,10 @@ function productDigestLine(p, profile, catMap, maxParams) {
   const parts = [p.model || ''];
   if (cat) parts.push(cat);
   if (p.brand) parts.push(String(p.brand).slice(0, 12));
-  const nm = String(p.name || '').slice(0, 26);
-  const sm = String(p.summary || '').slice(0, 36);
+  const nm = String(p.name || '').slice(0, 34);
+  const sm = String(p.summary || '').slice(0, 48);
   if (nm || sm) parts.push((nm + (sm ? ' ' + sm : '')).trim());
-  if (ptxt) parts.push(ptxt.slice(0, cap));
+  if (ptxt) parts.push(digestParamFacts(p, cap));
   // v1.8.98：摘要行补「配套/搭配」关系（让 AI 看到 NBF6002M 的板卡电源、7003/7006 的共用板卡）
   try {
     const _cm = p.__companion || null;
@@ -7535,12 +7587,12 @@ function formatDigestLines(uniq, profile, catMap, cap) {
         // v1.8.83：末尾可能是「参考价:N」——参数段在它前面；找到参数段（不是型号/类别/品牌/名称那几段）
         let pi = segs.length - 1;
         if (pi >= 0 && /^参考价[:：]/.test(segs[pi])) pi -= 1;
-        if (pi >= 3) { segs[pi] = segs[pi] + '…'; return segs.join(' | '); }
+        if (pi >= 3) { if (!/…$/.test(segs[pi])) segs[pi] = segs[pi] + '…'; return segs.join(' | '); }
       }
     } catch (eTr) {}
     return line;
   });
-  return lines.join('\n') + (lines.length ? ('\n【数据说明】以上为商品库全库的压缩摘要行（按本次需求相关度排序）；参数列只截取前 ' + cap + ' 字，行尾带「…」的表示参数没显示全 —— 那是展示压缩，不是数据缺失；行尾「参考价:N」是商品库给出的参考单价（单位：元，直接引用，别自己编）；要完整参数请调 get_product_detail（或 verify_quote）查该型号。') : '');
+  return lines.join('\n') + (lines.length ? ('\n【数据说明】以上为商品库全库的压缩摘要行（按本次需求相关度排序）；参数列是「关键事实优先」的压缩摘要（端口/分光/带机/WiFi/PoE/功率等先列），最多约 ' + Math.round(cap * 2.4) + ' 字；行尾带「…」的表示没显示全 —— 那是展示压缩，不是数据缺失；行尾「参考价:N」是商品库给出的参考单价（单位：元，直接引用，别自己编）；要完整参数请调 get_product_detail（或 verify_quote）查该型号。') : '');
 }
 
 async function buildProductDigest(payload, kbItems, profile, catMapIn, trainBlock, allIn) {
@@ -9715,4 +9767,4 @@ function runCheckWarn(ctx) {
   return _checkWarn;
 }
 
-exports._test = { parseMeasureTable: parseMeasureTable, xlsxToText: xlsxToText, extractCompanionModels: extractCompanionModels, buildCompanionMaps: buildCompanionMaps, companionHintOf: companionHintOf, runCheckWarn: runCheckWarn, CATEGORY_SYNONYMS: CATEGORY_SYNONYMS, parseQtyLinkRules: parseQtyLinkRules, applyTrainingQtyRules: applyTrainingQtyRules, applyTrainingQtyRulesEx: applyTrainingQtyRulesEx, qtyLinkKey: qtyLinkKey, synonymGroupOf: synonymGroupOf, expandSynonyms: expandSynonyms, detectSynonymPairs: detectSynonymPairs, isTrainingMemory: isTrainingMemory, formatTrainingMemoryBlock: formatTrainingMemoryBlock, trainingMemoryRow: trainingMemoryRow, _setLearnedSynonymsForTest: function (g) { _learnedSynonyms = g; _learnedSynAt = Date.now(); }, quickUnits: quickUnits, runScheduledChatResume: runScheduledChatResume, kbUnitsFromMatrix: kbUnitsFromMatrix, tableHeadModel: tableHeadModel, productKbItem: productKbItem, simpleHash: simpleHash, loadAllProducts: loadAllProducts, productSummaryLine: productSummaryLine, callChatModelStream: callChatModelStream, deriveFollowUps: deriveFollowUps, followUpNorm: followUpNorm, followUpsRelevant: followUpsRelevant, extractTextFollowUps: extractTextFollowUps, paramTextOf: paramTextOf, toChineseThought: toChineseThought, parseModelOutput: parseModelOutput, buildPrompt: buildPrompt, regenQuery: regenQuery, cleanSensitiveText: cleanSensitiveText, cleanKbCountClaim: cleanKbCountClaim, cleanDbClaim: cleanDbClaim, isKbCountQuestion: isKbCountQuestion, isDbQuestion: isDbQuestion, normModel: normModel, stockHintOf: stockHintOf, priceOfProduct: priceOfProduct, xlsxToText: xlsxToText, pdfToText: pdfToText, docxToText: docxToText, textToItems: textToItems, tableTextToItems: tableTextToItems, searchKnowledge: searchKnowledge, resolveEmbedConfig: resolveEmbedConfig, rankByEmbedding: rankByEmbedding, rankByEmbedding2: rankByEmbedding2, kwScoreOf: kwScoreOf, isCheapAsk: isCheapAsk, seriesKeyOf: seriesKeyOf, specKeyOf: specKeyOf, salvageModelJson: salvageModelJson, buildSlowModelHint: buildSlowModelHint, normalizeOpenRoles: normalizeOpenRoles, platformOpenForRole: platformOpenForRole, imageMimeOf: imageMimeOf, fileToDataUrl: fileToDataUrl, coreTermsOf: coreTermsOf, mentionedBrandsOf: mentionedBrandsOf, selectDigestProducts: selectDigestProducts, productDigestLine: productDigestLine, formatDigestLines: formatDigestLines, agentToolsFor: agentToolsFor, execAgentTool: execAgentTool, runAgentLoop: runAgentLoop, runAgentLoopStream: runAgentLoopStream, stripCodeNoise: stripCodeNoise, stripDsml: stripDsml, cleanThoughtNoise: cleanThoughtNoise, isPreferenceMemory: isPreferenceMemory, prefRuleLine: prefRuleLine, brandFilterOf: brandFilterOf, buildAuthoritativeFacts: buildAuthoritativeFacts, AGENT_MAX_LOOPS: AGENT_MAX_LOOPS, AGENT_TOOL_WHITELIST: AGENT_TOOL_WHITELIST, AGENT_DANGER_TOOLS: AGENT_DANGER_TOOLS, callChatModel: callChatModel };
+exports._test = { digestParamFacts: digestParamFacts, parseMeasureTable: parseMeasureTable, xlsxToText: xlsxToText, extractCompanionModels: extractCompanionModels, buildCompanionMaps: buildCompanionMaps, companionHintOf: companionHintOf, runCheckWarn: runCheckWarn, CATEGORY_SYNONYMS: CATEGORY_SYNONYMS, parseQtyLinkRules: parseQtyLinkRules, applyTrainingQtyRules: applyTrainingQtyRules, applyTrainingQtyRulesEx: applyTrainingQtyRulesEx, qtyLinkKey: qtyLinkKey, synonymGroupOf: synonymGroupOf, expandSynonyms: expandSynonyms, detectSynonymPairs: detectSynonymPairs, isTrainingMemory: isTrainingMemory, formatTrainingMemoryBlock: formatTrainingMemoryBlock, trainingMemoryRow: trainingMemoryRow, _setLearnedSynonymsForTest: function (g) { _learnedSynonyms = g; _learnedSynAt = Date.now(); }, quickUnits: quickUnits, runScheduledChatResume: runScheduledChatResume, kbUnitsFromMatrix: kbUnitsFromMatrix, tableHeadModel: tableHeadModel, productKbItem: productKbItem, simpleHash: simpleHash, loadAllProducts: loadAllProducts, productSummaryLine: productSummaryLine, callChatModelStream: callChatModelStream, deriveFollowUps: deriveFollowUps, followUpNorm: followUpNorm, followUpsRelevant: followUpsRelevant, extractTextFollowUps: extractTextFollowUps, paramTextOf: paramTextOf, toChineseThought: toChineseThought, parseModelOutput: parseModelOutput, buildPrompt: buildPrompt, regenQuery: regenQuery, cleanSensitiveText: cleanSensitiveText, cleanKbCountClaim: cleanKbCountClaim, cleanDbClaim: cleanDbClaim, isKbCountQuestion: isKbCountQuestion, isDbQuestion: isDbQuestion, normModel: normModel, stockHintOf: stockHintOf, priceOfProduct: priceOfProduct, xlsxToText: xlsxToText, pdfToText: pdfToText, docxToText: docxToText, textToItems: textToItems, tableTextToItems: tableTextToItems, searchKnowledge: searchKnowledge, resolveEmbedConfig: resolveEmbedConfig, rankByEmbedding: rankByEmbedding, rankByEmbedding2: rankByEmbedding2, kwScoreOf: kwScoreOf, isCheapAsk: isCheapAsk, seriesKeyOf: seriesKeyOf, specKeyOf: specKeyOf, salvageModelJson: salvageModelJson, buildSlowModelHint: buildSlowModelHint, normalizeOpenRoles: normalizeOpenRoles, platformOpenForRole: platformOpenForRole, imageMimeOf: imageMimeOf, fileToDataUrl: fileToDataUrl, coreTermsOf: coreTermsOf, mentionedBrandsOf: mentionedBrandsOf, selectDigestProducts: selectDigestProducts, productDigestLine: productDigestLine, formatDigestLines: formatDigestLines, agentToolsFor: agentToolsFor, execAgentTool: execAgentTool, runAgentLoop: runAgentLoop, runAgentLoopStream: runAgentLoopStream, stripCodeNoise: stripCodeNoise, stripDsml: stripDsml, cleanThoughtNoise: cleanThoughtNoise, isPreferenceMemory: isPreferenceMemory, prefRuleLine: prefRuleLine, brandFilterOf: brandFilterOf, buildAuthoritativeFacts: buildAuthoritativeFacts, AGENT_MAX_LOOPS: AGENT_MAX_LOOPS, AGENT_TOOL_WHITELIST: AGENT_TOOL_WHITELIST, AGENT_DANGER_TOOLS: AGENT_DANGER_TOOLS, callChatModel: callChatModel };

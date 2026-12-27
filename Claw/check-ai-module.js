@@ -4211,6 +4211,24 @@ const _runtimeGuard = (async () => {
   ok(_w112c.some(function (w) { return /PON 口不够/.test(w) && /24 个分光口/.test(w); }), 'v1.8.112 运行期：2 台 5300M + 25 分光器（24 口不够）→ 仍报 PON 口不够');
 }
 
+
+// ── v1.8113：摘要补齐 —— 参数「关键事实优先」（端口/分光/带机/WiFi/PoE/功率先列）+ 段内截断落在标点/数字边界 + 不重复省略号 ──
+{
+  const ac113 = read('cloudfunctions/aiChat/index.js');
+  ok(/const DIGEST_KEY_FACT_RE = /.test(ac113) && /function digestParamFacts\(p, cap\)/.test(ac113), 'v1.8.113：新增 digestParamFacts（摘要参数按「关键事实优先」结构化）');
+  ok(/if \(ptxt\) parts\.push\(digestParamFacts\(p, cap\)\);/.test(ac113), 'v1.8.113：productDigestLine 参数段改用 digestParamFacts');
+  ok(/const nm = String\(p\.name \|\| ''\)\.slice\(0, 34\);/.test(ac113) && /const sm = String\(p\.summary \|\| ''\)\.slice\(0, 48\);/.test(ac113), 'v1.8.113：摘要行的名称/简介截断放宽（26→34、36→48）');
+  ok(/if \(!\/…\$\/\.test\(v\)\) v \+= '…'/.test(ac113) && /if \(!\/…\$\/\.test\(segs\[pi\]\)\) segs\[pi\] = segs\[pi\] \+ '…'/.test(ac113), 'v1.8.113：省略号不重复追加（段内截断已有「…」时不再加）');
+  const _T113 = require('../cloudfunctions/aiChat/index.js')._test;
+  ok(typeof _T113.digestParamFacts === 'function' || /function digestParamFacts/.test(ac113), 'v1.8.113：digestParamFacts 可运行期验证（或已定义）');
+  // 运行期：5300M 参数——关键项（端口/带载/电源）必须排在前面，不能被「其他」挤掉
+  const _p113 = { model: 'RG-NBF5300M-12MFS12MG4XS', name: '三层网管型光网融合交换机（OLT）', brand: '锐捷', categoryId: 'c1', summary: '12个 1G/2.5G SFP和PON复用口', params: [{ label: '其他', value: 'x'.repeat(80) }, { label: '端口', value: '12个 1G/2.5G SFP和PON复用口，12个100M/1000M/2.5G电口，固化4个SFP+万兆光口' }, { label: '带载', value: '整机最大接入256台光交换机/光AP，单分光口最大接入32台' }, { label: '电源', value: '2个电源插槽' }] };
+  const _l113 = _T113.formatDigestLines([_p113], { role: 'visitor' }, { c1: '光网融合' }, 40).split('\n')[0];
+  ok(/端口:/.test(_l113) && (_l113.indexOf('其他:') < 0 || _l113.indexOf('端口:') < _l113.indexOf('其他:')), 'v1.8.113 运行期：关键事实（端口）排在「其他」类参数前面（或其它被预算挤掉）');
+  ok(/单分光口最大接入32台|12个 1G\/2\.5G/.test(_l113), 'v1.8.113 运行期：摘要里能看到分光口/带载等关键参数');
+  ok(!/……/.test(_l113), 'v1.8.113 运行期：摘要行不出现重复省略号');
+}
+
 _runtimeGuard.then(function () { return _t178; }).then(function () {}, function (e) { ok(false, 'v1.8.78 运行期用例异常：' + (e && e.message)); });
 }
 
