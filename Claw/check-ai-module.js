@@ -4403,6 +4403,39 @@ const _runtimeGuard = (async () => {
   ok(_a4.some(function (x) { return x.model === 'RG-NBR-N7612-E'; }), 'v1.8.119 运行期：框式核心合并后网关仍保留');
 }
 
+
+// ── v1.8.120：用户清单「板卡多了一块、分光模块多了一倍」——新增光模块（OM）数量校验 + prompt 口径补齐 ──
+{
+  const ac120 = read('cloudfunctions/aiChat/index.js');
+  ok(/光模块配多了：清单里 OM 光模块/.test(ac120) && /光模块不够：清单里分光器/.test(ac120), 'v1.8.120：新增光模块（OM）数量校验（多配 / 不够 双提示）');
+  ok(/1 台分光器 = 1 个分光口 = 1 个光模块/.test(ac120) && /线卡张数 = ceil\(分光器台数 ÷ 单张线卡的分光口数\)/.test(ac120), 'v1.8.120：prompt 硬约束 B 补「1 台分光器=1 个口=1 个光模块；线卡张数按分光器数向上取整」');
+  const _T120 = require('../cloudfunctions/aiChat/index.js')._test;
+  const Q120 = function (o) { return Object.assign({ matched: true, qty: 1, name: '', brand: '锐捷', categoryName: '易光', summary: '', params: '' }, o); };
+  const _mk120 = function (cardQty, omQty, spQty) { return [
+    Q120({ model: 'RG-NBF6002M', name: '模块化光网融合交换机（OLT）', params: '2个业务线卡槽位，2个电源槽位', qty: 1 }),
+    Q120({ model: 'MF6000M-16FS8GT2XS', name: 'RG-NBF6002M配套业务线卡', params: '16个1000M/100M SFP/PON复用光口，8个电口', qty: cardQty }),
+    Q120({ model: 'RG-PAF150I-FS', name: '电源模块', qty: 2 }),
+    Q120({ model: 'RG-SPL2032-SC', name: '2进32出光分路器', qty: spQty }),
+    Q120({ model: 'OM-GE-SFP-10KM-SM1490', name: '千兆单纤单模以太分光光模块', categoryName: '光模块', qty: omQty })
+  ]; };
+  // 1) 用户场景：2 张卡 + 15 分光器 + 32 个 OM → 线卡配多 + 光模块配多 都报
+  const _w1 = _T120.runCheckWarn({ payload: { message: '酒店15层 一共236个房间，用锐捷出一套光方案' }, quoteItems: _mk120(2, 32, 15) });
+  ok(_w1.some(function (w) { return /线卡配多了/.test(w); }), 'v1.8.120 运行期：2 张 16 口线卡带 15 分光器 → 报「线卡配多了，1 张就够」');
+  ok(_w1.some(function (w) { return /光模块配多了/.test(w) && /32 个/.test(w); }), 'v1.8.120 运行期：32 个 OM（分光器 15 台）→ 报「光模块配多了」');
+  // 2) 合理配置：1 张卡 + 15 分光器 + 15 个 OM → 两条都不报
+  const _w2 = _T120.runCheckWarn({ payload: { message: '酒店15层 光方案' }, quoteItems: _mk120(1, 15, 15) });
+  ok(!_w2.some(function (w) { return /线卡配多了|光模块配多/.test(w); }), 'v1.8.120 运行期：1 张卡 + 15 分光器 + 15 个 OM → 不误报（合理配置）');
+  // 3) 光模块不够：1 张卡 + 15 分光器 + 10 个 OM → 报不够
+  const _w3 = _T120.runCheckWarn({ payload: { message: '酒店15层 光方案' }, quoteItems: _mk120(1, 10, 15) });
+  ok(_w3.some(function (w) { return /光模块不够/.test(w); }), 'v1.8.120 运行期：分光器 15 台但 OM 只有 10 个 → 报「光模块不够」');
+  // 4) 盒式 OLT 无分光器场景：12 个分光口 + 12 个 OM → 不误报
+  const _w4 = _T120.runCheckWarn({ payload: { message: '酒店光方案' }, quoteItems: [
+    Q120({ model: 'RG-NBF5300M-12MFS12MG4XS', name: '三层网管型光网融合交换机（OLT）', params: '12个 1G/2.5G SFP和PON复用口', qty: 1 }),
+    Q120({ model: 'OM-GE-SFP-10KM-SM1490', name: '千兆单纤单模以太分光光模块', categoryName: '光模块', qty: 12 })
+  ] });
+  ok(!_w4.some(function (w) { return /光模块配多|光模块不够/.test(w); }), 'v1.8.120 运行期：盒式 OLT 12 口 + 12 个 OM（无分光器）→ 不误报');
+}
+
 _runtimeGuard.then(function () { return _t178; }).then(function () {}, function (e) { ok(false, 'v1.8.78 运行期用例异常：' + (e && e.message)); });
 }
 

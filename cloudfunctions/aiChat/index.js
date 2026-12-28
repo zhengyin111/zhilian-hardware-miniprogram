@@ -3460,7 +3460,7 @@ function buildPrompt(opts) {
     '',
     '【易漏硬约束（每条都必须做到，否则清单不合格）】',
     'A. 光模块速率必须与所配的光 AP/ONU 一致（如 APF1250 是千兆光 AP → 配 1G 光模块，不能配 2.5G/10G）；不确定就先查该 AP 的速率再选。',
-    'B. PON 口数量必须多于分光模块数量：清单里分光模块的总个数不能超过 OLT 的 PON 口数（不够就补 OLT 或减少分光模块，并在说明里写明）。',
+    'B. PON 口数量必须多于分光模块数量：清单里分光模块的总个数不能超过 OLT 的 PON 口数（不够就补 OLT 或减少分光模块，并在说明里写明）。**光模块（OM-GE 等）数量按「实际要接的分光器台数」算：1 台分光器 = 1 个分光口 = 1 个光模块**（如 15 台分光器 → 15 个 OM 模块，不是 32 个）；线卡张数 = ceil(分光器台数 ÷ 单张线卡的分光口数)（MF6000M-16FS8GT2XS 16 口 → 15 台分光器只需 1 张），不要按「机箱槽位全插满」或「线卡张数×口数」来配光模块。',
     'C. 清单里有吸顶 AP 时，必须同时配上带 PoE 供电的交换机给它们供电（缺就补一台 PoE 交换机）。',
     'F. 光 AP（如 RG-APF1250 / APF12xx / APF22xx，ONU 型、SC 分光口上联）**自带光口，不需要另配光模块**；光交换机/以太光方案的光模块配 OS 系列（OS-GE / OS-2.5G / OS-10G …）。',
     'D. 用户要「框式 / 机框式」交换机（或端口需求超过盒式固化口上限）时，清单里不能拿盒式固定配置交换机顶替：应按框式主机 + 业务板卡（按所需端口形态选板卡）+ 引擎/主控 + 电源配齐；只有用户没限定框式、端口也够用时才用盒式固定配置。',
@@ -9725,6 +9725,92 @@ function runCheckWarn(ctx) {
             _checkWarn.push('PON 口：OLT 的 PON 口约 ' + _ponPorts + ' 个，但清单里分光模块共 ' + _splitQty + ' 个，PON 口不够（应保证 PON 口多于分光模块，请补 OLT 或减分光模块）');
           }
         }
+        // ②b v1.8.120：★ 光模块（OM / 光分光模块）数量 vs OLT 侧「分光口（PON/SFP 复用口）」数 ——
+        //   用户实证：NBF6002M + MF6000M-16FS8GT2XS（16 个 1000M SFP/PON 复用光口）+ 15 台分光器，
+        //   结果 OM-GE 配了 32 个（= 线卡 2 张 × 16 口），比需要的 16 个多一倍。
+        //   口径：OLT 侧每个 SFP/PON 复用口只插 1 个 OM 模块（1 个口 ↔ 1 个分光器/1 个模块）→ 需要 = 可用分光口数；
+        //   模块数 > 分光口数 × 1.0 → 报「光模块配多了」；模块数 < 分光器数 → 报「光模块不够」。
+        try {
+          const _oltModRows = quoteItems.filter(function (q) {
+            if (!q || !q.matched) return false;
+            const nm = String(q.name || '') + ' ' + String(q.categoryName || '');
+            const pr = String(q.params || '') + ' ' + String(q.summary || '');
+            const isCard = /线卡|业务板卡|板卡|管理模块|引擎|主控/i.test(nm + ' ' + String(q.model || '')) || /^(?:MF|M)[0-9]{4,5}[A-Z]?M?-/i.test(String(q.model || '').replace(/^RG-/, ''));
+            const isPwr = /电源|PWR/i.test(nm) || /^RG-PA/i.test(String(q.model || ''));
+            return !isCard && !isPwr && (/OLT|光网融合交换机|光线路终端/.test(nm) || /（OLT）|\(OLT\)|\bOLT\b/.test(pr));
+          });
+          if (_oltModRows.length) {
+            // 可用分光口合计：① 盒式 OLT 本体端口（含 12MFS 型号兜底）；② 模块化 OLT 的线卡端口（MF6000M-16FS8GT2XS → 16）
+            let _oltPortsTotal = 0;
+            _oltModRows.forEach(function (q) {
+              const t = _normQ(q);
+              let m = t.match(/(\d{1,3})\s*(?:个|口)?\s*1G\/?2\.5G\s*SFP\s*和?\s*PON/i) || t.match(/(\d{1,3})\s*个?\s*PON\s*口/i) || t.match(/(\d{1,3})\s*(?:个|口)?\s*[12]\.5G\s*分光口/i) || t.match(/(\d{1,3})\s*(?:个|口)\s*千兆分光口/) || t.match(/(\d{1,3})\s*(?:个|口)?\s*分光口/);
+              let pp = m ? (Number(m[1]) || 0) : 0;
+              if (!pp) { const mm = (String(q.model || '') + ' ' + String(q.name || '')).match(/(\d{1,2})\s*MFS/i); if (mm) pp = Number(mm[1]) || 0; }
+              _oltPortsTotal += pp * Math.max(1, Number(q.qty) || 1);
+            });
+            // 线卡（业务板卡）的复用口/分光口数
+            const _cardPortsTotal = quoteItems.filter(function (q) {
+              if (!q || !q.matched) return false;
+              return /线卡|业务板卡|板卡/i.test(String(q.name || '') + ' ' + String(q.model || '')) || /^(?:MF|M)[0-9]{4,5}[A-Z]?M?-/i.test(String(q.model || '').replace(/^RG-/, ''));
+            }).reduce(function (n, q) {
+              const t = _normQ(q);
+              let m = t.match(/(\d{1,3})\s*个\s*[\dA-Za-z\/]*\s*SFP\/PON\s*复用/i) || t.match(/(\d{1,3})\s*个\s*(?:1G|2\.5G|10G)?\s*分光口/) || t.match(/(\d{1,3})\s*(?:个|口)?\s*[12]\.5G\s*分光口/i);
+              let pp = m ? (Number(m[1]) || 0) : 0;
+              if (!pp) { const mm = (String(q.model || '') + ' ' + String(q.name || '')).match(/(\d{1,2})\s*(?:MFS|FS)/i); if (mm) pp = Number(mm[1]) || 0; }
+              return n + pp * Math.max(1, Number(q.qty) || 1);
+            }, 0);
+            const _optPortsTotal = _oltPortsTotal + _cardPortsTotal;
+            // 光模块（OM 系列 / 以太分光光模块）合计
+            const _omQty = quoteItems.filter(function (q) { return q && q.matched && (_isOptModule(q) || /^OM-|分光光模块|分光模块/i.test(String(q.model || '') + ' ' + String(q.name || ''))); })
+              .reduce(function (n, q) { return n + Math.max(1, Number(q.qty) || 1); }, 0);
+            const _splitQtyB = quoteItems.filter(function (q) { return q && q.matched && /分光器|分光路器|光分路器|分路器/.test(_normQ(q)) && !/口/.test(String(q.name || '') + String(q.categoryName || '')); })
+              .reduce(function (n, q) { return n + Math.max(1, Number(q.qty) || 1); }, 0);
+            if (_optPortsTotal > 0 && _omQty > 0) {
+              // v1.8.120：用户实证 32 个 OM（线卡 2 张 × 16 口），但分光器只有 15 台、线卡 1 张就够 → 应配 15 个。
+              //   口径：① 需要几个模块 = 实际要接的分光器台数（每台分光器占 1 个分光口、1 个口插 1 个模块；没有分光器时按可用端口数）；
+              //         ② 可用端口 = 线卡「所需张数 × 每张口数」+ OLT 本体端口（线卡配多了以「所需张数」为准，避免把多配的板卡算成口）。
+              const _cardNeedQty = (function () {
+                const _cRows = quoteItems.filter(function (q) {
+                  if (!q || !q.matched) return false;
+                  return /线卡|业务板卡|板卡/i.test(String(q.name || '') + ' ' + String(q.model || '')) || /^(?:MF|M)[0-9]{4,5}[A-Z]?M?-/i.test(String(q.model || '').replace(/^RG-/, ''));
+                });
+                if (!_cRows.length) return 0;
+                let _capPer = 0;
+                _cRows.forEach(function (q) {
+                  const t = _normQ(q);
+                  let m = t.match(/(\d{1,3})\s*个\s*[\dA-Za-z\/]*\s*SFP\/PON\s*复用/i) || t.match(/(\d{1,3})\s*个\s*(?:1G|2\.5G|10G)?\s*分光口/) || t.match(/(\d{1,3})\s*(?:个|口)?\s*[12]\.5G\s*分光口/i);
+                  let pp = m ? (Number(m[1]) || 0) : 0;
+                  if (!pp) { const mm = (String(q.model || '') + ' ' + String(q.name || '')).match(/(\d{1,2})\s*(?:MFS|FS)/i); if (mm) pp = Number(mm[1]) || 0; }
+                  if (pp > _capPer) _capPer = pp;
+                });
+                if (_capPer <= 0 || _splitQtyB <= 0) return 0;
+                return Math.ceil(_splitQtyB / _capPer);
+              })();
+              const _cardPortsUsed = (function () {
+                if (_cardNeedQty > 0) {
+                  let _capPer = 0;
+                  quoteItems.filter(function (q) { return q && q.matched && (/线卡|业务板卡|板卡/i.test(String(q.name || '') + ' ' + String(q.model || '')) || /^(?:MF|M)[0-9]{4,5}[A-Z]?M?-/i.test(String(q.model || '').replace(/^RG-/, ''))); }).forEach(function (q) {
+                    const t = _normQ(q);
+                    let m = t.match(/(\d{1,3})\s*个\s*[\dA-Za-z\/]*\s*SFP\/PON\s*复用/i) || t.match(/(\d{1,3})\s*个\s*(?:1G|2\.5G|10G)?\s*分光口/) || t.match(/(\d{1,3})\s*(?:个|口)?\s*[12]\.5G\s*分光口/i);
+                    let pp = m ? (Number(m[1]) || 0) : 0;
+                    if (!pp) { const mm = (String(q.model || '') + ' ' + String(q.name || '')).match(/(\d{1,2})\s*(?:MFS|FS)/i); if (mm) pp = Number(mm[1]) || 0; }
+                    if (pp > _capPer) _capPer = pp;
+                  });
+                  return _cardNeedQty * _capPer;
+                }
+                return _cardPortsTotal;
+              })();
+              const _usablePorts = _oltPortsTotal + _cardPortsUsed;
+              const _needModQty = _splitQtyB > 0 ? Math.min(_splitQtyB, _usablePorts) : _usablePorts;
+              if (_omQty > _needModQty) {
+                _checkWarn.push('光模块配多了：清单里 OM 光模块 ' + _omQty + ' 个，但按分光器 ' + _splitQtyB + ' 台（1 台分光器占 1 个分光口、1 个口插 1 个模块）只需要 ' + _needModQty + ' 个（OLT+线卡可用分光口约 ' + _usablePorts + ' 个）→ 多配了 ' + (_omQty - _needModQty) + ' 个');
+              } else if (_splitQtyB > 0 && _omQty < _needModQty) {
+                _checkWarn.push('光模块不够：清单里分光器 ' + _splitQtyB + ' 台，但 OM 光模块只有 ' + _omQty + ' 个（每个分光口要 1 个模块）→ 应配 ' + _needModQty + ' 个');
+              }
+            }
+          }
+        } catch (eOmQty) {}
         // ③ 吸顶/壁挂 AP（非光AP、非面板86取电那种）必须配 PoE 交换机
         //   v1.8.82：以前只查「吸顶」，线上出现过「配了普通 AP（吸顶/壁挂）但没给 PoE 交换机」——
         //   现在把 吸顶 + 壁挂 都算进来（面板 AP 有的走 86 取电/DC，不硬要求 PoE）。
