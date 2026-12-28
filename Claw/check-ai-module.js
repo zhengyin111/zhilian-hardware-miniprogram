@@ -4330,7 +4330,7 @@ const _runtimeGuard = (async () => {
 // ── v1.8.118：「不是要提示，是要结果就是一台，一个项目只让存在一台核心」—— 程序把结果收口为 1 台核心（不是 warning）──
 {
   const ac118 = read('cloudfunctions/aiChat/index.js');
-  ok(/3\.3\.2 【一个项目只允许一台核心 · 硬规则（v1\.8\.118）】/.test(ac118) && /只能出现 1 个核心型号、数量 1 台/.test(ac118), 'v1.8.118：prompt 新增 3.3.2「一个项目只允许一台核心」硬规则（OLT/框式核心/核心网关都算核心）');
+  ok(/3\.3\.2 【一个项目只允许一台核心交换机 · 硬规则（v1\.8\.119）】/.test(ac118) && /只能出现 1 个核心交换机型号、数量 1 台/.test(ac118), 'v1.8.119：prompt 3.3.2 改为「一个项目只允许一台核心交换机」（核心路由器/网关不算核心交换机）');
   ok(/不再教模型堆多台|不要配 2 台同号/.test(ac118) || /不要配 2 台盒式 OLT/.test(ac118), 'v1.8.118：prompt 3.3/3.4 口径仍是「不够换 1 台更多口核心」');
   ok(/const _isCore = function \(q\)/.test(ac118) && /一个项目只保留 1 台核心/.test(ac118), 'v1.8.118：collapseMultiCore 改为「一个项目只留 1 台核心」（跨型号/框式/网关都算核心）');
   const _T118 = require('../cloudfunctions/aiChat/index.js')._test;
@@ -4368,6 +4368,39 @@ const _runtimeGuard = (async () => {
   let _it6 = [_olt118(1), _sp118];
   const _r6 = _T118.collapseMultiCore(_it6, '酒店光方案');
   ok(_r6.merged === 0 && _it6[0].qty === 1, 'v1.8.118 运行期：只有 1 台核心 → 不动');
+}
+
+
+// ── v1.8.119：用户口径「一个项目只能有一台核心交换机，不要影响核心路由器」──
+{
+  const ac119 = read('cloudfunctions/aiChat/index.js');
+  ok(/核心路由器 \/ 网关（NBR \/ NBR-N \/ NBR 系列 \/ 路由器）不算核心交换机/.test(ac119), 'v1.8.119：prompt 明确「核心路由器/网关不算核心交换机，可与核心交换机共存」');
+  ok(/const _isRouter = function \(q\)/.test(ac119) && /不算核心交换机，不参与合并、也不会被删除/.test(ac119), 'v1.8.119：collapseMultiCore 核心位排除路由器/网关（新增 _isRouter）');
+  ok(/一个项目只保留 1 台核心交换机/.test(ac119), 'v1.8.119：notice 文案改为「保留 1 台核心交换机」');
+  const _T119 = require('../cloudfunctions/aiChat/index.js')._test;
+  const Q119 = function (o) { return Object.assign({ matched: true, qty: 1, name: '', categoryName: '', summary: '', params: '' }, o); };
+  const _olt119 = function (q) { return Q119({ model: 'RG-NBF5300M-12MFS12MG4XS', name: '三层网管型光网融合交换机（OLT）', categoryName: '光网融合交换机', qty: q }); };
+  const _gw119 = function (m, n, c) { return Q119({ model: m, name: n, categoryName: c, qty: 1 }); };
+  const _sp119 = Q119({ model: 'RG-SPL2032-SC-P', name: '有源分光器', categoryName: '分光器', qty: 15 });
+  // 1) OLT×2 + 核心路由器(NBR 网关) → 只合并 OLT，网关保留
+  let _a1 = [_olt119(2), _gw119('RG-NBR-N7612-E', '网关', '网关'), _sp119];
+  const _r1 = _T119.collapseMultiCore(_a1, '酒店15层光方案');
+  ok(_r1.merged === 1 && _a1.filter(function (x) { return /NBF5300M/.test(x.model); })[0].qty === 1, 'v1.8.119 运行期：OLT×2 → 合并为 1 台');
+  ok(_a1.some(function (x) { return x.model === 'RG-NBR-N7612-E' && x.qty === 1; }), 'v1.8.119 运行期：核心路由器 RG-NBR-N7612-E 不受影响（保留 ×1）');
+  // 2) 2 个路由器 + 1 台 OLT → 路由器不动
+  let _a2 = [_olt119(1), _gw119('RG-NBR-N7612-E', '网关', '网关'), _gw119('RG-NBR6205-E', '路由器', '路由器')];
+  const _r2 = _T119.collapseMultiCore(_a2, '酒店方案');
+  ok(_r2.merged === 0 && _a2.length === 3, 'v1.8.119 运行期：2 个核心路由器 + 1 台 OLT → 保留原样（路由器不算核心交换机）');
+  // 3) 名称带「网关/路由」的 OLT ×2 → 仍要合并（不误逃）
+  const _oltGwName = Q119({ model: 'RG-NBF5300M-12MFS12MG4XS', name: '光网融合网关交换机（OLT）', categoryName: '光网融合交换机', qty: 2 });
+  const _r3 = _T119.collapseMultiCore([_oltGwName], '酒店光方案');
+  ok(_r3.merged === 1 && _oltGwName.qty === 1, 'v1.8.119 运行期：名称带「网关」字样的 OLT×2 → 仍合并为 1 台（路由器判定用精确规则）');
+  // 4) OLT + 框式核心交换机 + 网关 → 核心交换机合并，网关保留
+  const _core = Q119({ model: 'RG-NBS7003', name: '模块化核心交换机', categoryName: '交换机', qty: 1 });
+  let _a4 = [_olt119(1), _core, _gw119('RG-NBR-N7612-E', '网关', '网关')];
+  const _r4 = _T119.collapseMultiCore(_a4, '酒店方案');
+  ok(_r4.merged === 1 && _a4.filter(function (x) { return /NBF5300M|NBS7003/.test(x.model); }).length === 1, 'v1.8.119 运行期：OLT + 框式核心交换机 → 核心交换机只留 1 台');
+  ok(_a4.some(function (x) { return x.model === 'RG-NBR-N7612-E'; }), 'v1.8.119 运行期：框式核心合并后网关仍保留');
 }
 
 _runtimeGuard.then(function () { return _t178; }).then(function () {}, function (e) { ok(false, 'v1.8.78 运行期用例异常：' + (e && e.message)); });
