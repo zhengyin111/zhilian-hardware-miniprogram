@@ -4436,6 +4436,33 @@ const _runtimeGuard = (async () => {
   ok(!_w4.some(function (w) { return /光模块配多|光模块不够/.test(w); }), 'v1.8.120 运行期：盒式 OLT 12 口 + 12 个 OM（无分光器）→ 不误报');
 }
 
+
+// ── v1.8.121：「加上一个参数，NBF6002 最多只能支持 16 个 PON 分光口」──
+{
+  const ac121 = read('cloudfunctions/aiChat/index.js');
+  ok(/const _OltPortCap = function \(q\)/.test(ac121) && /if \(\/NBF6002M\/\.test\(md\)\) return 16;/.test(ac121), 'v1.8.121：新增 _OltPortCap —— NBF6002M 封顶 16 个 PON 分光口');
+  ok(/NBF6002M 最多只能支持 16 个 PON 分光口/.test(ac121), 'v1.8.121：prompt 3.3.1 写明「NBF6002M 最多只能支持 16 个 PON 分光口」');
+  ok(/NBF6002M（2 槽，MF6000M 线卡，最多 16 个 PON 分光口）/.test(ac121), 'v1.8.121：prompt 3.5 模块化机箱列表补「最多 16 个 PON 分光口」');
+  ok(/NBF6002M 最多只能支持 16 个 PON 分光口（' \+ _fsPorts2 \+ ' 个封顶）/.test(ac121), 'v1.8.121：PON 口不够文案——NBF6002M 超 16 时提示换更大机箱（不再自相矛盾劝换 NBF6002M）');
+  const _T121 = require('../cloudfunctions/aiChat/index.js')._test;
+  const Q121 = function (o) { return Object.assign({ matched: true, qty: 1, name: '', brand: '锐捷', categoryName: '易光', summary: '', params: '' }, o); };
+  const _mk121 = function (cardQty, spQty) { return [
+    Q121({ model: 'RG-NBF6002M', name: '三层网管型模块化光网融合交换机（OLT）', params: '2个业务线卡槽位，2个电源槽位，整机最大接入320台光交换机/光AP', qty: 1 }),
+    Q121({ model: 'MF6000M-16FS8GT2XS', name: 'RG-NBF6002M配套业务线卡', params: '16个1000M/100M SFP/PON复用光口，8个电口', qty: cardQty }),
+    Q121({ model: 'RG-PAF150I-FS', name: '电源模块', qty: 2 }),
+    Q121({ model: 'RG-SPL2032-SC', name: '2进32出光分路器', qty: spQty })
+  ]; };
+  // 1) 16 台分光器 → 正好 16，不报 PON 口不够
+  const _w1 = _T121.runCheckWarn({ payload: { message: '酒店光方案' }, quoteItems: _mk121(1, 16) });
+  ok(!_w1.some(function (w) { return /PON 口不够/.test(w); }), 'v1.8.121 运行期：NBF6002M + 16 台分光器（正好 16 个 PON 分光口）→ 不报不够');
+  // 2) 17 台分光器 → 超 16 → 报 PON 口不够，并说换更大机箱
+  const _w2 = _T121.runCheckWarn({ payload: { message: '酒店光方案' }, quoteItems: _mk121(1, 17) });
+  ok(_w2.some(function (w) { return /PON 口不够/.test(w) && /16 个分光口/.test(w) && /NBF6002M 最多只能支持 16 个 PON 分光口/.test(w); }), 'v1.8.121 运行期：NBF6002M + 17 台分光器 → 报 PON 口不够、指出 NBF6002M 封顶 16 口、建议换更大机箱');
+  // 3) 2 张线卡 + 20 分光器 → 封顶 16，仍报不够（不被线卡口数 32 放大）
+  const _w3 = _T121.runCheckWarn({ payload: { message: '酒店光方案' }, quoteItems: _mk121(2, 20) });
+  ok(_w3.some(function (w) { return /PON 口不够/.test(w) && /16 个分光口/.test(w); }), 'v1.8.121 运行期：NBF6002M 插 2 张线卡 + 20 分光器 → 仍按 16 个封顶报不够（不是 32）');
+}
+
 _runtimeGuard.then(function () { return _t178; }).then(function () {}, function (e) { ok(false, 'v1.8.78 运行期用例异常：' + (e && e.message)); });
 }
 
