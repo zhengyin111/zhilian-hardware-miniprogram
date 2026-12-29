@@ -31,12 +31,6 @@
       </view>
     </view>
 
-    <!-- v1.8.122 审核整改：AI 生成内容显著标识（常驻横幅，所有视图可见） -->
-    <view class="ai-gen-notice">
-      <text class="ai-gen-tag">AI生成</text>
-      <text class="ai-gen-txt">本页回答、思考过程与配单清单由人工智能生成，仅供参考，请核对型号与价格后下单</text>
-    </view>
-
     <!-- 对话流 -->
     <!-- v1.6.107：对话区滚动 —— 贴底时（stickBottom）流式/思考块每次变长都重新滚到底，回答永远贴在输入框上方 -->
     <scroll-view class="ai-chat" scroll-y="true" scroll-top="{{histView ? histScrollTop : (chatScrollTop || 0)}}" scroll-into-view="{{histView ? scrollInto : ''}}" scroll-with-animation="{{false}}" bindscroll="onChatScroll">
@@ -87,6 +81,8 @@
           <text class="ai-b-text ai-b-list">· 按知识库解答技术问题
 · 按需推荐型号
 · 生成可编辑的配单清单</text>
+          <!-- v1.8.123：顶部常驻 AI生成横幅删除，提示词并入欢迎语气泡（让出固定聊天空间） -->
+          <text class="ai-gen-welcome">本页回答、思考过程与配单清单由人工智能生成，仅供参考，请核对型号与价格后下单</text>
           <view class="ai-src"><text class="ai-src-t">已接入知识库</text></view>
         </view>
       </view>
