@@ -31,6 +31,12 @@
       </view>
     </view>
 
+    <!-- v1.8.122 审核整改：AI 生成内容显著标识（常驻横幅，所有视图可见） -->
+    <view class="ai-gen-notice">
+      <text class="ai-gen-tag">AI生成</text>
+      <text class="ai-gen-txt">本页回答、思考过程与配单清单由人工智能生成，仅供参考，请核对型号与价格后下单</text>
+    </view>
+
     <!-- 对话流 -->
     <!-- v1.6.107：对话区滚动 —— 贴底时（stickBottom）流式/思考块每次变长都重新滚到底，回答永远贴在输入框上方 -->
     <scroll-view class="ai-chat" scroll-y="true" scroll-top="{{histView ? histScrollTop : (chatScrollTop || 0)}}" scroll-into-view="{{histView ? scrollInto : ''}}" scroll-with-animation="{{false}}" bindscroll="onChatScroll">
@@ -75,6 +81,7 @@
       <view class="ai-row">
         <view class="ai-avatar">AI</view>
         <view class="ai-bubble">
+          <view class="ai-gen-mark">AI生成</view>
           <text class="ai-b-text">你好，我是 AI 配单助手。
 发我文字、图片、表格或 PDF，我可以：</text>
           <text class="ai-b-text ai-b-list">· 按知识库解答技术问题
@@ -119,6 +126,8 @@
         <view wx:else class="ai-row" id="m{{item.id}}">
           <view class="ai-avatar">AI</view>
           <view class="ai-bubble">
+            <!-- v1.8.122 审核整改：每条 AI 生成内容带「AI生成」显著标识 -->
+            <view class="ai-gen-mark">AI生成</view>
             <!-- v1.6.157：最上面的「说明」（模型 reply 正文）不展示 —— 只保留清单/文件/思考；用户要看的是配单结果不是寒暄 -->
             <!-- v1.6.160：但「⚠️/❌ 提示」（notice：图片没读到 / 只有思考没结论）必须置顶显示，不能当成说明藏掉 -->
             <view wx:if="{{item.notice}}" class="ai-notice">
@@ -361,6 +370,7 @@
       <view wx:if="{{thinking}}" class="ai-row">
         <view class="ai-avatar ai-live-av">AI</view>
         <view class="ai-bubble ai-live">
+          <view class="ai-gen-mark">AI生成</view>
           <view class="ai-live-head">
             <view class="ai-live-ttl">
               <view class="ai-spin" aria-label="思考中"></view>

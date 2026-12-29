@@ -17,12 +17,19 @@
       </view>
     </view>
 
+    <!-- v1.8.122 审核整改：AI 生成内容显著标识 -->
+    <view class="ai-gen-notice">
+      <text class="ai-gen-tag">AI生成</text>
+      <text class="ai-gen-txt">本页回答、思考过程与配单清单由人工智能生成，仅供参考，请核对型号与价格后下单</text>
+    </view>
+
     <!-- 对话流 -->
     <scroll-view class="ai-chat" scroll-y="true" scroll-into-view="{{scrollInto}}" scroll-with-animation="true">
       <!-- 欢迎 -->
       <view class="ai-row">
         <view class="ai-avatar">AI</view>
         <view class="ai-bubble">
+          <view class="ai-gen-mark">AI生成</view>
           <text class="ai-b-text">你好，我是 AI 配单助手。
 发我文字、图片、表格或 PDF，我可以：</text>
           <text class="ai-b-text ai-b-list">· 按知识库解答技术问题
@@ -60,6 +67,7 @@
         <view wx:else class="ai-row" id="m{{item.id}}">
           <view class="ai-avatar">AI</view>
           <view class="ai-bubble">
+            <view class="ai-gen-mark">AI生成</view>
             <text class="ai-b-text" wx:if="{{item.text}}">{{item.text}}</text>
             <!-- 配单卡片 -->
             <view wx:if="{{item.items && item.items.length}}" class="ai-bom">
@@ -95,6 +103,7 @@
       <view wx:if="{{thinking}}" class="ai-row">
         <view class="ai-avatar">AI</view>
         <view class="ai-bubble">
+          <view class="ai-gen-mark">AI生成</view>
           <text class="ai-b-text">正在思考<span class="ai-dots">…</span></text>
         </view>
       </view>

@@ -17,6 +17,12 @@
       <view class="rs-chip"><text class="rs-chip-t">已选 {{checkedCount}} 款</text></view>
     </view>
 
+    <!-- v1.8.122 审核整改：AI 生成内容显著标识 -->
+    <view class="ai-gen-notice">
+      <text class="ai-gen-tag">AI生成</text>
+      <text class="ai-gen-txt">本清单由人工智能生成，仅供参考，请核对型号与价格后下单</text>
+    </view>
+
     <!-- 清单（v1.6.133：与回答清单、导出 Excel 同列顺序 品牌/类别/型号/参数/数量/单价/小计） -->
     <scroll-view class="rs-list" scroll-y="true">
       <text wx:if="{{items.length}}" class="rs-bom-swipe">← 左右滑动查看全部列 →</text>
