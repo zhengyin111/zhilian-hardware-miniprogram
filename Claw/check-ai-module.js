@@ -4526,6 +4526,42 @@ _runtimeGuard.then(function () { return _t178; }).then(function () {}, function 
   ok(_apF({ model:'RG-AP220', name:'吸顶AP', categoryName:'无线AP', summary:'吸顶式WiFi6' }) === '吸顶' && _apF({ model:'RG-APF1261', name:'面板AP', categoryName:'无线AP', summary:'86面板' }) === '面板', 'v1.8.75 运行期：AP 安装方式归类（吸顶/面板）可用于 PoE 校验');
 }
 
+// ── v1.8.124：原表增补追问误判「纯技术问答」+ 思考复述系统规则/提示词泄漏 ──
+{
+  const ac124 = read('cloudfunctions/aiChat/index.js');
+  ok(/v1\.8\.124：★ 「在原表上加列\/保留原表追加我们的列」也是配单动作/.test(ac124)
+    && /追加列\|增加列\|加一列/.test(ac124) && /原表不变\|原表不动\|原表保留\|保留原表/.test(ac124),
+    'v1.8.124：_hasQuoteAction 收录原表增补/加列动作词（原表不变、增加列、追加列…）');
+  ok(/const _isTableEditAsk = \/\(原表\|工程量表\|造价表/.test(ac124)
+    && /&& !_isTableEditAsk\s*\n\s*&& \(_isConceptCompare/.test(ac124),
+    'v1.8.124：新增 _isTableEditAsk，原表增补类追问不再被判成纯技术问答');
+  ok(/7\.3\.2 【思考是给用户看的 · 禁止泄漏内部字样（v1\.8\.124）】/.test(ac124)
+    && /绝对不要出现/.test(ac124) && /3~6 句、不超过 150 字/.test(ac124),
+    'v1.8.124：系统提示 7.3.2 禁止思考复述规则/系统提示/契约等内部字样，并限制思考长度');
+  ok(/const THINK_LEAK_RE = \/\(规则/.test(ac124) && /function stripThinkLeak\(text\)/.test(ac124)
+    && /s = stripThinkLeak\(s\);/.test(ac124),
+    'v1.8.124：cleanThoughtNoise 末尾接入 stripThinkLeak（思考流/批次/落库全链路生效）');
+
+  const T124 = require('../cloudfunctions/aiChat/index.js')._test;
+  const m124 = ac124.match(/const _hasQuoteAction = (\/[^\n]+?\/)\.test\(_askText\);/);
+  const re124 = m124 ? eval(m124[1]) : null;
+  ok(!!re124 && re124.test('原表不变，直接在原表后增加列，写上我们的型号参数')
+    && re124.test('原表保留，型号参数写后面') && re124.test('追加一列我们的型号') && re124.test('在原表基础上增补'),
+    'v1.8.124 运行期：原表增补类追问命中 _hasQuoteAction（不再被当成技术问答）');
+  ok(!!re124 && !re124.test('超五类能跑千兆吗') && !re124.test('分配器 切换器 有什么区别') && !re124.test('RG-APF1250 支持PoE吗') && !re124.test('原表是什么意思'),
+    'v1.8.124 运行期：真正的技术问答/概念比较不被误判成配单动作');
+  const leak124 = '用户说：原表不变，直接在原表后增加列，写上我们的型号参数。\n但本次提示说「纯技术问答，不需要生成配单清单，也不要输出 JSON」。\n按规则 9，这属于「在别的工程量/造价表上替换或增补」——应在原表基础上追加列。\n这里有冲突。我该听哪个？系统契约是最后附加的，通常优先级最高。\n那我的回答就该是文字说明：如何在原表后追加列，说明原表原有列不变、每行对应一行我方型号参数。';
+  const out124 = T124.cleanThoughtNoise(leak124);
+  ok(!/规则\s*\d|系统提示|本次提示|系统契约|纯技术问答|输出\s*JSON|配单清单|我该听|用户说[：:]|提示词/.test(out124)
+    && (out124 === '' || /文字说明|追加列/.test(out124)),
+    'v1.8.124 运行期：思考里的规则编号/系统提示原文/规则冲突纠结被剔除（整段都是元话语时清空，不再展示半句）');
+  ok(T124.cleanThoughtNoise('按规则 9，属于原表增补。\n系统提示说不要输出 JSON。') === '',
+    'v1.8.124 运行期：整段都是内部元话语时思考清空，不再展示半句');
+  const good124 = '用户要配 236 间客房的光方案，选 Wi-Fi 5 面板 AP。按 15 层每层 1 台分光器，共 15 台 SPL2032；OLT 选 NBF6002M，光模块按分光口算。';
+  ok(T124.cleanThoughtNoise(good124).indexOf('15 台 SPL2032') >= 0 && T124.cleanThoughtNoise(good124).indexOf('NBF6002M') >= 0,
+    'v1.8.124 运行期：正常技术推理完整保留，不误伤');
+}
+
 _runtimeGuard.then(function () {
   console.log('\nAI 模块守门汇总：失败 ' + bad + ' 条（bad=' + bad + '）');
   if (bad) console.log('AI 模块守门：' + bad + ' 项失败');
