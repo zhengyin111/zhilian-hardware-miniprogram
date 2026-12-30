@@ -5114,7 +5114,33 @@ let _t18136;
   })();
 }
 
-_runtimeGuard.then(function () { return _t18132; }).then(function () {}, function (e) { ok(false, 'v1.8.132 运行期用例异常：' + (e && e.message)); }).then(function () { return _t18133; }).then(function () {}, function (e) { ok(false, 'v1.8.133 运行期用例异常：' + (e && e.message)); }).then(function () { return _t18134; }).then(function () {}, function (e) { ok(false, 'v1.8.134 运行期用例异常：' + (e && e.message)); }).then(function () { return _t18135; }).then(function () {}, function (e) { ok(false, 'v1.8.135 运行期用例异常：' + (e && e.message)); }).then(function () { return _t18136; }).then(function () {}, function (e) { ok(false, 'v1.8.136 运行期用例异常：' + (e && e.message)); }).then(function () {
+// ── v1.8.137：电池价格取整数（不留小数点）──
+let _t18137;
+{
+  const dp137 = read('cloudfunctions/aiConfig/_dynamicPrice.js');
+  const dyn137 = read('cloudfunctions/aiConfig/_dynProducts.js');
+  ok(/Math\.round\(Number\(pv\)\)/.test(dp137) && /电池价格取整数/.test(dp137),
+    'v1.8.137：动态价库 queryBattery 电池报价四舍五入取整（不留小数点）');
+  ok(/function intOf\(v\)/.test(dyn137) && /const eng = intOf\(row\.engineer\)/.test(dyn137) && /const dl = intOf\(row\.dealer\)/.test(dyn137),
+    'v1.8.137：电池商品三档价用 intOf 取整（成本/零售/经销商价均为整数）');
+  _t18137 = (async function () {
+    const D137 = require('../cloudfunctions/aiConfig/_dynamicPrice.js');
+    const DYNP137 = require('../cloudfunctions/aiConfig/_dynProducts.js');
+    const live137 = { copper: 99390, copperRef: 99000, lead: 15725, leadBand: 15500 };
+    const q137 = await D137.queryDynamicPrice({ keyword: 'MF17-12 18Ah' }, { live: live137 });
+    ok(q137.items.length && q137.items[0].price === 152 && Number.isInteger(q137.items[0].price),
+      'v1.8.137 运行期：MF17-12 18Ah 报价 152.1 → 152（整数）');
+    const b137 = DYNP137.buildAll(D137.loadPriceData(), live137, { netId: 'cat_胜为_网线', batId: 'cat_力锐斯_1792048626667', fiberId: 'cat_胜为_光缆', copperCats: {} });
+    const bat137 = b137.products.filter(function (p) { return p.dynKind === 'battery'; });
+    ok(bat137.length === 36 && bat137.every(function (p) { return Number.isInteger(p.wholesalePrice) && Number.isInteger(p.dealerPrice) && Number.isInteger(p.retailPrice); }),
+      'v1.8.137 运行期：36 款电池商品三档价全部为整数，无小数点');
+    const m137 = bat137.filter(function (p) { return p.model === 'MF17-12 18Ah'; })[0];
+    ok(m137 && m137.wholesalePrice === 152 && m137.dealerPrice === 135 && m137.retailPrice === 152,
+      'v1.8.137 运行期：MF17-12 18Ah 商品价 152.1/134.55 → 成本·零售 152 / 经销商 135');
+  })();
+}
+
+_runtimeGuard.then(function () { return _t18132; }).then(function () {}, function (e) { ok(false, 'v1.8.132 运行期用例异常：' + (e && e.message)); }).then(function () { return _t18133; }).then(function () {}, function (e) { ok(false, 'v1.8.133 运行期用例异常：' + (e && e.message)); }).then(function () { return _t18134; }).then(function () {}, function (e) { ok(false, 'v1.8.134 运行期用例异常：' + (e && e.message)); }).then(function () { return _t18135; }).then(function () {}, function (e) { ok(false, 'v1.8.135 运行期用例异常：' + (e && e.message)); }).then(function () { return _t18136; }).then(function () {}, function (e) { ok(false, 'v1.8.136 运行期用例异常：' + (e && e.message)); }).then(function () { return _t18137; }).then(function () {}, function (e) { ok(false, 'v1.8.137 运行期用例异常：' + (e && e.message)); }).then(function () {
   console.log('\nAI 模块守门汇总：失败 ' + bad + ' 条（bad=' + bad + '）');
   if (bad) console.log('AI 模块守门：' + bad + ' 项失败');
   else console.log('AI 模块守门：全部通过');

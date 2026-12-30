@@ -410,7 +410,8 @@ function queryBattery(kw, live) {
     return {
       kind: '蓄电池', model: m.model, capacity: m.capacity + 'Ah', code: m.code || '',
       case: m.case || '', size: m.size || '', warranty: m.warranty || '', weight: m.weight,
-      price: pv === null || pv === undefined ? null : money(pv),
+      // v1.8.137：电池价格取整数（四舍五入，不留小数点）
+      price: pv === null || pv === undefined ? null : Math.round(Number(pv)),
       priceUnit: '元/只',
       note: band === null
         ? '铅价 ' + live.lead + ' 超出表范围 ' + live.leadRange + ' → 待确认，不外推'

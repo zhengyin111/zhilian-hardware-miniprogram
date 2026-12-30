@@ -158,11 +158,15 @@ function fiberProductOf(m, catId) {
 }
 
 // ── 蓄电池商品 ──
+function intOf(v) {
+  if (v === null || v === undefined || v === '' || !isFinite(Number(v))) return null;
+  return Math.round(Number(v));   // v1.8.137：电池取整数（四舍五入），不留小数点
+}
 function batteryProductOf(m, band, catId) {
   const row = band === null || band === undefined ? null : (m.prices && m.prices[String(band)]);
   if (!row) return null;
-  const eng = money2(row.engineer);
-  const dl = money2(row.dealer);
+  const eng = intOf(row.engineer);
+  const dl = intOf(row.dealer);
   if (eng === null && dl === null) return null;
   const whole = eng !== null ? eng : dl;
   const dealer = dl !== null ? dl : eng;
