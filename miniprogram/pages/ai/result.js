@@ -428,6 +428,11 @@ Page(themed({
           brand: it.brand || '', model: it.model || '', qty: it.qty || 1, matched: it.matched !== false,
           origModel: it.origModel || '', origName: it.origName || '',
           rowIndex: it.rowIndex != null ? it.rowIndex : null, origQty: it.origQty != null ? it.origQty : null,
+          // v1.8.133：程序解析出的确定性原表行锚点（一对一落到原表原行）
+          origRowNo: it.origRowNo != null ? it.origRowNo : null,
+          origRowOrdinal: it.origRowOrdinal != null ? it.origRowOrdinal : null,
+          origSeq: it.origSeq != null ? it.origSeq : null,
+          origDesc: it.origDesc || '', origUnit: it.origUnit || '',
           param: paramTextOfItem(it) || it.summary || ''
         };
       });
@@ -523,18 +528,32 @@ Page(themed({
 //   输入：原表 aoa（二维数组）、清单 items（含 model/brand/qty/rowIndex/origModel）
 //   输出：{ aoa, headIdx, baseW, changed, cols }（原表原有单元格原样保留，只在右侧追加 4 列）
 function _appendOurCols(aoa, items) {
+  // v1.8.133：与云函数 tableMerge.appendOurCols 同口径 —— 行锚点一对一打分匹配，
+  //   不再把 rowIndex 当物理行偏移、不再把冲突项顺延到任意非空行（详见 tableMerge 注释）。
+  const cellText = function (v) { return String(v == null ? '' : v).replace(/\s+/g, ' ').trim(); };
+  const posNum = function (v) { const n = Number(String(v == null ? '' : v).replace(/[^0-9.]/g, '')); return isFinite(n) && n > 0 ? n : 0; };
+  const normKey = function (s) { return cellText(s).toLowerCase().replace(/[\s()（）*×·\-_/]/g, ''); };
+  const findCol = function (head, re, ex) {
+    for (let i = 0; i < head.length; i++) if (re.test(head[i]) && !(ex && ex.test(head[i]))) return i;
+    return -1;
+  };
   aoa = (aoa || []).map(function (r) { return (r || []).slice(); });
-  if (!aoa.length) return { aoa: aoa, headIdx: 0, baseW: 0, changed: 0, head: [] };
+  if (!aoa.length) return { aoa: aoa, headIdx: 0, baseW: 0, changed: 0, head: [], missing: [], unmatched: 0 };
   let headIdx = -1;
   for (let hi = 0; hi < Math.min(aoa.length, 6); hi++) {
-    if ((aoa[hi] || []).some(function (h) { return /型号|品牌|名称|项目名称|规格/i.test(String(h || '')); })) { headIdx = hi; break; }
+    if ((aoa[hi] || []).some(function (h) { return /型号|品牌|名称|项目名称|规格|序号|工程量/i.test(String(h || '')); })) { headIdx = hi; break; }
   }
   if (headIdx < 0) headIdx = 0;
   const head = (aoa[headIdx] || []).map(function (h) { return String(h || ''); });
   let baseW = head.length;
   for (let ri = 0; ri < aoa.length; ri++) { if ((aoa[ri] || []).length > baseW) baseW = aoa[ri].length; }
-  const idxModel = head.findIndex(function (h) { return /型号|规格型号|model/i.test(h); });
-  const idxName = head.findIndex(function (h) { return /名称|品名|name/i.test(h); });
+  const idxSeq = findCol(head, /^序号$|^序$|^no\.?$/i, /商品|产品/);
+  const idxName = findCol(head, /项目名称|品名|设备名称|名称|name/i, /品牌|公司|单位|类别/);
+  const idxDesc = findCol(head, /特征描述|项目特征|规格参数|描述|参数|spec/i, /名称/);
+  const idxBrand = findCol(head, /投标品牌|品牌|brand/i, /名称/);
+  const idxModel = findCol(head, /投标型号|规格型号|型号|model/i, /品牌/);
+  const idxUnit = findCol(head, /^单位$|计量单位|unit/i, /名称/);
+  const idxQty = findCol(head, /工程量|工程数量|数量|qty/i, /单价|合价|合计|金额/);
   const C_BRAND = baseW, C_MODEL = baseW + 1, C_PARAM = baseW + 2, C_QTY = baseW + 3;
   while (aoa[headIdx].length < baseW) aoa[headIdx].push('');
   aoa[headIdx][C_BRAND] = '我们的品牌';
@@ -542,47 +561,77 @@ function _appendOurCols(aoa, items) {
   aoa[headIdx][C_PARAM] = '我们的参数';
   aoa[headIdx][C_QTY] = '我们的数量';
   // v1.8.111：数据行判定 —— 必须有「项目名称」+「工程量（数字）」，排除子表头（主材费/辅材费…）、小计/合计行
-  const idxQtyCol = head.findIndex(function (h) { return /工程量|数量|qty/i.test(h); });
   const dataRows = [];
   for (let i = headIdx + 1; i < aoa.length; i++) {
     const row = aoa[i] || [];
-    const nm = (idxName >= 0 ? String(row[idxName] || '') : '').trim();
+    const nm = idxName >= 0 ? cellText(row[idxName]) : '';
     if (!nm) continue;
     if (/小计|合计|总计|备注|说明|主材费|辅材费|人工费|其他费/.test(nm)) continue;
-    const qv = idxQtyCol >= 0 ? Number(String(row[idxQtyCol] == null ? '' : row[idxQtyCol]).replace(/[^0-9.]/g, '')) : NaN;
-    if (!(isFinite(qv) && qv > 0)) continue;
-    dataRows.push(i);
+    let qty = idxQty >= 0 ? posNum(row[idxQty]) : 0;
+    if (!qty && idxUnit >= 0) {
+      for (let k = idxUnit + 1; k < Math.min(row.length, idxUnit + 4); k++) {
+        const n = posNum(row[k]);
+        if (n) { qty = n; break; }
+      }
+    }
+    if (!(qty > 0)) continue;
+    dataRows.push({
+      idx: i,
+      seq: idxSeq >= 0 ? posNum(row[idxSeq]) : 0,
+      name: nm,
+      desc: idxDesc >= 0 ? cellText(row[idxDesc]).slice(0, 120) : '',
+      brand: idxBrand >= 0 ? cellText(row[idxBrand]) : '',
+      model: idxModel >= 0 ? cellText(row[idxModel]) : '',
+      unit: idxUnit >= 0 ? cellText(row[idxUnit]) : '',
+      qty: qty
+    });
   }
-  function findRow(it, k) {
-    // v1.8.111：优先 origModel/origName 精确匹配（rowIndex 常被模型写成「数据第几行」或按 1 起算，容易错位一行）
-    if (it.origModel && idxModel >= 0) {
-      for (let i = headIdx + 1; i < aoa.length; i++) if (String(aoa[i][idxModel] || '').trim() === String(it.origModel).trim()) return i;
-    }
-    if (it.origName && idxName >= 0) {
-      for (let i = headIdx + 1; i < aoa.length; i++) if (String(aoa[i][idxName] || '').trim() === String(it.origName).trim()) return i;
-    }
-    if (it.rowIndex != null) {
-      const ri = Number(it.rowIndex);
-      const candA = headIdx + ri, candB = ri - 1;
-      if (candA < aoa.length && dataRows.indexOf(candA) >= 0) return candA;
-      if (candB > headIdx && candB < aoa.length && dataRows.indexOf(candB) >= 0) return candB;
-    }
-    return dataRows[k] != null ? dataRows[k] : -1;
+  function scoreOf(it, d, k) {
+    let sc = 0;
+    const rn = Number(it.origRowNo);
+    const nameHit = !!(it.origName && cellText(it.origName) === d.name);
+    const seqHit = !!(it.origSeq != null && Number(it.origSeq) > 0 && d.seq > 0 && Number(it.origSeq) === d.seq);
+    const descPre = cellText(it.origDesc || '').slice(0, 16);
+    const descHit = !!(descPre && d.desc && d.desc.indexOf(descPre) === 0);
+    if (isFinite(rn) && rn >= 1 && d.idx + 1 === rn && (nameHit || seqHit || descHit || Number(it.origQty) === d.qty)) sc += 100;
+    else if (isFinite(rn) && rn >= 1 && Math.abs((d.idx + 1) - rn) <= 1) sc += 2;
+    if (seqHit) sc += 40;
+    if (nameHit) sc += 30;
+    const mdl = cellText(it.origModel);
+    if (mdl && normKey(mdl) === normKey(d.model) && normKey(mdl) !== normKey(d.brand)) sc += 25;
+    if (descHit) sc += 20;
+    if (it.origQty != null && Number(it.origQty) > 0 && Number(it.origQty) === Number(d.qty)) sc += 15;
+    if (it.origUnit && d.unit && cellText(it.origUnit) === cellText(d.unit)) sc += 5;
+    const ord = it.origRowOrdinal != null ? Number(it.origRowOrdinal) : (it.rowIndex != null ? Number(it.rowIndex) : null);
+    if (ord >= 1 && dataRows[ord - 1] && dataRows[ord - 1].idx === d.idx) sc += 12;
+    if (dataRows[k] && dataRows[k].idx === d.idx) sc += 6; // 纯顺序兜底
+    return sc;
   }
-  const idxQty = head.findIndex(function (h) { return /工程量|数量|qty/i.test(h); });
-  let changed = 0;
-  const used = {};
+  const cands = [];
   (items || []).forEach(function (it, k) {
     if (!it || it.matched === false) return;
-    let r = findRow(it, k);
-    if (r < 0 || r >= aoa.length) return;
-    if (used[r]) {
-      let alt = -1;
-      for (let i = r + 1; i < aoa.length; i++) { if (!used[i] && (aoa[i] || []).some(function (c) { return String(c == null ? '' : c).trim() !== ''; })) { alt = i; break; } }
-      if (alt < 0) return;
-      r = alt;
+    const order = dataRows.map(function (d, di) { return { di: di, sc: scoreOf(it, d, k) }; });
+    order.sort(function (a, b) { return b.sc - a.sc || a.di - b.di; });
+    cands.push({ it: it, k: k, order: order });
+  });
+  cands.sort(function (a, b) { return (b.order[0].sc - a.order[0].sc) || (a.k - b.k); });
+  const used = {};
+  let changed = 0, unmatched = 0;
+  cands.forEach(function (c) {
+    const best = c.order[0] ? c.order[0].sc : 0;
+    const floor = best >= 25 ? Math.max(25, Math.floor(best * 0.5)) : 6;
+    let pick = null;
+    for (let j = 0; j < c.order.length; j++) {
+      const o = c.order[j];
+      if (used[o.di]) continue;
+      if (o.sc < floor) break;
+      pick = o;
+      break;
     }
-    used[r] = true;
+    if (!pick) { unmatched++; return; }
+    used[pick.di] = true;
+    const it = c.it;
+    const r = dataRows[pick.di].idx;
     const row = (aoa[r] || []).slice();
     while (row.length <= C_QTY) row.push('');
     row[C_BRAND] = it.brand || '';
@@ -600,13 +649,11 @@ function _appendOurCols(aoa, items) {
   });
   // v1.8.111：★ 缺项 —— 原表数据行（非小计/非备注行）里没有任何「我们的型号」的行
   const missing = [];
-  dataRows.forEach(function (i) {
-    if (used[i]) return;
-    const row = aoa[i] || [];
-    const name = (idxName >= 0 ? String(row[idxName] || '') : '').trim() || ('第 ' + (i + 1) + ' 行');
-    missing.push({ rowNo: i + 1, name: name, qty: idxQty >= 0 ? String(row[idxQty] == null ? '' : row[idxQty]) : '' });
+  dataRows.forEach(function (d, di) {
+    if (used[di]) return;
+    missing.push({ rowNo: d.idx + 1, name: d.name, qty: String(d.qty) });
   });
-  return { aoa: aoa, headIdx: headIdx, baseW: baseW, changed: changed, head: head, C_BRAND: C_BRAND, C_MODEL: C_MODEL, C_PARAM: C_PARAM, C_QTY: C_QTY, missing: missing };
+  return { aoa: aoa, headIdx: headIdx, baseW: baseW, changed: changed, head: head, C_BRAND: C_BRAND, C_MODEL: C_MODEL, C_PARAM: C_PARAM, C_QTY: C_QTY, missing: missing, unmatched: unmatched };
 }
 
 if (typeof module !== 'undefined' && module.exports) module.exports._appendOurCols = _appendOurCols;

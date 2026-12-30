@@ -4836,7 +4836,73 @@ const _t18132 = (async () => {
     && T.effectiveToolWhitelist({ enabled: ['search_products'] }).indexOf('query_dynamic_price') >= 0,
     'v1.8.132 运行期反向注入：即使工具策略只启用搜索，动态价库两工具仍强制可用');
 })();
-_runtimeGuard.then(function () { return _t18132; }).then(function () {}, function (e) { ok(false, 'v1.8.132 运行期用例异常：' + (e && e.message)); }).then(function () {
+// ── v1.8.133：原表增补「新增产品列对应原表原行」—— 行锚点一对一打分匹配，修整表错位一行 ──
+let _t18133;
+{
+  const ac133 = read('cloudfunctions/aiChat/index.js');
+  const rj133 = read('miniprogram/pages/ai/result.js');
+  const tm133 = read('cloudfunctions/tableMerge/index.js');
+  ok(/function resolveMeasureRow\(it, qi, rows\)/.test(ac133) && /rowNo: i \+ 1/.test(ac133),
+    'v1.8.133：aiChat 新增 resolveMeasureRow 确定性行锚点，并修正 parseMeasureTable rowNo 偏 1');
+  ok(/origRowNo: _mr \? Number\(_mr\.rowNo\)/.test(ac133) && /origRowOrdinal: _mr/.test(ac133)
+    && /origSeq: _mr \? Number\(_mr\.seq\)/.test(ac133) && /origDesc: _mr/.test(ac133) && /origUnit: _mr/.test(ac133),
+    'v1.8.133：quoteItems 下发程序解析出的原表行锚点（行号/数据项序号/序号/名称/描述/单位/工程量）');
+  ok(/rowIndex（第 N 个数据项，从 1 起/.test(ac133) && /原表增补的输出协议/.test(ac133) && /不是 Excel 物理行号/.test(ac133),
+    'v1.8.133：干净基线 CLEAN_BASE_SYS 恢复原表增补输出协议，明确 rowIndex=第 N 项而非物理行号');
+  ok(/function scoreOf\(it, d, k\)/.test(tm133) && /function scoreOf\(it, d, k\)/.test(rj133)
+    && !/candA = headIdx \+ ri/.test(tm133) && !/candA = headIdx \+ ri/.test(rj133),
+    'v1.8.133：云函数与结果页两端同步改为多信号打分匹配，移除 headIdx+rowIndex 物理行偏移');
+  ok(/强锚定先挑行/.test(tm133) && /origRowNo: it\.origRowNo/.test(rj133) && /origRowOrdinal: it\.origRowOrdinal/.test(rj133),
+    'v1.8.133：强锚定优先一对一分配，冲突不顺延；结果页 slim 透传新锚点给 tableMerge');
+  _t18133 = (function () {
+    const fs133 = require('fs');
+    const path133 = require('path');
+    const XLSX133 = require(path133.join(__dirname, '../cloudfunctions/tableMerge/node_modules/xlsx'));
+    const TM133 = require(path133.join(__dirname, '../cloudfunctions/tableMerge/index.js'))._test;
+    const T133 = require(path133.join(__dirname, '../cloudfunctions/aiChat/index.js'))._test;
+    const rjSrc = rj133.match(/function paramTextOfItem[\s\S]*?\n\}\n/)[0] + '\n' + rj133.match(/function _appendOurCols[\s\S]*?\n\}\n/)[0];
+    const localFn = new Function(rjSrc.replace(/function paramTextOfItem/g, 'function _pt').replace(/paramTextOfItem\(/g, '_pt(') + '\nreturn _appendOurCols;')();
+    const fp133 = path133.join(__dirname, '../../../../../../tmp/xl_in/无线覆盖.xlsx');
+    if (!fs133.existsSync(fp133)) { ok(false, 'v1.8.133 运行期：缺真实样例「无线覆盖.xlsx」'); return; }
+    const buf133 = fs133.readFileSync(fp133);
+    const wb133 = XLSX133.read(buf133, { type: 'buffer' });
+    const aoa133 = XLSX133.utils.sheet_to_json(wb133.Sheets[wb133.SheetNames[0]], { header: 1, raw: true, defval: '' });
+    const mt133 = T133.parseMeasureTable(T133.xlsxToText(buf133, 20000));
+    ok(mt133.rows.map(function (r) { return r.rowNo; }).join(',') === '4,5,6,7',
+      'v1.8.133 运行期：真实样例行号修正为 4/5/6/7（原表含标题+表头+子表头，旧算法偏 1）');
+    const models = ['RG-RG150', 'RG-ES209GC-P', 'RG-RAP6262(G)', 'RG-NBC256'];
+    const anchored = mt133.rows.map(function (r, i) {
+      return { brand: '锐捷', model: models[i], qty: r.qty, matched: true, param: '锚点测试',
+        origRowNo: r.rowNo, origRowOrdinal: i + 1, origSeq: r.seq, origName: r.name,
+        origDesc: r.desc, origUnit: r.unit, origQty: r.qty, rowIndex: i + 1, origModel: '' };
+    });
+    const cloudRes = TM133.appendOurCols(aoa133, anchored);
+    const localRes = localFn(aoa133, anchored);
+    const alignOk = function (res) {
+      return res.changed === 4 && res.unmatched === 0 && (res.missing || []).length === 0
+        && res.aoa[3][res.C_MODEL] === 'RG-RG150' && res.aoa[4][res.C_MODEL] === 'RG-ES209GC-P'
+        && res.aoa[5][res.C_MODEL] === 'RG-RAP6262(G)' && res.aoa[6][res.C_MODEL] === 'RG-NBC256'
+        && Number(res.aoa[3][res.C_QTY]) === 1 && Number(res.aoa[4][res.C_QTY]) === 8
+        && Number(res.aoa[5][res.C_QTY]) === 24 && Number(res.aoa[6][res.C_QTY]) === 4;
+    };
+    ok(alignOk(cloudRes), 'v1.8.133 运行期：tableMerge 按行锚点把 4 个型号逐行落到原表对应行（1/8/24/4，无错位）');
+    ok(alignOk(localRes), 'v1.8.133 运行期：结果页本地兜底 _appendOurCols 与云函数口径一致');
+    const onlyIdx = [1, 8, 24, 4].map(function (q, i) { return { brand: '锐捷', model: 'M' + i, qty: q, matched: true, param: 'x', rowIndex: i + 1 }; });
+    const idxRes = TM133.appendOurCols(aoa133, onlyIdx);
+    ok(idxRes.changed === 4 && idxRes.aoa[3][idxRes.C_MODEL] === 'M0' && idxRes.aoa[6][idxRes.C_MODEL] === 'M3',
+      'v1.8.133 运行期反向注入：即使只有 rowIndex=1..4（子表头夹在中间），也不再整体错位一行');
+    const collide = TM133.appendOurCols(aoa133, [
+      Object.assign({}, anchored[0], { model: 'A1' }),
+      Object.assign({}, anchored[0], { model: 'A2' })
+    ]);
+    ok(collide.aoa[3][collide.C_MODEL] === 'A1' && !/A2/.test(collide.aoa.map(function (r) { return r[collide.C_MODEL]; }).join('|')),
+      'v1.8.133 运行期反向注入：重复锚定不把第二项顺延到其他原表行（不串位）');
+    const mr = T133.resolveMeasureRow({ rowIndex: 2, qty: 8 }, 1, mt133.rows);
+    ok(!!mr && mr.name === 'POE交换机', 'v1.8.133 运行期：resolveMeasureRow 按 rowIndex+工程量锁定原表项');
+  })();
+  Promise.resolve(_t18133);
+}
+_runtimeGuard.then(function () { return _t18132; }).then(function () {}, function (e) { ok(false, 'v1.8.132 运行期用例异常：' + (e && e.message)); }).then(function () { return _t18133; }).then(function () {}, function (e) { ok(false, 'v1.8.133 运行期用例异常：' + (e && e.message)); }).then(function () {
   console.log('\nAI 模块守门汇总：失败 ' + bad + ' 条（bad=' + bad + '）');
   if (bad) console.log('AI 模块守门：' + bad + ' 项失败');
   else console.log('AI 模块守门：全部通过');
