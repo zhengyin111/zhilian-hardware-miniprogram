@@ -1467,6 +1467,23 @@ const __compCfg = ({
     // v1.8.111：消息里的附件同时记下本地原件路径 path —— 结果页「原表增补」直接读本地原件，不依赖会过期的云端 fileID
     const userMsg = { id: nextId(), role: 'user', text: text, files: files.map(function (f) { return { name: f.name, kind: f.kind || '', fileID: f.fileID || '', thumb: f.thumb || '', path: f.path || '' }; }), q: text };
     const messages = this.data.messages.concat([userMsg]);
+    // v1.8.125：★ 追问轮次沿用本会话最近一次上传的「表格原件」（原表）——
+    //   用户追问「原表不变，直接在原表后加列…」时不会重传 xlsx；之前 filePayload 只认本轮 pendingFiles →
+    //   云端 payload.files 为空 → 解析不到原表行（无【原表工程量】注入、模型也看不到原表）→ 只能另出一张表
+    //   （用户反馈：还是没在原表输出表格）。这里把上轮原表附件带进本轮 payload（不写进 userMsg.files，界面不重复显示附件）。
+    let filesForRun = files.slice();
+    let _carryOrig = null;
+    if (!filesForRun.some(function (f) { return f && /\.(xlsx?|csv)$/i.test(f.name || ''); })) {
+      for (let _mi = messages.length - 2; _mi >= 0; _mi--) {
+        const _mm = messages[_mi];
+        if (!_mm || _mm.role !== 'user' || !Array.isArray(_mm.files)) continue;
+        const _of = _mm.files.find(function (f) { return f && /\.(xlsx?|csv)$/i.test(f.name || '') && (f.fileID || f.path); });
+        if (_of) { _carryOrig = _of; filesForRun.push(_of); break; }
+      }
+    }
+    if (_carryOrig) {
+      try { wx.setStorageSync('ai.origFile', JSON.stringify({ name: _carryOrig.name || '原表.xlsx', kind: _carryOrig.kind || 'file', fileID: _carryOrig.fileID || '', path: _carryOrig.path || '' })); } catch (eCarry) {}
+    }
     // 新对话（没有当前会话）→ 立刻分配会话 id，保证「从第一条消息起」就属于同一个会话、与历史隔离
     if (!currentConvId) currentConvId = convId();
     this._blankNewConv = false;   // v1.8.102：真正发出第一条了，不再是空白新对话
@@ -1535,8 +1552,8 @@ const __compCfg = ({
     // 非文本附件：交给云函数解析（fileID → 文本）—— 先调用 aiChat.parseFile
     let filePayload = [];
     try {
-      for (let i = 0; i < files.length; i++) {
-        const f = files[i];
+      for (let i = 0; i < filesForRun.length; i++) {
+        const f = filesForRun[i];
         if (f.fileID) {
           const pr = await callFunction('aiChat', { action: 'parseFile', fileID: f.fileID, name: f.name, kind: f.kind });
           // v1.6.160：★ 图片必须把 fileID 一起带给后端 —— 后端要下载图片做 dataURL 交给视觉模型；

@@ -2742,13 +2742,42 @@ function paramTextOf(p) {
 // v1.6.163：★ 清单/导出表格「参数」列专用（试「让简介命中」）——
 //   用户反馈清单里参数列不准（截图只剩「规格:8口」）。这一列先取商品的简介 summary（≤120 字），
 //   没有简介再退回结构化参数 paramTextOf。模型看到的参数仍是 paramTextOf（不影响选型依据）。
+// v1.8.125：★ 清单/导出「参数」列 —— 商品详参里大量是「管理/规格字段」（产品线/产品大类/产品系列/新品属性/产品编码/最小提货量/大包提货价…），
+//   不是技术参数；之前直接取详参 → 参数列输出的是这些规格字段，没有真参数（用户反馈：很多产品表格参数是规格/没有真参数）。
+//   口径：详参里剔除管理字段后还有技术项（含非管理字段且命中技术词 / 或本来就只有技术项）→ 用技术项；否则用商品描述 summary（真参数描述）；
+//   都没有才退回原详参。summary 也要有实质内容（去掉标点后 ≥4 字）才用，避免「规格/」这类占位。
+const NON_TECH_PARAM_LABEL_RE = /^(?:产品线|产品大类|产品小类|产品系列|产品子类|产品分类|产品类别|新品属性|产品属性|产品编码|商品编码|物料编码|货号|条码|SKU|最小提货量|提货量|最小起订量|起订量|大包提货价|大包价格|大包价|税率|是否停售|停售状态|商品状态|产品状态|上架状态|备注)$/i;
+const TECH_PARAM_HINT_RE = /(端口|口数|速率|带宽|带机|带载|接入|并发|用户数|PoE|功率|瓦|\d+(?:\.\d+)?\s*[WM](?![a-zA-Z])|Wi-?Fi|802\.11|频段|天线|分光|分光比|波长|传输距离|光纤|接口|电口|光口|千兆|万兆|2\.5G|10G|1G|槽位|插槽|协议|VLAN|交换容量|包转发|背板|尺寸|重量|工作温度|HDMI|USB|Type-?C|分辨率|刷新率|线径|AWG|dBm|dB|供电|电压|安装方式|吸顶|壁挂|面板|导轨|机架|桌面|落地)/i;
+const PARAM_PLACEHOLDER_RE = /^(?:规格|参数|描述|详情|暂无|无|—|-|\/|／)+[\s\/／:：]*$/;
 function paramColTextOf(p) {
-  // v1.8.18：清单「参数」列返回完整参数（不再只取 summary 前 120 字）；summary 只在没有结构化参数时兜底。
-  //   截断统一交给调用方按展示需要做（原先 120 字导致小程序里参数永远只剩开头一段）。
   if (!p) return '';
+  const sum = String(p.summary || '').trim();
+  const sumOk = !!sum && !PARAM_PLACEHOLDER_RE.test(sum) && sum.replace(/[\s\/／:：,，.。·\-—]/g, '').length >= 4;
+  const ps = Array.isArray(p.params) ? p.params : null;
+  if (ps && ps.length) {
+    const tech = [];
+    for (let i = 0; i < ps.length; i++) {
+      const x = ps[i];
+      if (!x) continue;
+      if (typeof x === 'string') { if (String(x).trim()) tech.push({ label: '', value: String(x).trim() }); continue; }
+      const l = String(x.label || x.name || x.k || x.key || '').trim();
+      const v = String(x.value || x.v || x.val || '').trim();
+      if (!v) continue;
+      if (l && NON_TECH_PARAM_LABEL_RE.test(l)) continue;   // 管理/规格字段 → 剔除
+      tech.push({ label: l, value: v });
+    }
+    const techTxt = tech.map(function (x) { return (x.label ? x.label + ': ' : '') + x.value; }).join('；');
+    const techOk = tech.length > 0 && (tech.length < ps.length || TECH_PARAM_HINT_RE.test(techTxt));
+    if (techOk) return paramTextOf({ params: tech });
+    if (sumOk) return sum;
+    const f1 = paramTextOf(p);
+    if (f1 && !PARAM_PLACEHOLDER_RE.test(f1.trim())) return f1;
+    return String(p.name || p.model || '').trim();
+  }
   const full = paramTextOf(p);
-  if (full) return full;
-  return String(p.summary || '').trim();
+  if (full && !PARAM_PLACEHOLDER_RE.test(full.trim())) return full;
+  if (sumOk) return sum;
+  return String(p.name || p.model || '').trim();
 }
 
 async function runKbAiLearnTick(taskId, openid, opts) {
@@ -4691,7 +4720,7 @@ async function runScheduledChatResume() {
 //        ③ 前端 waitTask 发现心跳超过 11s 没动 → 立刻调 action:'resume' 让云端在新实例里从头续跑；
 //        ④ 连续 3 次都没在 60s 内跑完 → 明确报错提示换模型，不再无限重试。
 const CHAT_LEASE_MS = 14000;
-const CHAT_HB_MS = 1500;   // v1.8.31：心跳 3s→1.5s（更密的进度锚 + 前端更容易判断活/死；云开发写频可接受）
+const CHAT_HB_MS = 3000;   // v1.8.125：心跳 1.5s→3s（降写库；租约 14s、前端 stale 阈值 11s 不动 → 3s 心跳仍远小于两者，不误判卡死、不影响模型思考与输出）
 const CHAT_MAX_ATTEMPTS = 2;
 const CHAT_VISION_MAX_ATTEMPTS = 2;  // v1.6.163：带图片的任务最多续跑 2 次，超过直接收尾（防止图片识别后无限循环）
 const CHAT_TEXT_MAX_ATTEMPTS = 4;    // v1.8.26：纯文本配单最多尝试 4 次（v1.8.11 起 3 次；复杂需求多给一次）
@@ -5854,6 +5883,15 @@ async function runTask(taskId, payload, openid, preHost) {
     let _turnStarts = {};   // v1.6.156：每轮 reasoning 起点（用于只取最后一轮的思考）
     let pendingConfirmsOut = [];
     let _streamBuf = '';
+    // v1.8.125：★ 流式 replyDraft 节流（原每来一个 delta 就 setTask 写库 → 30s 回答几十上百次写库）。
+    //   中间草稿最多 500ms 写一次；最终全文在流式结束（out.content 落库）时完整写一次 → 文字不丢、思考不受影响。
+    let _replyDraftAt = 0;
+    const _pushReplyDraft = function (txt) {
+      const nowRD = Date.now();
+      if (nowRD - _replyDraftAt < 500) return;
+      _replyDraftAt = nowRD;
+      try { setTask(taskId, { replyDraft: String(txt || '').slice(-4000), lastBeat: nowRD }); } catch (eRD) {}
+    };
     let _streamReasoningBuf = '';
     let _agentMsgsRef = null;   // v1.7.1：agent 实际用过的消息（含 tool 结果），供「输出契约重试」继承
     if (_runAgent) {
@@ -6033,7 +6071,7 @@ async function runTask(taskId, payload, openid, preHost) {
             if (d && d.content) {
               _modLastAct = Date.now();
               _streamBuf += d.content;
-              try { setTask(taskId, { replyDraft: _streamBuf.slice(-4000), lastBeat: Date.now() }); } catch (eR) {}
+              _pushReplyDraft(_streamBuf);   // v1.8.125：500ms 节流（原每 delta 一次 setTask）
             }
           },
           pendingConfirms: [],
@@ -6176,7 +6214,7 @@ async function runTask(taskId, payload, openid, preHost) {
         const _r = await callChatModelStream(cfg, msgs, {
           model: modelToUse, maxTokens: 3072, temperature: 0.3, thinking: true, timeout: streamTimeoutMs, idleMs: 45000,
           onDelta: function (d) {
-            if (d && d.content) { _modLastAct = Date.now(); streamed += d.content; try { setTask(taskId, { replyDraft: streamed.slice(-4000), lastBeat: Date.now() }); } catch (eF) {} }
+            if (d && d.content) { _modLastAct = Date.now(); streamed += d.content; _pushReplyDraft(streamed); }   // v1.8.125：500ms 节流（最终全文在流式结束后仍完整写入）
             if (d && d.reasoning) { _modLastAct = Date.now(); streamedReasoning += d.reasoning; _flushLiveThink(false); }
           }
         });
@@ -10015,4 +10053,4 @@ function runCheckWarn(ctx) {
   return _checkWarn;
 }
 
-exports._test = { collapseMultiCore: collapseMultiCore, digestParamFacts: digestParamFacts, parseMeasureTable: parseMeasureTable, xlsxToText: xlsxToText, extractCompanionModels: extractCompanionModels, buildCompanionMaps: buildCompanionMaps, companionHintOf: companionHintOf, runCheckWarn: runCheckWarn, CATEGORY_SYNONYMS: CATEGORY_SYNONYMS, parseQtyLinkRules: parseQtyLinkRules, applyTrainingQtyRules: applyTrainingQtyRules, applyTrainingQtyRulesEx: applyTrainingQtyRulesEx, qtyLinkKey: qtyLinkKey, synonymGroupOf: synonymGroupOf, expandSynonyms: expandSynonyms, detectSynonymPairs: detectSynonymPairs, isTrainingMemory: isTrainingMemory, formatTrainingMemoryBlock: formatTrainingMemoryBlock, trainingMemoryRow: trainingMemoryRow, _setLearnedSynonymsForTest: function (g) { _learnedSynonyms = g; _learnedSynAt = Date.now(); }, quickUnits: quickUnits, runScheduledChatResume: runScheduledChatResume, kbUnitsFromMatrix: kbUnitsFromMatrix, tableHeadModel: tableHeadModel, productKbItem: productKbItem, simpleHash: simpleHash, loadAllProducts: loadAllProducts, productSummaryLine: productSummaryLine, callChatModelStream: callChatModelStream, deriveFollowUps: deriveFollowUps, followUpNorm: followUpNorm, followUpsRelevant: followUpsRelevant, extractTextFollowUps: extractTextFollowUps, paramTextOf: paramTextOf, toChineseThought: toChineseThought, parseModelOutput: parseModelOutput, buildPrompt: buildPrompt, regenQuery: regenQuery, cleanSensitiveText: cleanSensitiveText, cleanKbCountClaim: cleanKbCountClaim, cleanDbClaim: cleanDbClaim, isKbCountQuestion: isKbCountQuestion, isDbQuestion: isDbQuestion, normModel: normModel, stockHintOf: stockHintOf, priceOfProduct: priceOfProduct, xlsxToText: xlsxToText, pdfToText: pdfToText, docxToText: docxToText, textToItems: textToItems, tableTextToItems: tableTextToItems, searchKnowledge: searchKnowledge, resolveEmbedConfig: resolveEmbedConfig, rankByEmbedding: rankByEmbedding, rankByEmbedding2: rankByEmbedding2, kwScoreOf: kwScoreOf, isCheapAsk: isCheapAsk, seriesKeyOf: seriesKeyOf, specKeyOf: specKeyOf, salvageModelJson: salvageModelJson, buildSlowModelHint: buildSlowModelHint, normalizeOpenRoles: normalizeOpenRoles, platformOpenForRole: platformOpenForRole, imageMimeOf: imageMimeOf, fileToDataUrl: fileToDataUrl, coreTermsOf: coreTermsOf, mentionedBrandsOf: mentionedBrandsOf, selectDigestProducts: selectDigestProducts, productDigestLine: productDigestLine, formatDigestLines: formatDigestLines, agentToolsFor: agentToolsFor, execAgentTool: execAgentTool, runAgentLoop: runAgentLoop, runAgentLoopStream: runAgentLoopStream, stripCodeNoise: stripCodeNoise, stripDsml: stripDsml, cleanThoughtNoise: cleanThoughtNoise, stripThinkLeak: stripThinkLeak, isPreferenceMemory: isPreferenceMemory, prefRuleLine: prefRuleLine, brandFilterOf: brandFilterOf, buildAuthoritativeFacts: buildAuthoritativeFacts, AGENT_MAX_LOOPS: AGENT_MAX_LOOPS, AGENT_TOOL_WHITELIST: AGENT_TOOL_WHITELIST, AGENT_DANGER_TOOLS: AGENT_DANGER_TOOLS, callChatModel: callChatModel };
+exports._test = { collapseMultiCore: collapseMultiCore, digestParamFacts: digestParamFacts, parseMeasureTable: parseMeasureTable, xlsxToText: xlsxToText, extractCompanionModels: extractCompanionModels, buildCompanionMaps: buildCompanionMaps, companionHintOf: companionHintOf, runCheckWarn: runCheckWarn, CATEGORY_SYNONYMS: CATEGORY_SYNONYMS, parseQtyLinkRules: parseQtyLinkRules, applyTrainingQtyRules: applyTrainingQtyRules, applyTrainingQtyRulesEx: applyTrainingQtyRulesEx, qtyLinkKey: qtyLinkKey, synonymGroupOf: synonymGroupOf, expandSynonyms: expandSynonyms, detectSynonymPairs: detectSynonymPairs, isTrainingMemory: isTrainingMemory, formatTrainingMemoryBlock: formatTrainingMemoryBlock, trainingMemoryRow: trainingMemoryRow, _setLearnedSynonymsForTest: function (g) { _learnedSynonyms = g; _learnedSynAt = Date.now(); }, quickUnits: quickUnits, runScheduledChatResume: runScheduledChatResume, kbUnitsFromMatrix: kbUnitsFromMatrix, tableHeadModel: tableHeadModel, productKbItem: productKbItem, simpleHash: simpleHash, loadAllProducts: loadAllProducts, productSummaryLine: productSummaryLine, callChatModelStream: callChatModelStream, deriveFollowUps: deriveFollowUps, followUpNorm: followUpNorm, followUpsRelevant: followUpsRelevant, extractTextFollowUps: extractTextFollowUps, paramTextOf: paramTextOf, paramColTextOf: paramColTextOf, toChineseThought: toChineseThought, parseModelOutput: parseModelOutput, buildPrompt: buildPrompt, regenQuery: regenQuery, cleanSensitiveText: cleanSensitiveText, cleanKbCountClaim: cleanKbCountClaim, cleanDbClaim: cleanDbClaim, isKbCountQuestion: isKbCountQuestion, isDbQuestion: isDbQuestion, normModel: normModel, stockHintOf: stockHintOf, priceOfProduct: priceOfProduct, xlsxToText: xlsxToText, pdfToText: pdfToText, docxToText: docxToText, textToItems: textToItems, tableTextToItems: tableTextToItems, searchKnowledge: searchKnowledge, resolveEmbedConfig: resolveEmbedConfig, rankByEmbedding: rankByEmbedding, rankByEmbedding2: rankByEmbedding2, kwScoreOf: kwScoreOf, isCheapAsk: isCheapAsk, seriesKeyOf: seriesKeyOf, specKeyOf: specKeyOf, salvageModelJson: salvageModelJson, buildSlowModelHint: buildSlowModelHint, normalizeOpenRoles: normalizeOpenRoles, platformOpenForRole: platformOpenForRole, imageMimeOf: imageMimeOf, fileToDataUrl: fileToDataUrl, coreTermsOf: coreTermsOf, mentionedBrandsOf: mentionedBrandsOf, selectDigestProducts: selectDigestProducts, productDigestLine: productDigestLine, formatDigestLines: formatDigestLines, agentToolsFor: agentToolsFor, execAgentTool: execAgentTool, runAgentLoop: runAgentLoop, runAgentLoopStream: runAgentLoopStream, stripCodeNoise: stripCodeNoise, stripDsml: stripDsml, cleanThoughtNoise: cleanThoughtNoise, stripThinkLeak: stripThinkLeak, isPreferenceMemory: isPreferenceMemory, prefRuleLine: prefRuleLine, brandFilterOf: brandFilterOf, buildAuthoritativeFacts: buildAuthoritativeFacts, AGENT_MAX_LOOPS: AGENT_MAX_LOOPS, AGENT_TOOL_WHITELIST: AGENT_TOOL_WHITELIST, AGENT_DANGER_TOOLS: AGENT_DANGER_TOOLS, callChatModel: callChatModel };

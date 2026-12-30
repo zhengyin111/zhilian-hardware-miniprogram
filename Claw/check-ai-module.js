@@ -2647,8 +2647,8 @@ const RI137 = require('../miniprogram/utils/rules-import.js');
     'v1.8.31/41：并发 10×100（300s 下更快；单批仍有 3s 超时丢批保护）');
   ok(/const _deadline = _kbT0 \+ \(20000\)/.test(ac1831) && /if \(co && Date\.now\(\) < _deadline\)/.test(ac1831),
     'v1.8.31/41：三库合计 20s 预算（超预算不再读下一库）');
-  ok(/CHAT_HB_MS = 1500/.test(ac1831) && /_hbTicks/.test(ac1831) && /_hbWrites/.test(ac1831),
-    'v1.8.31：心跳 3s→1.5s + 心跳到点/写入计数（判断实例冻结 vs 写库失败）');
+  ok(/CHAT_HB_MS = (?:1500|3000)/.test(ac1831) && /_hbTicks/.test(ac1831) && /_hbWrites/.test(ac1831),
+    'v1.8.31/v1.8.125：心跳（v1.8.31 1.5s，v1.8.125 回调到 3s 降写库）+ 心跳到点/写入计数（判断实例冻结 vs 写库失败）');
   ok(/hbTicks: _hbTicks, hbWrites: _hbWrites/.test(ac1831) && /hbDiag/.test(ac1831) && /实例被冻结/.test(ac1831),
     'v1.8.31：中断提示加判据（心跳到点 N 次 = 实例被冻结 / 到点多写入少 = 写库失败）');
   ok(/kbBatch: _kbBatchCount, kbSlowMs: _kbSlowBatch/.test(ac1831) && /kbLastBatchMs/.test(ac1831) && /kbSlowMs: Number\(\(curT/.test(ac1831),
@@ -2982,7 +2982,7 @@ const _runtimeGuard = (async () => {
   const tw1818 = read('miniprogram/components/tab-ai/tab-ai.wxss');
   const T1818 = require('../cloudfunctions/aiChat/index.js')._test;
 
-  ok(/function paramColTextOf\(p\) \{\s*\n\s*\/\/ v1\.8\.18/.test(ac1818) && !/sm\.slice\(0, 120\)/.test(ac1818)
+  ok(/function paramColTextOf\(p\) \{/.test(ac1818) && /v1\.8\.125：★ 清单\/导出「参数」列/.test(ac1818) && !/sm\.slice\(0, 120\)/.test(ac1818)
     && !/paramColTextOf\([^)]*\)\.slice\(0, 600\)/.test(ac1818)
     && /params: p \? paramColTextOf\(fullMap\[p\.id \|\| p\._id\] \|\| p\)\.slice\(0, 2000\)/.test(ac1818),
     'v1.8.18：清单参数列 paramColTextOf 不再 summary 120 字封顶；结果 params 上限 600→2000');
@@ -4560,6 +4560,49 @@ _runtimeGuard.then(function () { return _t178; }).then(function () {}, function 
   const good124 = '用户要配 236 间客房的光方案，选 Wi-Fi 5 面板 AP。按 15 层每层 1 台分光器，共 15 台 SPL2032；OLT 选 NBF6002M，光模块按分光口算。';
   ok(T124.cleanThoughtNoise(good124).indexOf('15 台 SPL2032') >= 0 && T124.cleanThoughtNoise(good124).indexOf('NBF6002M') >= 0,
     'v1.8.124 运行期：正常技术推理完整保留，不误伤');
+}
+
+// ── v1.8.125：降调用（心跳 3s + replyDraft 节流）+ 参数列过滤管理规格字段 + 追问沿用原表 + 原表增补默认主按钮 ──
+{
+  const ac125 = read('cloudfunctions/aiChat/index.js');
+  const tj125 = read('miniprogram/components/tab-ai/tab-ai.js');
+  const rj125 = read('miniprogram/pages/ai/result.js');
+  const rw125 = read('miniprogram/pages/ai/result.wxml');
+  const svc125 = read('miniprogram/services/ai.js');
+  ok(/const CHAT_HB_MS = 3000;/.test(ac125) && /const CHAT_LEASE_MS = 14000;/.test(ac125) && /nows|nowMs\).*11000|> 11000/.test(svc125),
+    'v1.8.125：心跳 1.5s→3s；租约仍 14s、前端 stale 阈值仍 11s（3s 心跳远小于两者，不误判卡死）');
+  ok(/const _pushReplyDraft = function \(txt\)/.test(ac125) && /_pushReplyDraft\(_streamBuf\)/.test(ac125) && /_pushReplyDraft\(streamed\)/.test(ac125)
+    && !/setTask\(taskId, \{ replyDraft: streamed\.slice\(-4000\), lastBeat: Date\.now\(\) \}\)/.test(ac125)
+    && !/setTask\(taskId, \{ replyDraft: _streamBuf\.slice\(-4000\), lastBeat: Date\.now\(\) \}\)/.test(ac125),
+    'v1.8.125：流式 replyDraft 两处 onDelta 改走 500ms 节流 _pushReplyDraft（不再每个 delta 写一次库；最终全文仍完整落库）');
+  ok(/if \(nowRD - _replyDraftAt < 500\) return;/.test(ac125) && /setTask\(taskId, \{ replyDraft: String\(out\.content \|\| ''\)\.slice\(-6000\)/.test(ac125),
+    'v1.8.125：节流窗口 500ms；流式结束仍写完整全文（不丢字）');
+
+  // 参数列：管理/规格字段剔除，有技术参数用技术参数，否则用 summary，summary 是占位则用 name 兜底
+  ok(/const NON_TECH_PARAM_LABEL_RE = /.test(ac125) && /const TECH_PARAM_HINT_RE = /.test(ac125) && /const PARAM_PLACEHOLDER_RE = /.test(ac125),
+    'v1.8.125：paramColTextOf 增加管理/规格字段名单 + 技术参数识别 + 占位文案识别');
+  const pf125 = require('../cloudfunctions/aiChat/index.js')._test.paramColTextOf;
+  ok(pf125({ summary: '6口千兆PoE交换机，2个上联口', params: [{ label: '产品线', value: '小易' }, { label: '产品大类', value: 'SMB交换机产品' }, { label: '产品编码', value: 'NG1' }, { label: '最小提货量', value: '10' }] }) === '6口千兆PoE交换机，2个上联口',
+    'v1.8.125 运行期：详参只有「产品线/产品大类/产品编码/最小提货量」→ 参数列改用商品描述（真参数）');
+  ok(pf125({ summary: 'x', params: [{ label: '端口', value: '24口千兆' }, { label: '产品线', value: '小易' }] }) === '端口: 24口千兆',
+    'v1.8.125 运行期：详参里有真技术参数 → 只用技术项、剔除产品线等管理字段');
+  ok(pf125({ summary: '规格/', params: [], name: 'RG-ES205GC-P 5口千兆PoE交换机', model: 'RG-ES205GC-P' }) === 'RG-ES205GC-P 5口千兆PoE交换机',
+    'v1.8.125 运行期：summary 是「规格/」占位且无详参 → 用商品名兜底，不再输出「规格/」');
+  ok(pf125({ summary: '4G/WiFi 双链路 · 8 端口 · 边缘计算', params: [] }) === '4G/WiFi 双链路 · 8 端口 · 边缘计算',
+    'v1.8.125 运行期：无详参时仍用正常 summary');
+
+  // 追问沿用原表
+  ok(/let filesForRun = files\.slice\(\);/.test(tj125) && /filesForRun\.push\(_of\)/.test(tj125) && /for \(let i = 0; i < filesForRun\.length/.test(tj125)
+    && /\.\(xlsx\?\|csv\)\$/.test(tj125),
+    'v1.8.125：追问（本轮没带表格）时沿用本会话最近一次上传的原表附件进 payload（不重复显示在用户气泡）');
+  ok(/ai\.origFile/.test(tj125) && /_carryOrig/.test(tj125),
+    'v1.8.125：沿用的原表写入 ai.origFile（结果页 _origMeta 仍找得到原件，原表增补可用）');
+
+  // 结果页：有原表时默认主按钮 = 原表增补（左、primary），「另出一张清单」放右
+  const iRep125 = rw125.indexOf('bindtap="exportReplaced"');
+  const iSep125 = rw125.indexOf('bindtap="exportList"');
+  ok(iRep125 > 0 && iSep125 > iRep125 && /📎 原表增补我们的列/.test(rw125) && /另出一张清单/.test(rw125),
+    'v1.8.125：结果页有原表时「📎 原表增补我们的列」在前（主按钮），「另出一张清单」在后（默认不再误点成我们自己的清单）');
 }
 
 _runtimeGuard.then(function () {
