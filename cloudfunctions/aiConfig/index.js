@@ -20,6 +20,7 @@ const RULES = require('./_rules');   // v1.6.135：配单规则库 / 记忆库
 const RELS = require('./_relations');  // v1.6.158：产品关联 / 必配关系
 const GROWTH = require('./_growth');   // v1.8.48：成长闭环纯函数（归因/冲突/记忆/评测）
 const WB_PACK = require('./workbuddy_pack'); // v1.8.130：WorkBuddy 知识与技能干净基线移交包
+const DPRICE = require('./_dynamicPrice').createDynamicPrice(db); // v1.8.132：动态价库 + 当日铜/铅价
 const https = require('https');
 
 // ── v1.6.146：平台模型「按身份开放」───────────────────────────
@@ -1233,6 +1234,65 @@ async function handleKb(ev, OPENID) {
       }
       try { await bumpKbVersion(); } catch (eBV) {}
       return { success: errs.length === 0, packVersion: pack.packVersion, skillsAdded: sAdd, skillsUpdated: sUpd, knowledgeAdded: kAdd, knowledgeUpdated: kUpd, errors: errs.slice(0, 10) };
+    }
+
+    // ── v1.8.132：动态价库（仅超管）—— 当日铜/铅价查看、手工设定、刷新 ──
+    case 'livePriceStatus': {
+      if (!isAdmin) return { success: false, errMsg: '仅超级管理员可查看动态价库' };
+      const day = DPRICE.dayKeyCN();
+      let rec = null;
+      try { const r = await db.collection('config').doc('metalPriceDaily').get(); rec = r && r.data ? r.data : null; } catch (e) { rec = null; }
+      const stats = DPRICE.stats();
+      return {
+        success: true, date: day,
+        copper: rec && rec.date === day && rec.copper != null ? rec.copper : null,
+        copperRef: rec && rec.date === day && rec.copperRef != null ? rec.copperRef : null,
+        lead: rec && rec.date === day && rec.lead != null ? rec.lead : null,
+        leadBand: rec && rec.date === day && rec.leadBand != null ? rec.leadBand : null,
+        mode: rec && rec.date === day ? (rec.mode || 'auto') : 'none',
+        sourceCopper: rec && rec.date === day ? (rec.sourceCopper || '') : '',
+        sourceLead: rec && rec.date === day ? (rec.sourceLead || '') : '',
+        updatedAt: rec && rec.date === day ? (rec.updatedAt || null) : null,
+        stats: stats,
+      };
+    }
+    case 'livePriceSet': {
+      if (!isAdmin) return { success: false, errMsg: '仅超级管理员可设定当日金属价' };
+      const day = DPRICE.dayKeyCN();
+      const data = DPRICE.loadPriceData();
+      let cur = null;
+      try { const r = await db.collection('config').doc('metalPriceDaily').get(); cur = r && r.data ? r.data : null; } catch (e) { cur = null; }
+      const valid = function (v) { return v !== null && v !== undefined && v !== '' && isFinite(Number(v)); };
+      let copper = null, lead = null;
+      if (ev.clear === true) {
+        // 恢复自动抓取：保留当日已有值作参考，但改回 auto 模式
+        copper = cur && cur.date === day && valid(cur.copper) ? Number(cur.copper) : null;
+        lead = cur && cur.date === day && valid(cur.lead) ? Number(cur.lead) : null;
+      } else {
+        copper = valid(ev.copper) ? Number(ev.copper) : (cur && cur.date === day && valid(cur.copper) ? Number(cur.copper) : null);
+        lead = valid(ev.lead) ? Number(ev.lead) : (cur && cur.date === day && valid(cur.lead) ? Number(cur.lead) : null);
+      }
+      if (copper === null && lead === null) return { success: false, errMsg: '请填写有效的当日 1#铜价或 1#铅价（元/吨）' };
+      const rec = {
+        date: day,
+        copper: copper,
+        copperRef: copper !== null ? DPRICE.roundK(copper) : null,
+        lead: lead,
+        leadBand: lead !== null ? DPRICE.bandOfLead(lead, data) : null,
+        sourceCopper: ev.clear === true ? '' : (copper !== null ? '管理员当日设定' : ''),
+        sourceLead: ev.clear === true ? '' : (lead !== null ? '管理员当日设定' : ''),
+        mode: ev.clear === true ? 'auto' : 'manual',
+        updatedBy: OPENID,
+        updatedAt: Date.now(),
+      };
+      try { await db.collection('config').doc('metalPriceDaily').set({ data: rec }); }
+      catch (e) { try { await ensureCollection('config'); await db.collection('config').doc('metalPriceDaily').set({ data: rec }); } catch (e2) { return { success: false, errMsg: '写入当日金属价失败：' + String((e2 && e2.message) || e2).slice(0, 80) }; } }
+      return { success: true, record: rec };
+    }
+    case 'livePriceRefresh': {
+      if (!isAdmin) return { success: false, errMsg: '仅超级管理员可刷新当日金属价' };
+      const live = await DPRICE.getLivePrice({ db: db, forceFetch: true });
+      return { success: !!live.ok, live: live };
     }
 
     // v1.8.23：★ 自动学习管理 —— 超管查看 / 删除「自动学到的同义叫法 + 学习日志」，
@@ -3390,7 +3450,7 @@ exports.main = async (event) => {
     if (scope === 'growth') return await handleGrowth(ev, OPENID);
     // 兼容：按 action 自动分流
     if (/^(getMy|saveMine|deleteMine|savePlatform|togglePlatformOpen|saveCompany|deleteCompanyModel|test|balance)$/.test(ev.action || '')) return await handleModel(ev, OPENID);
-    if (/^(list|add|addMany|update|remove|count|getEmbed|saveEmbed|testEmbed|synList|synAdd|synRemove|learnLog|autoLearnSwitch|memLongList|memLongDecide|cleanBaseStatus|cleanBaseSet|cleanBaseWipe|cleanBaseImport)$/.test(ev.action || '')) return await handleKb(ev, OPENID);
+    if (/^(list|add|addMany|update|remove|count|getEmbed|saveEmbed|testEmbed|synList|synAdd|synRemove|learnLog|autoLearnSwitch|memLongList|memLongDecide|cleanBaseStatus|cleanBaseSet|cleanBaseWipe|cleanBaseImport|livePriceStatus|livePriceSet|livePriceRefresh)$/.test(ev.action || '')) return await handleKb(ev, OPENID);
     if (/^(check|consume|feedback|feedbackStats|stat|stats)$/.test(ev.action || '')) return await handleQuota(ev, OPENID);
     if (/^(rulesList|rulesAdd|rulesUpdate|rulesRemove|rulesToggle|rulesSeed|rulesBatch|rulesPatch|rulesAudit|rulesDelete|rulesPatchAiChat)$/.test(ev.action || '')) {
       return await handleRules(Object.assign({}, ev, { action: ev.action.replace(/^rules/, '').toLowerCase() }), OPENID);

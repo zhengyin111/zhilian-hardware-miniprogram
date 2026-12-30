@@ -280,3 +280,7 @@
 .kb-clean-ops { display: flex; gap: 12rpx; flex-wrap: wrap; }
 .kb-clean-btn { flex: 1; min-width: 240rpx; text-align: center; font-size: 24rpx; line-height: 1.4; padding: 14rpx 12rpx; border-radius: var(--radius-sm); background: #2563EB; color: #FFFFFF; box-sizing: border-box; }
 .kb-clean-btn-danger { background: #DC2626; }
+/* v1.8.132：动态价库区块 */
+.kb-lp-box { background: rgba(16, 185, 129, 0.06); border-color: rgba(16, 185, 129, 0.28); }
+.kb-lp-inputs { display: flex; gap: 12rpx; margin-bottom: 12rpx; }
+.kb-lp-btn-sub { background: #0F766E; flex: 1; min-width: 160rpx; }

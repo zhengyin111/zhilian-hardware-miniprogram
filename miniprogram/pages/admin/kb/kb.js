@@ -85,6 +85,12 @@ Page(themed({
     cleanCounts: {},
     cleanPackVersion: '',
     cleanBusy: false,
+    // v1.8.132：动态价库（铜缆/光缆/蓄电池 + 当日铜/铅价）
+    livePrice: null,
+    livePriceStats: null,
+    liveCopperInput: '',
+    liveLeadInput: '',
+    livePriceBusy: false,
     // v1.6.25：后台导入任务列表（可同时多个，互不覆盖）—— 每项 {taskId,name,mode,state,total,written,skipped,failed,pct}
     importJobs: [],
     kbUploadList: [],   // v1.6.126：文件上传记录（已完成/未学完/失败）
@@ -457,6 +463,46 @@ Page(themed({
     Promise.resolve(ai.autoLearnSwitch()).then(function (r) {
       if (r && r.success) that.setData({ autoLearnOn: r.enabled !== false });
     }).catch(function () {});
+    try { this.loadCleanBase(); } catch (eCB) {}
+    try { this.loadLivePrice(); } catch (eLP) {}
+  },
+  // v1.8.132：动态价库状态（仅超管）
+  loadLivePrice() {
+    const that = this;
+    Promise.resolve(ai.livePriceStatus()).then(function (r) {
+      if (r && r.success) {
+        that.setData({ livePrice: r, livePriceStats: r.stats || null, liveCopperInput: r.copper != null ? String(r.copper) : '', liveLeadInput: r.lead != null ? String(r.lead) : '' });
+      }
+    }).catch(function () {});
+  },
+  onLiveCopperInput(e) { this.setData({ liveCopperInput: (e && e.detail && e.detail.value) || '' }); },
+  onLiveLeadInput(e) { this.setData({ liveLeadInput: (e && e.detail && e.detail.value) || '' }); },
+  onLivePriceSet(e) {
+    if (this.data.livePriceBusy) return;
+    const copper = this.data.liveCopperInput.trim();
+    const lead = this.data.liveLeadInput.trim();
+    const clear = !!(e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.clear);
+    if (!clear && !copper && !lead) { wx.showToast({ title: '请输入当日 1#铜价或 1#铅价', icon: 'none' }); return; }
+    const that = this;
+    this.setData({ livePriceBusy: true });
+    Promise.resolve(ai.livePriceSet({ copper: copper, lead: lead, clear: clear })).then(function (r) {
+      that.setData({ livePriceBusy: false });
+      if (!r || !r.success) { wx.showToast({ title: (r && r.errMsg) || '设定失败', icon: 'none' }); return; }
+      wx.showToast({ title: clear ? '已恢复自动抓取' : '当日金属价已设定', icon: 'success' });
+      that.loadLivePrice();
+    }).catch(function () { that.setData({ livePriceBusy: false }); });
+  },
+  onLivePriceRefresh() {
+    if (this.data.livePriceBusy) return;
+    const that = this;
+    this.setData({ livePriceBusy: true });
+    wx.showLoading({ title: '抓取今日铜/铅价…', mask: true });
+    Promise.resolve(ai.livePriceRefresh()).then(function (r) {
+      wx.hideLoading(); that.setData({ livePriceBusy: false });
+      if (!r || !r.success) { wx.showToast({ title: (r && r.live && r.live.stale) ? '在线抓取失败，已沿用缓存' : '刷新失败，请手工设定', icon: 'none' }); that.loadLivePrice(); return; }
+      wx.showToast({ title: '今日价已刷新', icon: 'success' });
+      that.loadLivePrice();
+    }).catch(function () { wx.hideLoading(); that.setData({ livePriceBusy: false }); });
   },
   // v1.8.130：干净基线状态（仅超管）
   loadCleanBase() {

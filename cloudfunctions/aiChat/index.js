@@ -32,6 +32,8 @@ const SKILLRUN = require('./_skillrun');
 // v1.8.48：★ 成长闭环纯函数（归因/冲突/记忆相关性/评测校验）
 const GROWTH = require('./_growth');
 const REVOKE = require('./_revoke');
+// v1.8.132：WorkBuddy 三张动态价库（铜缆/光缆/蓄电池）+ get_live_price 当日铜/铅价
+const DPRICE = require('./_dynamicPrice').createDynamicPrice(db);
 
 // ── 基础工具 ─────────────────────────────────────────────────
 function normModel(m) {
@@ -4138,7 +4140,9 @@ const AGENT_MAX_LOOPS = 6;          // ② 单轮工具循环上限（v1.6.151�
 const AGENT_QUOTE_MAX_LOOPS = 8;
 const AGENT_SIMPLE_MAX_LOOPS = 3;   // v1.6.151：简单问法（短消息、没提楼层/间/整套）少调几轮，避免拖 2 分钟
 const AGENT_MAX_REPEATS = 2;        // ② 同一个工具+同参数 连续重复上限
-const AGENT_TOOL_WHITELIST = ['search_products', 'get_product_detail', 'match_product', 'list_categories', 'check_duplicate', 'verify_quote'];
+const AGENT_TOOL_WHITELIST = ['search_products', 'get_product_detail', 'match_product', 'list_categories', 'check_duplicate', 'verify_quote', 'get_live_price', 'query_dynamic_price'];
+// v1.8.132：动态价库工具为干净基线必备，不随 aiToolPolicy 关闭
+const DPRICE_TOOLS = ['get_live_price', 'query_dynamic_price'];
 // ④ 高危操作确认（借鉴 LinkAgent）：这些工具会造成「写/副作用」，必须由用户二次确认才执行。
 //   当前 agent 工具集都是只读查询（不写库/不下单），列表为空；以后加「加购物车/下单」类工具时，
 //   在此登记即可自动进入「确认态」流程。
@@ -4152,7 +4156,9 @@ const AGENT_CONFIRM_TTL_MS = 5 * 60 * 1000;
 function effectiveToolWhitelist(policy) {
   const p = policy && Array.isArray(policy.enabled) ? policy.enabled : AGENT_TOOL_WHITELIST;
   const allow = p.filter(function (n) { return AGENT_TOOL_WHITELIST.indexOf(n) >= 0; });
-  return allow.length ? allow : AGENT_TOOL_WHITELIST.slice();
+  const base = allow.length ? allow : AGENT_TOOL_WHITELIST.slice();
+  DPRICE_TOOLS.forEach(function (n) { if (base.indexOf(n) < 0) base.push(n); });
+  return base;
 }
 async function loadToolPolicy() {
   try {
@@ -4210,6 +4216,26 @@ function agentToolsFor(profile, catMap, policy) {
         },
         required: ['models']
       }
+    },
+    {
+      // v1.8.132：当日长江现货 1#铜价 / 1#铅价（对应 WorkBuddy get_live_price）
+      name: 'get_live_price',
+      description: '查询当日长江现货 1#铜价与 1#铅价（元/吨），并给出铜缆价档（按千四舍五入）与蓄电池铅价档（500 元/档）。涉及铜缆、蓄电池报价前必须先调此工具；管理员手工设定优先，其次在线抓取，失败时明确标注非今日缓存。',
+      parameters: { type: 'object', properties: {}, required: [] }
+    },
+    {
+      // v1.8.132：三张动态价库精确查价（铜缆 289 / 光缆 200 / 蓄电池 36）
+      name: 'query_dynamic_price',
+      description: '按型号或规格查 WorkBuddy 三张动态价库（铜缆 kind=copper、光缆 kind=fiber、蓄电池 kind=battery），返回工程商价（对外报价口径）。铜缆按 get_live_price 的当日铜价档联动、光缆固定牌价、蓄电池按当日铅价档联动；unit=box 报整箱/整轴/每只，unit=meter 报每米。超出价档范围会标「待确认，不外推」，绝不虚构价格。涉及铜缆/光缆/蓄电池时必须先调此工具，不要用商品库参考价代替。',
+      parameters: {
+        type: 'object',
+        properties: {
+          keyword: { type: 'string', description: '型号或规格，如 RVV2*1.0 / CSC5305E / BGYTS-12-2KM / MF100D-12 100Ah' },
+          kind: { type: 'string', description: '可选：copper（铜缆）/ fiber（光缆）/ battery（蓄电池），留空自动识别' },
+          unit: { type: 'string', description: '可选：box（整箱/整轴/每只，默认）或 meter（每米）' }
+        },
+        required: ['keyword']
+      }
     }
   ];
   // ③ 场景白名单：只返回当前策略允许的工具（配置缺失 = 全量白名单）
@@ -4231,6 +4257,17 @@ async function execAgentTool(toolName, args, ctx) {
         const _ms = Array.isArray(args.models) ? args.models : (args.model ? [args.model] : (args.keyword ? [String(args.keyword)] : []));
         args = Object.assign({}, args, { models: _ms });
       }
+    }
+    // v1.8.132：★ 动态价库工具 —— 当日铜/铅价（get_live_price）与三张 WorkBuddy 价库查价
+    //   同一请求内共享一次实时价结果，避免工具循环里重复读库/重复抓行情；价档只由服务端算。
+    if (toolName === 'get_live_price' || toolName === 'query_dynamic_price') {
+      if (!ctx._dpLive || (Date.now() - (ctx._dpLiveAt || 0) > 60000)) {
+        ctx._dpLive = await DPRICE.getLivePrice({ db: db });
+        ctx._dpLiveAt = Date.now();
+      }
+      if (toolName === 'get_live_price') return { ok: !!ctx._dpLive.ok, data: ctx._dpLive };
+      const q = await DPRICE.queryDynamicPrice(args, { db: db, live: ctx._dpLive });
+      return { ok: !!q.ok, data: q };
     }
     if (toolName === 'list_categories') {
       const names = [];
@@ -5945,6 +5982,8 @@ async function runTask(taskId, payload, openid, preHost) {
       if (nm === 'match_product') return '核对型号：' + (args.model || '');
       if (nm === 'list_categories') return '列出商品品类';
       if (nm === 'check_duplicate') return '查重：' + (args.model || '');
+      if (nm === 'get_live_price') return '查询当日铜价/铅价档';
+      if (nm === 'query_dynamic_price') return '查动态价库：' + (args.keyword || '') + (args.unit === 'meter' ? ' · 每米' : '');
       return '调用：' + String(nm || '');
     };
     // v1.6.149/151：★ 真 agent —— native tool calling 循环（流式）：
@@ -5993,7 +6032,7 @@ async function runTask(taskId, payload, openid, preHost) {
         // 给系统提示追加 agent 工作方式（工具调用规则）
         // v1.6.151：补充「复杂方案整体规划」—— 先通盘规划（层级拓扑/数量口径/配套关系），再逐类查库，
         //   最后一次性给出完整方案（一个清单、统一口径），不要零碎拼凑、不要遗漏配套设备。
-        _agMsgs.unshift({ role: 'system', content: '【工具使用】你可以调用工具查询商品库（search_products / get_product_detail / match_product / list_categories / check_duplicate / verify_quote）。**如果本次开启了调用技能的技能说明，技能内容同样是选型依据，与本段【训练沉淀优先】一起按优先级执行。**需要查库/核对型号时先调工具，拿到结果再回答；能一次答完就别调。工具返回的参考价是商品库给出的参考价，直接引用真实数字，不要自己编价。\n【第 1 步 · 需求理解（必做，写在思考最前面）】回答前先把你从用户原话里读到的要求逐条写下来：① 要什么品类（实体品类词，如 交换机 / AP / 切换器 / OLT）；② 品牌（没点名就写不限）；③ 数量 / 计算依据；④ 安装方式或使用场景（如 客房内→面板式、大厅/会议室→吸顶式）；⑤ 规格/尺寸；⑥ 预算高低；⑦ 特别要求（如 最便宜、以旧换新、必须是某型号）。**这一份「需求理解」就是后面选型与核对的唯一依据**：每推荐一款，都要逐条对照它——不符合就不要选，不能只满足其中一条就下结论。用户只说「预算低一些」这类短追问时，要结合上一轮清单理解他在改哪一项。\n【品类别称 · 按用途理解（v1.8.22 新增）】用户说的品类词未必等于商品库里的名称写法：用户叫法 / 俗名 / 同义词 / 通俗说法可能和库里不一致（如用户说「分光器」，库里商品名是「光分路器」；说「切换器」，库里可能叫「HDMI切换器」；说「光猫」，库里可能叫「ONU」）。不要因为字面查不到就下结论「库里没有」：先把用户要的品类还原成「这东西是干什么用、装在哪、起什么作用」——照着产品的用途与使用场景（产品介绍 summary / 参数 / 品类名）去理解，再拿多个叫法去 search_products 查（例如「分光器」查不到就再试「光分路器」「分路器」「分光盒」）；一次查不到就按用途/场景换 2~3 种叫法再查，仍查不到再看 list_categories 看看品类里有没有近义品类。判断是不是这个产品，看它的用途/场景/参数是否对得上用户需求，而不是看名字是否字面一样；反过来「切换器/分配器/矩阵」这类方向不同的品类不能互相顶替（见下条）。\n【训练沉淀优先 · 必做（v1.8.23 新增）】下方【训练沉淀 · 配单选型最高优先级】里是管理员确认写入或系统从历史替换中沉淀的经验。**它优先级高于通用原则与知识库摘录**：每次配单先逐条检查「这次需求是否命中某条沉淀的适用场景」，命中就按沉淀的判断原则做选型与排除；不命中才按通用原则。如果最后选出的型号/结论与适用的沉淀不一致，必须先对照沉淀自查（verify_quote 核对）再出清单，**绝不能一边列着沉淀说不该选的型号一边出清单**。如果发现沉淀写的已经不适用（例如沉淀说 A 类需求该选 X，但本次需求依据充分应选 Y），**在最终回复末尾另起一行写：『纠偏建议：原沉淀《标题》→ 建议改为…（理由）』**，系统会让管理员确认，你不要自己改沉淀。\n【品类不能互相顶替 · 事实判断】切换器 / 分配器 / 分线器 / 矩阵 是**不同品类**，规格相同（都写「1进8出」）也不能互相顶替：切换器 = 多路输入选一路输出（2进1出 / 4进1出 / 8进1出，方向是「多进少出」）；分配器 = 一路输入分多路输出（1进8出，方向是「一进多出」），不是切换器；矩阵 = 多进多出。用户点名「切换器」→ 只用类别名/名称里是「切换器」的型号，分配器/分线器/矩阵一律不能当答案；用户点名「分配器」同理。若库里没有用户点名的那个品类（或规格），就说明「商品库暂无 1进8出 的 HDMI 切换器」，可以列出库里相关的真实型号并注明它们分别是「分配器 / 8进1出 KVM 切换器」、方向相反，让用户自己判断——但不要把它们填进 items 主清单当「满足需求的切换器」。\n\n【第 2 步 · 检索】摘要只是按需求召回的一部分候选，不是全库全量；摘要里没有某个品类/型号时，必须用 search_products（可带 category/brand）查全库，或用 list_categories 先看类别；工具也查不到才说「商品库暂无，可到商品管理添加」。\n【第 3 步 · 自校验（必做）】给出清单前，把你选好的型号数组传进 verify_quote，它会返回每行在商品库里的真实信息（名称/类别/品牌/安装方式/参考价）。**你自己对照第 1 步的「需求理解」逐行判断**：品类不对（如用户要切换器却给了分配器）、安装方式不对（客房给了吸顶）、品牌不对、超预算的，就用 search_products 找一个更合适的换掉，再整体过一遍 verify_quote 确认无误。核对通过的才输出最终清单。\n【数量必须与需求逐项对上】用户给了总数（如「15 层 236 间房」）时：① 房间类设备（面板 AP / 光 AP / 客房电话）数量要和房间数完全一致（236 间 → 236 台，不是 251）；② 公共区（会议室 / 餐厅 / 前台）单独按区域清单列，不要混进客房数；③ 每行 qty 在 strategy 里写明算式（如 236 间 × 1 台 = 236 台）；④ 列完清单后自己再核一遍「总数 = 各行 qty 之和」，对不上就改。\n【复杂方案】多层楼/多系统/整套方案：先通盘规划（分层拓扑、每类设备数量怎么算、哪些必须配套），再按品类逐类查库核对，最后一次性输出完整方案（一段说明 + 一个完整清单），写明数量计算过程，不要分块各说各的、不要同一型号重复列。' + (useVision ? ('\n【本次带图片】用户上传了图片：仔细看每行内容，**以「图片两次识别结果」为底稿对照商品库找我们的型号**；看不清的字不要瞎编（写「?」或问用户）；两次识别不一致的项要说明。') : '') + (_brandFilter.length ? ('\n【品牌约束】用户点名了品牌「' + _brandFilter.join('、') + '」，整张清单和回答里只能出现这些品牌的型号；该品牌没有的品类就说明暂无，不要拿别的品牌凑。') : '') + '\n【输出格式 · 必须是一个 json 代码块】只要本次是配单需求，**你的最终回复必须是一个完整的 ```json 代码块**（不能只写一段分析文字、不能用 Markdown 表格代替）。JSON 里要有 reply/items/followUps，还要给 "strategy"（配单思路：怎么拆需求/数量怎么算/为什么这么选）、每行 items 的 "note"（备注：数量计算方式/安装位置/供电）、"alternatives"（每类 0~2 个同品牌同档位备选型号 + 什么情况改选它）。verify_quote 的结果用于你判断，不要在最终回复里只贴它的返回。\n【思考与清单必须一致 · 最重要】**你在思考里最后确定的那份清单，就是你要输出的 items**：型号、数量、顺序逐行照它落进 JSON，不要在写 JSON 时再换一版；思考里只写判断与结论，不要先拟一版草稿再换成另一版。如果思考的结论确实有错，就在思考里改好并说明理由，再输出与之一致的 JSON——绝不能思考写了 A、清单给了 B。【摘要参数 ≠ 完整参数】摘要（商品库型号摘要）是压缩展示：行尾带「…」的参数没显示全，**要核对端口/速率/供电/尺寸等关键规格就调 get_product_detail 查完整参数**（或 verify_quote 复核）；不要因为摘要里参数写着半句就判定「参数被截断/缺数据」。\n【先完整读懂用户问题】用户话里每个限制（品牌/品类/数量/安装方式/场景/规格/预算/地域）都不能漏，用户没说的不要擅自改。' });
+        _agMsgs.unshift({ role: 'system', content: '【工具使用】你可以调用工具查询商品库（search_products / get_product_detail / match_product / list_categories / check_duplicate / verify_quote）。**如果本次开启了调用技能的技能说明，技能内容同样是选型依据，与本段【训练沉淀优先】一起按优先级执行。**需要查库/核对型号时先调工具，拿到结果再回答；能一次答完就别调。工具返回的参考价是商品库给出的参考价，直接引用真实数字，不要自己编价。\n【第 1 步 · 需求理解（必做，写在思考最前面）】回答前先把你从用户原话里读到的要求逐条写下来：① 要什么品类（实体品类词，如 交换机 / AP / 切换器 / OLT）；② 品牌（没点名就写不限）；③ 数量 / 计算依据；④ 安装方式或使用场景（如 客房内→面板式、大厅/会议室→吸顶式）；⑤ 规格/尺寸；⑥ 预算高低；⑦ 特别要求（如 最便宜、以旧换新、必须是某型号）。**这一份「需求理解」就是后面选型与核对的唯一依据**：每推荐一款，都要逐条对照它——不符合就不要选，不能只满足其中一条就下结论。用户只说「预算低一些」这类短追问时，要结合上一轮清单理解他在改哪一项。\n【品类别称 · 按用途理解（v1.8.22 新增）】用户说的品类词未必等于商品库里的名称写法：用户叫法 / 俗名 / 同义词 / 通俗说法可能和库里不一致（如用户说「分光器」，库里商品名是「光分路器」；说「切换器」，库里可能叫「HDMI切换器」；说「光猫」，库里可能叫「ONU」）。不要因为字面查不到就下结论「库里没有」：先把用户要的品类还原成「这东西是干什么用、装在哪、起什么作用」——照着产品的用途与使用场景（产品介绍 summary / 参数 / 品类名）去理解，再拿多个叫法去 search_products 查（例如「分光器」查不到就再试「光分路器」「分路器」「分光盒」）；一次查不到就按用途/场景换 2~3 种叫法再查，仍查不到再看 list_categories 看看品类里有没有近义品类。判断是不是这个产品，看它的用途/场景/参数是否对得上用户需求，而不是看名字是否字面一样；反过来「切换器/分配器/矩阵」这类方向不同的品类不能互相顶替（见下条）。\n【训练沉淀优先 · 必做（v1.8.23 新增）】下方【训练沉淀 · 配单选型最高优先级】里是管理员确认写入或系统从历史替换中沉淀的经验。**它优先级高于通用原则与知识库摘录**：每次配单先逐条检查「这次需求是否命中某条沉淀的适用场景」，命中就按沉淀的判断原则做选型与排除；不命中才按通用原则。如果最后选出的型号/结论与适用的沉淀不一致，必须先对照沉淀自查（verify_quote 核对）再出清单，**绝不能一边列着沉淀说不该选的型号一边出清单**。如果发现沉淀写的已经不适用（例如沉淀说 A 类需求该选 X，但本次需求依据充分应选 Y），**在最终回复末尾另起一行写：『纠偏建议：原沉淀《标题》→ 建议改为…（理由）』**，系统会让管理员确认，你不要自己改沉淀。\n【品类不能互相顶替 · 事实判断】切换器 / 分配器 / 分线器 / 矩阵 是**不同品类**，规格相同（都写「1进8出」）也不能互相顶替：切换器 = 多路输入选一路输出（2进1出 / 4进1出 / 8进1出，方向是「多进少出」）；分配器 = 一路输入分多路输出（1进8出，方向是「一进多出」），不是切换器；矩阵 = 多进多出。用户点名「切换器」→ 只用类别名/名称里是「切换器」的型号，分配器/分线器/矩阵一律不能当答案；用户点名「分配器」同理。若库里没有用户点名的那个品类（或规格），就说明「商品库暂无 1进8出 的 HDMI 切换器」，可以列出库里相关的真实型号并注明它们分别是「分配器 / 8进1出 KVM 切换器」、方向相反，让用户自己判断——但不要把它们填进 items 主清单当「满足需求的切换器」。\n\n【第 2 步 · 检索】摘要只是按需求召回的一部分候选，不是全库全量；摘要里没有某个品类/型号时，必须用 search_products（可带 category/brand）查全库，或用 list_categories 先看类别；工具也查不到才说「商品库暂无，可到商品管理添加」。\n【第 3 步 · 自校验（必做）】给出清单前，把你选好的型号数组传进 verify_quote，它会返回每行在商品库里的真实信息（名称/类别/品牌/安装方式/参考价）。**你自己对照第 1 步的「需求理解」逐行判断**：品类不对（如用户要切换器却给了分配器）、安装方式不对（客房给了吸顶）、品牌不对、超预算的，就用 search_products 找一个更合适的换掉，再整体过一遍 verify_quote 确认无误。核对通过的才输出最终清单。\n【数量必须与需求逐项对上】用户给了总数（如「15 层 236 间房」）时：① 房间类设备（面板 AP / 光 AP / 客房电话）数量要和房间数完全一致（236 间 → 236 台，不是 251）；② 公共区（会议室 / 餐厅 / 前台）单独按区域清单列，不要混进客房数；③ 每行 qty 在 strategy 里写明算式（如 236 间 × 1 台 = 236 台）；④ 列完清单后自己再核一遍「总数 = 各行 qty 之和」，对不上就改。\n【复杂方案】多层楼/多系统/整套方案：先通盘规划（分层拓扑、每类设备数量怎么算、哪些必须配套），再按品类逐类查库核对，最后一次性输出完整方案（一段说明 + 一个完整清单），写明数量计算过程，不要分块各说各的、不要同一型号重复列。' + (useVision ? ('\n【本次带图片】用户上传了图片：仔细看每行内容，**以「图片两次识别结果」为底稿对照商品库找我们的型号**；看不清的字不要瞎编（写「?」或问用户）；两次识别不一致的项要说明。') : '') + (_brandFilter.length ? ('\n【品牌约束】用户点名了品牌「' + _brandFilter.join('、') + '」，整张清单和回答里只能出现这些品牌的型号；该品牌没有的品类就说明暂无，不要拿别的品牌凑。') : '') + '\n【输出格式 · 必须是一个 json 代码块】只要本次是配单需求，**你的最终回复必须是一个完整的 ```json 代码块**（不能只写一段分析文字、不能用 Markdown 表格代替）。JSON 里要有 reply/items/followUps，还要给 "strategy"（配单思路：怎么拆需求/数量怎么算/为什么这么选）、每行 items 的 "note"（备注：数量计算方式/安装位置/供电）、"alternatives"（每类 0~2 个同品牌同档位备选型号 + 什么情况改选它）。verify_quote 的结果用于你判断，不要在最终回复里只贴它的返回。\n【思考与清单必须一致 · 最重要】**你在思考里最后确定的那份清单，就是你要输出的 items**：型号、数量、顺序逐行照它落进 JSON，不要在写 JSON 时再换一版；思考里只写判断与结论，不要先拟一版草稿再换成另一版。如果思考的结论确实有错，就在思考里改好并说明理由，再输出与之一致的 JSON——绝不能思考写了 A、清单给了 B。【摘要参数 ≠ 完整参数】摘要（商品库型号摘要）是压缩展示：行尾带「…」的参数没显示全，**要核对端口/速率/供电/尺寸等关键规格就调 get_product_detail 查完整参数**（或 verify_quote 复核）；不要因为摘要里参数写着半句就判定「参数被截断/缺数据」。\n【先完整读懂用户问题】用户话里每个限制（品牌/品类/数量/安装方式/场景/规格/预算/地域）都不能漏，用户没说的不要擅自改。\n【动态价库 · 铜缆/光缆/蓄电池报价必须先查（v1.8.132）】除上述商品库工具外，你还可以使用 get_live_price（查当日长江现货 1#铜价、1#铅价及对应价档）与 query_dynamic_price（按型号/规格查胜为铜缆 289 款、胜为光缆 200 款、力锐斯蓄电池 36 个容量规格的动态价库）。凡涉及铜缆（RVV/AVVR/RVS/UTP/CAT5E/CAT6 等胜为网线）、光缆（GY/GJ/BGY/BGJ/皮线等胜为光缆）、蓄电池（力锐斯 MF 系列铅酸电池）的报价：① 先调 get_live_price 取得当日铜价档/铅价档，再调 query_dynamic_price 按型号查价；② 一律以工具返回的「工程商价」为对外报价，不得用商品库摘要里的参考价顶替，不得凭记忆或行情自己推算，也不得对超出价档范围的型号外推报价（工具标「待确认」就如实写待确认）；③ 光缆是固定牌价，不打铜价档；④ 经销商价仅内部核算，绝不出现在给客户的回答里。' });
         // v1.8.46：技能模式 —— 工具提示追加「不要用配单工具 / 输出技能交付物」
         if (_isSkillMode && _skillHit) { try { const _addon = SKILLRUN.skillToolHintAddon(_skillHit); if (_addon) _agMsgs[0].content += _addon; } catch (eSkA) {} }
         // v1.6.151：agent 开始前先建好「模型思考」步骤（running），思考原文一出来就原地刷新
@@ -10127,4 +10166,4 @@ function runCheckWarn(ctx) {
   return _checkWarn;
 }
 
-exports._test = { collapseMultiCore: collapseMultiCore, digestParamFacts: digestParamFacts, parseMeasureTable: parseMeasureTable, xlsxToText: xlsxToText, extractCompanionModels: extractCompanionModels, buildCompanionMaps: buildCompanionMaps, companionHintOf: companionHintOf, runCheckWarn: runCheckWarn, CATEGORY_SYNONYMS: CATEGORY_SYNONYMS, parseQtyLinkRules: parseQtyLinkRules, applyTrainingQtyRules: applyTrainingQtyRules, applyTrainingQtyRulesEx: applyTrainingQtyRulesEx, qtyLinkKey: qtyLinkKey, synonymGroupOf: synonymGroupOf, expandSynonyms: expandSynonyms, detectSynonymPairs: detectSynonymPairs, isTrainingMemory: isTrainingMemory, formatTrainingMemoryBlock: formatTrainingMemoryBlock, trainingMemoryRow: trainingMemoryRow, _setLearnedSynonymsForTest: function (g) { _learnedSynonyms = g; _learnedSynAt = Date.now(); }, quickUnits: quickUnits, runScheduledChatResume: runScheduledChatResume, kbUnitsFromMatrix: kbUnitsFromMatrix, tableHeadModel: tableHeadModel, productKbItem: productKbItem, simpleHash: simpleHash, loadAllProducts: loadAllProducts, productSummaryLine: productSummaryLine, callChatModelStream: callChatModelStream, deriveFollowUps: deriveFollowUps, followUpNorm: followUpNorm, followUpsRelevant: followUpsRelevant, extractTextFollowUps: extractTextFollowUps, paramTextOf: paramTextOf, paramColTextOf: paramColTextOf, toChineseThought: toChineseThought, parseModelOutput: parseModelOutput, buildPrompt: buildPrompt, regenQuery: regenQuery, cleanSensitiveText: cleanSensitiveText, cleanKbCountClaim: cleanKbCountClaim, cleanDbClaim: cleanDbClaim, isKbCountQuestion: isKbCountQuestion, isDbQuestion: isDbQuestion, normModel: normModel, stockHintOf: stockHintOf, priceOfProduct: priceOfProduct, xlsxToText: xlsxToText, pdfToText: pdfToText, docxToText: docxToText, textToItems: textToItems, tableTextToItems: tableTextToItems, searchKnowledge: searchKnowledge, resolveEmbedConfig: resolveEmbedConfig, rankByEmbedding: rankByEmbedding, rankByEmbedding2: rankByEmbedding2, kwScoreOf: kwScoreOf, isCheapAsk: isCheapAsk, seriesKeyOf: seriesKeyOf, specKeyOf: specKeyOf, salvageModelJson: salvageModelJson, buildSlowModelHint: buildSlowModelHint, normalizeOpenRoles: normalizeOpenRoles, platformOpenForRole: platformOpenForRole, imageMimeOf: imageMimeOf, fileToDataUrl: fileToDataUrl, coreTermsOf: coreTermsOf, mentionedBrandsOf: mentionedBrandsOf, selectDigestProducts: selectDigestProducts, productDigestLine: productDigestLine, formatDigestLines: formatDigestLines, agentToolsFor: agentToolsFor, execAgentTool: execAgentTool, runAgentLoop: runAgentLoop, runAgentLoopStream: runAgentLoopStream, stripCodeNoise: stripCodeNoise, stripDsml: stripDsml, cleanThoughtNoise: cleanThoughtNoise, stripThinkLeak: stripThinkLeak, isPreferenceMemory: isPreferenceMemory, prefRuleLine: prefRuleLine, brandFilterOf: brandFilterOf, buildAuthoritativeFacts: buildAuthoritativeFacts, AGENT_MAX_LOOPS: AGENT_MAX_LOOPS, AGENT_TOOL_WHITELIST: AGENT_TOOL_WHITELIST, AGENT_DANGER_TOOLS: AGENT_DANGER_TOOLS, callChatModel: callChatModel, isCleanBaseOn: isCleanBaseOn, CLEAN_BASE_SYS: CLEAN_BASE_SYS };
+exports._test = { collapseMultiCore: collapseMultiCore, digestParamFacts: digestParamFacts, parseMeasureTable: parseMeasureTable, xlsxToText: xlsxToText, extractCompanionModels: extractCompanionModels, buildCompanionMaps: buildCompanionMaps, companionHintOf: companionHintOf, runCheckWarn: runCheckWarn, CATEGORY_SYNONYMS: CATEGORY_SYNONYMS, parseQtyLinkRules: parseQtyLinkRules, applyTrainingQtyRules: applyTrainingQtyRules, applyTrainingQtyRulesEx: applyTrainingQtyRulesEx, qtyLinkKey: qtyLinkKey, synonymGroupOf: synonymGroupOf, expandSynonyms: expandSynonyms, detectSynonymPairs: detectSynonymPairs, isTrainingMemory: isTrainingMemory, formatTrainingMemoryBlock: formatTrainingMemoryBlock, trainingMemoryRow: trainingMemoryRow, _setLearnedSynonymsForTest: function (g) { _learnedSynonyms = g; _learnedSynAt = Date.now(); }, quickUnits: quickUnits, runScheduledChatResume: runScheduledChatResume, kbUnitsFromMatrix: kbUnitsFromMatrix, tableHeadModel: tableHeadModel, productKbItem: productKbItem, simpleHash: simpleHash, loadAllProducts: loadAllProducts, productSummaryLine: productSummaryLine, callChatModelStream: callChatModelStream, deriveFollowUps: deriveFollowUps, followUpNorm: followUpNorm, followUpsRelevant: followUpsRelevant, extractTextFollowUps: extractTextFollowUps, paramTextOf: paramTextOf, paramColTextOf: paramColTextOf, toChineseThought: toChineseThought, parseModelOutput: parseModelOutput, buildPrompt: buildPrompt, regenQuery: regenQuery, cleanSensitiveText: cleanSensitiveText, cleanKbCountClaim: cleanKbCountClaim, cleanDbClaim: cleanDbClaim, isKbCountQuestion: isKbCountQuestion, isDbQuestion: isDbQuestion, normModel: normModel, stockHintOf: stockHintOf, priceOfProduct: priceOfProduct, xlsxToText: xlsxToText, pdfToText: pdfToText, docxToText: docxToText, textToItems: textToItems, tableTextToItems: tableTextToItems, searchKnowledge: searchKnowledge, resolveEmbedConfig: resolveEmbedConfig, rankByEmbedding: rankByEmbedding, rankByEmbedding2: rankByEmbedding2, kwScoreOf: kwScoreOf, isCheapAsk: isCheapAsk, seriesKeyOf: seriesKeyOf, specKeyOf: specKeyOf, salvageModelJson: salvageModelJson, buildSlowModelHint: buildSlowModelHint, normalizeOpenRoles: normalizeOpenRoles, platformOpenForRole: platformOpenForRole, imageMimeOf: imageMimeOf, fileToDataUrl: fileToDataUrl, coreTermsOf: coreTermsOf, mentionedBrandsOf: mentionedBrandsOf, selectDigestProducts: selectDigestProducts, productDigestLine: productDigestLine, formatDigestLines: formatDigestLines, agentToolsFor: agentToolsFor, execAgentTool: execAgentTool, runAgentLoop: runAgentLoop, runAgentLoopStream: runAgentLoopStream, stripCodeNoise: stripCodeNoise, stripDsml: stripDsml, cleanThoughtNoise: cleanThoughtNoise, stripThinkLeak: stripThinkLeak, isPreferenceMemory: isPreferenceMemory, prefRuleLine: prefRuleLine, brandFilterOf: brandFilterOf, buildAuthoritativeFacts: buildAuthoritativeFacts, AGENT_MAX_LOOPS: AGENT_MAX_LOOPS, AGENT_TOOL_WHITELIST: AGENT_TOOL_WHITELIST, AGENT_DANGER_TOOLS: AGENT_DANGER_TOOLS, callChatModel: callChatModel, isCleanBaseOn: isCleanBaseOn, CLEAN_BASE_SYS: CLEAN_BASE_SYS, DPRICE: DPRICE, effectiveToolWhitelist: effectiveToolWhitelist };

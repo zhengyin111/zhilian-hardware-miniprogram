@@ -303,6 +303,10 @@ function cleanBaseStatus() { return callFunction('aiConfig', { scopeGroup: 'kb',
 function cleanBaseSet(set) { return callFunction('aiConfig', { scopeGroup: 'kb', action: 'cleanBaseSet', set: !!set }); }
 function cleanBaseWipe() { return callFunction('aiConfig', { scopeGroup: 'kb', action: 'cleanBaseWipe', confirm: '清空全部知识规则' }); }
 function cleanBaseImport() { return callFunction('aiConfig', { scopeGroup: 'kb', action: 'cleanBaseImport' }); }
+// v1.8.132：动态价库（仅超管）—— 当日铜/铅价查看 / 手工设定 / 刷新
+function livePriceStatus() { return callFunction('aiConfig', { scopeGroup: 'kb', action: 'livePriceStatus' }); }
+function livePriceSet(d) { d = d || {}; return callFunction('aiConfig', { scopeGroup: 'kb', action: 'livePriceSet', copper: d.copper, lead: d.lead, clear: !!d.clear }); }
+function livePriceRefresh() { return callFunction('aiConfig', { scopeGroup: 'kb', action: 'livePriceRefresh' }); }
 // v1.6.137：批量上传规则表格（items: [{category,priority,title,content,enabled}]；mode: skip 同名跳过 / overwrite 同名覆盖）
 function rulesBatch(d) {
   d = d || {};
@@ -476,7 +480,7 @@ module.exports = {
   growth, feedbackCases, feedbackCaseDecide, failureCases, failureStats,
   evalCaseList, evalCaseAdd, evalCaseUpdate, evalCaseRemove, evalRun, evalBind, evalCollect, evalStats,
   conflictReview, conflictResolve,
-  rulesList, rulesAdd, rulesUpdate, rulesRemove, rulesToggle, rulesSeed, rulesBatch, trainSample, confirmLearn, proposeRule, kbPendingStatus, skillsList, skillCanCall, skillAdd, skillUpdate, skillRemove, skillToggle, skillSetDefault, skillsBatch, kbPendingCount, kbPendingList, synList, synAdd, synRemove, learnLog, autoLearnSwitch, memLongList, memLongDecide, cleanBaseStatus, cleanBaseSet, cleanBaseWipe, cleanBaseImport,
+  rulesList, rulesAdd, rulesUpdate, rulesRemove, rulesToggle, rulesSeed, rulesBatch, trainSample, confirmLearn, proposeRule, kbPendingStatus, skillsList, skillCanCall, skillAdd, skillUpdate, skillRemove, skillToggle, skillSetDefault, skillsBatch, kbPendingCount, kbPendingList, synList, synAdd, synRemove, learnLog, autoLearnSwitch, memLongList, memLongDecide, cleanBaseStatus, cleanBaseSet, cleanBaseWipe, cleanBaseImport, livePriceStatus, livePriceSet, livePriceRefresh,
   relationsList, relationsAdd, relationsUpdate, relationsRemove, relationsToggle,
   submitTask, pollTask, histList, histPush, histDelete, resumeTask, chatRunTask, waitTask,
   isPlainTextFile

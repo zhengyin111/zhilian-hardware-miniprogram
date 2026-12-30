@@ -2120,7 +2120,7 @@ const RI137 = require('../miniprogram/utils/rules-import.js');
   ok(!/同族品类纠偏|AP 安装方式纠偏|品牌纠偏|fixCheapest/.test(ac170.replace(/\/\/.*$/gm, '')), 'v1.7.0：旧纠偏补丁已全部删除（最便宜/安装方式/品牌/同族品类）');
   ok(/_checkWarn\.push\('品牌：/.test(ac170) && /_checkWarn\.push\('品类：/.test(ac170) && /_checkWarn\.push\('安装方式：/.test(ac170) && /_checkWarn\.push\('价格：/.test(ac170), 'v1.7.0：改为「一致性校验」只提示不替换（品牌/品类/安装方式/价格冲突写进清单核对）');
   ok(/清单核对发现几处可能和你的要求不一致/.test(ac170), 'v1.7.0：一致性校验结果接 notice 置顶显示');
-  ok(/AGENT_TOOL_WHITELIST = \[.*'verify_quote'\]/.test(ac170) && /name: 'verify_quote'/.test(ac170), 'v1.7.0：verify_quote 加入工具白名单与声明');
+  ok(/AGENT_TOOL_WHITELIST = \[.*'verify_quote'.*\]/.test(ac170) && /name: 'verify_quote'/.test(ac170), 'v1.7.0：verify_quote 加入工具白名单与声明');
   ok(/if \(toolName === 'verify_quote'\)/.test(ac170) && /apForm: apFormOfProduct\(p, catName\) \|\| ''/.test(ac170), 'v1.7.0：verify_quote 返回每行商品库事实（含安装方式）');
   ok(/第 1 步 · 需求理解（必做/.test(ac170) && /第 3 步 · 自校验（必做）/.test(ac170) && /把你选好的型号数组传进 verify_quote/.test(ac170), 'v1.7.0：agent 系统提示改为「需求理解 → 检索 → 自校验」三步');
   ok(!/_TYPE_FAMILY|_isBannedFam|TYPE_FAMILY = \[/.test(ac170) && !/_excludedAp/.test(ac170), 'v1.7.0：摘要/搜索里的关键词互斥与硬隔离已删除');
@@ -4768,7 +4768,75 @@ _runtimeGuard.then(function () { return _t178; }).then(function () {}, function 
   ok(!/_cleanBaseOnce/.test(aj131) && !/ONE-SHOT OPS/.test(aj131),
     'v1.8.131：aiChat 临时一次性运维代码已完全撤除，定时器仅保留原业务');
 }
-_runtimeGuard.then(function () {
+// ── v1.8.132：WorkBuddy 三张动态价库（铜缆/光缆/蓄电池）+ get_live_price 实时铜/铅价 ──
+{
+  const fs132 = require('fs');
+  const path132 = require('path');
+  const aj132 = read('cloudfunctions/aiChat/index.js');
+  const ac132 = read('cloudfunctions/aiConfig/index.js');
+  const dp132 = path132.join(__dirname, '../cloudfunctions/aiChat/_dynamicPrice.js');
+  const dpCfg132 = path132.join(__dirname, '../cloudfunctions/aiConfig/_dynamicPrice.js');
+  const sv132 = read('miniprogram/services/ai.js');
+  const kbJs132 = read('miniprogram/pages/admin/kb/kb.js');
+  const kbW132 = read('miniprogram/pages/admin/kb/kb.wxml');
+  const files132 = ['shengwei_copper.json', 'shengwei_fiber.json', 'lirusi_battery.json', 'copper_today.json', 'lead_today.json'];
+  ok(fs132.existsSync(dp132) && fs132.existsSync(dpCfg132)
+    && read('cloudfunctions/aiChat/_dynamicPrice.js') === read('cloudfunctions/aiConfig/_dynamicPrice.js')
+    && files132.every(function (f) {
+      return fs132.existsSync(path132.join(__dirname, '../cloudfunctions/aiChat/data/' + f))
+        && fs132.existsSync(path132.join(__dirname, '../cloudfunctions/aiConfig/data/' + f));
+    }),
+    'v1.8.132：aiChat / aiConfig 内置同一份 _dynamicPrice.js 与三张价库 + 今日价离线兜底');
+  ok(/DPRICE_TOOLS = \['get_live_price', 'query_dynamic_price'\]/.test(aj132)
+    && /AGENT_TOOL_WHITELIST = \[[^\]]*'get_live_price', 'query_dynamic_price'\]/.test(aj132)
+    && /DPRICE_TOOLS\.forEach\(function \(n\) \{ if \(base\.indexOf\(n\) < 0\) base\.push\(n\); \}\)/.test(aj132)
+    && /name: 'get_live_price'/.test(aj132) && /name: 'query_dynamic_price'/.test(aj132),
+    'v1.8.132：get_live_price / query_dynamic_price 进工具白名单与声明，且不受 aiToolPolicy 关闭');
+  ok(/if \(toolName === 'get_live_price' \|\| toolName === 'query_dynamic_price'\)/.test(aj132)
+    && /ctx\._dpLive = await DPRICE\.getLivePrice\(\{ db: db \}\)/.test(aj132)
+    && /DPRICE\.queryDynamicPrice\(args, \{ db: db, live: ctx\._dpLive \}\)/.test(aj132)
+    && /【动态价库 · 铜缆\/光缆\/蓄电池报价必须先查/.test(aj132),
+    'v1.8.132：execAgentTool 同请求共享一次实时价 + agent 提示要求报价必查价库、只报工程商价');
+  ok(/case 'livePriceStatus':/.test(ac132) && /case 'livePriceSet':/.test(ac132) && /case 'livePriceRefresh':/.test(ac132)
+    && /doc\('metalPriceDaily'\)/.test(ac132) && /livePriceStatus\|livePriceSet\|livePriceRefresh/.test(ac132)
+    && /forceFetch: true/.test(ac132),
+    'v1.8.132：aiConfig 超管接口 status/set/refresh，支持管理员手工设定当日铜/铅价与强制刷新');
+  ok(/livePriceStatus, livePriceSet, livePriceRefresh/.test(sv132)
+    && /onLivePriceSet/.test(kbJs132) && /onLivePriceRefresh/.test(kbJs132)
+    && /动态价库 · 当日铜\/铅价（get_live_price）/.test(kbW132)
+    && /loadCleanBase\(\);/.test(kbJs132),
+    'v1.8.132：后台页面提供当日铜/铅价查看/设定/刷新，并补上干净基线状态自动加载');
+}
+const _t18132 = (async () => {
+  const dp = require('../cloudfunctions/aiChat/_dynamicPrice.js');
+  const ai = require('../cloudfunctions/aiChat/index.js');
+  const T = ai._test;
+  const live = await dp.getLivePrice({ db: null, now: Date.parse('2026-12-30T10:00:00+08:00') });
+  ok(live.copper === 99410 && live.copperRef === 99000 && live.lead === 15725 && live.leadBand === 15500 && live.stale === true,
+    'v1.8.132 运行期：get_live_price 离线兜底与档位口径（99410→99000；15725→15500；标 stale）');
+  ok(dp.roundK(101500) === 102000 && dp.roundK(97400) === 97000 && dp.bandOfLead(15725, dp.loadPriceData()) === 15500,
+    'v1.8.132 运行期：铜价按千四舍五入、铅价 500 元/档向下取（与 Python 原脚本一致）');
+  const ctx = { _dpLive: live, _dpLiveAt: Date.now() };
+  const qCopper = await T.execAgentTool('query_dynamic_price', { keyword: 'RVV2*1.0' }, ctx);
+  const qMeter = await T.execAgentTool('query_dynamic_price', { keyword: 'RVV2*1.0', unit: 'meter' }, ctx);
+  const qUtp = await T.execAgentTool('query_dynamic_price', { keyword: 'CSC5305E' }, ctx);
+  const qFiber = await T.execAgentTool('query_dynamic_price', { keyword: 'BGYTS-12-2KM' }, ctx);
+  const qBat = await T.execAgentTool('query_dynamic_price', { keyword: 'MF100D-12 100Ah' }, ctx);
+  ok(qCopper.data.items[0].model === 'CRVV2100' && qCopper.data.items[0].price === 480
+    && qMeter.data.items[0].price === 2.4 && qUtp.data.items[0].price === 440,
+    'v1.8.132 运行期：铜缆 99000 档工程商价与 WorkBuddy copper_price.py 逐项一致（480 / 2.4 / 440）');
+  ok(qFiber.data.items[0].price === 4368 && qFiber.data.items[0].note.indexOf('2.18') >= 0,
+    'v1.8.132 运行期：光缆固定牌价与 fiber_price.py 一致（4368 元/轴，折 2.18 元/米，不打铜价档）');
+  ok(qBat.data.items[0].price === 676 && qBat.data.items[0].leadBand === 15500,
+    'v1.8.132 运行期：蓄电池 15500 铅价档工程商价与 battery_price.py 一致（676 元/只）');
+  const qOut = await T.execAgentTool('query_dynamic_price', { keyword: 'MF100D-12 100Ah' }, { _dpLive: Object.assign({}, live, { lead: 25000, leadBand: null }), _dpLiveAt: Date.now() });
+  ok(qOut.data.items[0].price === null && /待确认，不外推/.test(qOut.data.items[0].note),
+    'v1.8.132 运行期反向注入：铅价超出 14000~19999 档范围不外推、不虚构价格（标待确认）');
+  ok(T.effectiveToolWhitelist({ enabled: ['search_products'] }).indexOf('get_live_price') >= 0
+    && T.effectiveToolWhitelist({ enabled: ['search_products'] }).indexOf('query_dynamic_price') >= 0,
+    'v1.8.132 运行期反向注入：即使工具策略只启用搜索，动态价库两工具仍强制可用');
+})();
+_runtimeGuard.then(function () { return _t18132; }).then(function () {}, function (e) { ok(false, 'v1.8.132 运行期用例异常：' + (e && e.message)); }).then(function () {
   console.log('\nAI 模块守门汇总：失败 ' + bad + ' 条（bad=' + bad + '）');
   if (bad) console.log('AI 模块守门：' + bad + ' 项失败');
   else console.log('AI 模块守门：全部通过');

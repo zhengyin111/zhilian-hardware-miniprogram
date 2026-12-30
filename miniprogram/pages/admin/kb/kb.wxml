@@ -299,6 +299,22 @@
           </view>
           <text class="kb-syn-tip">开启后建议在后台按顺序操作：① 备份并清空旧知识规则 → ② 导入 WorkBuddy 包。知识/技能升级只由后台执行，AI 不再自主学习或互相影响。</text>
         </view>
+        <!-- v1.8.132：动态价库（铜缆/光缆/蓄电池 + get_live_price 当日铜/铅价） -->
+        <view class="kb-clean-box kb-lp-box">
+          <text class="kb-syn-master-t">动态价库 · 当日铜/铅价（get_live_price）</text>
+          <text class="kb-clean-stat">1#铜 {{livePrice.copper != null ? livePrice.copper : '—'}} 元/吨 → 铜缆档 {{livePrice.copperRef != null ? livePrice.copperRef : '—'}} ｜ 1#铅 {{livePrice.lead != null ? livePrice.lead : '—'}} 元/吨 → 电池档 {{livePrice.leadBand != null ? livePrice.leadBand : '—'}}</text>
+          <text class="kb-clean-stat">价库：铜缆 {{livePriceStats.copperModels || 0}} 款 · 光缆 {{livePriceStats.fiberModels || 0}} 款 · 蓄电池 {{livePriceStats.batteryModels || 0}} 规格 ｜ 来源：{{livePrice.mode === 'manual' ? '管理员当日设定' : (livePrice.mode === 'auto' ? '在线/当日缓存' : '尚未同步')}} · {{livePrice.date || ''}}</text>
+          <view class="kb-lp-inputs">
+            <input class="kb-syn-in tap-bg" type="digit" value="{{liveCopperInput}}" bindinput="onLiveCopperInput" placeholder-class="input-ph" placeholder="当日 1#铜价（元/吨）" />
+            <input class="kb-syn-in kb-syn-in2 tap-bg" type="digit" value="{{liveLeadInput}}" bindinput="onLiveLeadInput" placeholder-class="input-ph" placeholder="当日 1#铅价（元/吨）" />
+          </view>
+          <view class="kb-clean-ops">
+            <view class="kb-clean-btn tap-bg {{livePriceBusy ? 'kb-rv-btn-dis' : ''}}" bindtap="onLivePriceSet" hover-stay-time="80" hover-class="tap-bg-pressed">保存当日价</view>
+            <view class="kb-clean-btn kb-lp-btn-sub tap-bg {{livePriceBusy ? 'kb-rv-btn-dis' : ''}}" bindtap="onLivePriceRefresh" hover-stay-time="80" hover-class="tap-bg-pressed">刷新今日价</view>
+            <view class="kb-clean-btn kb-lp-btn-sub tap-bg {{livePriceBusy ? 'kb-rv-btn-dis' : ''}}" data-clear="1" bindtap="onLivePriceSet" hover-stay-time="80" hover-class="tap-bg-pressed">恢复自动</view>
+          </view>
+          <text class="kb-syn-tip">铜缆按当日 1#铜价档（按千四舍五入）联动、蓄电池按当日 1#铅价档（500 元/档）联动、光缆为固定牌价；AI 配单报价一律只给工程商价，超出价档不外推。在线抓价失败时会标注离线缓存，可在此手工设定当日价。</text>
+        </view>
         <text class="kb-syn-tip">AI 配单时发现「用户叫法 ≠ 库里叫法」并成功召回，会自动记成同义叫法，下次任意型号直接命中。学歪了可删除，缺的可手动补。</text>
         <view class="kb-syn-add">
           <input class="kb-syn-in tap-bg" value="{{synTerm}}" bindinput="onSynTerm" placeholder-class="input-ph" placeholder="标准词（如 分光器）" confirm-type="done" />
