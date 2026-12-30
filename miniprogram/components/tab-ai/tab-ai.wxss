@@ -159,18 +159,21 @@
 .ai-send-on { background: var(--color-primary); }
 
 /* 待发送附件 */
-/* v1.6.38：待发送文件「浮」在输入栏正上方（绝对定位，贴在 .ai-inputbar 顶边之上；不占对话流、不把输入栏顶下去）
-   .ai-page 已有 padding 24rpx：左右各让出约 8rpx + 让开 file 按钮；bottom 用与输入栏同一套「144rpx + 安全区」定位到输入栏顶边 */
+/* v1.8.129：★ 待发送文件改为「占位在输入栏上方」（flex 普通流，不再 absolute 浮层）——
+   之前绝对定位浮在对话区上方：选多几个文件就把最后几条对话/回答压住；键盘弹起时输入栏内联 padding-bottom
+   变大、浮层却仍按底部 236rpx 定位 → 直接压到输入框/键盘上。现在它作为对话区与输入栏之间的一块，
+   出现时对话区自动变矮，谁也压不住；键盘弹起时跟输入栏一起抬到键盘上方。
+   侧边与 .ai-page 的 24rpx 内边距对齐，不再用 left/right/bottom 定位 */
 .ai-pending {
-  position: absolute; left: 16rpx; right: 16rpx;
-  bottom: calc(144rpx + env(safe-area-inset-bottom, 0rpx) + 92rpx);
-  z-index: 20;
+  flex-shrink: 0;
+  margin: 0 0 12rpx;
   display: flex; flex-wrap: wrap; align-items: center; gap: 12rpx;
-  padding: 14rpx 16rpx; max-height: 240rpx; overflow-y: auto;
+  padding: 14rpx 16rpx; max-height: 200rpx; overflow-y: auto;
   border-radius: var(--radius-card);
   background: var(--color-card, #fff);
   border: 2rpx solid var(--glass-border, rgba(255, 255, 255, 0.6));
   box-shadow: 0 8rpx 24rpx rgba(15, 23, 42, 0.12);
+  box-sizing: border-box;
 }
 .ai-pending-h { width: 100%; display: flex; align-items: center; justify-content: space-between; }
 .ai-pending-t { font-size: 22rpx; color: var(--t3, #8A8A93); }
@@ -179,7 +182,7 @@
 .ai-pending-ic { font-size: 24rpx; }
 /* v1.6.90：图片附件的缩略图（待发送条里直接看到选的哪张图） */
 .ai-pending-thumb { width: 56rpx; height: 56rpx; border-radius: var(--radius-sm); flex-shrink: 0; background: var(--color-bg-soft, #F4F6FA); }
-.ai-pending-n { font-size: 22rpx; color: var(--color-primary); max-width: 260rpx; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ai-pending-n { font-size: 22rpx; color: var(--color-primary); max-width: 200rpx; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ai-pending-x { font-size: 24rpx; font-weight: 700; color: var(--color-primary); padding: 4rpx 12rpx; border-radius: var(--radius-pill); background: var(--color-card, #fff); line-height: 1.2; }
 
 /* 附件气泡 */

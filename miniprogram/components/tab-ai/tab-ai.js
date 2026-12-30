@@ -1375,6 +1375,8 @@ const __compCfg = ({
             if (!dup) merged.push(n);
           });
           that.setData({ pendingFiles: merged.slice(0, 9), histView: false });
+          // v1.8.129：附件条占位出现后对话区变矮 → 贴底的话重新滚到底，最后一条回答不被挤掉
+          try { that._scrollBottom(); } catch (eSB1) {}
         } else {
           // 用户取消了选择 —— 若此刻界面被切到历史，也拉回对话页
           if (that.data.histView) that.setData({ histView: false });
@@ -1453,6 +1455,7 @@ const __compCfg = ({
     }
     if (merged.length > 9) merged.length = 9;
     this.setData({ pendingFiles: merged });
+    try { this._scrollBottom(); } catch (eSB) {}
     if (fail) wx.showToast({ title: fail + ' 张图片上传失败', icon: 'none' });
   },
 
@@ -1461,11 +1464,13 @@ const __compCfg = ({
     const arr = this.data.pendingFiles.slice();
     arr.splice(i, 1);
     this.setData({ pendingFiles: arr });
+    try { this._scrollBottom(); } catch (eSB2) {}
   },
 
   // v1.6.38：一键清空待发送文件
   clearFiles() {
     this.setData({ pendingFiles: [] });
+    try { this._scrollBottom(); } catch (eSB3) {}
   },
 
   // 发送：文本 + 附件 → 提交异步任务 → 轮询

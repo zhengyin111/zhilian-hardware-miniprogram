@@ -436,7 +436,7 @@
     <!-- 错误提示 -->
     <view wx:if="{{errorTip}}" class="ai-error"><text class="ai-error-t">{{errorTip}}</text></view>
 
-    <!-- v1.6.38：待发送附件浮在输入栏上方（选完文件立即在输入框上方弹出，可多选，每个可点 ✕ 移除） -->
+    <!-- v1.6.38：待发送附件在输入栏上方（可多选，每个可点 ✕ 移除）；v1.8.129 改为占位在对话区与输入栏之间，出现时对话区让位、不再压住对话/输入框 -->
     <view wx:if="{{pendingFiles.length && !histView}}" class="ai-pending">
       <view class="ai-pending-h">
         <text class="ai-pending-t">已选 {{pendingFiles.length}} 个文件</text>

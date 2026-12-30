@@ -394,7 +394,8 @@ const tabAiJs38 = read('miniprogram/components/tab-ai/tab-ai.js');
 const tabAiWxml38 = read('miniprogram/components/tab-ai/tab-ai.wxml');
 const tabAiCss38 = read('miniprogram/components/tab-ai/tab-ai.wxss');
 ok(/wx:if="\{\{pendingFiles\.length[^"]*\}\}" class="ai-pending"/.test(tabAiWxml38) && tabAiWxml38.indexOf('class="ai-pending"') > 0 && tabAiWxml38.indexOf('class="ai-pending"') < tabAiWxml38.indexOf('class="ai-inputbar"'), '待发送文件块位于输入栏之前（输入框上方）');
-ok(/\.ai-pending\s*\{[^}]*position:\s*absolute/.test(tabAiCss38) && /\.ai-pending\s*\{[^}]*bottom:\s*calc\(144rpx/.test(tabAiCss38), '.ai-pending 绝对定位浮在输入栏上方（不挤占对话流）');
+// v1.8.129 判据更新：原「绝对定位浮层」会压住对话/输入框 → 改为普通流占位（出现时对话区让位）
+ok(/\.ai-pending\s*\{[^}]*flex-shrink:\s*0/.test(tabAiCss38) && !/\.ai-pending\s*\{[^}]*position:\s*absolute/.test(tabAiCss38), 'v1.8.129：.ai-pending 普通流占位在输入栏上方（不再绝对定位压住对话/输入框）');
 ok(/count:\s*9/.test(tabAiJs38), '选择文件可多选（count 9）');
 ok(/merged\.slice\(0, 9\)/.test(tabAiJs38) && /clearFiles\(\)/.test(tabAiJs38), '多次选择合并去重（最多 9 个）+ 清空（clearFiles）');
 ok(/bindtap="removeFile"[^>]*aria-label="移除附件"/.test(tabAiWxml38) && /data-idx="\{\{index\}\}"/.test(tabAiWxml38), '每个文件可点 ✕ 移除（removeFile）');
@@ -4679,6 +4680,26 @@ _runtimeGuard.then(function () { return _t178; }).then(function () {}, function 
   } else {
     ok(false, 'v1.8.128 运行期：tableMerge 可加载（require xlsx 缺失时应先 npm 安装/远端安装）');
   }
+}
+
+// ── v1.8.129：待发送附件条改为占位在对话区与输入栏之间（不再绝对定位压住对话/输入框）──
+{
+  const rc129 = read('miniprogram/components/tab-ai/tab-ai.wxss');
+  const rw129 = read('miniprogram/components/tab-ai/tab-ai.wxml');
+  const tj129 = read('miniprogram/components/tab-ai/tab-ai.js');
+  const iP = rc129.indexOf('.ai-pending {');
+  const segP = iP >= 0 ? rc129.slice(iP, iP + 700) : '';
+  ok(iP >= 0 && !/position:\s*absolute/.test(segP) && !/bottom:\s*calc\(/.test(segP) && /flex-shrink:\s*0/.test(segP) && /max-height:\s*200rpx/.test(segP),
+    'v1.8.129：.ai-pending 改普通流占位（flex-shrink:0，去掉 absolute/bottom 定位，限高 200rpx 内滚）→ 不再压住对话区/输入框，键盘弹起时随输入栏上移');
+  ok(/\.ai-pending \{/.test(rc129) && /max-width:\s*200rpx/.test(rc129),
+    'v1.8.129：附件名 max-width 收紧到 200rpx，一行能多放一个');
+  ok(/v1\.8\.129 改为占位在对话区与输入栏之间/.test(rw129) && !/待发送附件浮在输入栏上方/.test(rw129),
+    'v1.8.129：wxml 注释同步，附件条仍在 scroll-view 之后、ai-inputbar 之前');
+  ok(/this\.setData\(\{ pendingFiles: merged \}\);\s*try \{ this\._scrollBottom\(\); \}/.test(tj129)
+    && /that\.setData\(\{ pendingFiles: merged\.slice\(0, 9\), histView: false \}\);\s*[^\n]*\n[^\n]*\n\s*try \{ that\._scrollBottom\(\); \}/.test(tj129)
+    && /arr\.splice\(i, 1\);\s*this\.setData\(\{ pendingFiles: arr \}\);\s*try \{ this\._scrollBottom\(\); \}/.test(tj129)
+    && /clearFiles\(\) \{\s*this\.setData\(\{ pendingFiles: \[\] \}\);\s*try \{ this\._scrollBottom\(\); \}/.test(tj129),
+    'v1.8.129：选图/选文件/移除/清空改完附件后补一次贴底滚动（对话区变矮后最后一条回答不被挤掉）');
 }
 
 _runtimeGuard.then(function () {
