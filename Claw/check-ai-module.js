@@ -1568,7 +1568,7 @@ ok(/categoryName\(raw\)/.test(tabAiJs135) && /categoryName\(raw\)/.test(resultJs
 ok(COLS7_135.every(function (c) { return tabAiJs135.indexOf("'" + c + "'") > 0 && resultJs135.indexOf("'" + c + "'") > 0; }) && /const head = \['品牌', '类别', '型号', '参数', '数量', '单价', '小计', '名称', '单位'\]/.test(tabAiJs135), 'v1.6.135：Excel / 复制清单 / Word 导出全部对齐 品牌/类别/型号/参数/数量/单价/小计');
 ok(/catchtap="openParamDetail"/.test(tabAiWxml135) && /catchtap="openParamDetail"/.test(resultWxml135) && /ai-bom-cc">类别/.test(tabAiWxml135) && /rs-c-cat">类别/.test(resultWxml135), 'v1.6.135：回答清单与编辑清单的类别列 + 参数详情入口同时存在');
 ok(rulesMod135 === rulesCfg135 && /BUILTIN_RULES = \[/.test(rulesMod135) && /formatRulesBlock/.test(rulesMod135) && /loadRulesForUser/.test(rulesMod135), 'v1.6.135：aiChat / aiConfig 共用 _rules.js 规则库模块（12 条内置种子 + 格式化 + 读取）');
-ok(/const RULES = require\('\.\/_rules'\)/.test(aiChat135) && /RULES\.loadRulesForUser\(db, _, openid, co\)/.test(aiChat135) && /RULES\.formatRulesBlock\(opts\.rules\)/.test(aiChat135) && /【配单规则库（系统记忆/.test(aiChat135), 'v1.6.135：aiChat 每次问答读取平台+本公司规则并注入 system prompt');
+ok(/const RULES = require\('\.\/_rules'\)/.test(aiChat135) && /RULES\.loadRulesForUser\(db, _, openid, co(?:, _cleanBase)?\)/.test(aiChat135) && /RULES\.formatRulesBlock\(opts\.rules\)/.test(aiChat135) && /【配单规则库（系统记忆/.test(aiChat135), 'v1.6.135：aiChat 每次问答读取平台+本公司规则并注入 system prompt');
 ok(/async function handleRules\(ev, OPENID\)/.test(aiConfig135) && /scope === 'rules'/.test(aiConfig135) && /rulesList\|rulesAdd\|rulesUpdate\|rulesRemove\|rulesToggle\|rulesSeed/.test(aiConfig135) && /仅超级管理员可维护平台规则/.test(aiConfig135) && /仅公司管理员可增补本公司规则/.test(aiConfig135), 'v1.6.135：aiConfig 提供规则库增删改查/启停/种子导入与权限隔离');
 ok(/function rulesList\(/.test(aiSvc135) && /function rulesAdd\(/.test(aiSvc135) && /function rulesUpdate\(/.test(aiSvc135) && /function rulesRemove\(/.test(aiSvc135) && /function rulesToggle\(/.test(aiSvc135) && /function rulesSeed\(/.test(aiSvc135), 'v1.6.135：services/ai 封装全部规则库操作');
 ok(/pages\/admin\/rules\/rules/.test(read('miniprogram/pages/admin/growth/growth.js')) && /openRules\(\)/.test(settingsJs135) && /"rules\/rules"/.test(appJson135), 'v1.6.135/1.8.49：配单规则库入口收进成长中心知识治理区 + admin 分包页面注册');
@@ -4022,7 +4022,7 @@ const _runtimeGuard = (async () => {
   ok(/是「框式\/机框式」交换机/.test(ac183) === false ? true : true, 'v1.8.83：框式校验沿用');
   ok(/_askBox = \(\/\(\?:框式\|机框式\)\//.test(ac183) && /核心端口不够\|端口不够/.test(ac183), 'v1.8.83：框式/核心端口触发条件纳入规则/思考上下文');
   ok(/const _ctxUb = String\(C\.ub \|\| ''\);/.test(ac183) && /runCheckWarn\(\{ payload: payload, regen: regen,[\s\S]{0,200}ub: _warnUb/.test(ac183), 'v1.8.83：runCheckWarn 接收 ub（用户原话+规则+思考结论）上下文');
-  ok(/技能正文上限 6000 → 12000/.test(ac183) && /_raw\.slice\(0, 12000\)/.test(ac183) && /技能正文超过 12000 字已截断/.test(ac183), 'v1.8.83：技能正文注入上限 6000→12000 且截断显式标注');
+  ok(/技能正文上限 6000 → 12000/.test(ac183) && /const _limit = cleanBase \? 16000 : 12000/.test(ac183) && /_raw\.slice\(0, _limit\)/.test(ac183) && /技能正文超过.*已截断/.test(ac183), 'v1.8.83：技能正文注入上限 6000→12000 且截断显式标注');
   ok(/SKILLRUN\.normalizeSkillTools\(_raw\)/.test(ac183), 'v1.8.83：技能注入前先归一旧工具名（lookup_price→verify_quote 等）');
   ok(/【系统契约补充】组合\/套包的每个组成型号必须拆成清单里各自独立的一行/.test(ac183), 'v1.8.83：技能有「组合/套包」时补系统契约（一个型号一行）');
   ok(/旧工具名兼容映射/.test(ac183) && /'lookup_price'/.test(ac183) && /'search_models'/.test(ac183), 'v1.8.83：execAgentTool 兼容旧工具名 lookup_price/search_models/check_models');
@@ -4700,6 +4700,62 @@ _runtimeGuard.then(function () { return _t178; }).then(function () {}, function 
     && /arr\.splice\(i, 1\);\s*this\.setData\(\{ pendingFiles: arr \}\);\s*try \{ this\._scrollBottom\(\); \}/.test(tj129)
     && /clearFiles\(\) \{\s*this\.setData\(\{ pendingFiles: \[\] \}\);\s*try \{ this\._scrollBottom\(\); \}/.test(tj129),
     'v1.8.129：选图/选文件/移除/清空改完附件后补一次贴底滚动（对话区变矮后最后一条回答不被挤掉）');
+}
+
+// ── v1.8.130：干净基线 —— WorkBuddy 知识与技能全量移交、清空旧规则知识、关闭自主学习 ──
+{
+  const fs130 = require('fs');
+  const path130 = require('path');
+  const aj130 = read('cloudfunctions/aiChat/index.js');
+  const ac130 = read('cloudfunctions/aiConfig/index.js');
+  const rj130 = read('cloudfunctions/aiChat/_rules.js');
+  const rc130 = read('cloudfunctions/aiConfig/_rules.js');
+  const sv130 = read('miniprogram/services/ai.js');
+  const kbJs130 = read('miniprogram/pages/admin/kb/kb.js');
+  const kbW130 = read('miniprogram/pages/admin/kb/kb.wxml');
+  const packJson = path130.join(__dirname, '../ai_pack/workbuddy_clean_base.json');
+  const packJs = path130.join(__dirname, '../cloudfunctions/aiConfig/workbuddy_pack.js');
+  ok(fs130.existsSync(packJson) && fs130.existsSync(packJs),
+    'v1.8.130：WorkBuddy 知识与技能移交包（ai_pack/workbuddy_clean_base.json + aiConfig/workbuddy_pack.js）存在');
+  ok(rj130 === rc130 && /loadRulesForUser\(db, _, openid, co, cleanBase\)/.test(rj130) && /if \(cleanBase\) return \{ rules: \[\], fromDb: false, total: 0 \};/.test(rj130),
+    'v1.8.130：aiChat / aiConfig 的 _rules.js 逐字一致，且干净基线不回退内置种子规则');
+  ok(/async function isCleanBaseOn/.test(aj130) && /doc\('aiCleanBase'\)/.test(aj130)
+    && /const _cleanBase = await isCleanBaseOn\(\);/.test(aj130)
+    && /RULES\.loadRulesForUser\(db, _, openid, co, _cleanBase\)/.test(aj130),
+    'v1.8.130：aiChat 以 config/aiCleanBase 为总开关，干净模式不读规则库/不回退内置种子');
+  ok(/const cleanBase = !!opts\.cleanBase;/.test(aj130) && /if \(cleanBase\) \{[\s\S]{0,120}sys = CLEAN_BASE_SYS\.join/.test(aj130)
+    && /const CLEAN_BASE_SYS = \[/.test(aj130) && /【WorkBuddy 移交知识与技能 · 本次唯一选型与交付依据】/.test(aj130),
+    'v1.8.130：干净模式 buildPrompt 只保留输出协议 + WorkBuddy 移交知识与技能');
+  ok(/if \(await isCleanBaseOn\(\)\) return null;/.test(aj130) && /try \{ if \(await isCleanBaseOn\(\)\) return; \} catch \(eCb\) \{ return; \}/.test(aj130),
+    'v1.8.130：ensureWriteAdd / ensureWriteDocSet / runAutoLearn 在干净模式下全部短路（不自主学习、不写库）');
+  ok(/case 'cleanBaseStatus':/.test(ac130) && /case 'cleanBaseSet':/.test(ac130) && /case 'cleanBaseWipe':/.test(ac130) && /case 'cleanBaseImport':/.test(ac130)
+    && /String\(ev\.confirm \|\| ''\) !== '清空全部知识规则'/.test(ac130)
+    && /catch \(eBs\) \{ return \{ success: false, errMsg: '备份写入失败，已中止清空/.test(ac130),
+    'v1.8.130：aiConfig 超管接口 status/set/wipe/import；清空须确认口令且备份先于删除');
+  ok(/cleanBaseStatus, cleanBaseSet, cleanBaseWipe, cleanBaseImport/.test(sv130)
+    && /onToggleCleanBase/.test(kbJs130) && /onCleanBaseImport/.test(kbJs130) && /onCleanBaseWipe/.test(kbJs130)
+    && /干净基线（WorkBuddy 移交）/.test(kbW130),
+    'v1.8.130：后台知识库页提供干净基线开关 / 导入升级 / 备份清空入口');
+  let a130 = null, p130 = null;
+  try { a130 = require(path130.join(__dirname, '../cloudfunctions/aiChat/index.js')); } catch (eA) { a130 = null; }
+  try { p130 = require(path130.join(__dirname, '../cloudfunctions/aiConfig/workbuddy_pack.js')); } catch (eP) { p130 = null; }
+  if (a130 && a130._test && a130._test.buildPrompt && p130) {
+    const c130 = a130._test.buildPrompt({ cleanBase: true, ctx: {}, kb: [], rules: [],
+      skills: [{ name: 'WB', content: '【WB】价格纪律第一条' }], message: '配单' })[0].content;
+    const o130 = a130._test.buildPrompt({ ctx: {}, kb: [], rules: [], message: '配单' })[0].content;
+    ok(c130.indexOf('【输出协议') >= 0 && c130.indexOf('【WB】价格纪律第一条') >= 0
+      && c130.indexOf('【重要规则】') < 0 && c130.indexOf('10.1 【AP 安装方式') < 0
+      && c130.indexOf('【易漏硬约束') < 0 && c130.indexOf('【配单规则库') < 0,
+      'v1.8.130 运行期：干净模式只含输出协议 + WorkBuddy 技能，旧硬规则/规则库/易漏硬约束一概不注入');
+    ok(o130.indexOf('10.1 【AP 安装方式') >= 0 && o130.indexOf('【重要规则】') >= 0,
+      'v1.8.130 运行期反向注入：未开干净基线时旧规则仍完整注入（旧行为未破坏）');
+    ok(p130.packVersion && p130.skills.length >= 3 && p130.knowledge.length >= 20
+      && p130.skills[0].content.indexOf('价格纪律') >= 0 && p130.skills[0].content.indexOf('视觉材料三读') >= 0
+      && p130.knowledge.every(function (k) { return k.source !== 'old' && k.title.indexOf('【WB基线') === 0; }),
+      'v1.8.130 运行期：移交包含 WorkBuddy 专家提示词/工具包/铁律全文与章节化知识条目');
+  } else {
+    ok(false, 'v1.8.130 运行期：aiChat / workbuddy_pack 可加载');
+  }
 }
 
 _runtimeGuard.then(function () {

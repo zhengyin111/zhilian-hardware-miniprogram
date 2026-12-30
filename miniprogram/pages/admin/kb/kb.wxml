@@ -283,6 +283,22 @@
           </view>
           <switch checked="{{autoLearnOn}}" disabled="{{autoLearnSaving}}" bindchange="onToggleAutoLearn" color="#2563EB" />
         </view>
+        <!-- v1.8.130：干净基线 —— WorkBuddy 知识与技能全量移交、关闭自主学习 -->
+        <view class="kb-clean-box">
+          <view class="kb-syn-master">
+            <view class="kb-syn-master-l">
+              <text class="kb-syn-master-t">干净基线（WorkBuddy 移交）</text>
+              <text class="kb-syn-master-s">{{cleanBaseOn ? '已开启：仅按后台导入的 WorkBuddy 知识技能配单，不注入旧规则、聊天不写库' : '未开启：仍使用原有规则库与自动学习'}}</text>
+            </view>
+            <switch checked="{{cleanBaseOn}}" data-on="{{cleanBaseOn}}" disabled="{{cleanBaseSaving}}" bindchange="onToggleCleanBase" color="#2563EB" />
+          </view>
+          <text class="kb-clean-stat">移交包 {{cleanPackVersion || '—'}} · 知识 {{cleanCounts.aiKnowledge || 0}} · 规则 {{cleanCounts.aiRules || 0}} · 技能 {{cleanCounts.aiSkills || 0}}</text>
+          <view class="kb-clean-ops">
+            <view class="kb-clean-btn tap-bg {{cleanBusy ? 'kb-rv-btn-dis' : ''}}" bindtap="onCleanBaseImport" hover-stay-time="80" hover-class="tap-bg-pressed">导入 / 升级 WorkBuddy 包</view>
+            <view class="kb-clean-btn kb-clean-btn-danger tap-bg {{cleanBusy ? 'kb-rv-btn-dis' : ''}}" bindtap="onCleanBaseWipe" hover-stay-time="80" hover-class="tap-bg-pressed">备份并清空旧知识规则</view>
+          </view>
+          <text class="kb-syn-tip">开启后建议在后台按顺序操作：① 备份并清空旧知识规则 → ② 导入 WorkBuddy 包。知识/技能升级只由后台执行，AI 不再自主学习或互相影响。</text>
+        </view>
         <text class="kb-syn-tip">AI 配单时发现「用户叫法 ≠ 库里叫法」并成功召回，会自动记成同义叫法，下次任意型号直接命中。学歪了可删除，缺的可手动补。</text>
         <view class="kb-syn-add">
           <input class="kb-syn-in tap-bg" value="{{synTerm}}" bindinput="onSynTerm" placeholder-class="input-ph" placeholder="标准词（如 分光器）" confirm-type="done" />

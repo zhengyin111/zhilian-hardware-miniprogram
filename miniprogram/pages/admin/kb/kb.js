@@ -79,6 +79,12 @@ Page(themed({
     synAdding: false,
     autoLearnOn: true,      // v1.8.24：自动学习总开关（缺省开启）
     autoLearnSaving: false,
+    // v1.8.130：干净基线（WorkBuddy 知识与技能全量移交、关闭自主学习）
+    cleanBaseOn: false,
+    cleanBaseSaving: false,
+    cleanCounts: {},
+    cleanPackVersion: '',
+    cleanBusy: false,
     // v1.6.25：后台导入任务列表（可同时多个，互不覆盖）—— 每项 {taskId,name,mode,state,total,written,skipped,failed,pct}
     importJobs: [],
     kbUploadList: [],   // v1.6.126：文件上传记录（已完成/未学完/失败）
@@ -451,6 +457,68 @@ Page(themed({
     Promise.resolve(ai.autoLearnSwitch()).then(function (r) {
       if (r && r.success) that.setData({ autoLearnOn: r.enabled !== false });
     }).catch(function () {});
+  },
+  // v1.8.130：干净基线状态（仅超管）
+  loadCleanBase() {
+    const that = this;
+    Promise.resolve(ai.cleanBaseStatus()).then(function (r) {
+      if (r && r.success) that.setData({ cleanBaseOn: !!r.enabled, cleanCounts: r.counts || {}, cleanPackVersion: r.packVersion || '' });
+    }).catch(function () {});
+  },
+  onToggleCleanBase(e) {
+    if (this.data.cleanBaseSaving) return;
+    const val = !!(e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.on !== false);
+    const that = this;
+    this.setData({ cleanBaseSaving: true });
+    Promise.resolve(ai.cleanBaseSet(val)).then(function (r) {
+      that.setData({ cleanBaseSaving: false });
+      if (!r || !r.success) { wx.showToast({ title: (r && r.errMsg) || '设置失败', icon: 'none' }); return; }
+      that.setData({ cleanBaseOn: !!r.enabled });
+      wx.showToast({ title: val ? '干净基线已开启' : '干净基线已关闭', icon: 'success' });
+      if (val) that.loadCleanBase();
+    }).catch(function () { that.setData({ cleanBaseSaving: false }); });
+  },
+  onCleanBaseImport() {
+    if (this.data.cleanBusy) return;
+    const that = this;
+    this.setData({ cleanBusy: true });
+    wx.showLoading({ title: '导入 WorkBuddy 知识技能…', mask: true });
+    Promise.resolve(ai.cleanBaseImport()).then(function (r) {
+      wx.hideLoading(); that.setData({ cleanBusy: false });
+      if (!r || !r.success) { wx.showToast({ title: (r && r.errMsg) || '导入失败', icon: 'none' }); return; }
+      wx.showToast({ title: '技能 ' + (r.skillsAdded + r.skillsUpdated) + ' · 知识 ' + (r.knowledgeAdded + r.knowledgeUpdated), icon: 'none', duration: 2500 });
+      that.loadCleanBase();
+    }).catch(function () { wx.hideLoading(); that.setData({ cleanBusy: false }); });
+  },
+  onCleanBaseWipe() {
+    if (this.data.cleanBusy) return;
+    const that = this;
+    wx.showModal({
+      title: '清空全部旧知识与规则？',
+      content: '将先自动备份到云端，再清空规则库、知识库、技能库、记忆与同义词等全部 AI 学习内容（不影响商品、订单、对话记录）。清空后请立刻导入 WorkBuddy 包。',
+      confirmText: '继续',
+      confirmColor: '#DC2626',
+      success: function (r1) {
+        if (!r1.confirm) return;
+        wx.showModal({
+          title: '再次确认',
+          content: '确认清空？清空后 AI 将不再受原规则影响，只按后台导入的 WorkBuddy 知识技能配单。',
+          confirmText: '确认清空',
+          confirmColor: '#DC2626',
+          success: function (r2) {
+            if (!r2.confirm) return;
+            that.setData({ cleanBusy: true });
+            wx.showLoading({ title: '备份并清空…', mask: true });
+            Promise.resolve(ai.cleanBaseWipe()).then(function (r) {
+              wx.hideLoading(); that.setData({ cleanBusy: false });
+              if (!r || !r.success) { wx.showToast({ title: (r && r.errMsg) || '清空失败', icon: 'none' }); return; }
+              wx.showToast({ title: '已清空 ' + (r.totalRemoved || 0) + ' 条，备份 ' + (r.backupId || ''), icon: 'none', duration: 3000 });
+              that.loadCleanBase();
+            }).catch(function () { wx.hideLoading(); that.setData({ cleanBusy: false }); });
+          }
+        });
+      }
+    });
   },
   // v1.8.24：自动学习总开关 —— 关闭后 AI 不再学新同义叫法/不写学习日志/不生成纠偏建议（既有沉淀照常生效）
   onToggleAutoLearn(e) {

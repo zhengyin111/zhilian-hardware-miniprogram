@@ -19,6 +19,7 @@ const _embed = require('./_embed');
 const RULES = require('./_rules');   // v1.6.135：配单规则库 / 记忆库
 const RELS = require('./_relations');  // v1.6.158：产品关联 / 必配关系
 const GROWTH = require('./_growth');   // v1.8.48：成长闭环纯函数（归因/冲突/记忆/评测）
+const WB_PACK = require('./workbuddy_pack'); // v1.8.130：WorkBuddy 知识与技能干净基线移交包
 const https = require('https');
 
 // ── v1.6.146：平台模型「按身份开放」───────────────────────────
@@ -1142,6 +1143,98 @@ async function handleKb(ev, OPENID) {
       try { const r = await db.collection('config').doc('aiAutoLearn').get(); const d = r && r.data; if (d && d.enabled === false) on = false; } catch (e) { on = true; }
       return { success: true, enabled: on };
     }
+    // ── v1.8.130：干净基线（仅超管）—— 清空旧知识/规则/技能、导入 WorkBuddy 移交包、关闭自主学习 ──
+    case 'cleanBaseStatus': {
+      if (!isAdmin) return { success: false, errMsg: '仅超级管理员可查看干净基线' };
+      let enabled = false;
+      try { const r = await db.collection('config').doc('aiCleanBase').get(); enabled = !!(r && r.data && r.data.enabled === true); } catch (e) {}
+      const cols = ['aiRules', 'aiKnowledge', 'aiLearnMem', 'aiSynonyms', 'aiSkills', 'aiSkillCandidates', 'aiKbPending', 'aiLearnLog', 'aiRelations', 'aiFailureCase'];
+      const counts = {};
+      for (let i = 0; i < cols.length; i++) {
+        try { const r = await db.collection(cols[i]).count(); counts[cols[i]] = r.total || 0; } catch (e) { counts[cols[i]] = 0; }
+      }
+      return { success: true, enabled: enabled, packVersion: WB_PACK.packVersion, packSkills: WB_PACK.skills.length, packKnowledge: WB_PACK.knowledge.length, counts: counts };
+    }
+    case 'cleanBaseSet': {
+      if (!isAdmin) return { success: false, errMsg: '仅超级管理员可设置干净基线' };
+      const allow = !!ev.set;
+      try {
+        await db.collection('config').doc('aiCleanBase').set({ data: { enabled: allow, updatedBy: OPENID, updatedAt: Date.now() } });
+      } catch (e) {
+        try { await ensureCollection('config'); } catch (e2) {}
+        await db.collection('config').doc('aiCleanBase').set({ data: { enabled: allow, updatedBy: OPENID, updatedAt: Date.now() } });
+      }
+      return { success: true, enabled: allow };
+    }
+    case 'cleanBaseWipe': {
+      if (!isAdmin) return { success: false, errMsg: '仅超级管理员可清空知识规则' };
+      if (String(ev.confirm || '') !== '清空全部知识规则') return { success: false, errMsg: '请输入确认口令「清空全部知识规则」后再执行' };
+      const cols = ['aiRules', 'aiKnowledge', 'aiLearnMem', 'aiSynonyms', 'aiSkills', 'aiSkillCandidates', 'aiKbPending', 'aiLearnLog', 'aiRelations', 'aiFailureCase', 'aiToolMetrics', 'aiSkillMetrics'];
+      const ts = Date.now();
+      const backupId = 'aiCleanBackup_' + ts;
+      const backup = { _id: 'snapshot', at: ts, by: OPENID, confirm: '清空全部知识规则', collections: {}, truncated: false };
+      const removed = {};
+      // 先全量收集并落盘备份，备份成功后再删除（防止删除中途失败导致不可恢复）
+      for (let i = 0; i < cols.length; i++) {
+        const c = cols[i];
+        let rows = [];
+        try { const r = await db.collection(c).limit(100).get(); rows = r.data || []; } catch (e) { rows = []; }
+        backup.collections[c] = rows;
+        if (rows.length >= 100) backup.truncated = true;
+      }
+      try { await ensureCollection(backupId); } catch (eBc) {}
+      try { await db.collection(backupId).doc('snapshot').set({ data: backup }); }
+      catch (eBs) { return { success: false, errMsg: '备份写入失败，已中止清空：' + String((eBs && eBs.message) || eBs).slice(0, 100) }; }
+      for (let i = 0; i < cols.length; i++) {
+        const c = cols[i];
+        const rows = backup.collections[c] || [];
+        let n = 0;
+        for (let j = 0; j < rows.length; j += 20) {
+          const batch = rows.slice(j, j + 20);
+          const res = await Promise.all(batch.map(function (d) { return db.collection(c).doc(d._id).remove().then(function () { return 1; }).catch(function () { return 0; }); }));
+          n += res.reduce(function (a, b) { return a + b; }, 0);
+        }
+        removed[c] = n;
+      }
+      try { await bumpKbVersion(); } catch (eBV) {}
+      return { success: true, backupId: backupId, truncated: backup.truncated, removed: removed, totalRemoved: Object.keys(removed).reduce(function (a, k) { return a + removed[k]; }, 0) };
+    }
+    case 'cleanBaseImport': {
+      if (!isAdmin) return { success: false, errMsg: '仅超级管理员可导入 WorkBuddy 知识技能包' };
+      const pack = WB_PACK;
+      const now = Date.now();
+      let sAdd = 0, sUpd = 0, kAdd = 0, kUpd = 0, errs = [];
+      try { await ensureCollection('aiSkills'); } catch (e) {}
+      // 技能：按 name 去重，存在则覆盖升级（后台可控升级，不依赖聊天自主学习）
+      for (let i = 0; i < pack.skills.length; i++) {
+        const sk = pack.skills[i];
+        try {
+          const ex = await db.collection('aiSkills').where({ name: sk.name }).limit(1).get();
+          const row = (ex.data || [])[0];
+          const doc = { name: sk.name, desc: sk.desc || '', content: String(sk.content || '').slice(0, 20000),
+            tags: sk.tags || [], source: 'workbuddy_pack', packVersion: pack.packVersion,
+            enabled: true, visibleRoles: ALL_ROLES.slice(), callableRoles: ALL_ROLES.slice(), updatedAt: now };
+          if (row) { await db.collection('aiSkills').doc(row._id).update({ data: doc }); sUpd++; }
+          else { await addWithEnsure('aiSkills', Object.assign(doc, { createdAt: now })); sAdd++; }
+        } catch (e) { errs.push('skill:' + sk.name + ':' + String((e && e.message) || e).slice(0, 60)); }
+      }
+      // 知识：按 title 去重，存在则覆盖升级
+      for (let i = 0; i < pack.knowledge.length; i++) {
+        const kn = pack.knowledge[i];
+        try {
+          const ex = await db.collection('aiKnowledge').where({ title: kn.title }).limit(1).get();
+          const row = (ex.data || [])[0];
+          const doc = { title: kn.title, content: String(kn.content || '').slice(0, 20000),
+            tags: kn.tags || [], source: 'workbuddy_pack', packVersion: pack.packVersion,
+            scope: 'global', companyId: '', visibleRoles: ALL_ROLES.slice(), updatedAt: now };
+          if (row) { await db.collection('aiKnowledge').doc(row._id).update({ data: doc }); kUpd++; }
+          else { await addWithEnsure('aiKnowledge', Object.assign(doc, { createdBy: OPENID, createdAt: now })); kAdd++; }
+        } catch (e) { errs.push('kb:' + kn.title + ':' + String((e && e.message) || e).slice(0, 60)); }
+      }
+      try { await bumpKbVersion(); } catch (eBV) {}
+      return { success: errs.length === 0, packVersion: pack.packVersion, skillsAdded: sAdd, skillsUpdated: sUpd, knowledgeAdded: kAdd, knowledgeUpdated: kUpd, errors: errs.slice(0, 10) };
+    }
+
     // v1.8.23：★ 自动学习管理 —— 超管查看 / 删除「自动学到的同义叫法 + 学习日志」，
     //   解决「AI 自己学歪了怎么纠偏」：每条学习记录管理员都能删，删后 aiChat 60 秒内（缓存到期）不再使用。
     case 'synList': {
@@ -3297,7 +3390,7 @@ exports.main = async (event) => {
     if (scope === 'growth') return await handleGrowth(ev, OPENID);
     // 兼容：按 action 自动分流
     if (/^(getMy|saveMine|deleteMine|savePlatform|togglePlatformOpen|saveCompany|deleteCompanyModel|test|balance)$/.test(ev.action || '')) return await handleModel(ev, OPENID);
-    if (/^(list|add|addMany|update|remove|count|getEmbed|saveEmbed|testEmbed|synList|synAdd|synRemove|learnLog|autoLearnSwitch|memLongList|memLongDecide)$/.test(ev.action || '')) return await handleKb(ev, OPENID);
+    if (/^(list|add|addMany|update|remove|count|getEmbed|saveEmbed|testEmbed|synList|synAdd|synRemove|learnLog|autoLearnSwitch|memLongList|memLongDecide|cleanBaseStatus|cleanBaseSet|cleanBaseWipe|cleanBaseImport)$/.test(ev.action || '')) return await handleKb(ev, OPENID);
     if (/^(check|consume|feedback|feedbackStats|stat|stats)$/.test(ev.action || '')) return await handleQuota(ev, OPENID);
     if (/^(rulesList|rulesAdd|rulesUpdate|rulesRemove|rulesToggle|rulesSeed|rulesBatch|rulesPatch|rulesAudit|rulesDelete|rulesPatchAiChat)$/.test(ev.action || '')) {
       return await handleRules(Object.assign({}, ev, { action: ev.action.replace(/^rules/, '').toLowerCase() }), OPENID);

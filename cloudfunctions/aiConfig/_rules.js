@@ -120,7 +120,9 @@ function formatRulesBlock(rules) {
 
 // 读取当前用户适用的规则（平台 + 本公司，启用中，按 priority 降序）
 // 规则库为空（集合未建/未初始化）→ 回退内置种子，保证首次部署即可用
-async function loadRulesForUser(db, _, openid, co) {
+async function loadRulesForUser(db, _, openid, co, cleanBase) {
+  // v1.8.130：干净基线 —— 不读规则库、不回退内置种子（原规则一律不干扰）
+  if (cleanBase) return { rules: [], fromDb: false, total: 0 };
   const companyId = co && (co.id || co.companyId) || '';
   try {
     const where = _.and([

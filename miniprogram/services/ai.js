@@ -298,6 +298,11 @@ function autoLearnSwitch(set) {
   if (set !== undefined) d.set = !!set;
   return callFunction('aiConfig', d);
 }
+// v1.8.130：干净基线（仅超管）—— 状态 / 开关 / 备份清空 / 导入 WorkBuddy 知识技能包
+function cleanBaseStatus() { return callFunction('aiConfig', { scopeGroup: 'kb', action: 'cleanBaseStatus' }); }
+function cleanBaseSet(set) { return callFunction('aiConfig', { scopeGroup: 'kb', action: 'cleanBaseSet', set: !!set }); }
+function cleanBaseWipe() { return callFunction('aiConfig', { scopeGroup: 'kb', action: 'cleanBaseWipe', confirm: '清空全部知识规则' }); }
+function cleanBaseImport() { return callFunction('aiConfig', { scopeGroup: 'kb', action: 'cleanBaseImport' }); }
 // v1.6.137：批量上传规则表格（items: [{category,priority,title,content,enabled}]；mode: skip 同名跳过 / overwrite 同名覆盖）
 function rulesBatch(d) {
   d = d || {};
@@ -471,7 +476,7 @@ module.exports = {
   growth, feedbackCases, feedbackCaseDecide, failureCases, failureStats,
   evalCaseList, evalCaseAdd, evalCaseUpdate, evalCaseRemove, evalRun, evalBind, evalCollect, evalStats,
   conflictReview, conflictResolve,
-  rulesList, rulesAdd, rulesUpdate, rulesRemove, rulesToggle, rulesSeed, rulesBatch, trainSample, confirmLearn, proposeRule, kbPendingStatus, skillsList, skillCanCall, skillAdd, skillUpdate, skillRemove, skillToggle, skillSetDefault, skillsBatch, kbPendingCount, kbPendingList, synList, synAdd, synRemove, learnLog, autoLearnSwitch, memLongList, memLongDecide,
+  rulesList, rulesAdd, rulesUpdate, rulesRemove, rulesToggle, rulesSeed, rulesBatch, trainSample, confirmLearn, proposeRule, kbPendingStatus, skillsList, skillCanCall, skillAdd, skillUpdate, skillRemove, skillToggle, skillSetDefault, skillsBatch, kbPendingCount, kbPendingList, synList, synAdd, synRemove, learnLog, autoLearnSwitch, memLongList, memLongDecide, cleanBaseStatus, cleanBaseSet, cleanBaseWipe, cleanBaseImport,
   relationsList, relationsAdd, relationsUpdate, relationsRemove, relationsToggle,
   submitTask, pollTask, histList, histPush, histDelete, resumeTask, chatRunTask, waitTask,
   isPlainTextFile

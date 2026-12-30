@@ -273,3 +273,10 @@
 .kb-mem-ops { display: flex; gap: 12rpx; flex-shrink: 0; }
 .kb-mem-ok { font-size: 24rpx; font-weight: 600; color: #fff; background: #2563EB; border-radius: var(--radius-pill); padding: 8rpx 20rpx; }
 .kb-mem-no { font-size: 24rpx; color: var(--t2, #4B5563); background: var(--color-bg-soft, #F4F6FA); border-radius: var(--radius-pill); padding: 8rpx 20rpx; }
+
+/* v1.8.130：干净基线区块 */
+.kb-clean-box { margin: 16rpx 0; padding: 16rpx; border-radius: var(--radius-card); background: rgba(37, 99, 235, 0.06); border: 2rpx solid rgba(37, 99, 235, 0.22); box-sizing: border-box; }
+.kb-clean-stat { display: block; font-size: 22rpx; line-height: 1.5; color: #4B5563; margin: 8rpx 0 12rpx; }
+.kb-clean-ops { display: flex; gap: 12rpx; flex-wrap: wrap; }
+.kb-clean-btn { flex: 1; min-width: 240rpx; text-align: center; font-size: 24rpx; line-height: 1.4; padding: 14rpx 12rpx; border-radius: var(--radius-sm); background: #2563EB; color: #FFFFFF; box-sizing: border-box; }
+.kb-clean-btn-danger { background: #DC2626; }
