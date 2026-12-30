@@ -4758,6 +4758,16 @@ _runtimeGuard.then(function () { return _t178; }).then(function () {}, function 
   }
 }
 
+// ── v1.8.131：云端干净基线实跑修复（备份 _id / 集合不存在 / 分页全量清空）──
+{
+  const ac131 = read('cloudfunctions/aiConfig/index.js');
+  const aj131 = read('cloudfunctions/aiChat/index.js');
+  ok(/const backup = \{ at: ts, by:/.test(ac131) && !/const backup = \{ _id: 'snapshot'/.test(ac131)
+    && /db\.collection\('config'\)\.doc\(backupId\)\.set\(\{ data: backup \}\)/.test(ac131),
+    'v1.8.131：aiConfig cleanBaseWipe 备份不含 _id 且写入已存在的 config 集合（避免 -501007 / -502005）');
+  ok(!/_cleanBaseOnce/.test(aj131) && !/ONE-SHOT OPS/.test(aj131),
+    'v1.8.131：aiChat 临时一次性运维代码已完全撤除，定时器仅保留原业务');
+}
 _runtimeGuard.then(function () {
   console.log('\nAI 模块守门汇总：失败 ' + bad + ' 条（bad=' + bad + '）');
   if (bad) console.log('AI 模块守门：' + bad + ' 项失败');

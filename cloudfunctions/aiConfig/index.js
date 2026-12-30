@@ -1172,7 +1172,7 @@ async function handleKb(ev, OPENID) {
       const cols = ['aiRules', 'aiKnowledge', 'aiLearnMem', 'aiSynonyms', 'aiSkills', 'aiSkillCandidates', 'aiKbPending', 'aiLearnLog', 'aiRelations', 'aiFailureCase', 'aiToolMetrics', 'aiSkillMetrics'];
       const ts = Date.now();
       const backupId = 'aiCleanBackup_' + ts;
-      const backup = { _id: 'snapshot', at: ts, by: OPENID, confirm: '清空全部知识规则', collections: {}, truncated: false };
+      const backup = { at: ts, by: OPENID, confirm: '清空全部知识规则', collections: {}, truncated: false };
       const removed = {};
       // 先全量收集并落盘备份，备份成功后再删除（防止删除中途失败导致不可恢复）
       for (let i = 0; i < cols.length; i++) {
@@ -1182,8 +1182,8 @@ async function handleKb(ev, OPENID) {
         backup.collections[c] = rows;
         if (rows.length >= 100) backup.truncated = true;
       }
-      try { await ensureCollection(backupId); } catch (eBc) {}
-      try { await db.collection(backupId).doc('snapshot').set({ data: backup }); }
+      // 写入已存在的 config 集合（新建集合后立刻写会报 -502005 collection not exists）
+      try { await db.collection('config').doc(backupId).set({ data: backup }); }
       catch (eBs) { return { success: false, errMsg: '备份写入失败，已中止清空：' + String((eBs && eBs.message) || eBs).slice(0, 100) }; }
       for (let i = 0; i < cols.length; i++) {
         const c = cols[i];
