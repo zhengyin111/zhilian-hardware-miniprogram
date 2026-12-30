@@ -324,7 +324,9 @@ Page(themed({
     this._pendingPool = [];
     const embedded = opts.embedded === '1' || opts.embedded === 1;
     // v1.6.83：?tab=list=条目管理（从「查看知识库条目」进）；?tab=upload=上传维护（从「上传与维护」进）；缺省 upload
-    const kbTab = (opts.tab === 'list') ? 'list' : 'upload';
+    // v1.8.134：手动上传入口已移除，默认停在「知识条目」；tab=maintain 进来直接打开维护弹层
+    const kbTab = (opts.tab === 'upload') ? 'upload' : 'list';
+    this._wantMaintain = opts.tab === 'maintain';
     let scope = opts.scope === 'company' ? 'company' : (opts.scope === 'kbbase' ? 'kbbase' : (opts.scope === 'all' ? 'all' : 'global'));
     // v1.6.81：getApp().globalData.isSuper 直达（不等 waitReady）—— 超管登录回包落地后 isPlatformManager 才为 true，
     //   这里再加一层实时判断，避免「超管进来却判成非超管 → 只看到公司库」。
@@ -341,6 +343,7 @@ Page(themed({
       this.load();
       this.restoreImportJobs();
       this.loadPendingCounts();
+      try { this.loadCleanBase(); } catch (eCB0) {}
       return;
     }
     // v1.6.81：独立页（从设置页「查看知识库条目」进来）—— 超管能同时看「平台知识库（全局）」和「公司知识库」两段，
@@ -365,6 +368,7 @@ Page(themed({
     // v1.6.19：恢复上次未完成的后台导入任务（出去再进来也能看到进度、继续轮询）
     this.restoreImportJobs();
     this.loadPendingCounts();
+    try { this.loadCleanBase(); } catch (eCB0) {}
   },
   // v1.6.83：两个入口切换（上传维护 / 知识条目）—— 同一页两段，不必来回去设置页
   setKbTab(e) {
@@ -508,7 +512,12 @@ Page(themed({
   loadCleanBase() {
     const that = this;
     Promise.resolve(ai.cleanBaseStatus()).then(function (r) {
-      if (r && r.success) that.setData({ cleanBaseOn: !!r.enabled, cleanCounts: r.counts || {}, cleanPackVersion: r.packVersion || '' });
+      if (!r || !r.success) return;
+      const patch = { cleanBaseOn: !!r.enabled, cleanCounts: r.counts || {}, cleanPackVersion: r.packVersion || '' };
+      // v1.8.134：开启内置基线后不再显示「上传维护 / 自动学习」—— 停在知识条目，维护走「系统维护」弹层
+      if (r.enabled && that.data.kbTab === 'upload') patch.kbTab = 'list';
+      that.setData(patch);
+      if (that._wantMaintain) { that._wantMaintain = false; that.openSyn(); }
     }).catch(function () {});
   },
   onToggleCleanBase(e) {
@@ -528,7 +537,7 @@ Page(themed({
     if (this.data.cleanBusy) return;
     const that = this;
     this.setData({ cleanBusy: true });
-    wx.showLoading({ title: '导入 WorkBuddy 知识技能…', mask: true });
+    wx.showLoading({ title: '导入内置配单知识与技能…', mask: true });
     Promise.resolve(ai.cleanBaseImport()).then(function (r) {
       wx.hideLoading(); that.setData({ cleanBusy: false });
       if (!r || !r.success) { wx.showToast({ title: (r && r.errMsg) || '导入失败', icon: 'none' }); return; }
@@ -541,14 +550,14 @@ Page(themed({
     const that = this;
     wx.showModal({
       title: '清空全部旧知识与规则？',
-      content: '将先自动备份到云端，再清空规则库、知识库、技能库、记忆与同义词等全部 AI 学习内容（不影响商品、订单、对话记录）。清空后请立刻导入 WorkBuddy 包。',
+      content: '将先自动备份到云端，再清空规则库、知识库、技能库、记忆与同义词等全部 AI 学习内容（不影响商品、订单、对话记录）。清空后请立刻点「导入 / 升级内置包」。',
       confirmText: '继续',
       confirmColor: '#DC2626',
       success: function (r1) {
         if (!r1.confirm) return;
         wx.showModal({
           title: '再次确认',
-          content: '确认清空？清空后 AI 将不再受原规则影响，只按后台导入的 WorkBuddy 知识技能配单。',
+          content: '确认清空？清空后 AI 将不再受原规则影响，只按内置配单知识技能配单。',
           confirmText: '确认清空',
           confirmColor: '#DC2626',
           success: function (r2) {

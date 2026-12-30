@@ -24,7 +24,7 @@
       <view wx:if="{{canCompany}}" class="kb-seg-i tap-bg {{scope === 'company' ? 'kb-seg-on' : ''}}" data-s="company" bindtap="switchScope" hover-stay-time="80" hover-class="tap-bg-pressed">公司知识库<text wx:if="{{companyPendingCount > 0}}" class="kb-seg-badge">{{companyPendingCount > 99 ? '99+' : companyPendingCount}}</text></view>
     </view>
     <!-- v1.8.11：知识沉淀审阅入口（只在平台库 / 公司库显示；小程序知识库保持不变，只与商品库互通） -->
-    <view wx:if="{{(scope === 'global' || scope === 'company') && (canGlobal || canCompany)}}" class="kb-review-entry tap-bg" bindtap="openReview" hover-stay-time="80" hover-class="tap-bg-pressed">
+    <view wx:if="{{!cleanBaseOn && (scope === 'global' || scope === 'company') && (canGlobal || canCompany)}}" class="kb-review-entry tap-bg" bindtap="openReview" hover-stay-time="80" hover-class="tap-bg-pressed">
       <view class="kb-review-entry-l">
         <text class="kb-review-entry-t">🗂 知识沉淀审阅</text>
         <text class="kb-review-entry-s">普通用户与管理员触发的知识候选 · 左滑丢弃 / 右滑采用写入</text>
@@ -34,11 +34,14 @@
         <text class="kb-review-entry-a">进入 ›</text>
       </view>
     </view>
-    <!-- v1.8.23：★ 自动学习入口（超管 · 平台知识库）：AI 自己学到的同义叫法 + 学习日志，可删可补 -->
+    <!-- v1.8.23 / v1.8.134：入口按基线切换 —— 内置基线开启时这里就是「系统维护」（内置技能升级 + 动态价库），
+         不再展示自动学习；关闭时仍是原来的自动学习面板 -->
     <view wx:if="{{scope === 'global' && canGlobal}}" class="kb-review-entry kb-syn-entry tap-bg" bindtap="openSyn" hover-stay-time="80" hover-class="tap-bg-pressed">
       <view class="kb-review-entry-l">
-        <text class="kb-review-entry-t">🧠 自动学习</text>
-        <text class="kb-review-entry-s">AI 自己学到的同义叫法（分光器↔光分路器…）· 查看 / 删除 / 手动补</text>
+        <text wx:if="{{cleanBaseOn}}" class="kb-review-entry-t">⚙️ 系统维护</text>
+        <text wx:else class="kb-review-entry-t">🧠 自动学习</text>
+        <text wx:if="{{cleanBaseOn}}" class="kb-review-entry-s">内置配单知识与技能版本升级 · 动态价库当日铜/铅价设定</text>
+        <text wx:else class="kb-review-entry-s">AI 自己学到的同义叫法（分光器↔光分路器…）· 查看 / 删除 / 手动补</text>
       </view>
       <view class="kb-review-entry-r">
         <text class="kb-review-entry-a">管理 ›</text>
@@ -58,13 +61,13 @@
     </view>
 
     <!-- v1.6.83：两个入口 —— 上传维护（上传 / 学习任务 / 开关） / 知识条目（搜索 / 列表 / 编辑删除） -->
-    <view class="kb-tabs">
+    <view wx:if="{{!cleanBaseOn}}" class="kb-tabs">
       <view class="kb-tab-i tap-bg {{kbTab === 'upload' ? 'kb-tab-on' : ''}}" data-t="upload" bindtap="setKbTab" hover-stay-time="80" hover-class="tap-bg-pressed">📤 上传维护</view>
       <view class="kb-tab-i tap-bg {{kbTab === 'list' ? 'kb-tab-on' : ''}}" data-t="list" bindtap="setKbTab" hover-stay-time="80" hover-class="tap-bg-pressed">📋 知识条目</view>
     </view>
 
     <!-- ───────── 上传维护 ───────── -->
-    <block wx:if="{{kbTab === 'upload'}}">
+    <block wx:if="{{!cleanBaseOn && kbTab === 'upload'}}">
     <!-- v1.6.16：超管在全局知识库页顶部开关「允许公司上传自己的知识库」 -->
     <view wx:if="{{scope === 'global'}}" class="kb-switch">
       <view class="kb-switch-l">
@@ -272,32 +275,32 @@
     <view wx:if="{{synOpen}}" class="kb-rv-mask" bindtap="closeSyn" catchtouchmove="noop">
       <view class="kb-rv-panel" catchtap="noop" catchtouchmove="noop">
         <view class="kb-rv-head">
-          <text class="kb-rv-title">🧠 自动学习</text>
+          <text class="kb-rv-title">{{cleanBaseOn ? '⚙️ 系统维护' : '🧠 自动学习'}}</text>
           <view class="kb-rv-close tap-bg" bindtap="closeSyn" hover-stay-time="80" hover-class="tap-bg-pressed" aria-label="关闭自动学习">✕</view>
         </view>
-        <!-- v1.8.24：总开关 -->
-        <view class="kb-syn-master">
+        <!-- v1.8.24：总开关（v1.8.134：内置基线开启后不再需要自动学习总开关） -->
+        <view wx:if="{{!cleanBaseOn}}" class="kb-syn-master">
           <view class="kb-syn-master-l">
             <text class="kb-syn-master-t">自动学习总开关</text>
             <text class="kb-syn-master-s">{{autoLearnOn ? '开启中：AI 会自学同义叫法、记录学习日志' : '已关闭：不再学新东西（已学到的同义叫法与训练沉淀照常用）'}}</text>
           </view>
           <switch checked="{{autoLearnOn}}" disabled="{{autoLearnSaving}}" bindchange="onToggleAutoLearn" color="#2563EB" />
         </view>
-        <!-- v1.8.130：干净基线 —— WorkBuddy 知识与技能全量移交、关闭自主学习 -->
+        <!-- v1.8.130：干净基线 —— 内置配单知识与技能全量导入、关闭自主学习 -->
         <view class="kb-clean-box">
           <view class="kb-syn-master">
             <view class="kb-syn-master-l">
-              <text class="kb-syn-master-t">干净基线（WorkBuddy 移交）</text>
-              <text class="kb-syn-master-s">{{cleanBaseOn ? '已开启：仅按后台导入的 WorkBuddy 知识技能配单，不注入旧规则、聊天不写库' : '未开启：仍使用原有规则库与自动学习'}}</text>
+              <text class="kb-syn-master-t">内置配单基线</text>
+              <text class="kb-syn-master-s">{{cleanBaseOn ? '已开启：仅按内置配单知识与技能配单，不注入旧规则、聊天不写库' : '未开启：仍使用原有规则库与自动学习'}}</text>
             </view>
             <switch checked="{{cleanBaseOn}}" data-on="{{cleanBaseOn}}" disabled="{{cleanBaseSaving}}" bindchange="onToggleCleanBase" color="#2563EB" />
           </view>
           <text class="kb-clean-stat">移交包 {{cleanPackVersion || '—'}} · 知识 {{cleanCounts.aiKnowledge || 0}} · 规则 {{cleanCounts.aiRules || 0}} · 技能 {{cleanCounts.aiSkills || 0}}</text>
           <view class="kb-clean-ops">
-            <view class="kb-clean-btn tap-bg {{cleanBusy ? 'kb-rv-btn-dis' : ''}}" bindtap="onCleanBaseImport" hover-stay-time="80" hover-class="tap-bg-pressed">导入 / 升级 WorkBuddy 包</view>
+            <view class="kb-clean-btn tap-bg {{cleanBusy ? 'kb-rv-btn-dis' : ''}}" bindtap="onCleanBaseImport" hover-stay-time="80" hover-class="tap-bg-pressed">导入 / 升级内置包</view>
             <view class="kb-clean-btn kb-clean-btn-danger tap-bg {{cleanBusy ? 'kb-rv-btn-dis' : ''}}" bindtap="onCleanBaseWipe" hover-stay-time="80" hover-class="tap-bg-pressed">备份并清空旧知识规则</view>
           </view>
-          <text class="kb-syn-tip">开启后建议在后台按顺序操作：① 备份并清空旧知识规则 → ② 导入 WorkBuddy 包。知识/技能升级只由后台执行，AI 不再自主学习或互相影响。</text>
+          <text class="kb-syn-tip">开启后建议在后台按顺序操作：① 备份并清空旧知识规则 → ② 导入内置包。知识与技能升级只由后台执行，AI 不再自主学习或互相影响。</text>
         </view>
         <!-- v1.8.132：动态价库（铜缆/光缆/蓄电池 + get_live_price 当日铜/铅价） -->
         <view class="kb-clean-box kb-lp-box">
@@ -315,6 +318,8 @@
           </view>
           <text class="kb-syn-tip">铜缆按当日 1#铜价档（按千四舍五入）联动、蓄电池按当日 1#铅价档（500 元/档）联动、光缆为固定牌价；AI 配单报价一律只给工程商价，超出价档不外推。在线抓价失败时会标注离线缓存，可在此手工设定当日价。</text>
         </view>
+        <text wx:if="{{cleanBaseOn}}" class="kb-syn-tip">内置基线已开启：聊天不再自动学习、也不再需要手动上传知识；配单只按上方内置知识与技能包执行，升级在后台点「导入 / 升级内置包」。</text>
+        <block wx:if="{{!cleanBaseOn}}">
         <text class="kb-syn-tip">AI 配单时发现「用户叫法 ≠ 库里叫法」并成功召回，会自动记成同义叫法，下次任意型号直接命中。学歪了可删除，缺的可手动补。</text>
         <view class="kb-syn-add">
           <input class="kb-syn-in tap-bg" value="{{synTerm}}" bindinput="onSynTerm" placeholder-class="input-ph" placeholder="标准词（如 分光器）" confirm-type="done" />
@@ -351,6 +356,7 @@
             <text class="kb-syn-log-time">{{item.timeText}}</text>
           </view>
         </scroll-view>
+        </block>
       </view>
     </view>
     <!-- ───────── v1.8.11：知识沉淀审阅弹层（堆叠卡片左右滑 + 历史记录留存） ───────── -->

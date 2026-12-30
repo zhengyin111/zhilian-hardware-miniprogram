@@ -377,6 +377,10 @@ Page(themed({
   openKbUpload() {
     wx.navigateTo({ url: '/pages/admin/kb/kb?scope=all&tab=upload', fail: function () { wx.showToast({ title: '打不开知识库管理页，请升级到最新版本', icon: 'none' }); } });
   },
+  // v1.8.134：内置配单基线后的后台维护入口（内置知识技能升级 + 动态价库当日价）
+  openKbMaintain() {
+    wx.navigateTo({ url: '/pages/admin/kb/kb?scope=all&tab=maintain', fail: function () { wx.showToast({ title: '打不开知识库维护页，请升级到最新版本', icon: 'none' }); } });
+  },
   // v1.8.15：进入「技能库」（把技能保存到小程序，超管可编辑，按身份开放可见/可调用）
   openSkills() {
     wx.navigateTo({ url: '/pages/admin/skills/skills', fail: function () { wx.showToast({ title: '打不开技能库页面', icon: 'none' }); } });

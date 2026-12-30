@@ -670,9 +670,10 @@ const __compCfg = ({
     // v1.6.37：模型选择弹层（点右上角模型标签弹出）
     modelSheet: false,
     // v1.8.15：技能库 —— 按当前用户身份可调用的技能（点技能标签选择本次调用）
-    skills: [],            // [{id,name,desc,callable}]
+    skills: [],            // [{id,name,desc,callable,builtin}]
     skillSheet: false,
     activeSkill: null,     // {id,name} | null
+    skillsBuiltin: false,  // v1.8.134：干净基线下内置技能每次配单全部生效（无勾选概念）
     // v1.6.133：参数列点开看完整参数（点单元格弹出，不撑破表格）
     paramDetail: { show: false, model: '', category: '', brand: '', text: '' },
     useMode: 'admin',
@@ -1225,20 +1226,30 @@ const __compCfg = ({
       if (!r || !r.success) return;
       const allItems = r.items || [];
       const list = allItems.filter(function (s) { return s && s.enabled !== false && s.callable !== false; }).map(function (s) {
-        return { id: s.id, name: s.name, desc: s.desc || '', isDefault: !!s.isDefault };
+        return { id: s.id, name: s.name, desc: s.desc || '', isDefault: !!s.isDefault, builtin: !!s.builtin };
       });
+      // v1.8.134：干净基线 / 内置技能 —— 这 3 个技能每次配单全部生效，没有「选一个」这回事
+      //   → 胶囊显示「技能 · N项已启用」，弹层每个都标「✓ 已启用」，不再出现「没勾选却全参与」的错觉
+      const builtinOn = !!r.cleanBase || (list.length > 0 && list.every(function (x) { return x.builtin; }));
+      if (builtinOn && list.length) {
+        const blist = list.map(function (x) { return Object.assign({}, x, { builtin: true, isDefault: false }); });
+        this.setData({ skills: blist, skillsBuiltin: true, defaultSkill: null, activeSkill: { id: '__builtin__', name: '技能 · ' + blist.length + '项已启用', builtin: true } });
+        return;
+      }
       // v1.8.43：默认技能 —— 超管设了「默认」后，用户没手动选技能时自动用它（默认调用）
       const def = list.find(function (x) { return x.isDefault; }) || null;
       const cur = this.data.activeSkill;
       const still = cur ? list.find(function (x) { return x.id === cur.id; }) : null;
       // 用户手动点过「不使用任何技能」(activeSkillExplicitlyCleared) → 不自动套默认
       const useDefault = !cur && !this._skillCleared && def ? { id: def.id, name: def.name, isDefault: true } : (still ? { id: still.id, name: still.name, isDefault: !!still.isDefault } : null);
-      this.setData({ skills: list, defaultSkill: def ? { id: def.id, name: def.name } : null, activeSkill: useDefault });
+      this.setData({ skills: list, skillsBuiltin: false, defaultSkill: def ? { id: def.id, name: def.name } : null, activeSkill: useDefault });
     }.bind(this)).catch(function () {});
   },
   openSkillSheet() { this.setData({ skillSheet: true }); },
   closeSkillSheet() { this.setData({ skillSheet: false }); },
   pickSkill(e) {
+    // v1.8.134：内置技能全部常驻，点条目只关闭弹层（不假装能单独勾选/取消）
+    if (this.data.skillsBuiltin) return this.setData({ skillSheet: false });
     const id = String((e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.id) || '');
     if (!id) return this.setData({ skillSheet: false, activeSkill: null });
     const it = (this.data.skills || []).find(function (x) { return x.id === id; });
@@ -1246,7 +1257,10 @@ const __compCfg = ({
     this._skillCleared = false;
     this.setData({ activeSkill: { id: it.id, name: it.name, isDefault: !!it.isDefault }, skillSheet: false });
   },
-  clearSkill() { this._skillCleared = true; this.setData({ activeSkill: null, skillSheet: false }); },
+  clearSkill() {
+    if (this.data.skillsBuiltin) return this.setData({ skillSheet: false });
+    this._skillCleared = true; this.setData({ activeSkill: null, skillSheet: false });
+  },
   openModelSheet() {
     const that = this;
     this.setData({ modelSheet: true });
@@ -1614,7 +1628,7 @@ const __compCfg = ({
     const _confirmNames = this._pendingConfirmNames || [];
     this._pendingConfirmNames = [];
     // v1.8.43：skillId —— 用户手动清掉「不使用技能」时传 '__none__'（后端不套默认）；否则传选中的技能（默认技能已自动选中）
-    const _skillPayload = this._skillCleared ? '__none__' : ((this.data.activeSkill && this.data.activeSkill.id) || '');
+    const _skillPayload = this.data.skillsBuiltin ? '' : (this._skillCleared ? '__none__' : ((this.data.activeSkill && this.data.activeSkill.id) || ''));
     const sub = await ai.submitTask({ message: text, files: filePayload, history: history, regen: regenCtx || undefined, mode: _sendMode, confirmNames: _confirmNames.length ? _confirmNames : undefined, skillId: _skillPayload, sessionId: cid || '' });
       if (!sub || !sub.success) {
         this._finishConv(cid, false, (sub && sub.errMsg) || '提交失败，请重试');

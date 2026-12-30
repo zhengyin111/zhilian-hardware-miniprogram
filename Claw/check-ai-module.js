@@ -889,13 +889,13 @@ const settingsJs83 = read('miniprogram/pages/settings/settings.js');
 const settingsWxml83 = read('miniprogram/pages/settings/settings.wxml');
 const kbPageJs83 = read('miniprogram/pages/admin/kb/kb.js');
 const kbPageWxml83 = read('miniprogram/pages/admin/kb/kb.wxml');
-ok(/上传与维护/.test(settingsWxml83) && /openKbUpload/.test(settingsWxml83), 'v1.6.83：设置页知识库卡有「上传与维护」入口');
+ok(!/上传与维护/.test(settingsWxml83) && /openKbMaintain/.test(settingsWxml83) && /知识库维护/.test(settingsWxml83), 'v1.6.83/1.8.134：设置页移除手动「上传与维护」入口，改为「知识库维护」');
 ok(/查看知识库条目/.test(settingsWxml83) && /openKbManager/.test(settingsWxml83), 'v1.6.83：设置页知识库卡有「查看知识库条目」入口（两个入口并存）');
 ok(/openKbUpload\(\)/.test(settingsJs83) && /tab=upload/.test(settingsJs83) && /tab=list/.test(settingsJs83), 'v1.6.83：两个入口分别带 tab=upload / tab=list');
-ok(/kbTab: 'upload'/.test(kbPageJs83) && /kbTab = \(opts\.tab === 'list'\) \? 'list' : 'upload'/.test(kbPageJs83), 'v1.6.83：知识库页读 ?tab= 决定默认分段（缺省 upload）');
+ok(/kbTab: 'upload'/.test(kbPageJs83) && /kbTab = \(opts\.tab === 'upload'\) \? 'upload' : 'list'/.test(kbPageJs83) && /opts\.tab === 'maintain'/.test(kbPageJs83), 'v1.6.83/1.8.134：知识库页读 ?tab=（缺省 list，maintain 打开维护弹层）');
 ok(/setKbTab\s*\(/.test(kbPageJs83) && /setKbTab/.test(kbPageWxml83), 'v1.6.83：知识库页内可切换「上传维护 / 知识条目」两段');
 ok(/kb-tab-i/.test(kbPageWxml83) && /kbTab === 'upload'/.test(kbPageWxml83) && /kbTab === 'list'/.test(kbPageWxml83), 'v1.6.83：页内分段按钮（上传维护 / 知识条目）');
-ok(/<block wx:if="\{\{kbTab === 'upload'\}\}">/.test(kbPageWxml83) && /<block wx:else>/.test(kbPageWxml83), 'v1.6.83：上传维护块（上传/任务/开关）与知识条目块（搜索/列表）分开渲染');
+ok(/<block wx:if="\{\{!cleanBaseOn && kbTab === 'upload'\}\}">/.test(kbPageWxml83) && /<block wx:else>/.test(kbPageWxml83), 'v1.6.83/1.8.134：上传维护块与知识条目块分开渲染（内置基线下隐藏上传维护）');
 
 // ── 78. v1.6.84：AI 学习截断根治（拆半重试 + 单条降级）+ 首页搜索卡顿/搜不出 ──
 const aiChat84 = read('cloudfunctions/aiChat/index.js');
@@ -1593,7 +1593,7 @@ const rulesPageWxml136 = read('miniprogram/pages/admin/rules/rules.wxml');
 const rulesPageWxss136 = read('miniprogram/pages/admin/rules/rules.wxss');
 ok(/仅超级管理员或公司管理员可查看配单规则/.test(aiConfig136) && /const target = canGlobal \? want : 'company'/.test(aiConfig136) && /if \(!canGlobal && !canCompany\) return \{ success: false, errMsg: '仅超级管理员或公司管理员可维护配单规则' \}/.test(aiConfig136), 'v1.6.136：aiConfig 规则库权限收紧 —— 普通员工拒绝、非超管强制落到本公司（永不下发平台规则）');
 ok(/if \(oldDoc && oldDoc\.companyId && oldDoc\.companyId !== companyId\) return '无权操作其他公司的规则'/.test(aiConfig136) && /checkWrite\(scope, old\)/.test(aiConfig136), 'v1.6.136：公司管理员只能操作本公司的规则，跨公司操作被拒绝');
-ok(/wx:if="\{\{isAdmin \|\| isCompanyAdminUser\}\}"[^>]*bindtap="openKbUpload"/.test(settingsWxml136) && /wx:if="\{\{isAdmin \|\| isCompanyAdminUser\}\}"[^>]*bindtap="openKbManager"/.test(settingsWxml136) && /wx:if="\{\{isAdmin\}\}"[^>]*bindtap="openGrowth"/.test(settingsWxml136), 'v1.6.136/1.8.49：知识库上传/条目仅超管与公司管理员可见，成长中心仅超管可见');
+ok(/wx:if="\{\{isAdmin\}\}"[^>]*bindtap="openKbMaintain"/.test(settingsWxml136) && /wx:if="\{\{isAdmin \|\| isCompanyAdminUser\}\}"[^>]*bindtap="openKbManager"/.test(settingsWxml136) && !/bindtap="openGrowth"/.test(settingsWxml136) && !/bindtap="openMyMemory"/.test(settingsWxml136), 'v1.6.136/1.8.134：知识库维护仅超管可见、条目查看超管与公司管理员可见，成长中心/长期记忆入口已移除');
 ok(/wx:if="\{\{isAdmin \|\| \(platform && platform\.available\)\}\}"[^>]*data-m="admin"/.test(settingsWxml136) && /if \(m === 'admin' && !this\.data\.isAdmin && !\(this\.data\.platform && this\.data\.platform\.available\)\)/.test(settingsJs136), 'v1.6.136：平台模型开放给所有人后，普通用户可在「当前使用」主动勾选平台模型');
 ok(!/请等待超级管理员在 AI 知识库管理中开启/.test(kbWxml136) && !/请等待超级管理员在 AI 知识库管理中开启/.test(kbPanelWxml136), 'v1.6.136：删除「请等待超级管理员在 AI 知识库管理中开启…」提示');
 ok(!/含平台 \/ 小程序知识库/.test(settingsWxml136) && !/kbEntryHint/.test(settingsWxml136), 'v1.6.136：查看知识条目不再显示「共 N 条 / 含平台 / 小程序知识库」提示');
@@ -2119,7 +2119,7 @@ const RI137 = require('../miniprogram/utils/rules-import.js');
   const ac170 = read('cloudfunctions/aiChat/index.js');
   ok(!/同族品类纠偏|AP 安装方式纠偏|品牌纠偏|fixCheapest/.test(ac170.replace(/\/\/.*$/gm, '')), 'v1.7.0：旧纠偏补丁已全部删除（最便宜/安装方式/品牌/同族品类）');
   ok(/_checkWarn\.push\('品牌：/.test(ac170) && /_checkWarn\.push\('品类：/.test(ac170) && /_checkWarn\.push\('安装方式：/.test(ac170) && /_checkWarn\.push\('价格：/.test(ac170), 'v1.7.0：改为「一致性校验」只提示不替换（品牌/品类/安装方式/价格冲突写进清单核对）');
-  ok(/清单核对发现几处可能和你的要求不一致/.test(ac170), 'v1.7.0：一致性校验结果接 notice 置顶显示');
+  ok(/💡 核对建议（清单已生成，以下供参考）/.test(ac170), 'v1.7.0/1.8.134：一致性校验结果接 notice 置顶显示（改为「核对建议」）');
   ok(/AGENT_TOOL_WHITELIST = \[.*'verify_quote'.*\]/.test(ac170) && /name: 'verify_quote'/.test(ac170), 'v1.7.0：verify_quote 加入工具白名单与声明');
   ok(/if \(toolName === 'verify_quote'\)/.test(ac170) && /apForm: apFormOfProduct\(p, catName\) \|\| ''/.test(ac170), 'v1.7.0：verify_quote 返回每行商品库事实（含安装方式）');
   ok(/第 1 步 · 需求理解（必做/.test(ac170) && /第 3 步 · 自校验（必做）/.test(ac170) && /把你选好的型号数组传进 verify_quote/.test(ac170), 'v1.7.0：agent 系统提示改为「需求理解 → 检索 → 自校验」三步');
@@ -2170,7 +2170,7 @@ const RI137 = require('../miniprogram/utils/rules-import.js');
   ok(/\.ai-bom-table \{ width: 1720rpx;/.test(c180) && /\.ai-bom-model \{ font-size: 30rpx;/.test(c180) && /\.ai-bom-param-t \{[\s\S]{0,200}white-space: normal;/.test(c180) && !/-webkit-line-clamp: 2/.test(c180), 'v1.8.0/v1.8.5：清单字号再放大（28/30rpx）且参数/各列完整自动换行');
   ok(/function trainSample\(d\)/.test(s180) && /scopeGroup: 'kb'/.test(s180) && /action: 'learnFromSwap'/.test(s180), 'v1.8.1：替换上下文送 aiConfig 知识库意图提炼（不再写死 aiRules）');
   ok(/【识别度分层 · 冲突特征取舍/.test(ac180) && /识别度最高/.test(ac180) && /2\.4/.test(ac180), 'v1.8.0：agent 提示按识别度分层裁决冲突特征，主清单只放最高识别度品类');
-  ok(/可以展开下方「备选型号」点一下直接替换/.test(ac180) && /在清单卡片点备选即可一键替换/.test(ac180), 'v1.8.0：清单核对提示与备选追问都引导用户一键替换低识别度候选');
+  ok(/要调整就点下方「备选型号」，或直接告诉我改哪一行/.test(ac180) && /在清单卡片点备选即可一键替换/.test(ac180), 'v1.8.0/1.8.134：核对提示与备选追问都引导用户一键替换低识别度候选');
 }
 
 // ── 162. v1.8.3：修复产品关联「＋ 新增关联」弹层打不开 ──
@@ -2405,7 +2405,7 @@ const RI137 = require('../miniprogram/utils/rules-import.js');
   ok(!/\.remove\(/.test(clBlock) && !/status: 'expired'/.test(clBlock) && !/p\.trainedBy !== OPENID/.test(clBlock)
     && /reviewedBy: OPENID, reviewedAt: now/.test(clBlock),
     'v1.8.11：审阅只改状态不删文档、取消 7 天过期，记录审阅人/时间供历史留存');
-  const klBlock = cfg11.slice(cfg11.indexOf('async function kbPendingList('), cfg11.indexOf('// ── 知识库'));
+  const klBlock = cfg11.slice(cfg11.indexOf('async function kbPendingList('), cfg11.indexOf('// ── v1.8.134：内置配单包全量同步'));
   ok(!/\.remove\(/.test(klBlock) && /_.neq\('pending'\)/.test(klBlock) && /mode === 'pending' \? 'asc' : 'desc'/.test(klBlock),
     'v1.8.11：历史列表查询所有非 pending 状态（采用+丢弃）且永不删记录');
 
@@ -2414,9 +2414,9 @@ const RI137 = require('../miniprogram/utils/rules-import.js');
     && /kbPendingCount, kbPendingList/.test(s11)
     && /scopeHint: d\.scopeHint/.test(s11),
     'v1.8.11：服务层暴露角标计数、列表接口，proposeRule 透传目标库提示');
-  ok(/kbPendingTotal > 0/.test(sw11) && /bindtap="openGrowth"/.test(sw11) && /_kbBadgeTimer/.test(set11)
+  ok(/kbPendingTotal > 0/.test(sw11) && /bindtap="openKbMaintain"/.test(sw11) && /_kbBadgeTimer/.test(set11)
     && /clearInterval\(this\._kbBadgeTimer\)/.test(set11) && /bindtap="decidePending"/.test(read('miniprogram/pages/admin/growth/growth.wxml')),
-    'v1.8.11/1.8.49：设置页知识库与成长中心入口显示数字角标，沉淀审阅并入成长中心，定时器在隐藏/销毁时清理');
+    'v1.8.11/1.8.49/1.8.134：设置页知识库入口保留数字角标与维护入口，沉淀审阅并入成长中心，定时器在隐藏/销毁时清理');
   ok(/class="kb-seg-badge"/.test(kw11) && /catchtouchmove="onCardTouchMove"/.test(kw11)
     && /bindtap="onReviewBtn"/.test(kw11) && /reviewHistory/.test(kw11)
     && /scope === 'global' \|\| scope === 'company'/.test(kw11)
@@ -2512,8 +2512,8 @@ const RI137 = require('../miniprogram/utils/rules-import.js');
     'v1.8.24：安装方式核对 —— 用户没点名安装方式时，场景词（会议室/大厅）不再冒充「用户说的是吸顶」');
   ok(/const _missKeys = Object\.keys\(_sceneForms\)\.filter/.test(ac1824) && /请确认是否还需要补/.test(ac1824),
     'v1.8.24：场景提示只在清单缺少该安装方式时给「请确认是否还需要补」，已配齐（面板+吸顶都有）不再误报');
-  ok(/如果你确实要另一种/.test(ac1824) && /忽略这条即可/.test(ac1824),
-    'v1.8.24：核对提示文案改为「如果你确实要另一种…；如果你的要求就是现在的选法，忽略这条即可」');
+  ok(/💡 核对建议（清单已生成，以下供参考）/.test(ac1824) && /确认没问题可直接忽略；要调整就点下方「备选型号」/.test(ac1824) && !/如果你确实要另一种/.test(ac1824),
+    'v1.8.24/1.8.134：核对提示改为「💡 核对建议（清单已生成）」分条短句 + 一句收尾，不再用「可能不一致/如果你确实要另一种」套话');
 }
 
 // ── v1.8.25：配单「3 次仍未拿到完整清单」根治 —— 真实原因留痕 + 模型调用节流/看门狗 + 零输出护栏 ──
@@ -3922,7 +3922,7 @@ const _runtimeGuard = (async () => {
   const th186 = read('miniprogram/utils/theme.js');
   const tab186 = read('miniprogram/components/tab-ai/tab-ai.js');
   ok(/v1\.8\.86：五条「用户实证」确定性校验/.test(ac186), 'v1.8.86：runCheckWarn 新增 5 条确定性校验块');
-  ok(/光方案供电：清单里配了光电复合缆/.test(ac186) && /有源分光器（带 PoF 供电，型号带 -P/.test(ac186), 'v1.8.86：光电复合缆 → 提示改用有源分光器（-P）');
+  ok(/供电方式：清单里用了光电复合缆/.test(ac186) && /有源分光器（型号以 -P 结尾/.test(ac186), 'v1.8.86/1.8.134：光电复合缆 → 提示改用有源分光器（-P），措辞改短句');
   ok(/框式主机缺板卡：/.test(ac186) && /框式主机缺电源：/.test(ac186), 'v1.8.86：框式机框缺板卡/电源 校验');
   ok(/核心重复：清单里同时有框式核心/.test(ac186) && /OLT·即核心/.test(ac186) && /锐捷的 OLT（光网融合交换机）本身就是核心/.test(ac186), 'v1.8.87：框式 + 盒式核心/OLT 并存 → 提示核心重复（OLT 即核心，不再排除）');
   ok(/PoE 交换机配多了：/.test(ac186), 'v1.8.86：PoE 交换机端口远超 AP 数 → 提示配多了');
@@ -3953,7 +3953,7 @@ const _runtimeGuard = (async () => {
     Q186({ model: 'RG-NBS7003', name: 'RG-NBS7003主机箱', categoryName: '交换机', qty: 1 }),
     Q186({ model: 'RG-NBS5200-24GT4XS', name: '三层网管交换机', categoryName: '交换机', qty: 1 })
   ] });
-  ok(w186.some(function (w) { return /光方案供电/.test(w); }), 'v1.8.86 运行期：光方案配了光电复合缆 → 命中「改用有源分光器」');
+  ok(w186.some(function (w) { return /供电方式：清单里用了光电复合缆/.test(w); }), 'v1.8.86 运行期：光方案配了光电复合缆 → 命中「改用有源分光器」');
   ok(w186.some(function (w) { return /框式主机缺板卡/.test(w); }) && w186.some(function (w) { return /框式主机缺电源/.test(w); }), 'v1.8.86 运行期：7003 机框没配板卡/电源 → 两条都命中');
   ok(w186.some(function (w) { return /核心重复/.test(w) && /RG-NBS5200/.test(w); }), 'v1.8.86 运行期：框式核心 + 盒式核心并存 → 命中核心重复');
   ok(w186.some(function (w) { return /核心重复/.test(w) && /RG-NBF5300M/.test(w) && /OLT·即核心/.test(w); }), 'v1.8.87 运行期：框式核心 + OLT 并存 → 也命中核心重复（锐捷 OLT 即核心）');
@@ -4724,8 +4724,8 @@ _runtimeGuard.then(function () { return _t178; }).then(function () {}, function 
     && /RULES\.loadRulesForUser\(db, _, openid, co, _cleanBase\)/.test(aj130),
     'v1.8.130：aiChat 以 config/aiCleanBase 为总开关，干净模式不读规则库/不回退内置种子');
   ok(/const cleanBase = !!opts\.cleanBase;/.test(aj130) && /if \(cleanBase\) \{[\s\S]{0,120}sys = CLEAN_BASE_SYS\.join/.test(aj130)
-    && /const CLEAN_BASE_SYS = \[/.test(aj130) && /【WorkBuddy 移交知识与技能 · 本次唯一选型与交付依据】/.test(aj130),
-    'v1.8.130：干净模式 buildPrompt 只保留输出协议 + WorkBuddy 移交知识与技能');
+    && /const CLEAN_BASE_SYS = \[/.test(aj130) && /【内置配单知识与技能 · 本次唯一选型与交付依据】/.test(aj130),
+    'v1.8.130：干净模式 buildPrompt 只保留输出协议 + 内置配单知识与技能');
   ok(/if \(await isCleanBaseOn\(\)\) return null;/.test(aj130) && /try \{ if \(await isCleanBaseOn\(\)\) return; \} catch \(eCb\) \{ return; \}/.test(aj130),
     'v1.8.130：ensureWriteAdd / ensureWriteDocSet / runAutoLearn 在干净模式下全部短路（不自主学习、不写库）');
   ok(/case 'cleanBaseStatus':/.test(ac130) && /case 'cleanBaseSet':/.test(ac130) && /case 'cleanBaseWipe':/.test(ac130) && /case 'cleanBaseImport':/.test(ac130)
@@ -4734,8 +4734,8 @@ _runtimeGuard.then(function () { return _t178; }).then(function () {}, function 
     'v1.8.130：aiConfig 超管接口 status/set/wipe/import；清空须确认口令且备份先于删除');
   ok(/cleanBaseStatus, cleanBaseSet, cleanBaseWipe, cleanBaseImport/.test(sv130)
     && /onToggleCleanBase/.test(kbJs130) && /onCleanBaseImport/.test(kbJs130) && /onCleanBaseWipe/.test(kbJs130)
-    && /干净基线（WorkBuddy 移交）/.test(kbW130),
-    'v1.8.130：后台知识库页提供干净基线开关 / 导入升级 / 备份清空入口');
+    && /内置配单基线/.test(kbW130) && !/WorkBuddy/.test(kbW130),
+    'v1.8.130/1.8.134：后台知识库页提供内置配单基线开关 / 导入升级 / 备份清空入口（可见文案无 WorkBuddy 字样）');
   let a130 = null, p130 = null;
   try { a130 = require(path130.join(__dirname, '../cloudfunctions/aiChat/index.js')); } catch (eA) { a130 = null; }
   try { p130 = require(path130.join(__dirname, '../cloudfunctions/aiConfig/workbuddy_pack.js')); } catch (eP) { p130 = null; }
@@ -4751,8 +4751,8 @@ _runtimeGuard.then(function () { return _t178; }).then(function () {}, function 
       'v1.8.130 运行期反向注入：未开干净基线时旧规则仍完整注入（旧行为未破坏）');
     ok(p130.packVersion && p130.skills.length >= 3 && p130.knowledge.length >= 20
       && p130.skills[0].content.indexOf('价格纪律') >= 0 && p130.skills[0].content.indexOf('视觉材料三读') >= 0
-      && p130.knowledge.every(function (k) { return k.source !== 'old' && k.title.indexOf('【WB基线') === 0; }),
-      'v1.8.130 运行期：移交包含 WorkBuddy 专家提示词/工具包/铁律全文与章节化知识条目');
+      && p130.knowledge.every(function (k) { return k.source !== 'old' && k.title.indexOf('【配单基线') === 0; }),
+      'v1.8.130/1.8.134 运行期：内置包含专家提示词/工具包/铁律全文与章节化知识条目');
   } else {
     ok(false, 'v1.8.130 运行期：aiChat / workbuddy_pack 可加载');
   }
@@ -4902,7 +4902,76 @@ let _t18133;
   })();
   Promise.resolve(_t18133);
 }
-_runtimeGuard.then(function () { return _t18132; }).then(function () {}, function (e) { ok(false, 'v1.8.132 运行期用例异常：' + (e && e.message)); }).then(function () { return _t18133; }).then(function () {}, function (e) { ok(false, 'v1.8.133 运行期用例异常：' + (e && e.message)); }).then(function () {
+// ── v1.8.134：黄色核对提示去误报/改清楚 + 内置技能去 WorkBuddy 命名并如实显示已启用 + 设置移除自动学习/手动上传入口 ──
+{
+  const ac134 = read('cloudfunctions/aiChat/index.js');
+  const cfg134 = read('cloudfunctions/aiConfig/index.js');
+  const pack134 = require(path.join(__dirname, '../cloudfunctions/aiConfig/workbuddy_pack.js'));
+  const sw134 = read('miniprogram/pages/settings/settings.wxml');
+  const sj134 = read('miniprogram/pages/settings/settings.js');
+  const kw134 = read('miniprogram/pages/admin/kb/kb.wxml');
+  const kj134 = read('miniprogram/pages/admin/kb/kb.js');
+  const tw134 = read('miniprogram/components/tab-ai/tab-ai.wxml');
+  const tj134 = read('miniprogram/components/tab-ai/tab-ai.js');
+  ok(/\/\*\*?只认「线缆本体」/.test(ac134) || /只认「线缆本体」/.test(ac134), 'v1.8.134：光电复合缆校验只认线缆本体（不再用含 summary 的 _normQ 误伤光AP）');
+  ok(/if \(_awgRows\.length && _userSaysOpt && !_poeSplitRows\.length\)/.test(ac134), 'v1.8.134：已配有源分光器时不再提示改光电复合缆');
+  ok(/💡 核对建议（清单已生成，以下供参考）/.test(ac134) && /'.join\('\\n'\)/.test(ac134.replace(/\s/g,'')) === false || /_wList\.join\('\\n'\)/.test(ac134), 'v1.8.134：核对提示改为「核对建议（清单已生成）」分条短句');
+  ok(/确认没问题可直接忽略；要调整就点下方「备选型号」，或直接告诉我改哪一行。/.test(ac134) && /\.ai-notice-t \{[^}]*white-space: pre-wrap;/.test(read('miniprogram/components/tab-ai/tab-ai.wxss')),
+    'v1.8.134：提示结尾一句引导 + 换行渲染（pre-wrap）');
+  ok(pack134.packVersion === '2026-12-31.1' && pack134.skills.length === 3
+    && pack134.skills.every(function (x) { return !/WorkBuddy|WB/.test(x.name + x.desc); })
+    && pack134.knowledge.length >= 20 && pack134.knowledge.every(function (k) { return k.title.indexOf('【配单基线｜') === 0; }),
+    'v1.8.134：内置技能改名去 WorkBuddy（弱电配单专家/工具包手册/配单铁律·执行版），知识标题去 WB 前缀，版本 2026-12-31.1');
+  ok(/async function syncWorkbuddyPack\(openid\)/.test(cfg134) && /if \(d && d\._id && !skillNames\[d\.name\]\)/.test(cfg134)
+    && /source: 'workbuddy_pack' \}\)\.limit\(100\)/.test(cfg134) && /skillsRemoved: sDel, knowledgeRemoved: kDel/.test(cfg134),
+    'v1.8.134：aiConfig 内置包全量同步（upsert + 清理旧名残留）');
+  ok(/if \(enabled && storedVer !== WB_PACK\.packVersion\)/.test(cfg134) && /autoSync = await syncWorkbuddyPack\(OPENID\)/.test(cfg134)
+    && /cleanBase && cbVer !== WB_PACK\.packVersion/.test(cfg134),
+    'v1.8.134：打开设置/聊天拉技能时自动对齐内置包版本（一次）');
+  ok(/builtin: d\.source === 'workbuddy_pack'/.test(cfg134) && /cleanBase: cleanBase \};/.test(cfg134)
+    && /const builtinOn = !!r\.cleanBase \|\|/.test(tj134) && /skillsBuiltin: true/.test(tj134)
+    && /技能 · ' \+ blist\.length \+ '项已启用'/.test(tj134) && /const _skillPayload = this\.data\.skillsBuiltin \? ''/.test(tj134),
+    'v1.8.134：干净基线下技能列表带内置标识，聊天页显示「技能 · N项已启用」且不传单选技能');
+  ok(/以下内置技能每次配单自动全部生效，无需逐个勾选/.test(tw134) && /✓ 已启用/.test(tw134) && /wx:if="\{\{!skillsBuiltin\}\}" class="ai-opt tap-bg" bindtap="clearSkill"/.test(tw134),
+    'v1.8.134：技能弹层全部标「✓ 已启用」、隐藏「不使用技能」、说明内置技能自动生效');
+  ok(!/bindtap="openKbUpload"/.test(sw134) && !/上传与维护/.test(sw134) && !/bindtap="openGrowth"/.test(sw134) && !/openMyMemory/.test(sw134)
+    && /bindtap="openKbMaintain"/.test(sw134) && /知识库维护/.test(sw134) && /openKbMaintain\(\) \{[\s\S]{0,160}tab=maintain/.test(sj134),
+    'v1.8.134：设置页移除「上传与维护 / AI 成长中心 / 我的 AI 长期记忆」，新增「知识库维护」（tab=maintain）');
+  ok(/wx:if="\{\{!cleanBaseOn\}\}" class="kb-tabs"/.test(kw134) && /<!-- v1.8.24：总开关（v1.8.134：内置基线开启后不再需要自动学习总开关） -->/.test(kw134)
+    && /<view wx:if="\{\{!cleanBaseOn\}\}" class="kb-syn-master">/.test(kw134) && /<block wx:if="\{\{!cleanBaseOn\}\}">/.test(kw134)
+    && /系统维护/.test(kw134) && !/WorkBuddy/.test(kw134),
+    'v1.8.134：知识库页内置基线下隐藏上传 tab / 自动学习开关 / 同义叫法与日志，入口变「系统维护」，可见文案无 WorkBuddy');
+  ok(/const kbTab = \(opts\.tab === 'upload'\) \? 'upload' : 'list'/.test(kj134) && /this\._wantMaintain = opts\.tab === 'maintain'/.test(kj134)
+    && /if \(that\._wantMaintain\) \{ that\._wantMaintain = false; that\.openSyn\(\); \}/.test(kj134)
+    && /if \(r\.enabled && that\.data\.kbTab === 'upload'\) patch\.kbTab = 'list'/.test(kj134),
+    'v1.8.134：知识库页缺省停在知识条目，tab=maintain 自动打开系统维护弹层，内置基线下强制回到条目列表');
+}
+
+let _t18134;
+{
+  const T134 = require(path.join(__dirname, '../cloudfunctions/aiChat/index.js'))._test;
+  const Q134 = function (o) { return Object.assign({ matched: true, qty: 1, name: '', brand: '锐捷', categoryName: '易光', summary: '', params: '' }, o); };
+  const run134 = function (msg, items) {
+    return T134.runCheckWarn({ payload: { message: msg }, _isKnowledgeAsk: false, _isRuleAsk: false, rulesRes: { rules: [] }, _brandFilter: [], quoteItems: items });
+  };
+  _t18134 = (async function () {
+    const apWithCableDesc = Q134({ model: 'RG-APF2261(MG)', name: '吸顶高密光AP', summary: 'Wi-Fi 6 三射频，支持光电复合缆供电', qty: 8 });
+    const wA = run134('酒店全光方案，用锐捷光AP', [apWithCableDesc]);
+    ok(!wA.some(function (w) { return /供电方式/.test(w); }),
+      'v1.8.134 运行期（截图复现）：光AP 描述里写了「支持光电复合缆供电」→ 不再误报清单配了光电复合缆');
+    const pofSplit = Q134({ model: 'RG-SPL2016-SC-P', name: '16口有源分光器（PoF供电）', categoryName: '易光', qty: 1 });
+    const wB = run134('酒店全光方案', [apWithCableDesc, pofSplit]);
+    ok(!wB.some(function (w) { return /供电方式/.test(w); }), 'v1.8.134 运行期：已配有源分光器 → 不提示光电复合缆');
+    const realCable = Q134({ model: 'RG-AWG0.5-2SM-305I', name: '光电复合缆', categoryName: '易光', qty: 10 });
+    const wC = run134('酒店全光方案，用锐捷光AP', [apWithCableDesc, realCable]);
+    ok(wC.some(function (w) { return /供电方式：清单里用了光电复合缆/.test(w) && /RG-AWG0\.5-2SM-305I/.test(w) && /有源分光器/.test(w); }),
+      'v1.8.134 运行期：清单真配了光电复合缆且没有有源分光器 → 仍然提示改用有源分光器（-P）');
+    const wD = run134('酒店全光方案', [realCable, pofSplit]);
+    ok(!wD.some(function (w) { return /供电方式/.test(w); }), 'v1.8.134 运行期：光电复合缆 + 有源分光器并存（远距离备选）→ 不提示');
+  })();
+  Promise.resolve(_t18134);
+}
+_runtimeGuard.then(function () { return _t18132; }).then(function () {}, function (e) { ok(false, 'v1.8.132 运行期用例异常：' + (e && e.message)); }).then(function () { return _t18133; }).then(function () {}, function (e) { ok(false, 'v1.8.133 运行期用例异常：' + (e && e.message)); }).then(function () { return _t18134; }).then(function () {}, function (e) { ok(false, 'v1.8.134 运行期用例异常：' + (e && e.message)); }).then(function () {
   console.log('\nAI 模块守门汇总：失败 ' + bad + ' 条（bad=' + bad + '）');
   if (bad) console.log('AI 模块守门：' + bad + ' 项失败');
   else console.log('AI 模块守门：全部通过');

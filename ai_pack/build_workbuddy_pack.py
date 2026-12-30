@@ -21,7 +21,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 AGENT = os.path.join(PKG, 'agents', 'elv-quote-expert.md')
 SKILL = os.path.join(PKG, 'skills', 'elv-quote-toolkit', 'SKILL.md')
 RULES = os.path.join(PKG, 'skills', 'elv-quote-toolkit', 'data', 'rules.md')
-VERSION = '2026-12-30.1'
+VERSION = '2026-12-31.1'
 TAG = 'workbuddy_clean_base'
 
 
@@ -72,20 +72,20 @@ def main():
 
     skills = [
         {
-            'name': '弱电配单专家（WorkBuddy 完整版）',
-            'desc': '干净基线唯一选型与交付依据，来自 WorkBuddy elv-quote-expert 完整提示词',
+            'name': '弱电配单专家',
+            'desc': '配单选型、价格纪律与交付规范的完整专家规则（内置）',
             'content': a,
             'tags': [TAG, 'workbuddy_pack'],
         },
         {
-            'name': '弱电配单工具包使用手册（WorkBuddy）',
-            'desc': 'WorkBuddy elv-quote-toolkit 的工具使用与输入识别路径',
+            'name': '弱电配单工具包手册',
+            'desc': '报价工具、价库用法与输入识别路径说明（内置）',
             'content': s,
             'tags': [TAG, 'workbuddy_pack'],
         },
         {
-            'name': '配单铁律执行版（WorkBuddy）',
-            'desc': 'WorkBuddy 价格纪律/选型铁律/视觉三读/交付与学习纪律执行版',
+            'name': '配单铁律（执行版）',
+            'desc': '价格纪律、选型铁律、视觉三读与交付规范（内置）',
             'content': r,
             'tags': [TAG, 'workbuddy_pack'],
         },
@@ -95,7 +95,7 @@ def main():
     seen = set()
     for src_label, src_text in [('专家提示词', a), ('工具包手册', s), ('铁律执行版', r)]:
         for title, body in split_sections(src_text, max_chars=6000):
-            t = '【WB基线｜%s】%s' % (src_label, title[:60])
+            t = '【配单基线｜%s】%s' % (src_label, title[:60])
             if t in seen or not body:
                 continue
             seen.add(t)
@@ -108,8 +108,8 @@ def main():
     pack = {
         'packId': TAG,
         'packVersion': VERSION,
-        'source': 'WorkBuddy elv-quote-expert（用户长期学习沉淀）',
-        'note': '干净基线：导入后 aiChat 不再注入旧内置规则/训练沉淀/偏好；聊天不自主学习，仅后台手动升级。',
+        'source': '弱电配单专家包（用户长期沉淀，去品牌化内置）',
+        'note': '内置基线：导入后 aiChat 不再注入旧内置规则/训练沉淀/偏好；聊天不自动学习，仅后台手动升级。',
         'skills': skills,
         'knowledge': knowledge,
         # 数据资产仅登记，不进提示词；需后续工具化（云函数 + 云数据库价档）

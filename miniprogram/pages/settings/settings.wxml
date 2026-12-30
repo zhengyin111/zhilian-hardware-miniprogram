@@ -324,11 +324,11 @@
       </view>
     </view>
     <view wx:if="{{kbOpen}}" class="set-fold-body">
-      <!-- v1.6.83 / v1.8.49：上传维护与知识条目，仅超管 / 公司管理员可见 -->
-      <view wx:if="{{isAdmin || isCompanyAdminUser}}" class="kb-entry-row tap-bg" bindtap="openKbUpload" hover-stay-time="80" hover-class="tap-bg-pressed">
+      <!-- v1.8.134：内置配单基线后不再需要手动上传/自动学习入口 —— 只留条目查看 + 后台维护（内置升级 / 动态价库） -->
+      <view wx:if="{{isAdmin}}" class="kb-entry-row tap-bg" bindtap="openKbMaintain" hover-stay-time="80" hover-class="tap-bg-pressed">
         <view class="kb-entry-l">
-          <text class="kb-entry-t">📤 上传与维护</text>
-          <text class="kb-entry-s">上传文件 / AI 学习 / 批量导入 / 学习任务进度</text>
+          <text class="kb-entry-t">⚙️ 知识库维护</text>
+          <text class="kb-entry-s">内置知识技能升级 · 动态价库当日铜/铅价</text>
         </view>
         <text class="kb-entry-a">进入 ›</text>
       </view>
@@ -339,27 +339,6 @@
         <text class="kb-entry-a">进入 ›</text>
       </view>
     </view>
-  </view>
-
-  <!-- v1.8.49：AI 成长中心 —— 仅超管可见；沉淀审阅 / 冲突复审 / 反馈归因 / 评测回归 / 技能工具 / 知识治理跳转 -->
-  <view wx:if="{{isAdmin}}" class="card set-card kb-entry-card tap-bg" bindtap="openGrowth" hover-stay-time="80" hover-class="card-tap-pressed">
-    <view class="kb-entry-l">
-      <text class="kb-entry-t">🌱 AI 成长中心</text>
-      <text class="kb-entry-s">沉淀审阅 · 冲突复审 · 反馈归因 · 评测回归 · 技能工具 · 知识治理</text>
-    </view>
-    <view class="kb-entry-r">
-      <text wx:if="{{kbPendingTotal > 0}}" class="kb-num-badge">{{kbPendingTotal > 99 ? '99+' : kbPendingTotal}}</text>
-      <text class="kb-entry-a">进入 ›</text>
-    </view>
-  </view>
-
-  <!-- v1.8.49：普通用户自查自改长期记忆（不进入成长中心） -->
-  <view wx:if="{{!isAdmin}}" class="card set-card kb-entry-card tap-bg" bindtap="openMyMemory" hover-stay-time="80" hover-class="card-tap-pressed">
-    <view class="kb-entry-l">
-      <text class="kb-entry-t">🧠 我的 AI 长期记忆</text>
-      <text class="kb-entry-s">查看 / 采用 / 丢弃 AI 自动记住的偏好</text>
-    </view>
-    <text class="kb-entry-a">进入 ›</text>
   </view>
 
   <!-- v1.8.39：历史配单 —— 本地长期留存；可按时间清理（10/30/60/90/180/365 天以前）；多端只同步最近 30 条 -->

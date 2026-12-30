@@ -3406,7 +3406,7 @@ function resolveMeasureRow(it, qi, rows) {
 //   选型与交付依据全部来自 WorkBuddy 移交知识与技能 + 商品库事实。
 const CLEAN_BASE_SYS = [
   '你是「订单报价」的 AI 配单助手，服务弱电/网络/安防领域的客户。',
-  '【依据】本次选型、价格纪律、作业流程与交付规范，一律只依据下方「WorkBuddy 移交知识与技能」以及商品库工具返回的事实；不再参考任何历史规则、训练沉淀、偏好或自动学习内容。',
+  '【依据】本次选型、价格纪律、作业流程与交付规范，一律只依据下方「内置配单知识与技能」以及商品库工具返回的事实；不再参考任何历史规则、训练沉淀、偏好或自动学习内容。',
   '',
   '【输出协议 · 系统必须可解析】',
   '5. 输出必须包含两部分：① 给用户看的简短回答（中文，≤200字）② 如需配单，用 JSON 代码块输出清单。',
@@ -3545,7 +3545,7 @@ function buildPrompt(opts) {
     // v1.8.15：技能库 —— 用户点选/调用某个技能时，把技能指令注入 system prompt（按身份可调用才会出现在这里）
     ...(skills.length ? [
       '',
-      cleanBase ? '【WorkBuddy 移交知识与技能 · 本次唯一选型与交付依据】' : '【已调用的技能 · 必须按技能说明执行】',
+      cleanBase ? '【内置配单知识与技能 · 本次唯一选型与交付依据】' : '【已调用的技能 · 必须按技能说明执行】',
       ...skills.map(function (sk, i) {
         // v1.8.83：技能正文上限 6000 → 12000（与技能库写入上限 20000 对齐到同一量级；招投标技能 5361 字，
         //   再追加一条「补充规则」就会被 6000 截掉尾巴 → 阶段五/产出物清单看不到）；被截时显式标注
@@ -3582,7 +3582,7 @@ function buildPrompt(opts) {
   ].join('\n');
   // v1.8.130：干净基线 —— 基础协议 + WorkBuddy 移交技能全文（不经旧工具归一/旧契约补充）
   if (cleanBase) {
-    sys = CLEAN_BASE_SYS.join('\n') + (skills.length ? '\n\n【WorkBuddy 移交知识与技能 · 本次唯一选型与交付依据】\n' + skills.map(function (sk, i) {
+    sys = CLEAN_BASE_SYS.join('\n') + (skills.length ? '\n\n【内置配单知识与技能 · 本次唯一选型与交付依据】\n' + skills.map(function (sk, i) {
       return (i + 1) + '. 技能：' + (sk.name || '') + (sk.desc ? '（' + sk.desc + '）' : '') + '\n' + String(sk.content || '').slice(0, 16000);
     }).join('\n') : '');
   }
@@ -4253,7 +4253,7 @@ function agentToolsFor(profile, catMap, policy) {
     {
       // v1.8.132：三张动态价库精确查价（铜缆 289 / 光缆 200 / 蓄电池 36）
       name: 'query_dynamic_price',
-      description: '按型号或规格查 WorkBuddy 三张动态价库（铜缆 kind=copper、光缆 kind=fiber、蓄电池 kind=battery），返回工程商价（对外报价口径）。铜缆按 get_live_price 的当日铜价档联动、光缆固定牌价、蓄电池按当日铅价档联动；unit=box 报整箱/整轴/每只，unit=meter 报每米。超出价档范围会标「待确认，不外推」，绝不虚构价格。涉及铜缆/光缆/蓄电池时必须先调此工具，不要用商品库参考价代替。',
+      description: '按型号或规格查内置三张动态价库（铜缆 kind=copper、光缆 kind=fiber、蓄电池 kind=battery），返回工程商价（对外报价口径）。铜缆按 get_live_price 的当日铜价档联动、光缆固定牌价、蓄电池按当日铅价档联动；unit=box 报整箱/整轴/每只，unit=meter 报每米。超出价档范围会标「待确认，不外推」，绝不虚构价格。涉及铜缆/光缆/蓄电池时必须先调此工具，不要用商品库参考价代替。',
       parameters: {
         type: 'object',
         properties: {
@@ -6842,8 +6842,11 @@ async function runTask(taskId, payload, openid, preHost) {
       _noticeOut = safeReply.split('\n\n')[0] || '';
     }
     // v1.7.0：一致性校验发现与需求不符 → 置顶提示（不替换型号，只告诉用户）
+    // v1.8.134：★ 提示改成「核对建议」—— 清单本身已生成，分条短句，去掉旧版的长串套话，避免误以为清单错了
     if (_checkWarn && _checkWarn.length && !_noticeOut) {
-      _noticeOut = '⚠️ 清单核对发现几处可能和你的要求不一致：' + _checkWarn.slice(0, 4).join('；') + '。如果你确实要另一种，直接告诉我要改哪一行（说清楚换成什么），也可以展开下方「备选型号」点一下直接替换；如果你的要求就是现在的选法，忽略这条即可。';
+      const _wList = _checkWarn.slice(0, 3).map(function (w) { return '· ' + String(w || '').replace(/[；。]+$/, ''); });
+      if (_checkWarn.length > 3) _wList.push('· 另有 ' + (_checkWarn.length - 3) + ' 条类似建议');
+      _noticeOut = '💡 核对建议（清单已生成，以下供参考）\n' + _wList.join('\n') + '\n确认没问题可直接忽略；要调整就点下方「备选型号」，或直接告诉我改哪一行。';
     }
     // v1.8.54：产品关联（必配关系）校验缺必配项 → 提示（数量联动已在上面自动补齐）
     if (_mergedNote117 && !_noticeOut) _noticeOut = _mergedNote117;
@@ -9822,12 +9825,21 @@ function runCheckWarn(ctx) {
         try {
           const _qBlob = quoteItems.filter(function (q) { return q && q.matched; }).map(function (q) { return [q.model, q.name, q.summary].join(' '); }).join(' || ');
           // ① 光电复合缆 AWG / 有源分光器
-          const _awgRows = quoteItems.filter(function (q) { return q && q.matched && /AWG|复合缆|光电复合|光电混合/i.test(_normQ(q)); });
+          //   v1.8.134：★ 只认「线缆本体」—— 之前用 _normQ（含 summary/参数）匹配「光电复合缆」，
+          //   会把「支持光电复合缆供电」的光AP（如 RG-APF2261(MG)）误判成清单里配了复合缆 → 假告警。
+          //   现在只看 名称+型号+类别，且排除 AP/交换机/分路器/光模块/ONU/OLT；已有有源分光器也不再提示。
+          const _awgRows = quoteItems.filter(function (q) {
+            if (!q || !q.matched) return false;
+            const nm = String(q.name || '') + ' ' + String(q.model || '') + ' ' + String(q.categoryName || '');
+            if (/AP|接入点|交换机|分光|分路|光模块|ONU|OLT|机箱|电源|模块/i.test(nm)) return false;
+            return /AWG\d|复合缆|光电复合缆|光电混合缆/i.test(nm);
+          });
           const _poeSplitRows = quoteItems.filter(function (q) { return q && q.matched && (/有源分路器|有源分光器|PoF/i.test(_normQ(q)) || /-P$/.test(String(q.model || ''))) && /分路器|分光器/.test(_normQ(q)); });
           const _optApQty = quoteItems.reduce(function (n, q) { return n + ((q && q.matched && _isOptAp(q)) ? Math.max(1, Number(q.qty) || 1) : 0); }, 0);
           const _userSaysOpt = /全光|光方案|光网|POL|光AP|光交换机/i.test(_ub);
-          if (_awgRows.length && _userSaysOpt) {
-            _checkWarn.push('光方案供电：清单里配了光电复合缆（' + _awgRows.slice(0, 2).map(function (x) { return x.model; }).join('、') + '）' + (_poeSplitRows.length ? '，同时还有有源分光器' : '，光方案应用有源分光器（带 PoF 供电，型号带 -P，如 RG-SPL2016-SC-P / RG-SPL2032-SC-P / RG-SPL108-SC-P）给光AP 供电，不需要再配光电复合缆（AWG0.5-2SM-305I 这类是远距离无源备选，不是默认配套）'));
+          if (_awgRows.length && _userSaysOpt && !_poeSplitRows.length) {
+            const _awgName = _awgRows.slice(0, 2).map(function (x) { return x.model + (x.name ? '（' + x.name + '）' : ''); }).join('、');
+            _checkWarn.push('供电方式：清单里用了光电复合缆 ' + _awgName + '。全光方案一般用带 PoF 供电的有源分光器（型号以 -P 结尾，如 RG-SPL2016-SC-P / RG-SPL2032-SC-P）给光AP 供电；光电复合缆多用于远距离无源场景，确认需要就保留');
           }
           // ② 框式机框缺业务板卡 / 电源
           // v1.8.95：模块化 OLT（NBF6002M/7003M/7006M）不走这里（另有「模块化 OLT 缺线卡/缺电源/核心重复」校验），避免重复提示

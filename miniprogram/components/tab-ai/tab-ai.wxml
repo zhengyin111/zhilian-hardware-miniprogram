@@ -516,10 +516,11 @@
   <view wx:if="{{skillSheet}}" class="ai-sheet-mask" bindtap="closeSkillSheet" catchtouchmove="noop">
     <view class="ai-sheet" catchtap="noop">
       <view class="ai-sheet-h">
-        <text class="ai-sheet-t">选择技能</text>
+        <text class="ai-sheet-t">{{skillsBuiltin ? '配单技能' : '选择技能'}}</text>
         <text class="ai-sheet-x tap-bg" bindtap="closeSkillSheet" hover-stay-time="80" hover-class="tap-bg-pressed" aria-label="关闭技能选择">✕</text>
       </view>
-      <text class="ai-sheet-tip">按当前身份开放的可调用技能；选中后本次对话由 AI 按技能调用</text>
+      <text wx:if="{{skillsBuiltin}}" class="ai-sheet-tip">以下内置技能每次配单自动全部生效，无需逐个勾选；内容由后台统一维护升级</text>
+      <text wx:else class="ai-sheet-tip">按当前身份开放的可调用技能；选中后本次对话由 AI 按技能调用</text>
       <!-- v1.8.54：技能库为空 / 当前身份没有可调用技能时给出明确空态（此前弹层一片空白，用户以为坏了） -->
       <view wx:if="{{!skills.length}}" class="ai-opt">
         <view class="ai-opt-l">
@@ -527,17 +528,18 @@
           <text class="ai-opt-model">技能由管理员在「通用设置 → AI 成长中心 → 知识治理 → 技能库」维护；没有技能时 AI 仍会按配单规则、产品关联与知识库工作</text>
         </view>
       </view>
-      <view wx:for="{{skills}}" wx:key="id" class="ai-opt {{activeSkill && activeSkill.id === item.id ? 'ai-opt-on' : ''}} tap-bg"
+      <view wx:for="{{skills}}" wx:key="id" class="ai-opt {{skillsBuiltin || (activeSkill && activeSkill.id === item.id) ? 'ai-opt-on' : ''}} tap-bg"
             data-id="{{item.id}}" bindtap="pickSkill" hover-stay-time="80" hover-class="tap-bg-pressed">
         <view class="ai-opt-l">
           <text class="ai-opt-name">{{item.name}}</text>
           <text wx:if="{{item.desc}}" class="ai-opt-model">{{item.desc}}</text>
         </view>
         <view class="ai-opt-r">
-          <text wx:if="{{activeSkill && activeSkill.id === item.id}}" class="ai-opt-check">✓ 使用中</text>
+          <text wx:if="{{skillsBuiltin}}" class="ai-opt-check">✓ 已启用</text>
+          <text wx:elif="{{activeSkill && activeSkill.id === item.id}}" class="ai-opt-check">✓ 使用中</text>
         </view>
       </view>
-      <view class="ai-opt tap-bg" bindtap="clearSkill" hover-stay-time="80" hover-class="tap-bg-pressed">
+      <view wx:if="{{!skillsBuiltin}}" class="ai-opt tap-bg" bindtap="clearSkill" hover-stay-time="80" hover-class="tap-bg-pressed">
         <view class="ai-opt-l"><text class="ai-opt-name">不使用技能</text></view>
       </view>
     </view>

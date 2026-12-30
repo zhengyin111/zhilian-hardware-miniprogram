@@ -96,8 +96,8 @@ ok(/const _relScope = _relIsSuper \? 'global' : \(_relCoId \? 'company' : 'perso
   'v1.8.48：自动建关联与数量联动记忆按身份隔离，不污染平台库');
 
 // ── 8. 前端成长中心与版本 ──
-ok(/"growth\/growth"/.test(appJson) && /openGrowth\(\)/.test(setJs) && /bindtap="openGrowth"/.test(setWxml),
-  'v1.8.48：app.json 注册 growth/growth，设置页加入口（超管全功能/普通用户我的记忆）');
+ok(/"growth\/growth"/.test(appJson) && /openGrowth\(\)/.test(setJs) && !/bindtap="openGrowth"/.test(setWxml),
+  'v1.8.48/1.8.134：app.json 仍注册 growth/growth，但设置页不再展示成长中心入口（改为内置基线与后台维护）');
 ok(/gr-tab/.test(grWxml) && /loadFeedback/.test(grJs) && /runOfflineEval/.test(grJs) && /decideMemory/.test(grJs)
   && /var\(--radius-pill\)/.test(grWxss) && !/font-size:\s*18rpx/.test(grWxss),
   'v1.8.48：成长中心四件套齐备且符合 UI 规范');
@@ -107,13 +107,13 @@ ok(/const FALLBACK = '1\.8\.(4[89]|5\d|[6-9]\d|\d{3,})'/.test(ver), 'v1.8.48~52�
 // ── 8b. v1.8.49：入口收敛与权限边界 ──
 const setWxss = read('miniprogram/pages/settings/settings.wxss');
 ok(/wx:if="\{\{isAdmin \|\| isCompanyAdminUser\}\}"[^>]*class="card set-card ai-kb-entry/.test(setWxml)
-  && /wx:if="\{\{isAdmin \|\| isCompanyAdminUser\}\}"[^>]*bindtap="openKbUpload"/.test(setWxml)
+  && !/bindtap="openKbUpload"/.test(setWxml)
+  && /wx:if="\{\{isAdmin\}\}"[^>]*bindtap="openKbMaintain"/.test(setWxml)
   && /wx:if="\{\{isAdmin \|\| isCompanyAdminUser\}\}"[^>]*bindtap="openKbManager"/.test(setWxml),
-  'v1.8.49：上传与维护、查看知识库条目仅超管与公司管理员可见');
-ok(/wx:if="\{\{isAdmin\}\}"[^>]*bindtap="openGrowth"/.test(setWxml)
-  && /wx:if="\{\{!isAdmin\}\}"[^>]*bindtap="openMyMemory"/.test(setWxml)
-  && /openMyMemory\(\)/.test(setJs) && /tab=memory/.test(setJs),
-  'v1.8.49：AI 成长中心仅超管可见；普通用户只有「我的 AI 长期记忆」入口');
+  'v1.8.49/1.8.134：设置页移除手动上传入口，保留「知识库维护」（仅超管）与「查看知识库条目」（超管/公司管理员）');
+ok(!/bindtap="openGrowth"/.test(setWxml) && !/bindtap="openMyMemory"/.test(setWxml)
+  && !/我的 AI 长期记忆/.test(setWxml),
+  'v1.8.49/1.8.134：设置页不再展示 AI 成长中心与「我的 AI 长期记忆」入口（自动学习已关闭）');
 ok(!/bindtap="openKbReview"/.test(setWxml) && !/bindtap="openRules"/.test(setWxml)
   && !/bindtap="openRelations"/.test(setWxml) && !/bindtap="openSkills"/.test(setWxml)
   && !/bindtap="openModelStats"/.test(setWxml),

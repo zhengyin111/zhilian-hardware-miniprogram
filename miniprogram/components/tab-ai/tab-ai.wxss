@@ -390,7 +390,7 @@
 
 /* v1.6.160：回答卡片置顶提示（图片没读到 / 只有思考没结论） */
 .ai-notice { margin: 0 0 10rpx; padding: 14rpx 18rpx; border-radius: var(--radius-sm); background: #FEF3C7; border-left: 6rpx solid #F59E0B; }
-.ai-notice-t { font-size: 24rpx; line-height: 1.6; color: #92400E; word-break: break-all; }
+.ai-notice-t { font-size: 24rpx; line-height: 1.65; color: #92400E; word-break: break-all; white-space: pre-wrap; }
 /* v1.8.7：知识沉淀待确认卡（人工确认前绝不写库） */
 .ai-kb-pending { margin: 0 0 14rpx; padding: 16rpx 18rpx; border-radius: var(--radius-sm); background: var(--color-primary-bg); border-left: 6rpx solid var(--color-primary); display: flex; flex-direction: column; gap: 8rpx; }
 .ai-kb-pending-h { display: flex; align-items: center; justify-content: space-between; gap: 10rpx; }

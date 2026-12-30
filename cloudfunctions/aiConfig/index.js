@@ -1100,6 +1100,60 @@ async function proposeRule(ev, OPENID, isAdmin, co) {
   }
 }
 
+// ── v1.8.134：内置配单包全量同步（upsert 当前包 + 清理旧名/旧版本残留）──
+//   包内技能改名后按 name upsert 会产生新旧两份 → 这里按 source:'workbuddy_pack' 全量对齐：
+//   只保留当前包里的技能名与知识标题，其余旧包条目删除（不动用户自己的内容）。
+async function syncWorkbuddyPack(openid) {
+  const pack = WB_PACK;
+  const now = Date.now();
+  let sAdd = 0, sUpd = 0, kAdd = 0, kUpd = 0, sDel = 0, kDel = 0, errs = [];
+  try { await ensureCollection('aiSkills'); } catch (e) {}
+  const skillNames = {}, kbTitles = {};
+  for (let i = 0; i < pack.skills.length; i++) {
+    const sk = pack.skills[i];
+    skillNames[sk.name] = 1;
+    try {
+      const ex = await db.collection('aiSkills').where({ name: sk.name }).limit(1).get();
+      const row = (ex.data || [])[0];
+      const doc = { name: sk.name, desc: sk.desc || '', content: String(sk.content || '').slice(0, 20000),
+        tags: sk.tags || [], source: 'workbuddy_pack', packVersion: pack.packVersion,
+        enabled: true, visibleRoles: ALL_ROLES.slice(), callableRoles: ALL_ROLES.slice(), updatedAt: now };
+      if (row) { await db.collection('aiSkills').doc(row._id).update({ data: doc }); sUpd++; }
+      else { await addWithEnsure('aiSkills', Object.assign(doc, { createdAt: now })); sAdd++; }
+    } catch (e) { errs.push('skill:' + sk.name + ':' + String((e && e.message) || e).slice(0, 60)); }
+  }
+  for (let i = 0; i < pack.knowledge.length; i++) {
+    const kn = pack.knowledge[i];
+    kbTitles[kn.title] = 1;
+    try {
+      const ex = await db.collection('aiKnowledge').where({ title: kn.title }).limit(1).get();
+      const row = (ex.data || [])[0];
+      const doc = { title: kn.title, content: String(kn.content || '').slice(0, 20000),
+        tags: kn.tags || [], source: 'workbuddy_pack', packVersion: pack.packVersion,
+        scope: 'global', companyId: '', visibleRoles: ALL_ROLES.slice(), updatedAt: now };
+      if (row) { await db.collection('aiKnowledge').doc(row._id).update({ data: doc }); kUpd++; }
+      else { await addWithEnsure('aiKnowledge', Object.assign(doc, { createdBy: openid, createdAt: now })); kAdd++; }
+    } catch (e) { errs.push('kb:' + kn.title + ':' + String((e && e.message) || e).slice(0, 60)); }
+  }
+  // 清理旧包残留（改名/删条后的旧记录）
+  try {
+    const oldS = await db.collection('aiSkills').where({ source: 'workbuddy_pack' }).limit(100).get();
+    for (let i = 0; i < (oldS.data || []).length; i++) {
+      const d = oldS.data[i];
+      if (d && d._id && !skillNames[d.name]) { try { await db.collection('aiSkills').doc(d._id).remove(); sDel++; } catch (eDS) {} }
+    }
+  } catch (e) {}
+  try {
+    const oldK = await db.collection('aiKnowledge').where({ source: 'workbuddy_pack' }).limit(100).get();
+    for (let i = 0; i < (oldK.data || []).length; i++) {
+      const d = oldK.data[i];
+      if (d && d._id && !kbTitles[d.title]) { try { await db.collection('aiKnowledge').doc(d._id).remove(); kDel++; } catch (eDK) {} }
+    }
+  } catch (e) {}
+  try { await bumpKbVersion(); } catch (eBV) {}
+  return { success: errs.length === 0, packVersion: pack.packVersion, skillsAdded: sAdd, skillsUpdated: sUpd, knowledgeAdded: kAdd, knowledgeUpdated: kUpd, skillsRemoved: sDel, knowledgeRemoved: kDel, errors: errs.slice(0, 10) };
+}
+
 // ── 知识库 ────────────────────────────────────────────────────
 async function handleKb(ev, OPENID) {
   const action = ev.action || '';
@@ -1147,14 +1201,22 @@ async function handleKb(ev, OPENID) {
     // ── v1.8.130：干净基线（仅超管）—— 清空旧知识/规则/技能、导入 WorkBuddy 移交包、关闭自主学习 ──
     case 'cleanBaseStatus': {
       if (!isAdmin) return { success: false, errMsg: '仅超级管理员可查看干净基线' };
-      let enabled = false;
-      try { const r = await db.collection('config').doc('aiCleanBase').get(); enabled = !!(r && r.data && r.data.enabled === true); } catch (e) {}
+      let enabled = false, storedVer = '';
+      try { const r = await db.collection('config').doc('aiCleanBase').get(); enabled = !!(r && r.data && r.data.enabled === true); storedVer = (r && r.data && r.data.packVersion) || ''; } catch (e) {}
+      // v1.8.134：旧版本内置包自动对齐（如技能改名后旧名残留）—— 有变化才重写，失败不阻塞状态查询
+      let autoSync = null;
+      if (enabled && storedVer !== WB_PACK.packVersion) {
+        try {
+          autoSync = await syncWorkbuddyPack(OPENID);
+          try { await db.collection('config').doc('aiCleanBase').update({ data: { packVersion: WB_PACK.packVersion, updatedAt: Date.now() } }); } catch (ePU) {}
+        } catch (eAS) { autoSync = { success: false, errMsg: String((eAS && eAS.message) || eAS).slice(0, 80) }; }
+      }
       const cols = ['aiRules', 'aiKnowledge', 'aiLearnMem', 'aiSynonyms', 'aiSkills', 'aiSkillCandidates', 'aiKbPending', 'aiLearnLog', 'aiRelations', 'aiFailureCase'];
       const counts = {};
       for (let i = 0; i < cols.length; i++) {
         try { const r = await db.collection(cols[i]).count(); counts[cols[i]] = r.total || 0; } catch (e) { counts[cols[i]] = 0; }
       }
-      return { success: true, enabled: enabled, packVersion: WB_PACK.packVersion, packSkills: WB_PACK.skills.length, packKnowledge: WB_PACK.knowledge.length, counts: counts };
+      return { success: true, enabled: enabled, packVersion: WB_PACK.packVersion, packSkills: WB_PACK.skills.length, packKnowledge: WB_PACK.knowledge.length, counts: counts, autoSync: autoSync };
     }
     case 'cleanBaseSet': {
       if (!isAdmin) return { success: false, errMsg: '仅超级管理员可设置干净基线' };
@@ -1201,39 +1263,11 @@ async function handleKb(ev, OPENID) {
       return { success: true, backupId: backupId, truncated: backup.truncated, removed: removed, totalRemoved: Object.keys(removed).reduce(function (a, k) { return a + removed[k]; }, 0) };
     }
     case 'cleanBaseImport': {
-      if (!isAdmin) return { success: false, errMsg: '仅超级管理员可导入 WorkBuddy 知识技能包' };
-      const pack = WB_PACK;
-      const now = Date.now();
-      let sAdd = 0, sUpd = 0, kAdd = 0, kUpd = 0, errs = [];
-      try { await ensureCollection('aiSkills'); } catch (e) {}
-      // 技能：按 name 去重，存在则覆盖升级（后台可控升级，不依赖聊天自主学习）
-      for (let i = 0; i < pack.skills.length; i++) {
-        const sk = pack.skills[i];
-        try {
-          const ex = await db.collection('aiSkills').where({ name: sk.name }).limit(1).get();
-          const row = (ex.data || [])[0];
-          const doc = { name: sk.name, desc: sk.desc || '', content: String(sk.content || '').slice(0, 20000),
-            tags: sk.tags || [], source: 'workbuddy_pack', packVersion: pack.packVersion,
-            enabled: true, visibleRoles: ALL_ROLES.slice(), callableRoles: ALL_ROLES.slice(), updatedAt: now };
-          if (row) { await db.collection('aiSkills').doc(row._id).update({ data: doc }); sUpd++; }
-          else { await addWithEnsure('aiSkills', Object.assign(doc, { createdAt: now })); sAdd++; }
-        } catch (e) { errs.push('skill:' + sk.name + ':' + String((e && e.message) || e).slice(0, 60)); }
-      }
-      // 知识：按 title 去重，存在则覆盖升级
-      for (let i = 0; i < pack.knowledge.length; i++) {
-        const kn = pack.knowledge[i];
-        try {
-          const ex = await db.collection('aiKnowledge').where({ title: kn.title }).limit(1).get();
-          const row = (ex.data || [])[0];
-          const doc = { title: kn.title, content: String(kn.content || '').slice(0, 20000),
-            tags: kn.tags || [], source: 'workbuddy_pack', packVersion: pack.packVersion,
-            scope: 'global', companyId: '', visibleRoles: ALL_ROLES.slice(), updatedAt: now };
-          if (row) { await db.collection('aiKnowledge').doc(row._id).update({ data: doc }); kUpd++; }
-          else { await addWithEnsure('aiKnowledge', Object.assign(doc, { createdBy: OPENID, createdAt: now })); kAdd++; }
-        } catch (e) { errs.push('kb:' + kn.title + ':' + String((e && e.message) || e).slice(0, 60)); }
-      }
-      try { await bumpKbVersion(); } catch (eBV) {}
-      return { success: errs.length === 0, packVersion: pack.packVersion, skillsAdded: sAdd, skillsUpdated: sUpd, knowledgeAdded: kAdd, knowledgeUpdated: kUpd, errors: errs.slice(0, 10) };
+      if (!isAdmin) return { success: false, errMsg: '仅超级管理员可导入内置配单知识技能包' };
+      const ret = await syncWorkbuddyPack(OPENID);
+      // 记下已对齐的包版本，避免下次打开状态页重复同步
+      try { await db.collection('config').doc('aiCleanBase').update({ data: { packVersion: WB_PACK.packVersion, updatedAt: Date.now() } }); } catch (ePV) {}
+      return ret;
     }
 
     // ── v1.8.132：动态价库（仅超管）—— 当日铜/铅价查看、手工设定、刷新 ──
@@ -2855,7 +2889,10 @@ function normSkill(d) {
     visibleRoles: roles(d.visibleRoles), callableRoles: roles(d.callableRoles),
     enabled: d.enabled !== false, createdAt: d.createdAt || 0, updatedAt: d.updatedAt || 0,
     // v1.8.43：默认技能 —— 用户点选后每次配单自动调用（存 setDefault 的状态）
-    isDefault: d.isDefault === true
+    isDefault: d.isDefault === true,
+    // v1.8.134：内置包技能标识（聊天页据此显示「内置 · 全部启用」，不再假装可勾选）
+    source: String(d.source || ''), packVersion: String(d.packVersion || ''),
+    builtin: d.source === 'workbuddy_pack'
   };
 }
 
@@ -2888,6 +2925,16 @@ async function handleSkills(ev, OPENID) {
 
   if (action === 'list') {
     // 超管：看全部（含未启用）；普通用户：只返回「已启用 + 当前身份可见」的技能
+    // v1.8.134：顺带返回 cleanBase 开关 —— 干净基线下内置 3 个技能每次配单全部生效，前端要如实标注「已启用」
+    let cleanBase = false, cbVer = '';
+    try { const cr = await db.collection('config').doc('aiCleanBase').get(); cleanBase = !!(cr && cr.data && cr.data.enabled === true); cbVer = (cr && cr.data && cr.data.packVersion) || ''; } catch (eCB) { cleanBase = false; }
+    // v1.8.134：打开聊天页拉技能时顺带对齐内置包版本（仅版本变化时执行一次，任何人触发即可）
+    if (cleanBase && cbVer !== WB_PACK.packVersion) {
+      try {
+        await syncWorkbuddyPack('');
+        try { await db.collection('config').doc('aiCleanBase').update({ data: { packVersion: WB_PACK.packVersion, updatedAt: Date.now() } }); } catch (ePV0) {}
+      } catch (eAS0) {}
+    }
     let rows = [];
     try {
       const r = await col.orderBy('updatedAt', 'desc').limit(100).get();
@@ -2909,7 +2956,7 @@ async function handleSkills(ev, OPENID) {
         return s;
       });
     }
-    return { success: true, items: rows, total: rows.length, canEdit: isSuper, myRole: myRole };
+    return { success: true, items: rows, total: rows.length, canEdit: isSuper, myRole: myRole, cleanBase: cleanBase };
   }
 
   // v1.8.43：设/取消「默认技能」（仅超管）—— 设置后用户每次配单默认调用；同一时间只能有一个默认
