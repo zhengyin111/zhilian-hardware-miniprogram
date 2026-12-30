@@ -5031,8 +5031,8 @@ let _t18135;
     const d135 = D135.loadPriceData();
     const live135 = { copper: 99390, copperRef: 99000, lead: 15725, leadBand: 15500 };
     const b135 = DYNP135.buildAll(d135, live135, { netId: 'cat_胜为_网线', batId: 'cat_力锐斯_1792048626667' });
-    ok(b135.products.length === 80 && b135.netCount === 44 && b135.batCount === 36,
-      'v1.8.135 运行期：内置价库生成商品 = 网线 44（胜为箱线，排除音箱线）+ 电池 36（力锐斯容量规格）共 80 款');
+    ok(b135.products.length === 525 && b135.netCount === 44 && b135.batCount === 36 && b135.copperCount === 289 && b135.fiberCount === 200,
+      'v1.8.135/v1.8.136 运行期：内置价库生成商品 = 铜缆 289（含箱线网线 44）+ 光缆 200 + 电池 36 共 525 款且 model 唯一');
     const net0 = b135.products.filter(function (p) { return p.dynKind === 'copper'; })[0];
     const bat100 = b135.products.filter(function (p) { return p.model === 'MF100D-12 100Ah'; })[0];
     ok(net0.model === 'CSC5305E' && net0.categoryName === '网线' && net0.wholesalePrice === 440 && net0.dealerPrice === 432 && net0.unit === '箱',
@@ -5055,7 +5055,66 @@ let _t18135;
   })();
 }
 
-_runtimeGuard.then(function () { return _t18132; }).then(function () {}, function (e) { ok(false, 'v1.8.132 运行期用例异常：' + (e && e.message)); }).then(function () { return _t18133; }).then(function () {}, function (e) { ok(false, 'v1.8.133 运行期用例异常：' + (e && e.message)); }).then(function () { return _t18134; }).then(function () {}, function (e) { ok(false, 'v1.8.134 运行期用例异常：' + (e && e.message)); }).then(function () { return _t18135; }).then(function () {}, function (e) { ok(false, 'v1.8.135 运行期用例异常：' + (e && e.message)); }).then(function () {
+// ── v1.8.136：其余铜缆（RVV/RVVP/RVS/RVVSP/ZR-RVV/电话线音箱线）+ 光缆 200 款也入商品库 ──
+let _t18136;
+{
+  const ac136 = read('cloudfunctions/aiConfig/_dynProducts.js');
+  const erp136 = read('cloudfunctions/erpApi/_dynProducts.js');
+  const kj136 = read('miniprogram/pages/admin/kb/kb.js');
+  const kw136 = read('miniprogram/pages/admin/kb/kb.wxml');
+  ok(ac136 === erp136, 'v1.8.136：aiConfig 与 erpApi 的 _dynProducts.js 逐字一致（0 漂移）');
+  ok(/cat_胜为_RVV电源线/.test(ac136) && /cat_胜为_RVVP屏蔽线/.test(ac136) && /cat_胜为_电话线音箱线/.test(ac136)
+    && /cat_胜为_RVS_RVB/.test(ac136) && /cat_胜为_RVVSP/.test(ac136) && /cat_胜为_ZR-RVV/.test(ac136)
+    && /cat_胜为_光缆/.test(ac136),
+    'v1.8.136：新增铜缆 7 个子类目（RVV/RVVP/电话线音箱线/RVS·RVB/RVVSP/ZR-RVV/其他）与光缆类目');
+  ok(/function copperCatKey\(sheet, title\)/.test(ac136) && /function fiberProductOf\(m, catId\)/.test(ac136)
+    && /function fiberModelName\(m\)/.test(ac136) && /async function runPool\(list, worker, limit\)/.test(ac136),
+    'v1.8.136：铜缆按表归类、光缆独立构造（固定牌价）、批量写入并发池');
+  ok(/if \(!ex\.dynKind\) \{ kept\+\+; return; \}/.test(ac136),
+    'v1.8.136：商品库原有非动态商品（人工维护，如既有光缆型号）保留不覆盖，避免误改原价');
+  ok(/同步铜缆\/光缆\/电池商品价/.test(kj136) && /立即同步铜缆\/光缆\/电池商品价/.test(kw136)
+    && /网线\/铜缆、光缆、电池三档价/.test(kw136),
+    'v1.8.136：系统维护按钮与说明同步覆盖铜缆/光缆/电池');
+  _t18136 = (async function () {
+    const DYNP136 = require('../cloudfunctions/aiConfig/_dynProducts.js');
+    const D136 = require('../cloudfunctions/aiConfig/_dynamicPrice.js');
+    const P136 = DYNP136;
+    ok(P136.copperCatKey('2026 11月', '箱线铜价变动表') === 'net'
+      && P136.copperCatKey('2026RVV-11月', 'RVV铜价变动报价表') === 'rvv'
+      && P136.copperCatKey('2026RVVP-11月', 'RVVP铜价变动报价表') === 'rvvp'
+      && P136.copperCatKey('2026电话线&音箱线7月', '音响&电话线铜价报价表') === 'phone'
+      && P136.copperCatKey('RVS RVVS RVVB', '胜为RVS RVVS RVVB价格表') === 'rvs'
+      && P136.copperCatKey('RVVSP', '胜为RVVSP价格表') === 'rvvsp'
+      && P136.copperCatKey('ZR-RVV', 'ZR-RVV铜价变动报价表') === 'zrrvv',
+      'v1.8.136 运行期：7 张铜缆表全部映射到正确子类目（RVVSP/ZR-RVV/RVVP 不误落 RVV）');
+    const d136 = D136.loadPriceData();
+    const live136 = { copper: 99390, copperRef: 99000, lead: 15725, leadBand: 15500 };
+    const cats136 = { netId: 'cat_胜为_网线', batId: 'cat_力锐斯_电池', fiberId: 'cat_胜为_光缆', copperCats: {} };
+    const b136 = DYNP136.buildAll(d136, live136, cats136);
+    const uniq = {}; b136.products.forEach(function (p) { uniq[p.model] = 1; });
+    ok(b136.products.length === 525 && Object.keys(uniq).length === 525
+      && b136.copperByKey.rvv === 67 && b136.copperByKey.rvvp === 54 && b136.copperByKey.phone === 9
+      && b136.copperByKey.rvs === 35 && b136.copperByKey.rvvsp === 22 && b136.copperByKey.zrrvv === 58,
+      'v1.8.136 运行期：全量商品 525 款 model 无重复；铜缆各子类目数量 67/54/9/35/22/58 与报价表逐表一致');
+    const rvv = b136.products.filter(function (p) { return p.model === 'CRVV2050'; })[0];
+    const zr = b136.products.filter(function (p) { return p.model === 'ZR-RVV5*10'; })[0];
+    ok(rvv && rvv.categoryName === 'RVV电源线' && rvv.wholesalePrice === 257 && rvv.dealerPrice === 252 && rvv.unit === '卷'
+      && zr && zr.categoryName === 'ZR-RVV阻燃软线' && zr.wholesalePrice === 64.8 && zr.dealerPrice === 63.55 && zr.unit === '米',
+      'v1.8.136 运行期：铜缆新类目三档价按当日 99000 档写入（RVV 整卷 / ZR-RVV 按米）');
+    const fy = b136.products.filter(function (p) { return p.model === 'GYTAH58-4B1.3'; })[0];
+    const fz = b136.products.filter(function (p) { return p.model === 'BGYTS-12-2KM'; })[0];
+    const f0 = b136.products.filter(function (p) { return p.model === 'GJFJH-2B1.3'; })[0];
+    const f1 = b136.products.filter(function (p) { return p.model === 'GJFJH-2B1.3(B1)'; })[0];
+    ok(fy && fy.categoryName === '光缆' && fy.wholesalePrice === 4.2 && fy.dealerPrice === 3.85 && fy.unit === '米'
+      && fz && fz.wholesalePrice === 4368 && fz.dealerPrice === 4004 && fz.unit === '轴' && fz.dynKind === 'fiber',
+      'v1.8.136 运行期：光缆固定牌价入「光缆」类目（GYTAH58-4B1.3 按米 4.2/3.85；BGYTS-12-2KM 整轴 4368/4004）');
+    ok(f0 && f0.wholesalePrice === 1.2 && f0.dealerPrice === 1.1 && f1 && f1.wholesalePrice === 1.77 && f1.dealerPrice === 1.62
+      && /B1高阻燃/.test(f1.summary),
+      'v1.8.136 运行期：同型号 LSZH / B1 两档用 (B1) 后缀与摘要标识区分（1.2/1.1 vs 1.77/1.62）');
+  })();
+}
+
+_runtimeGuard.then(function () { return _t18132; }).then(function () {}, function (e) { ok(false, 'v1.8.132 运行期用例异常：' + (e && e.message)); }).then(function () { return _t18133; }).then(function () {}, function (e) { ok(false, 'v1.8.133 运行期用例异常：' + (e && e.message)); }).then(function () { return _t18134; }).then(function () {}, function (e) { ok(false, 'v1.8.134 运行期用例异常：' + (e && e.message)); }).then(function () { return _t18135; }).then(function () {}, function (e) { ok(false, 'v1.8.135 运行期用例异常：' + (e && e.message)); }).then(function () { return _t18136; }).then(function () {}, function (e) { ok(false, 'v1.8.136 运行期用例异常：' + (e && e.message)); }).then(function () {
   console.log('\nAI 模块守门汇总：失败 ' + bad + ' 条（bad=' + bad + '）');
   if (bad) console.log('AI 模块守门：' + bad + ' 项失败');
   else console.log('AI 模块守门：全部通过');

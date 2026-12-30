@@ -580,7 +580,7 @@ Page(themed({
     if (this.data.liveUploadBusy) return;
     const that = this;
     this.setData({ liveUploadBusy: true });
-    wx.showLoading({ title: '同步网线/电池商品价…', mask: true });
+    wx.showLoading({ title: '同步铜缆/光缆/电池商品价…', mask: true });
     Promise.resolve(ai.livePriceSyncProducts()).then(function (r) {
       wx.hideLoading(); that.setData({ liveUploadBusy: false });
       if (!r || !r.success) { wx.showModal({ title: '同步未完成', content: (r && r.errMsg) || '请稍后重试', showCancel: false }); return; }

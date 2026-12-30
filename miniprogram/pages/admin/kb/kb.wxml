@@ -326,9 +326,9 @@
             <view class="kb-clean-btn kb-lp-btn-sub tap-bg {{liveUploadBusy ? 'kb-rv-btn-dis' : ''}}" data-kind="battery" bindtap="onDynTableTap" hover-stay-time="80" hover-class="tap-bg-pressed">上传蓄电池报价表</view>
           </view>
           <view class="kb-clean-ops">
-            <view class="kb-clean-btn kb-lp-btn-sub tap-bg {{liveUploadBusy ? 'kb-rv-btn-dis' : ''}}" bindtap="onDynProductsSync" hover-stay-time="80" hover-class="tap-bg-pressed">立即同步网线/电池商品价</view>
+            <view class="kb-clean-btn kb-lp-btn-sub tap-bg {{liveUploadBusy ? 'kb-rv-btn-dis' : ''}}" bindtap="onDynProductsSync" hover-stay-time="80" hover-class="tap-bg-pressed">立即同步铜缆/光缆/电池商品价</view>
           </view>
-          <text class="kb-syn-tip">上传原版 .xlsx 报价表：自动解析铜价档/铅价档并覆盖内置价库，同时把商品库里的网线与电池三档价更新为当日档位。每日 9 点后后台定时任务会自动刷新当日铜/铅价并同步商品价，平时无需手工上传；更换价表时再传即可。</text>
+          <text class="kb-syn-tip">上传原版 .xlsx 报价表：自动解析铜价档/铅价档并覆盖内置价库，同时把商品库里的网线/铜缆、光缆、电池三档价更新为当日档位。每日 9 点后后台定时任务会自动刷新当日铜/铅价并同步商品价，平时无需手工上传；更换价表时再传即可。</text>
         </view>
         <text wx:if="{{cleanBaseOn}}" class="kb-syn-tip">内置基线已开启：聊天不再自动学习、也不再需要手动上传知识；配单只按上方内置知识与技能包执行，升级在后台点「导入 / 升级内置包」。</text>
         <block wx:if="{{!cleanBaseOn}}">
