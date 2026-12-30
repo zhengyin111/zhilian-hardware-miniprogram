@@ -14,9 +14,46 @@ const path = require('path');
 const DIR = path.join(__dirname, 'data');
 const PRICE_DOC = 'metalPriceDaily';
 const WORLD_METAL = 'https://www.worldmetalres.com/zh/';
-const FETCH_TIMEOUT_MS = 8000;
+const FETCH_TIMEOUT_MS = 12000;
 
 let _cache = null;
+// v1.8.135：后台「上传价表」解析结果存云端存储，这里按 meta 下载并覆盖内置价库（内存缓存 30s）
+let _override = { copper: null, battery: null, copperFile: '', batteryFile: '', at: 0 };
+let _ovLoadedAt = 0;
+function resetOverrideCache() { _ovLoadedAt = 0; }
+async function hydrate(db, downloadFile, force) {
+  if (!db || typeof downloadFile !== 'function') return false;
+  if (!force && Date.now() - _ovLoadedAt < 30000) return false;
+  _ovLoadedAt = Date.now();
+  let changed = false;
+  try {
+    const r = await Promise.resolve().then(function () {
+      return db.collection('config').doc('dynPriceMeta').get();
+    }).catch(function () { return null; });
+    const m = (r && r.data) || {};
+    const jobs = [];
+    ['copper', 'battery'].forEach(function (k) {
+      const t = m[k];
+      if (t && t.fileID && _override[k + 'File'] !== t.fileID) jobs.push([k, t.fileID]);
+    });
+    for (let i = 0; i < jobs.length; i++) {
+      const k = jobs[i][0], fid = jobs[i][1];
+      try {
+        const dv = await Promise.resolve().then(function () {
+          return downloadFile({ fileID: fid });
+        }).catch(function () { return null; });
+        if (!dv || !dv.fileContent) continue;
+        const obj = JSON.parse(Buffer.from(dv.fileContent).toString('utf8'));
+        if (!obj || !Array.isArray(obj.models) || !obj.models.length) continue;
+        if (k === 'copper' && (!Array.isArray(obj.sheets) || !obj.sheets.length)) continue;
+        if (k === 'battery' && (!Array.isArray(obj.bands) || !obj.bands.length)) continue;
+        _override[k] = obj; _override[k + 'File'] = fid; changed = true;
+        loadPriceData()[k] = obj;   // 覆盖内置（loadPriceData 返回的 _cache 对象）
+      } catch (e) {}
+    }
+  } catch (e) {}
+  return changed;
+}
 function loadPriceData() {
   if (_cache) return _cache;
   const read = function (name) {
@@ -87,17 +124,22 @@ function fetchMetal(metal, hostPath) {
         });
         res.on('end', function () {
           const html = chunks.join('');
+          // v1.8.135：页面 div 带了 data-v-xxx 属性，旧正则写死 class 后紧跟 > 匹配不到 → 放宽为 [^>]*
           const re = /<div class="region-product"[^>]*>([^<]+)<\/div>\s*<div class="region-name"[^>]*>([^<]+)<\/div>\s*<div class="price"[^>]*>([\d,]+)<\/div>(?:\s*<div class="change[^"]*"[^>]*>([^<]*)<\/div>)?/g;
           let m;
+          let fallback = null;
           while ((m = re.exec(html)) !== null) {
-            if (String(m[1]).trim() === metal && String(m[2]).trim() === '长江现货') {
-              const val = Number(String(m[3]).replace(/,/g, ''));
-              if (isFinite(val) && val > 0) {
-                return finish({ price: val, change: String(m[4] || '').trim(), source: WORLD_METAL + (metal === '1#铜' ? 'copper' : 'lead') });
-              }
-            }
+            const name = String(m[1]).trim();
+            const region = String(m[2]).trim();
+            if (region !== '长江现货') continue;
+            const val = Number(String(m[3]).replace(/,/g, ''));
+            if (!isFinite(val) || val <= 0) continue;
+            const item = { price: val, change: String(m[4] || '').trim(), source: WORLD_METAL + (metal === '1#铜' ? 'copper' : 'lead') };
+            // 铜：页面「1#铜 · 长江现货」已改名为「无氧铜丝(硬) · 长江现货」（长江现货铜价），先认精确名，再认这个兜底
+            if (name === metal) return finish(item);
+            if (metal === '1#铜' && name === '无氧铜丝(硬)') fallback = item;
           }
-          finish(null);
+          finish(fallback);
         });
         res.on('error', function () { finish(null); });
       });
@@ -111,6 +153,7 @@ function fetchMetal(metal, hostPath) {
 async function getLivePrice(opts) {
   opts = opts || {};
   const db = opts.db || null;
+  if (db) { try { await hydrate(db, opts.downloadFile, false); } catch (e) {} }
   const data = loadPriceData();
   const day = dayKeyCN(opts.now);
   let manual = null;
@@ -139,14 +182,23 @@ async function getLivePrice(opts) {
   }
 
   // 仍缺项在线抓取（只把成功抓到的结果落持久化文档，失败不落盘）
-  if (copper === null || lead === null) {
+  if (!opts.noFetch && (copper === null || lead === null)) {
+    // v1.8.135：抓取偶发超时 → 每个金属失败后重试一次；仍失败则优先沿用当日已抓到的缓存（不用旧离线价盖掉）
+    const fetchOne = async function (metal, url) {
+      let r = await fetchMetal(metal, url);
+      if (!r || !r.price) { await new Promise(function (rs) { setTimeout(rs, 500); }); r = await fetchMetal(metal, url); }
+      return r;
+    };
     const tasks = [];
-    tasks.push(copper !== null ? Promise.resolve(null) : fetchMetal('1#铜', WORLD_METAL + 'copper'));
-    tasks.push(lead !== null ? Promise.resolve(null) : fetchMetal('1#铅', WORLD_METAL + 'lead'));
+    tasks.push(copper !== null ? Promise.resolve(null) : fetchOne('1#铜', WORLD_METAL + 'copper'));
+    tasks.push(lead !== null ? Promise.resolve(null) : fetchOne('1#铅', WORLD_METAL + 'lead'));
     const res = await Promise.all(tasks);
     const gotCopper = res[0], gotLead = res[1];
     if (gotCopper && gotCopper.price) { copper = gotCopper.price; srcCopper = gotCopper.source; }
     if (gotLead && gotLead.price) { lead = gotLead.price; srcLead = gotLead.source; }
+    // 其中一项失败：若当日缓存里已有该项（当天真实抓到过的），沿用缓存而不是离线旧价
+    if (copper === null && manual && validNum(manual.copper)) { copper = Number(manual.copper); srcCopper = manual.sourceCopper || (day + ' 当日缓存'); }
+    if (lead === null && manual && validNum(manual.lead)) { lead = Number(manual.lead); srcLead = manual.sourceLead || (day + ' 当日缓存'); }
     if (gotCopper || gotLead) {
       if (db) {
         try {
@@ -161,6 +213,8 @@ async function getLivePrice(opts) {
             mode: 'auto',
             updatedAt: Date.now(),
           };
+          if (manual && manual.autoCronDay) rec.autoCronDay = manual.autoCronDay;
+          if (manual && manual.productsAt) rec.productsAt = manual.productsAt;
           await db.collection('config').doc(PRICE_DOC).set({ data: rec });
         } catch (e) {}
       }
@@ -383,6 +437,8 @@ function detectKind(kw, explicit) {
 async function queryDynamicPrice(args, opts) {
   args = args || {};
   opts = opts || {};
+  // 已带 live（同请求先调过 getLivePrice）时无需再读 meta；实时价入口已负责加载上传价表覆盖
+  if (opts.db && !opts.live) { try { await hydrate(opts.db, opts.downloadFile, false); } catch (e) {} }
   const data = loadPriceData();
   const kw = String(args.keyword || args.model || '').trim().slice(0, 80);
   const kind = detectKind(kw, args.kind);
@@ -411,12 +467,17 @@ function stats() {
 }
 
 module.exports = {
-  createDynamicPrice: function (db) {
+  createDynamicPrice: function (db, downloadFile) {
     return {
-      getLivePrice: function (o) { return getLivePrice(Object.assign({ db: db }, o || {})); },
-      queryDynamicPrice: function (a, o) { return queryDynamicPrice(a, Object.assign({ db: db }, o || {})); },
+      getLivePrice: function (o) { return getLivePrice(Object.assign({ db: db, downloadFile: downloadFile }, o || {})); },
+      queryDynamicPrice: function (a, o) { return queryDynamicPrice(a, Object.assign({ db: db, downloadFile: downloadFile }, o || {})); },
+      stats: stats,
+      hydrate: function (o) { return hydrate(db, downloadFile, !!(o && o.force)); },
+      resetOverrideCache: resetOverrideCache,
     };
   },
+  hydrate: hydrate,
+  resetOverrideCache: resetOverrideCache,
   getLivePrice: getLivePrice,
   queryDynamicPrice: queryDynamicPrice,
   loadPriceData: loadPriceData,

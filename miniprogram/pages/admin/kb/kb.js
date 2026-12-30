@@ -6,6 +6,8 @@ const { isPlatformManager, isCompanyAdmin } = require('../../../utils/auth');
 // v1.6.23：导出知识库模板（复用管理端同一份 SheetJS，容错加载）
 let XLSX = null;
 try { XLSX = require('../vendor/xlsx.full.min.js'); } catch (e) { XLSX = null; }
+// v1.8.135：上传原版报价表用的解析器（与云函数动态价库结构一致）
+const DYNPRICE = require('../../../utils/dynPriceParse');
 
 // v1.6.19：后台导入任务的 taskId 存在本机 —— 出去再进来也能恢复进度条并继续轮询
 const IMPORT_JOBS_KEY = 'ai.kbImportJobs';
@@ -41,9 +43,11 @@ Page(themed({
     // v1.6.82：onLoad 判定身份前不渲染（kbReady=false）—— 否则首帧会用默认 scope='global' 但 canGlobal=false
     //   先画出「公司知识库 + 上传区」，等 setData 后跳成「平台知识库」，看起来像先弹了上传窗口再恢复
     kbReady: false,
+    // v1.8.135：内置基线状态返回前不渲染正文 —— 修「进知识库先闪一下旧的上传维护界面，再跳成新版」
+    baseReady: false,
     // v1.6.83：知识库分两个入口 —— kbTab：'upload' 上传维护（上传 / 学习任务 / 公司上传开关）
-    //   / 'list' 知识条目（搜索 / 列表 / 编辑删除）。?tab=list 进来默认看条目，否则默认上传维护。
-    kbTab: 'upload',
+    //   / 'list' 知识条目（搜索 / 列表 / 编辑删除）。v1.8.134 起默认停在知识条目。
+    kbTab: 'list',
     embedded: false,
     canGlobal: false,
     canCompany: false,
@@ -91,6 +95,10 @@ Page(themed({
     liveCopperInput: '',
     liveLeadInput: '',
     livePriceBusy: false,
+    livePriceTables: null,
+    liveTableCopperText: '',
+    liveTableBatteryText: '',
+    liveUploadBusy: false,
     // v1.6.25：后台导入任务列表（可同时多个，互不覆盖）—— 每项 {taskId,name,mode,state,total,written,skipped,failed,pct}
     importJobs: [],
     kbUploadList: [],   // v1.6.126：文件上传记录（已完成/未学完/失败）
@@ -475,9 +483,110 @@ Page(themed({
     const that = this;
     Promise.resolve(ai.livePriceStatus()).then(function (r) {
       if (r && r.success) {
-        that.setData({ livePrice: r, livePriceStats: r.stats || null, liveCopperInput: r.copper != null ? String(r.copper) : '', liveLeadInput: r.lead != null ? String(r.lead) : '' });
+        const t = r.tables || {};
+        const ct = t.copper ? ((t.copper.source === 'uploaded' ? t.copper.name : '内置价库') + ' · ' + (t.copper.models || 0) + ' 款') : '';
+        const bt = t.battery ? ((t.battery.source === 'uploaded' ? t.battery.name : '内置价库') + ' · ' + (t.battery.models || 0) + ' 规格') : '';
+        that.setData({
+          livePrice: r, livePriceStats: r.stats || null, livePriceTables: r.tables || null,
+          liveTableCopperText: ct, liveTableBatteryText: bt,
+          liveCopperInput: r.copper != null ? String(r.copper) : '', liveLeadInput: r.lead != null ? String(r.lead) : ''
+        });
       }
     }).catch(function () {});
+  },
+  // v1.8.135：上传供应商原版报价表（网线/铜缆 或 蓄电池）→ 解析成价库 JSON → 上传云存储 → 云端覆盖价库并同步商品价
+  onDynTableTap(e) {
+    const kind = (e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.kind) === 'battery' ? 'battery' : 'copper';
+    this.pickDynTable(kind);
+  },
+  pickDynTable(kind) {
+    if (this.data.liveUploadBusy) return;
+    if (!XLSX) { wx.showToast({ title: '表格解析库未加载', icon: 'none' }); return; }
+    const self = this;
+    wx.chooseMessageFile({
+      count: 1, type: 'file', extension: ['xlsx', 'xls'],
+      success: function (r) { const f = (r.tempFiles || [])[0]; if (f) self.importDynTable(kind, f.path, f.name); },
+      fail: function (err) {
+        const msg = String((err && err.errMsg) || '');
+        if (msg.indexOf('cancel') < 0) {
+          wx.showModal({ title: '这里选不了文件', content: '开发者工具不支持微信文件选择，请在真机 / PC 微信里操作。', showCancel: false });
+        }
+      }
+    });
+  },
+  importDynTable(kind, path, name) {
+    if (this.data.liveUploadBusy) return;
+    const self = this;
+    this.setData({ liveUploadBusy: true });
+    wx.showLoading({ title: '解析价表…', mask: true });
+    wx.getFileSystemManager().readFile({
+      filePath: path,
+      success: function (r) {
+        let res = null;
+        try {
+          const wb = XLSX.read(r.data, { type: 'array' });
+          res = kind === 'copper' ? DYNPRICE.parseCopperWorkbook(wb, XLSX, name || '') : DYNPRICE.parseBatteryWorkbook(wb, XLSX, name || '');
+        } catch (e) { res = null; }
+        if (!res || !res.ok) {
+          wx.hideLoading(); self.setData({ liveUploadBusy: false });
+          wx.showModal({
+            title: '价表无法识别',
+            content: kind === 'copper'
+              ? '请上传《胜为铜缆报价表》原版 .xlsx（含「箱线铜价变动表」等表头与铜价档列）。'
+              : '请上传《力锐斯蓄电池报价表》原版 .xlsx（含经销商 / 工程商两张报价表与铅价区间列）。',
+            showCancel: false
+          });
+          return;
+        }
+        const tmp = wx.env.USER_DATA_PATH + '/dyn_' + kind + '_' + Date.now() + '.json';
+        wx.getFileSystemManager().writeFile({
+          filePath: tmp, data: JSON.stringify(res.data), encoding: 'utf8',
+          success: function () {
+            wx.cloud.uploadFile({
+              cloudPath: 'ai/dynprice/' + kind + '_' + Date.now() + '.json', filePath: tmp,
+              success: function (up) {
+                wx.showLoading({ title: '写入价表并同步商品…', mask: true });
+                Promise.resolve(ai.livePriceImport({ kind: kind, fileID: up.fileID, name: name || '' })).then(function (ret) {
+                  wx.hideLoading(); self.setData({ liveUploadBusy: false });
+                  if (!ret || !ret.success) {
+                    wx.showModal({ title: '上传失败', content: (ret && ret.errMsg) || '请稍后重试', showCancel: false });
+                    return;
+                  }
+                  const p = ret.products || {};
+                  wx.showModal({
+                    title: '价表已更新',
+                    content: (kind === 'copper' ? '铜缆' : '蓄电池') + '价表已生效：' + (ret.models || 0) + ' 款' + (kind === 'copper' ? ('，' + (ret.sheets || 0) + ' 张表') : ('，' + (ret.bands || 0) + ' 个铅价档'))
+                      + '\n商品库：新增 ' + (p.created || 0) + ' · 更新 ' + (p.updated || 0) + ' · 未变 ' + (p.unchanged || 0) + (p.failed ? (' · 失败 ' + p.failed) : '')
+                      + '\n当日档位：' + (kind === 'copper' ? ('铜价档 ' + (p.ref != null ? p.ref : '—')) : ('铅价档 ' + (p.band != null ? p.band : '—'))),
+                    showCancel: false, confirmText: '知道了'
+                  });
+                  self.loadLivePrice();
+                }).catch(function () {
+                  wx.hideLoading(); self.setData({ liveUploadBusy: false });
+                  wx.showToast({ title: '上传处理失败', icon: 'none' });
+                });
+              },
+              fail: function () { wx.hideLoading(); self.setData({ liveUploadBusy: false }); wx.showToast({ title: '上传价表文件失败', icon: 'none' }); }
+            });
+          },
+          fail: function () { wx.hideLoading(); self.setData({ liveUploadBusy: false }); wx.showToast({ title: '临时文件写入失败', icon: 'none' }); }
+        });
+      },
+      fail: function () { wx.hideLoading(); self.setData({ liveUploadBusy: false }); wx.showToast({ title: '读取文件失败', icon: 'none' }); }
+    });
+  },
+  // v1.8.135：按当前价库 + 当日铜/铅价，把网线/电池商品价格立刻同步一次
+  onDynProductsSync() {
+    if (this.data.liveUploadBusy) return;
+    const that = this;
+    this.setData({ liveUploadBusy: true });
+    wx.showLoading({ title: '同步网线/电池商品价…', mask: true });
+    Promise.resolve(ai.livePriceSyncProducts()).then(function (r) {
+      wx.hideLoading(); that.setData({ liveUploadBusy: false });
+      if (!r || !r.success) { wx.showModal({ title: '同步未完成', content: (r && r.errMsg) || '请稍后重试', showCancel: false }); return; }
+      wx.showToast({ title: '新增 ' + (r.created || 0) + ' · 更新 ' + (r.updated || 0) + ' · 未变 ' + (r.unchanged || 0), icon: 'none', duration: 2500 });
+      that.loadLivePrice();
+    }).catch(function () { wx.hideLoading(); that.setData({ liveUploadBusy: false }); wx.showToast({ title: '同步失败', icon: 'none' }); });
   },
   onLiveCopperInput(e) { this.setData({ liveCopperInput: (e && e.detail && e.detail.value) || '' }); },
   onLiveLeadInput(e) { this.setData({ liveLeadInput: (e && e.detail && e.detail.value) || '' }); },
@@ -512,13 +621,13 @@ Page(themed({
   loadCleanBase() {
     const that = this;
     Promise.resolve(ai.cleanBaseStatus()).then(function (r) {
-      if (!r || !r.success) return;
-      const patch = { cleanBaseOn: !!r.enabled, cleanCounts: r.counts || {}, cleanPackVersion: r.packVersion || '' };
+      if (!r || !r.success) { that.setData({ baseReady: true }); return; }
+      const patch = { cleanBaseOn: !!r.enabled, cleanCounts: r.counts || {}, cleanPackVersion: r.packVersion || '', baseReady: true };
       // v1.8.134：开启内置基线后不再显示「上传维护 / 自动学习」—— 停在知识条目，维护走「系统维护」弹层
       if (r.enabled && that.data.kbTab === 'upload') patch.kbTab = 'list';
       that.setData(patch);
       if (that._wantMaintain) { that._wantMaintain = false; that.openSyn(); }
-    }).catch(function () {});
+    }).catch(function () { that.setData({ baseReady: true }); });
   },
   onToggleCleanBase(e) {
     if (this.data.cleanBaseSaving) return;

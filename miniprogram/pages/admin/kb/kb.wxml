@@ -8,7 +8,8 @@
 <view class="page">
   <view class="glass-bg"></view>
   <!-- v1.6.82：身份判定完成前不渲染正文（避免首帧闪出「公司知识库 + 上传区」再跳成平台知识库） -->
-  <view wx:if="{{!kbReady}}" class="kb-loading"><text class="kb-loading-t">加载中…</text></view>
+  <!-- v1.8.135：内置基线状态（cleanBaseOn）返回前也不渲染正文 —— 否则会先闪一下旧版「上传维护」界面再跳成新版 -->
+  <view wx:if="{{!kbReady || !baseReady}}" class="kb-loading"><text class="kb-loading-t">加载中…</text></view>
   <view wx:else class="kb-page">
     <!-- v1.6.30：内嵌在「通用设置 → AI 设置」里时隐藏返回头（由父级折叠卡承载标题） -->
     <view class="kb-head" wx:if="{{!embedded}}">
@@ -317,6 +318,17 @@
             <view class="kb-clean-btn kb-lp-btn-sub tap-bg {{livePriceBusy ? 'kb-rv-btn-dis' : ''}}" data-clear="1" bindtap="onLivePriceSet" hover-stay-time="80" hover-class="tap-bg-pressed">恢复自动</view>
           </view>
           <text class="kb-syn-tip">铜缆按当日 1#铜价档（按千四舍五入）联动、蓄电池按当日 1#铅价档（500 元/档）联动、光缆为固定牌价；AI 配单报价一律只给工程商价，超出价档不外推。在线抓价失败时会标注离线缓存，可在此手工设定当日价。</text>
+          <!-- v1.8.135：上传供应商原版报价表（覆盖价库 + 同步网线/电池商品价） -->
+          <text class="kb-syn-master-t">上传价表 · 网线 / 蓄电池</text>
+          <text class="kb-clean-stat">当前价表：铜缆 {{liveTableCopperText || '—'}} ｜ 蓄电池 {{liveTableBatteryText || '—'}}</text>
+          <view class="kb-clean-ops">
+            <view class="kb-clean-btn tap-bg {{liveUploadBusy ? 'kb-rv-btn-dis' : ''}}" data-kind="copper" bindtap="onDynTableTap" hover-stay-time="80" hover-class="tap-bg-pressed">上传网线/铜缆报价表</view>
+            <view class="kb-clean-btn kb-lp-btn-sub tap-bg {{liveUploadBusy ? 'kb-rv-btn-dis' : ''}}" data-kind="battery" bindtap="onDynTableTap" hover-stay-time="80" hover-class="tap-bg-pressed">上传蓄电池报价表</view>
+          </view>
+          <view class="kb-clean-ops">
+            <view class="kb-clean-btn kb-lp-btn-sub tap-bg {{liveUploadBusy ? 'kb-rv-btn-dis' : ''}}" bindtap="onDynProductsSync" hover-stay-time="80" hover-class="tap-bg-pressed">立即同步网线/电池商品价</view>
+          </view>
+          <text class="kb-syn-tip">上传原版 .xlsx 报价表：自动解析铜价档/铅价档并覆盖内置价库，同时把商品库里的网线与电池三档价更新为当日档位。每日 9 点后后台定时任务会自动刷新当日铜/铅价并同步商品价，平时无需手工上传；更换价表时再传即可。</text>
         </view>
         <text wx:if="{{cleanBaseOn}}" class="kb-syn-tip">内置基线已开启：聊天不再自动学习、也不再需要手动上传知识；配单只按上方内置知识与技能包执行，升级在后台点「导入 / 升级内置包」。</text>
         <block wx:if="{{!cleanBaseOn}}">

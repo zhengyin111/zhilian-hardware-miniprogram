@@ -33,7 +33,7 @@ const SKILLRUN = require('./_skillrun');
 const GROWTH = require('./_growth');
 const REVOKE = require('./_revoke');
 // v1.8.132：WorkBuddy 三张动态价库（铜缆/光缆/蓄电池）+ get_live_price 当日铜/铅价
-const DPRICE = require('./_dynamicPrice').createDynamicPrice(db);
+const DPRICE = require('./_dynamicPrice').createDynamicPrice(db, cloud.downloadFile);
 
 // ── 基础工具 ─────────────────────────────────────────────────
 function normModel(m) {

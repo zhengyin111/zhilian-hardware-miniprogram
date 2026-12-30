@@ -879,7 +879,7 @@ const kbPageWxml82 = read('miniprogram/pages/admin/kb/kb.wxml');
 const aiChat82 = read('cloudfunctions/aiChat/index.js');
 const kbPanel82 = read('miniprogram/pages/settings/components/kb-panel/kb-panel.js');
 ok(/kbReady: false/.test(kbPage82) && /kbReady: true/.test(kbPage82), 'v1.6.82：知识库页 onLoad 判定身份前 kbReady=false，判定后置 true');
-ok(/wx:if="\{\{!kbReady\}\}"/.test(kbPageWxml82) && /wx:else class="kb-page"/.test(kbPageWxml82), 'v1.6.82：kbReady 门控正文（防止首帧闪出公司知识库+上传区再跳平台知识库）');
+ok(/wx:if="\{\{!kbReady( \|\| !baseReady)?\}\}"/.test(kbPageWxml82) && /wx:else class="kb-page"/.test(kbPageWxml82), 'v1.6.82/v1.8.135：kbReady（+baseReady）门控正文（防止首帧闪出旧界面再跳新界面）');
 ok(/wasTruncated1600/.test(aiChat82) && /units\.length === 1600/.test(aiChat82), 'v1.6.82：旧版 1600 截断的任务（units/total=1600）→ 云端重解析补全 units');
 ok(/'progress\.total': units\.length/.test(aiChat82), 'v1.6.82：重解析后 total 用 set 覆盖（不再 $inc 累加 → 1600→3200 越算越大）');
 ok(/truncated1600/.test(aiChat82) && /truncated1600/.test(kbPanel82), 'v1.6.82：kbImportPoll 带 truncated1600 标记，前端提示「旧版截断，正在自动补全」');
@@ -4811,7 +4811,7 @@ const _t18132 = (async () => {
   const dp = require('../cloudfunctions/aiChat/_dynamicPrice.js');
   const ai = require('../cloudfunctions/aiChat/index.js');
   const T = ai._test;
-  const live = await dp.getLivePrice({ db: null, now: Date.parse('2026-12-30T10:00:00+08:00') });
+  const live = await dp.getLivePrice({ db: null, noFetch: true, now: Date.parse('2026-12-30T10:00:00+08:00') });
   ok(live.copper === 99410 && live.copperRef === 99000 && live.lead === 15725 && live.leadBand === 15500 && live.stale === true,
     'v1.8.132 运行期：get_live_price 离线兜底与档位口径（99410→99000；15725→15500；标 stale）');
   ok(dp.roundK(101500) === 102000 && dp.roundK(97400) === 97000 && dp.bandOfLead(15725, dp.loadPriceData()) === 15500,
@@ -4971,7 +4971,91 @@ let _t18134;
   })();
   Promise.resolve(_t18134);
 }
-_runtimeGuard.then(function () { return _t18132; }).then(function () {}, function (e) { ok(false, 'v1.8.132 运行期用例异常：' + (e && e.message)); }).then(function () { return _t18133; }).then(function () {}, function (e) { ok(false, 'v1.8.133 运行期用例异常：' + (e && e.message)); }).then(function () { return _t18134; }).then(function () {}, function (e) { ok(false, 'v1.8.134 运行期用例异常：' + (e && e.message)); }).then(function () {
+// ── v1.8.135：进知识库先闪旧界面修复 + 网线/电池入商品库 + 铜/铅价每日自动更新 + 上传原版报价表 ──
+let _t18135;
+{
+  const ac135 = read('cloudfunctions/aiChat/index.js');
+  const dp135 = read('cloudfunctions/aiConfig/_dynamicPrice.js');
+  const dpc135 = read('cloudfunctions/aiChat/_dynamicPrice.js');
+  const cfg135 = read('cloudfunctions/aiConfig/index.js');
+  const erp135 = read('cloudfunctions/erpApi/index.js');
+  const kj135 = read('miniprogram/pages/admin/kb/kb.js');
+  const kw135 = read('miniprogram/pages/admin/kb/kb.wxml');
+  const sv135 = read('miniprogram/services/ai.js');
+  const pr135 = read('miniprogram/utils/dynPriceParse.js');
+  ok(dp135 === dpc135, 'v1.8.135：aiChat 与 aiConfig 的 _dynamicPrice.js 逐字一致（0 漂移）');
+  ok(dp135 === read('cloudfunctions/erpApi/_dynamicPrice.js') && read('cloudfunctions/aiConfig/_dynProducts.js') === read('cloudfunctions/erpApi/_dynProducts.js'),
+    'v1.8.135：erpApi 复用同一份动态价库与商品同步模块（定时任务与后台口径一致）');
+  ok(/createDynamicPrice\(db, cloud\.downloadFile\)/.test(ac135) && /createDynamicPrice\(db, cloud\.downloadFile\)/.test(cfg135),
+    'v1.8.135：aiChat / aiConfig 创建动态价库时带上云存储下载器（读取上传价表覆盖）');
+  ok(/async function hydrate\(db, downloadFile, force\)/.test(dp135) && /dynPriceMeta/.test(dp135)
+    && /resetOverrideCache/.test(dp135) && /loadPriceData\(\)\[k\] = obj/.test(dp135),
+    'v1.8.135：上传价表落 config/dynPriceMeta，按 fileID 下载覆盖内置价库并内存缓存');
+  ok(/FETCH_TIMEOUT_MS = 12000/.test(dp135) && /无氧铜丝\(硬\)/.test(dp135) && /fetchOne\('1#铜'/.test(dp135)
+    && /manual\.copper\)\) \{ copper = Number\(manual\.copper\)/.test(dp135),
+    'v1.8.135：行情抓取修页面新结构（data-v 属性/铜卡片改名无氧铜丝(硬)）+ 失败重试 + 当日缓存兜底');
+  ok(/autoCronDay/.test(dp135) && /productsAt/.test(dp135) && /noFetch/.test(dp135),
+    'v1.8.135：当日金属价文档保留 autoCronDay/productsAt 标记（定时任务幂等），离线测试可跳过外网');
+  ok(/const DYNP = require\('\.\/_dynProducts'\)/.test(cfg135) && /case 'livePriceImport'/.test(cfg135)
+    && /case 'livePriceSyncProducts'/.test(cfg135) && /case 'livePriceStatus'/.test(cfg135) && /tables: tables/.test(cfg135)
+    && /DPRICE\.resetOverrideCache\(\); await DPRICE\.hydrate\(\{ force: true \}\)/.test(cfg135),
+    'v1.8.135：aiConfig 超管接口支持上传价表（livePriceImport）/手动同步商品/状态回传当前价表');
+  ok(/products = await DYNP\.apply\(db, \{ downloadFile: cloud\.downloadFile \}\)/.test(cfg135),
+    'v1.8.135：手工设定/刷新当日金属价后立即同步网线/电池商品三档价');
+  ok(/require\('\.\/_dynProducts'\)/.test(erp135) && /DYNP\.cronDaily\(db, cloud\.downloadFile\)/.test(erp135)
+    && /dynPrice: dynPrice/.test(erp135),
+    'v1.8.135：erpApi 小时级定时触发每日 9 点后自动刷新铜/铅价并同步网线/电池商品价');
+  ok(/baseReady: false/.test(kj135) && /wx:if="\{\{!kbReady \|\| !baseReady\}\}"/.test(kw135)
+    && /baseReady: true/.test(kj135) && /that\.setData\(\{ baseReady: true \}\)/.test(kj135),
+    'v1.8.135：知识库页在 cleanBaseStatus 返回前不渲染正文（旧上传维护界面不再先闪一下）');
+  ok(/kbTab: 'list'/.test(kj135) && /onDynTableTap/.test(kj135) && /importDynTable/.test(kj135)
+    && /上传网线\/铜缆报价表/.test(kw135) && /上传蓄电池报价表/.test(kw135) && /onDynProductsSync/.test(kw135)
+    && /当前价表：铜缆/.test(kw135),
+    'v1.8.135：系统维护面板新增「上传网线/铜缆报价表」「上传蓄电池报价表」「立即同步商品价」');
+  ok(/function livePriceImport\(d\)/.test(sv135) && /function livePriceSyncProducts\(\)/.test(sv135)
+    && /livePriceImport, livePriceSyncProducts/.test(sv135),
+    'v1.8.135：services/ai.js 暴露 livePriceImport / livePriceSyncProducts');
+  ok(/function parseCopperWorkbook\(wb, XLSX, fileName\)/.test(pr135) && /function parseBatteryWorkbook\(wb, XLSX, fileName\)/.test(pr135)
+    && /module\.exports = \{ parseCopperWorkbook/.test(pr135),
+    'v1.8.135：价表解析器 miniprogram/utils/dynPriceParse.js 存在（铜缆多表/蓄电池双表）');
+  ok(/const DYNP = require\('\.\/_dynProducts'\)/.test(read('cloudfunctions/aiConfig/index.js'))
+    && /function apply\(db, opts\)/.test(read('cloudfunctions/aiConfig/_dynProducts.js'))
+    && /function cronDaily\(db, downloadFile, now\)/.test(read('cloudfunctions/aiConfig/_dynProducts.js'))
+    && /case 'copper'/.test(read('cloudfunctions/aiConfig/_dynProducts.js')) === false,
+    'v1.8.135：_dynProducts.js 提供 apply（即时同步）与 cronDaily（每日定时）');
+  _t18135 = (async function () {
+    const P135 = require('../miniprogram/utils/dynPriceParse.js');
+    const XLSX135 = require(path.join(__dirname, '../cloudfunctions/tableMerge/node_modules/xlsx'));
+    const DYNP135 = require('../cloudfunctions/aiConfig/_dynProducts.js');
+    const D135 = require('../cloudfunctions/aiConfig/_dynamicPrice.js');
+    const d135 = D135.loadPriceData();
+    const live135 = { copper: 99390, copperRef: 99000, lead: 15725, leadBand: 15500 };
+    const b135 = DYNP135.buildAll(d135, live135, { netId: 'cat_胜为_网线', batId: 'cat_力锐斯_1792048626667' });
+    ok(b135.products.length === 80 && b135.netCount === 44 && b135.batCount === 36,
+      'v1.8.135 运行期：内置价库生成商品 = 网线 44（胜为箱线，排除音箱线）+ 电池 36（力锐斯容量规格）共 80 款');
+    const net0 = b135.products.filter(function (p) { return p.dynKind === 'copper'; })[0];
+    const bat100 = b135.products.filter(function (p) { return p.model === 'MF100D-12 100Ah'; })[0];
+    ok(net0.model === 'CSC5305E' && net0.categoryName === '网线' && net0.wholesalePrice === 440 && net0.dealerPrice === 432 && net0.unit === '箱',
+      'v1.8.135 运行期：网线三档价按当日铜价档 99000 写入（成本/零售=工程商价 440，经销商价 432，单位箱）');
+    ok(!!bat100 && bat100.categoryName === '电池' && bat100.wholesalePrice === 676 && bat100.dealerPrice === 598 && bat100.unit === '只',
+      'v1.8.135 运行期：电池三档价按当日铅价档 15500 写入（MF100D-12 100Ah 工程商价 676 / 经销商价 598）');
+    // 合成一张最小「箱线铜价变动表」验证解析器：表头与价位行分离、含 data-v 式空列
+    const wsC = XLSX135.utils.aoa_to_sheet([
+      ['箱线铜价变动表', '', '', '', '', '', '', '', '', '', ''],
+      ['序号', '型号', '规格', '长度', '参数', 68000, '', 69000, '', 70000, ''],
+      ['', '', '', '', '', '经销商价', '工程商价', '经销商价', '工程商价', '经销商价', '工程商价'],
+      [1, 'TEST-CAT6', 'UTP CAT6', '305米/箱', '测试', 300, 310, 305, 315, 310, 320],
+      ['', '型号', '规格', '长度', '参数', '', '', '', '', '', ''],
+    ]);
+    const wbC = XLSX135.utils.book_new(); XLSX135.utils.book_append_sheet(wbC, wsC, '箱线');
+    const pc = P135.parseCopperWorkbook(wbC, XLSX135, '测试铜缆表.xlsx');
+    ok(pc.ok && pc.models === 1 && pc.data.models[0].prices['68000'].engineer === 310 && pc.data.models[0].prices['69000'].dealer === 305
+      && pc.data.models[0].prices['70000'].engineer === 320 && pc.data.models[0].price_unit === 'box' && pc.data.sheets.length === 1,
+      'v1.8.135 运行期：铜缆解析器跳过重复小表头、按铜价档读经销商/工程商价、识别箱线单位为箱');
+  })();
+}
+
+_runtimeGuard.then(function () { return _t18132; }).then(function () {}, function (e) { ok(false, 'v1.8.132 运行期用例异常：' + (e && e.message)); }).then(function () { return _t18133; }).then(function () {}, function (e) { ok(false, 'v1.8.133 运行期用例异常：' + (e && e.message)); }).then(function () { return _t18134; }).then(function () {}, function (e) { ok(false, 'v1.8.134 运行期用例异常：' + (e && e.message)); }).then(function () { return _t18135; }).then(function () {}, function (e) { ok(false, 'v1.8.135 运行期用例异常：' + (e && e.message)); }).then(function () {
   console.log('\nAI 模块守门汇总：失败 ' + bad + ' 条（bad=' + bad + '）');
   if (bad) console.log('AI 模块守门：' + bad + ' 项失败');
   else console.log('AI 模块守门：全部通过');

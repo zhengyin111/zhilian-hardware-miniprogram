@@ -20,8 +20,10 @@ const RULES = require('./_rules');   // v1.6.135：配单规则库 / 记忆库
 const RELS = require('./_relations');  // v1.6.158：产品关联 / 必配关系
 const GROWTH = require('./_growth');   // v1.8.48：成长闭环纯函数（归因/冲突/记忆/评测）
 const WB_PACK = require('./workbuddy_pack'); // v1.8.130：WorkBuddy 知识与技能干净基线移交包
-const DPRICE = require('./_dynamicPrice').createDynamicPrice(db); // v1.8.132：动态价库 + 当日铜/铅价
+const DPRICE = require('./_dynamicPrice').createDynamicPrice(db, cloud.downloadFile); // v1.8.132：动态价库 + 当日铜/铅价
+const DYNP = require('./_dynProducts'); // v1.8.135：动态价库 → 商品库（网线/电池）同步与每日更新
 const https = require('https');
+function day0() { return new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10); }
 
 // ── v1.6.146：平台模型「按身份开放」───────────────────────────
 //   旧字段 openToAll（所有人 / 关闭）升级为 openRoles（可多选：访客 / 工程商 / 经销商）。
@@ -1276,7 +1278,14 @@ async function handleKb(ev, OPENID) {
       const day = DPRICE.dayKeyCN();
       let rec = null;
       try { const r = await db.collection('config').doc('metalPriceDaily').get(); rec = r && r.data ? r.data : null; } catch (e) { rec = null; }
+      let meta = null;
+      try { const rm = await db.collection('config').doc('dynPriceMeta').get(); meta = rm && rm.data ? rm.data : null; } catch (e) { meta = null; }
+      try { await DPRICE.hydrate({ force: false }); } catch (eH) {}
       const stats = DPRICE.stats();
+      const tables = {
+        copper: (meta && meta.copper) ? { name: meta.copper.name || '', at: meta.copper.at || 0, models: meta.copper.models || 0, source: 'uploaded' } : { name: '内置价库', at: 0, models: stats.copperModels || 0, source: 'builtin' },
+        battery: (meta && meta.battery) ? { name: meta.battery.name || '', at: meta.battery.at || 0, models: meta.battery.models || 0, source: 'uploaded' } : { name: '内置价库', at: 0, models: stats.batteryModels || 0, source: 'builtin' },
+      };
       return {
         success: true, date: day,
         copper: rec && rec.date === day && rec.copper != null ? rec.copper : null,
@@ -1287,6 +1296,9 @@ async function handleKb(ev, OPENID) {
         sourceCopper: rec && rec.date === day ? (rec.sourceCopper || '') : '',
         sourceLead: rec && rec.date === day ? (rec.sourceLead || '') : '',
         updatedAt: rec && rec.date === day ? (rec.updatedAt || null) : null,
+        autoCronDay: rec && rec.autoCronDay ? rec.autoCronDay : '',
+        productsAt: rec && rec.productsAt ? rec.productsAt : 0,
+        tables: tables,
         stats: stats,
       };
     }
@@ -1316,17 +1328,63 @@ async function handleKb(ev, OPENID) {
         sourceCopper: ev.clear === true ? '' : (copper !== null ? '管理员当日设定' : ''),
         sourceLead: ev.clear === true ? '' : (lead !== null ? '管理员当日设定' : ''),
         mode: ev.clear === true ? 'auto' : 'manual',
+        autoCronDay: cur && cur.date === day && cur.autoCronDay ? cur.autoCronDay : '',
         updatedBy: OPENID,
         updatedAt: Date.now(),
       };
       try { await db.collection('config').doc('metalPriceDaily').set({ data: rec }); }
       catch (e) { try { await ensureCollection('config'); await db.collection('config').doc('metalPriceDaily').set({ data: rec }); } catch (e2) { return { success: false, errMsg: '写入当日金属价失败：' + String((e2 && e2.message) || e2).slice(0, 80) }; } }
-      return { success: true, record: rec };
+      // v1.8.135：当日价变了 → 立刻把商品库里网线/电池的三档价同步到今天
+      let products = null;
+      try { products = await DYNP.apply(db, { downloadFile: cloud.downloadFile }); } catch (ePS) { products = null; }
+      if (products && products.ok) { try { await db.collection('config').doc('metalPriceDaily').update({ data: { productsAt: Date.now() } }); } catch (ePU) {} }
+      return { success: true, record: rec, products: products };
     }
     case 'livePriceRefresh': {
       if (!isAdmin) return { success: false, errMsg: '仅超级管理员可刷新当日金属价' };
       const live = await DPRICE.getLivePrice({ db: db, forceFetch: true });
-      return { success: !!live.ok, live: live };
+      let products = null;
+      try { products = await DYNP.apply(db, { live: live, downloadFile: cloud.downloadFile }); } catch (ePS) { products = null; }
+      if (products && products.ok) { try { await db.collection('config').doc('metalPriceDaily').update({ data: { productsAt: Date.now() } }); } catch (ePU) {} }
+      return { success: !!live.ok, live: live, products: products };
+    }
+    // v1.8.135：手动把动态价库的网线/电池商品同步进商品库（超管）
+    case 'livePriceSyncProducts': {
+      if (!isAdmin) return { success: false, errMsg: '仅超级管理员可同步商品' };
+      const r = await DYNP.apply(db, { downloadFile: cloud.downloadFile, forceFetch: ev.refresh === true });
+      return Object.assign({ success: !!(r && r.ok) }, r || {});
+    }
+    // v1.8.135：上传供应商原始报价表（小程序端已解析成 JSON 并上传云存储，这里校验后落 meta + 同步商品价格）
+    case 'livePriceImport': {
+      if (!isAdmin) return { success: false, errMsg: '仅超级管理员可上传价表' };
+      const kind = ev.kind === 'battery' ? 'battery' : (ev.kind === 'copper' ? 'copper' : '');
+      const fileID = String(ev.fileID || '');
+      const name = String(ev.name || '').slice(0, 120);
+      if (!kind || !fileID) return { success: false, errMsg: '缺少价表类型或文件' };
+      let obj = null;
+      try {
+        const dv = await cloud.downloadFile({ fileID: fileID });
+        obj = JSON.parse(Buffer.from(dv.fileContent).toString('utf8'));
+      } catch (e) { return { success: false, errMsg: '价表数据读取失败，请重新上传' }; }
+      if (!obj || !Array.isArray(obj.models) || !obj.models.length) return { success: false, errMsg: '价表内容为空，未写入' };
+      if (kind === 'copper' && (!Array.isArray(obj.sheets) || !obj.sheets.length)) return { success: false, errMsg: '铜缆价表缺少铜价档结构，未写入' };
+      if (kind === 'battery' && (!Array.isArray(obj.bands) || !obj.bands.length)) return { success: false, errMsg: '蓄电池价表缺少铅价档结构，未写入' };
+      // 只保留必要字段，避免脏数据入库
+      const clean = kind === 'copper'
+        ? { source: name || obj.source || '', sheets: obj.sheets, models: obj.models }
+        : { source: name || obj.source || '', brand: obj.brand || '力锐斯', category: obj.category || '蓄电池', source_date: obj.source_date || day0(), unit: obj.unit || '元/只', band_width: obj.band_width || 500, bands: obj.bands, series: obj.series || [], models: obj.models };
+      let cur = null;
+      try { const r = await db.collection('config').doc('dynPriceMeta').get(); cur = r && r.data ? r.data : null; } catch (e) { cur = null; }
+      const base = {};
+      Object.keys(cur || {}).forEach(function (k) { if (k !== '_id') base[k] = cur[k]; });
+      base[kind] = { fileID: fileID, name: name || clean.source || (kind === 'copper' ? '铜缆报价表' : '蓄电池报价表'), at: Date.now(), models: clean.models.length, updatedBy: OPENID };
+      base.updatedAt = Date.now();
+      try { await db.collection('config').doc('dynPriceMeta').set({ data: base }); }
+      catch (e) { try { await ensureCollection('config'); await db.collection('config').doc('dynPriceMeta').set({ data: base }); } catch (e2) { return { success: false, errMsg: '写入价表信息失败：' + String((e2 && e2.message) || e2).slice(0, 80) }; } }
+      try { DPRICE.resetOverrideCache(); await DPRICE.hydrate({ force: true }); } catch (eR) {}
+      let products = null;
+      try { products = await DYNP.apply(db, { downloadFile: cloud.downloadFile }); } catch (ePS) { products = null; }
+      return { success: true, kind: kind, models: clean.models.length, sheets: kind === 'copper' ? clean.sheets.length : 0, bands: kind === 'battery' ? clean.bands.length : 0, tableName: base[kind].name, products: products };
     }
 
     // v1.8.23：★ 自动学习管理 —— 超管查看 / 删除「自动学到的同义叫法 + 学习日志」，
@@ -3497,7 +3555,7 @@ exports.main = async (event) => {
     if (scope === 'growth') return await handleGrowth(ev, OPENID);
     // 兼容：按 action 自动分流
     if (/^(getMy|saveMine|deleteMine|savePlatform|togglePlatformOpen|saveCompany|deleteCompanyModel|test|balance)$/.test(ev.action || '')) return await handleModel(ev, OPENID);
-    if (/^(list|add|addMany|update|remove|count|getEmbed|saveEmbed|testEmbed|synList|synAdd|synRemove|learnLog|autoLearnSwitch|memLongList|memLongDecide|cleanBaseStatus|cleanBaseSet|cleanBaseWipe|cleanBaseImport|livePriceStatus|livePriceSet|livePriceRefresh)$/.test(ev.action || '')) return await handleKb(ev, OPENID);
+    if (/^(list|add|addMany|update|remove|count|getEmbed|saveEmbed|testEmbed|synList|synAdd|synRemove|learnLog|autoLearnSwitch|memLongList|memLongDecide|cleanBaseStatus|cleanBaseSet|cleanBaseWipe|cleanBaseImport|livePriceStatus|livePriceSet|livePriceRefresh|livePriceSyncProducts|livePriceImport)$/.test(ev.action || '')) return await handleKb(ev, OPENID);
     if (/^(check|consume|feedback|feedbackStats|stat|stats)$/.test(ev.action || '')) return await handleQuota(ev, OPENID);
     if (/^(rulesList|rulesAdd|rulesUpdate|rulesRemove|rulesToggle|rulesSeed|rulesBatch|rulesPatch|rulesAudit|rulesDelete|rulesPatchAiChat)$/.test(ev.action || '')) {
       return await handleRules(Object.assign({}, ev, { action: ev.action.replace(/^rules/, '').toLowerCase() }), OPENID);

@@ -22,6 +22,7 @@ const { URL } = require('url');
 cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV });
 const db = cloud.database();
 const _ = db.command;
+const DYNP = require('./_dynProducts'); // v1.8.135：每日铜/铅价自动更新 + 网线/电池商品价格同步
 
 const CONFIG_ID = 'erpApi';
 const LOGIN_URL = 'https://erplogin.hhyunerp.com/Account/UserLogin';
@@ -5848,6 +5849,10 @@ exports.main = async (event) => {
     //    连 start 都没有 = 触发器没跑（去查触发器）。
     //    代价是一次几十字节的小文档写，与拉 ERP 全量相比可以忽略。
     await writeCronState(Object.assign({ ok: null, phase: 'start', note: '定时同步开始' }, mark));
+    // v1.8.135：每天 9 点后首次定时触发 → 自动刷新当日 1#铜/铅价，并把商品库里的网线/电池三档价同步到今天
+    //   失败/未到时间/今日已更新都在 cronDaily 内部判断并返回，不阻断下面的库存同步
+    let dynPrice = null;
+    try { dynPrice = await DYNP.cronDaily(db, cloud.downloadFile); } catch (eD) { dynPrice = { ok: false, error: String((eD && eD.message) || eD) }; }
     try {
       const cfg = await getConfig();
       const r = await autoStockSync(cfg);
@@ -5860,7 +5865,7 @@ exports.main = async (event) => {
         skipped: !!(r && r.skipped),
         note: String((r && (r.note || r.errMsg || r.reason)) || '')
       }, mark));
-      return r;
+      return Object.assign({ dynPrice: dynPrice }, r || {});
     } catch (e) {
       await writeCronState(Object.assign({ ok: false, phase: 'done', note: '异常：' + ((e && e.message) || String(e)) }, mark));
       return { success: false, source: 'timer', errMsg: (e && e.message) || String(e) };
