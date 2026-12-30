@@ -4605,6 +4605,40 @@ _runtimeGuard.then(function () { return _t178; }).then(function () {}, function 
     'v1.8.125：结果页有原表时「📎 原表增补我们的列」在前（主按钮），「另出一张清单」在后（默认不再误点成我们自己的清单）');
 }
 
+// ── v1.8.126：带原表的配单，交付物默认是「原表 + 我们的列」（不再自动生成一张新清单）──
+{
+  const tj126 = read('miniprogram/components/tab-ai/tab-ai.js');
+  const rj126 = read('miniprogram/pages/ai/result.js');
+  const rw126 = read('miniprogram/components/tab-ai/tab-ai.wxml');
+  const rc126 = read('miniprogram/components/tab-ai/tab-ai.wxss');
+  ok(/function origTableOf\(files\)/.test(tj126) && /function isSeparateAskText\(text\)/.test(tj126) && /function mergedNameOf\(name\)/.test(tj126),
+    'v1.8.126：对话页新增原表识别 origTableOf / 另出意图 isSeparateAskText / 增补文件名 mergedNameOf');
+  ok(/const _origForTurn = origTableOf\(files\) \|\| _carryOrig \|\| null;/.test(tj126) && /if \(items\.length && _origForTurn && !isSeparateAskText\(text\)\)/.test(tj126)
+    && /aMsg\.origFile = _of2;/.test(tj126) && /aMsg\.exported = \{ orig: true, name: mergedNameOf\(_of2\.name\), path: '', fileID: _of2\.fileID \|\| '' \}/.test(tj126),
+    'v1.8.126：本轮带原表且没要求「另出一张」→ 消息挂 origFile，交付文件改名「原表_已增补我们的型号.xlsx」（不再自动生成新清单）');
+  ok(/_buildXlsxForMsg\(aMsg\)/.test(tj126) && /aMsg\.exported = ex/.test(tj126),
+    'v1.8.126：无原表/要求另出一张时仍自动生成配单清单 xlsx（原有能力保留）');
+  ok(/exportMerged\(e\) \{/.test(tj126) && /autoReplaced: true/.test(tj126) && /if \(ex && ex\.orig\) return this\.exportMerged\(e\);/.test(tj126)
+    && /if \(msg && msg\.origFile\) return this\.exportMerged\(e\);/.test(tj126),
+    'v1.8.126：点增补文件/产物/导出 → exportMerged 带原件进结果页并 autoReplaced 自动执行原表增补');
+  const iEd126 = tj126.indexOf('editResult(e) {');
+  const segEd126 = iEd126 >= 0 ? tj126.slice(iEd126, iEd126 + 4200) : '';
+  ok(/for \(let j = i - 1; j >= 0; j--\)/.test(segEd126) && /origTableOf\(rawMsg\.files\)/.test(segEd126) && /autoReplaced: false/.test(segEd126),
+    'v1.8.126：editResult 取「回答之前最近的用户消息」的附件（原来按回答 id 找 → files 恒空 → 结果页读不到原表）');
+  ok(/origFile: m\.origFile \|\| null/.test(tj126),
+    'v1.8.126：slimMsgs 持久化 origFile（重进历史会话仍能点原表增补）');
+  ok(/let items = \[\], reply = '', autoReplaced = false;/.test(rj126) && /if \(autoReplaced\) \{/.test(rj126) && /that\.exportReplaced\(\)/.test(rj126),
+    'v1.8.126：结果页 onLoad 识别 autoReplaced → 自动导出原表增补');
+  const iMeta126 = rj126.indexOf('_origMeta(filesArg) {');
+  const segMeta126 = iMeta126 >= 0 ? rj126.slice(iMeta126, iMeta126 + 400) : '';
+  ok(/const files = filesArg \|\| this\.data\.files \|\| \[\];/.test(segMeta126) && /this\._origMeta\(\(d && d\.files\) \|\| \[\]\)/.test(rj126),
+    'v1.8.126：结果页 _origMeta 支持显式传 files（onLoad 里 setData 未生效也能判断 hasOrig）');
+  ok(/const outName = String\(src\.name \|\| '原表'\)\.replace\(\/\\\.\(xlsx\?\|csv\)\$\/i, ''\) \+ '_已增补我们的型号\.xlsx';/.test(rj126) && /that\._saveOrOpen\(fp, outName\)/.test(rj126),
+    'v1.8.126：原表增补导出文件名沿用原表名（如「卫生服务中心…清单_已增补我们的型号.xlsx」）');
+  ok(/wx:if="\{\{item\.origFile\}\}" class="ai-orig-tip tap-bg"/.test(rw126) && /catchtap="exportMerged"/.test(rw126) && /已保留原表/.test(rw126) && /\.ai-orig-tip \{/.test(rc126),
+    'v1.8.126：回答卡片显示「已保留原表」提示，点提示/文件直接导出原表增补');
+}
+
 _runtimeGuard.then(function () {
   console.log('\nAI 模块守门汇总：失败 ' + bad + ' 条（bad=' + bad + '）');
   if (bad) console.log('AI 模块守门：' + bad + ' 项失败');

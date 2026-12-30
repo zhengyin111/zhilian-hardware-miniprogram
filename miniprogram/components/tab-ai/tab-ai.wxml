@@ -243,6 +243,10 @@
                 <text class="ai-xls-f">{{item.exported.name}}</text>
                 <text class="ai-xls-open">打开 ›</text>
               </view>
+              <!-- v1.8.126：本轮带原表 → 交付物是「原表 + 我们的列」，这里明确告知并可直接点开导出 -->
+              <view wx:if="{{item.origFile}}" class="ai-orig-tip tap-bg" data-id="{{item.id}}" catchtap="exportMerged" hover-stay-time="80" hover-class="tap-bg-pressed">
+                <text class="ai-orig-tip-t">📎 已保留原表「{{item.origFile.name}}」：点上方文件（或这里）导出「原表 + 我们的品牌 / 型号 / 参数 / 数量」，原表原有行列不动</text>
+              </view>
               <view class="ai-bom-ops">
                 <view class="ai-op tap-bg" catchtap="editResult" data-id="{{item.id}}" hover-stay-time="80" hover-class="tap-bg-pressed">编辑清单</view>
                 <view class="ai-op tap-bg" catchtap="copyItems" data-id="{{item.id}}" hover-stay-time="80" hover-class="tap-bg-pressed">复制清单</view>

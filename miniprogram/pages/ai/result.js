@@ -123,14 +123,20 @@ Page(themed({
   },
 
   onLoad() {
-    let items = [], reply = '';
+    let items = [], reply = '', autoReplaced = false;
     try {
       const raw = wx.getStorageSync('ai.editItems');
       const d = typeof raw === 'string' ? JSON.parse(raw) : raw;
       items = (d && d.items) || [];
       reply = (d && d.reply) || '';
-      this.setData({ origText: (d && d.origText) || '', files: (d && d.files) || [], lastReply: (d && d.lastReply) || '', history: (d && d.history) || [], conversationId: (d && d.conversationId) || '', convMsgId: (d && d.convMsgId) || 0, taskId: (d && d.taskId) || '', separateAsk: !!(d && d.separateAsk), hasOrig: this._origMeta() ? true : false });
+      autoReplaced = !!(d && d.autoReplaced);
+      this.setData({ origText: (d && d.origText) || '', files: (d && d.files) || [], lastReply: (d && d.lastReply) || '', history: (d && d.history) || [], conversationId: (d && d.conversationId) || '', convMsgId: (d && d.convMsgId) || 0, taskId: (d && d.taskId) || '', separateAsk: !!(d && d.separateAsk), hasOrig: this._origMeta((d && d.files) || []) ? true : false });
     } catch (e) {}
+    // v1.8.126：从对话页点「原表_已增补我们的型号.xlsx」进来的 —— 直接自动导出原表增补，不用再手点按钮
+    if (autoReplaced) {
+      const that = this;
+      setTimeout(function () { try { that.exportReplaced(); } catch (eAR) {} }, 400);
+    }
     this._setItems(items);
     this.setData({ reply: reply });
     // 原始需求：取对话页保存的第一条用户消息
@@ -401,9 +407,11 @@ Page(themed({
       XLSX.utils.book_append_sheet(nwb, nws, wsName || 'Sheet1');
       const out = XLSX.write(nwb, { type: 'array', bookType: 'xlsx' });
       const obuf = out instanceof ArrayBuffer ? out : (out && out.buffer ? out.buffer : out);
-      const fp = wx.env.USER_DATA_PATH + '/原表_已增补我们的型号.xlsx';
+      // v1.8.126：导出文件名沿用原表名（如「卫生服务中心…清单_已增补我们的型号.xlsx」），一眼看出是在原表上改的
+      const outName = String(src.name || '原表').replace(/\.(xlsx?|csv)$/i, '') + '_已增补我们的型号.xlsx';
+      const fp = wx.env.USER_DATA_PATH + '/' + outName;
       fs.writeFile({ filePath: fp, data: obuf, success: () => {
-        that._saveOrOpen(fp, '原表_已增补我们的型号.xlsx');
+        that._saveOrOpen(fp, outName);
         const _tip = res.missing && res.missing.length ? ('已增补 ' + res.changed + ' 行（另有 ' + res.missing.length + ' 项未覆盖，我们的列留空）') : ('已增补 ' + res.changed + ' 行');
         wx.showToast({ title: _tip, icon: 'none', duration: 2500 });
       }, fail: () => { wx.hideLoading(); wx.showToast({ title: '生成失败，请重试', icon: 'none' }); } });
@@ -413,9 +421,9 @@ Page(themed({
   // v1.8.111：确保结果页拿得到「上传的原件」——AI 会改写附件记录（去掉本地 tempFilePath / 换 fileID），
   //   一旦拿不到原件，导出就退化成「另出一张清单」，看起来「没在原表基础上出」。
   //   做法：优先用本地原件 path（上传时记下的），没有就按 ai.origFile 里的 fileID / 会话里的 fileID 重新下载一份。
-  _origMeta() {
-    // 返回 { name, path, fileID } —— 按优先级取
-    const files = this.data.files || [];
+  _origMeta(filesArg) {
+    // 返回 { name, path, fileID } —— 按优先级取（v1.8.126：可显式传 files，onLoad 里 setData 后 data 可能还没生效）
+    const files = filesArg || this.data.files || [];
     let m = null;
     files.forEach(function (f) { if (f && /\.(xlsx?|csv)$/i.test(f.name || '') && (f.path || f.fileID)) m = m || { name: f.name || '原表.xlsx', path: f.path || '', fileID: f.fileID || '' }; });
     try {

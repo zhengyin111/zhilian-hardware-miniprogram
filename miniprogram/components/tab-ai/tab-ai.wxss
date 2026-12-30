@@ -438,3 +438,7 @@
 
 /* v1.8.45：AI 意图路由标签 */
 .ai-route-src { display: inline-flex; align-items: center; padding: 6rpx 16rpx; border-radius: var(--radius-pill); background: var(--color-primary-bg, rgba(37,99,235,0.08)); margin-top: 8rpx; }
+
+/* v1.8.126：原表增补提示（本轮带原表时替代「新清单」说明） */
+.ai-orig-tip { display: flex; margin-top: 10rpx; padding: 10rpx 14rpx; border-radius: var(--radius-sm, 8rpx); background: rgba(37, 99, 235, 0.08); border: 2rpx solid rgba(37, 99, 235, 0.22); }
+.ai-orig-tip-t { font-size: 22rpx; line-height: 1.5; color: #1D4ED8; }

@@ -96,6 +96,8 @@ function slimMsgs(messages) {
       // v1.8.5：备选替换结果必须跨会话保留，否则重进会话清单/产物会回退到首次推荐
       swaps: Array.isArray(m.swaps) ? m.swaps.slice(0, 12) : [],
       exported: m.exported || null,
+      // v1.8.126：原表增补交付物要跨会话保留原件信息（否则重进会话后点文件找不到原表）
+      origFile: m.origFile || null,
       notice: String(m.notice || '').slice(0, 600),
       // v1.8.7：待人工确认的知识沉淀候选必须跨会话保留，重进会话仍可确认/忽略
       kbPending: m.kbPending && m.kbPending.id ? {
@@ -284,6 +286,23 @@ function artifactsOf(m) {
     }
   }
   return out;
+}
+// v1.8.126：本轮是否带了「原表」（用户上传的 xlsx/csv 原件，或追问沿用的上轮原表）——
+//   有原表且没要求「另出一张」时，本轮交付物必须是「原表 + 我们的列」（不是另生成一张新清单）。
+function origTableOf(files) {
+  const arr = Array.isArray(files) ? files : [];
+  for (let i = 0; i < arr.length; i++) {
+    const f = arr[i];
+    if (f && /\.(xlsx?|csv)$/i.test(f.name || '') && (f.path || f.fileID)) return f;
+  }
+  return null;
+}
+function isSeparateAskText(text) {
+  return /(另出一张|另外出一张|另出一份|另外出一份|单独出一张|单独出一份|单独成表|另起一张|新出一张|新做一张|拆开|只列我们|只要我们的|不要原表|重新生成一张)/.test(String(text || ''));
+}
+function mergedNameOf(name) {
+  const n = String(name || '原表.xlsx').trim() || '原表.xlsx';
+  return n.replace(/\.(xlsx?|csv)$/i, '') + '_已增补我们的型号.xlsx';
 }
 // v1.8.59：把技能回复里的 Markdown 表格生成 .xlsx（每张表一个 sheet；表名 = 表格上方标题）
 function buildSkillTablesXlsx(msg) {
@@ -1481,8 +1500,10 @@ const __compCfg = ({
         if (_of) { _carryOrig = _of; filesForRun.push(_of); break; }
       }
     }
-    if (_carryOrig) {
-      try { wx.setStorageSync('ai.origFile', JSON.stringify({ name: _carryOrig.name || '原表.xlsx', kind: _carryOrig.kind || 'file', fileID: _carryOrig.fileID || '', path: _carryOrig.path || '' })); } catch (eCarry) {}
+    // v1.8.126：本轮原表原件（当前上传优先，其次沿用的上轮原表）——落库到 ai.origFile，且落地时决定交付物形态
+    const _origForTurn = origTableOf(files) || _carryOrig || null;
+    if (_origForTurn) {
+      try { wx.setStorageSync('ai.origFile', JSON.stringify({ name: _origForTurn.name || '原表.xlsx', kind: _origForTurn.kind || 'file', fileID: _origForTurn.fileID || '', path: _origForTurn.path || '' })); } catch (eCarry) {}
     }
     // 新对话（没有当前会话）→ 立刻分配会话 id，保证「从第一条消息起」就属于同一个会话、与历史隔离
     if (!currentConvId) currentConvId = convId();
@@ -1754,8 +1775,16 @@ const __compCfg = ({
         if (!String(aMsg.text || '').trim() && !items.length && !aMsg.notice && !aMsg.degraded) {
           aMsg.notice = '这次只产出了思考过程、没有给出结论（可能被截断或模型没返回正文）。请点「↻ 重新问」再试一次，或换一个响应更快的模型。';
         }
-        // v1.6.156：★ 有清单就自动生成表格文件（不用点导出）—— 把文件信息挂到这条消息上，消息里直接出现「📄 配单清单_xxx.xlsx」可点开
-        if (items.length) {
+        // v1.8.126：★ 本轮带原表（上传/沿用）且没要求「另出一张」→ 交付物是「原表增补我们的列」：
+        //   不再自动生成一张新的「配单清单_xxx.xlsx」（用户实证：点了文件只得到一张新表，原表行没了）。
+        //   这里把原件挂到消息上；点文件时进结果页由 SheetJS 读原表 → 右侧追加我们四列（exportReplaced）。
+        if (items.length && _origForTurn && !isSeparateAskText(text)) {
+          const _of2 = { name: _origForTurn.name || '原表.xlsx', path: _origForTurn.path || '', fileID: _origForTurn.fileID || '' };
+          aMsg.origFile = _of2;
+          aMsg.exported = { orig: true, name: mergedNameOf(_of2.name), path: '', fileID: _of2.fileID || '' };
+          aMsg.artifacts = artifactsOf(aMsg);
+        } else if (items.length) {
+          // v1.6.156：★ 有清单就自动生成表格文件（不用点导出）—— 把文件信息挂到这条消息上，消息里直接出现「📄 配单清单_xxx.xlsx」可点开
           try {
             const ex = this._buildXlsxForMsg(aMsg);
             if (ex) { aMsg.exported = ex; aMsg.artifacts = artifactsOf(aMsg); }
@@ -2207,6 +2236,8 @@ const __compCfg = ({
     const id = e.currentTarget.dataset.id;
     const msg = (this.data.messages || []).find(function (m) { return m.id === id; });
     const ex = msg && msg.exported;
+    // v1.8.126：原表增补交付物（点文件时才生成）→ 去结果页读原表并追加我们的列
+    if (ex && ex.orig) return this.exportMerged(e);
     if (!ex || !ex.path) { this.exportItems(e); return; }
     wx.openDocument({ filePath: ex.path, fileType: 'xlsx', showMenu: true, fail: function () { wx.showToast({ title: '文件已过期，请重新生成', icon: 'none' }); } });
   },
@@ -2414,23 +2445,54 @@ const __compCfg = ({
     wx.showToast({ title: added ? ('已加入购物车 ' + added + ' 款') : '加入失败', icon: 'none' });
   },
 
+  // v1.8.126：导出「原表 + 我们的列」—— 读原表/追加列要走 SheetJS（在结果页分包里），
+  //   这里把原件与清单带过去，由结果页自动执行 exportReplaced（点文件即得增补后的原表，不用再手点按钮）。
+  exportMerged(e) {
+    const id = e.currentTarget.dataset.id;
+    const msgs = this.data.messages || [];
+    let idx = -1;
+    for (let i = 0; i < msgs.length; i++) { if (msgs[i] && msgs[i].id === id) { idx = i; break; } }
+    const msg = idx >= 0 ? msgs[idx] : null;
+    const of = msg && msg.origFile;
+    if (!msg || !of || !(of.path || of.fileID)) { wx.showToast({ title: '找不到原表原件，请重新上传原表', icon: 'none' }); return; }
+    try { wx.setStorageSync('ai.origFile', JSON.stringify({ name: of.name || '原表.xlsx', kind: 'file', fileID: of.fileID || '', path: of.path || '' })); } catch (eOf) {}
+    let rawFiles = [];
+    for (let j = idx - 1; j >= 0; j--) { if (msgs[j] && msgs[j].role === 'user') { rawFiles = msgs[j].files || []; break; } }
+    if (!origTableOf(rawFiles)) rawFiles = rawFiles.concat([{ name: of.name || '原表.xlsx', kind: 'xlsx', fileID: of.fileID || '', path: of.path || '' }]);
+    const ctx = this._ctxOf(msg.id);
+    wx.setStorageSync('ai.editItems', JSON.stringify({ items: msg.items, reply: msg.text || '', files: rawFiles, origText: ctx.origText, lastReply: ctx.lastReply, history: ctx.history, conversationId: currentConvId || '', convMsgId: msg.id, taskId: msg.taskId || '', steps: msg.steps || [], separateAsk: false, autoReplaced: true }));
+    wx.navigateTo({ url: '/pages/ai/result' });
+  },
+
   // 编辑清单：带着这份清单去结果页（编辑后可直接加入购物车）
   editResult(e) {
     const id = e.currentTarget.dataset.id;
     const msg = this.data.messages.find(function (m) { return m.id === id; });
     if (!msg || !msg.items) return;
     // v1.6.22：带出用户消息里的原附件（工程造价表原地替换要用）
-    const rawMsg = this.data.messages.find(function (m) { return m.id === id; });
+    // v1.8.126：原附件挂在「这条回答之前最近的用户消息」上（原代码按回答 id 找，找到的是回答本身 → files 恒空，
+    //   结果页读不到原表 → 只能另出一张新表）
+    let rawMsg = null;
+    for (let i = 0; i < this.data.messages.length; i++) {
+      if (this.data.messages[i].id === id) {
+        for (let j = i - 1; j >= 0; j--) { if (this.data.messages[j].role === 'user') { rawMsg = this.data.messages[j]; break; } }
+        break;
+      }
+    }
+    if (msg.origFile && !(rawMsg && origTableOf(rawMsg.files))) {
+      rawMsg = rawMsg || { files: [] };
+      rawMsg = Object.assign({}, rawMsg, { files: (rawMsg.files || []).concat([{ name: msg.origFile.name || '原表.xlsx', kind: 'xlsx', fileID: msg.origFile.fileID || '', path: msg.origFile.path || '' }]) });
+    }
     // v1.6.74：带上这条回答对应的原问题 + 上次回答，结果页「重新生成」有上下文
     const ctx = this._ctxOf(msg.id);
     // v1.8.110：记下用户是否明确要求「另出一张」——默认在原表基础上追加我们的列，仅当有该意图时才给「另出一张」入口
     const _separateAsk = /(另出一张|另外出一张|另出一份|另外出一份|单独出一张|单独出一份|单独成表|另起一张|新出一张|新做一张|拆开|只列我们|只要我们的|不要原表|重新生成一张)/.test(String(ctx.origText || ''));
     // v1.8.111：把本次原件（含本地路径 path / fileID）单独记一份，结果页读原表时兜底（fileID 过期也不怕）
     try {
-      const _of = ((rawMsg && rawMsg.files) || []).filter(function (f) { return f && /\.(xlsx?|csv)$/i.test(f.name || ''); })[0];
+      const _of = origTableOf((rawMsg && rawMsg.files) || []) || (msg.origFile && (msg.origFile.path || msg.origFile.fileID) ? msg.origFile : null);
       if (_of) wx.setStorageSync('ai.origFile', JSON.stringify({ name: _of.name || '', kind: _of.kind || 'file', fileID: _of.fileID || '', path: _of.path || '' }));
     } catch (eOf) {}
-    wx.setStorageSync('ai.editItems', JSON.stringify({ items: msg.items, reply: msg.text || '', files: (rawMsg && rawMsg.files) || [], origText: ctx.origText, lastReply: ctx.lastReply, history: ctx.history, conversationId: currentConvId || '', convMsgId: msg.id, taskId: msg.taskId || '', steps: msg.steps || [], separateAsk: _separateAsk }));
+    wx.setStorageSync('ai.editItems', JSON.stringify({ items: msg.items, reply: msg.text || '', files: (rawMsg && rawMsg.files) || [], origText: ctx.origText, lastReply: ctx.lastReply, history: ctx.history, conversationId: currentConvId || '', convMsgId: msg.id, taskId: msg.taskId || '', steps: msg.steps || [], separateAsk: msg.origFile ? false : _separateAsk, autoReplaced: false }));
     wx.navigateTo({ url: '/pages/ai/result' });
   },
 
@@ -2583,6 +2645,7 @@ const __compCfg = ({
   async exportItems(e) {
     const id = e.currentTarget.dataset.id;
     const msg = (this.data.messages || []).find(function (m) { return m.id === id; });
+    if (msg && msg.origFile) return this.exportMerged(e);
     const items = (msg && msg.items) || [];
     if (!items.length) { wx.showToast({ title: '清单为空', icon: 'none' }); return; }
     try {
