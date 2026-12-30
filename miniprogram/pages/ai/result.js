@@ -363,11 +363,17 @@ Page(themed({
   //   ② 定位原行：优先 rowIndex（原表第几行，1 起），其次 origModel，再按原表顺序（第 N 行对第 N 项）兜底。
   //   ③ 列宽按内容自适应，追加列标注头色以便一眼区分「原表列 / 我们的列」。
   async exportReplaced() {
-    if (!loadXLSX()) { wx.showModal({ title: '读取表格失败', content: '表格引擎（SheetJS）未加载：' + (XLSX_ERR || '未知原因').slice(0, 60) + '。\n请升级到最新版本后重试。', showCancel: false }); return; }
     const items = this.data.items || [];
     if (!items.length) { wx.showToast({ title: '清单为空', icon: 'none' }); return; }
     const src = this._origMeta();
     if (!src) { wx.showToast({ title: '本次没有上传造价表（xlsx/csv），请先上传原件', icon: 'none' }); return; }
+    // v1.8.128：★ 首选云函数服务端生成（不依赖小程序端 JS 表格引擎：不用加载/更新 881KB SheetJS）；
+    //   云函数失败（未部署/网络/fileID 过期）再回落本地 SheetJS 逻辑，保证导得出来。
+    if (src.fileID) {
+      const done = await this._exportReplacedByCloud(src, items);
+      if (done) return;
+    }
+    if (!loadXLSX()) { wx.showModal({ title: '读取表格失败', content: '表格引擎（SheetJS）未加载：' + (XLSX_ERR || '未知原因').slice(0, 60) + '。\n请升级到最新版本后重试。', showCancel: false }); return; }
     const that = this;
     wx.showLoading({ title: '读取原表…', mask: true });
     try {
@@ -380,19 +386,9 @@ Page(themed({
       if (!aoa.length) throw new Error('原表为空');
       // v1.8.110：默认「原表基础上修改」——原表原有行列原样保留，只在右侧追加我们的列（_appendOurCols）
       const res = _appendOurCols(aoa, items);
-      // v1.8.111：缺项检查 —— 原表有的项目没被清单覆盖：先问用户是否照原表空白导出，还是去补
-      if (res.missing && res.missing.length) {
-        const _missTxt = res.missing.map(function (m) { return '第' + m.rowNo + '行「' + m.name + '」' + (m.qty ? '（工程量 ' + m.qty + '）' : ''); }).join('、');
-        wx.hideLoading();
-        const _go = await new Promise(function (resolve) {
-          wx.showModal({
-            title: '有 ' + res.missing.length + ' 项没出我们的型号',
-            content: '原表里这些行没有对应到我们的型号：\n' + _missTxt + '\n\n仍然按原表导出（这些行「我们的列」留空）？',
-            confirmText: '仍然导出', cancelText: '去补这几项', success: function (r) { resolve(!!r.confirm); }, fail: function () { resolve(false); }
-          });
-        });
-        if (!_go) { wx.showToast({ title: '缺的项：' + res.missing.map(function (m) { return m.name; }).join('、').slice(0, 20) + '…', icon: 'none', duration: 2500 }); return; }
-      }
+      // v1.8.111：缺项检查（原表有的项目没被清单覆盖）
+      // v1.8.128：缺项不再弹窗拦导出 —— 这些行「我们的列」留空，导出后提示数量
+      const missN = (res.missing || []).length;
       const nws = XLSX.utils.aoa_to_sheet(res.aoa);
       const cols = (ws['!cols'] || []).slice();
       [res.C_BRAND, res.C_MODEL, res.C_PARAM, res.C_QTY].forEach(function (c) {
@@ -414,10 +410,48 @@ Page(themed({
       const fp = wx.env.USER_DATA_PATH + '/' + outName;
       fs.writeFile({ filePath: fp, data: obuf, success: () => {
         that._saveOrOpen(fp, outName);
-        const _tip = res.missing && res.missing.length ? ('已增补 ' + res.changed + ' 行（另有 ' + res.missing.length + ' 项未覆盖，我们的列留空）') : ('已增补 ' + res.changed + ' 行');
-        wx.showToast({ title: _tip, icon: 'none', duration: 2500 });
+        const _tip = missN ? ('已增补 ' + res.changed + ' 行（另有 ' + missN + ' 行原表项目暂无对应，已留空）') : ('已增补 ' + res.changed + ' 行');
+        setTimeout(function () { try { wx.showToast({ title: _tip, icon: 'none', duration: 2500 }); } catch (eT) {} }, 400);
       }, fail: () => { wx.hideLoading(); wx.showToast({ title: '生成失败，请重试', icon: 'none' }); } });
     } catch (e) { wx.hideLoading(); wx.showToast({ title: '读取原表失败：' + ((e && e.message) || '').slice(0, 30), icon: 'none' }); }
+  },
+
+  // v1.8.128：云函数 tableMerge 生成「原表 + 我们的列」—— 服务端读原表/追加列/上传，客户端只下载打开。
+  //   成功返回 true；任一步失败返回 false（调用方回落本地 SheetJS）。
+  async _exportReplacedByCloud(src, items) {
+    const that = this;
+    try {
+      wx.showLoading({ title: '生成原表增补…', mask: true });
+      const cloud = require('../../utils/cloud');
+      const slim = (items || []).map(function (it) {
+        return {
+          brand: it.brand || '', model: it.model || '', qty: it.qty || 1, matched: it.matched !== false,
+          origModel: it.origModel || '', origName: it.origName || '',
+          rowIndex: it.rowIndex != null ? it.rowIndex : null, origQty: it.origQty != null ? it.origQty : null,
+          param: paramTextOfItem(it) || it.summary || ''
+        };
+      });
+      const r = await cloud.callFunction('tableMerge', { fileID: src.fileID, name: src.name || '', items: slim });
+      if (!r || !r.success || !r.fileID) {
+        wx.hideLoading();
+        console.warn('[exportReplaced] 云端生成失败，回落本地：', (r && r.errMsg) || 'no fileID');
+        return false;
+      }
+      const dl = await wx.cloud.downloadFile({ fileID: r.fileID });
+      const fs = wx.getFileSystemManager();
+      const outName = r.outName || (String(src.name || '原表').replace(/\.(xlsx?|csv)$/i, '') + '_已增补我们的型号.xlsx');
+      const fp = wx.env.USER_DATA_PATH + '/' + outName;
+      await new Promise(function (resolve, reject) { fs.copyFile({ srcPath: dl.tempFilePath, destPath: fp, success: resolve, fail: reject }); });
+      that._saveOrOpen(fp, outName);
+      const missN = (r.missing || []).length;
+      const tip = missN ? ('已增补 ' + (r.changed || 0) + ' 行（另有 ' + missN + ' 行原表项目暂无对应，已留空）') : ('已增补 ' + (r.changed || 0) + ' 行');
+      setTimeout(function () { try { wx.showToast({ title: tip, icon: 'none', duration: 2500 }); } catch (eT) {} }, 400);
+      return true;
+    } catch (eC) {
+      try { wx.hideLoading(); } catch (eH) {}
+      console.warn('[exportReplaced] 云端生成异常，回落本地：', (eC && eC.message) || eC);
+      return false;
+    }
   },
 
   // v1.8.111：确保结果页拿得到「上传的原件」——AI 会改写附件记录（去掉本地 tempFilePath / 换 fileID），

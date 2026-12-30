@@ -4650,6 +4650,37 @@ _runtimeGuard.then(function () { return _t178; }).then(function () {}, function 
     'v1.8.127：注释说明跨分包限制，读取失败提示保留');
 }
 
+// ── v1.8.128：原表增补改由云函数 tableMerge 服务端生成（不依赖小程序端 JS 表格引擎）；缺项不再拦导出 ──
+{
+  const fs128 = require('fs');
+  const path128 = require('path');
+  const rj128 = read('miniprogram/pages/ai/result.js');
+  const tmPath = path128.join(__dirname, '../cloudfunctions/tableMerge/index.js');
+  const tm128 = fs128.existsSync(tmPath) ? fs128.readFileSync(tmPath, 'utf8') : '';
+  const tmpkg = fs128.existsSync(path128.join(__dirname, '../cloudfunctions/tableMerge/package.json')) ? fs128.readFileSync(path128.join(__dirname, '../cloudfunctions/tableMerge/package.json'), 'utf8') : '';
+  ok(!!tm128 && /require\('xlsx'\)/.test(tm128) && /cloud\.downloadFile/.test(tm128) && /cloud\.uploadFile/.test(tm128) && /function appendOurCols\(aoa, items\)/.test(tm128) && /exports\.main = async/.test(tm128),
+    'v1.8.128：新增云函数 tableMerge（服务端 SheetJS 读原表 → appendOurCols 追加四列 → 上传返回 fileID）');
+  ok(/"xlsx"/.test(tmpkg) && /"wx-server-sdk"/.test(tmpkg),
+    'v1.8.128：tableMerge 依赖声明 xlsx + wx-server-sdk');
+  ok(/async _exportReplacedByCloud\(src, items\)/.test(rj128) && /callFunction\('tableMerge', \{ fileID: src\.fileID/.test(rj128)
+    && /if \(src\.fileID\) \{\s*const done = await this\._exportReplacedByCloud\(src, items\);\s*if \(done\) return;\s*\}/.test(rj128),
+    'v1.8.128：结果页 exportReplaced 优先走云函数 tableMerge 生成，成功即返回（不加载本地 SheetJS）');
+  ok(/console\.warn\('\[exportReplaced\] 云端生成/.test(rj128) && /return false;/.test(rj128) && /if \(!loadXLSX\(\)\)/.test(rj128) && /XLSX\.write\(nwb, \{ type: 'array', bookType: 'xlsx' \}\)/.test(rj128),
+    'v1.8.128：云函数失败回落本地 SheetJS 逻辑（保留兜底）');
+  ok(/已增补 ' \+ \(r\.changed \|\| 0\) \+ ' 行/.test(rj128) && /原表项目暂无对应，已留空/.test(rj128) && !/去补这几项/.test(rj128) && !/仍然按原表导出/.test(rj128),
+    'v1.8.128：缺项不再弹窗拦导出，直接按原表导出并在提示里说明「N 行原表项目暂无对应，已留空」');
+  let tmRun = null;
+  try { tmRun = require(tmPath); } catch (eTm) { tmRun = null; }
+  if (tmRun && tmRun._test && tmRun._test.appendOurCols) {
+    const aoa = [['序号', '名称', '型号', '数量'], [1, '室内网线', 'CAT6-旧', 4], [2, '电话线', 'HYV-旧', 2]];
+    const out = tmRun._test.appendOurCols(aoa, [{ brand: '胜为', model: 'LC-2020C', qty: 1, origName: '室内网线', param: '超五类跳线', matched: true }]);
+    ok(out.aoa[1][4] === '胜为' && out.aoa[1][5] === 'LC-2020C' && out.aoa[1][6] === '超五类跳线' && Number(out.aoa[1][7]) === 4 && out.aoa[1][2] === 'CAT6-旧' && Number(out.aoa[1][3]) === 4 && out.changed === 1 && (out.missing || []).length === 1,
+      'v1.8.128 运行期：云函数 appendOurCols 原表行列不动，右侧追加我们四列，数量取原表工程量，未覆盖行记 missing');
+  } else {
+    ok(false, 'v1.8.128 运行期：tableMerge 可加载（require xlsx 缺失时应先 npm 安装/远端安装）');
+  }
+}
+
 _runtimeGuard.then(function () {
   console.log('\nAI 模块守门汇总：失败 ' + bad + ' 条（bad=' + bad + '）');
   if (bad) console.log('AI 模块守门：' + bad + ' 项失败');

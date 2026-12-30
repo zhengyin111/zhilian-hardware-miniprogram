@@ -1,0 +1,10 @@
+{
+  "name": "tableMerge",
+  "version": "1.0.0",
+  "description": "原表增补：服务端用 SheetJS 读原表，在右侧追加 我们的品牌/型号/参数/数量",
+  "main": "index.js",
+  "dependencies": {
+    "wx-server-sdk": "~2.6.3",
+    "xlsx": "^0.18.5"
+  }
+}
