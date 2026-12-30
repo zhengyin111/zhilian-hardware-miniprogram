@@ -99,6 +99,13 @@ Page(themed({
     liveTableCopperText: '',
     liveTableBatteryText: '',
     liveUploadBusy: false,
+    // v1.8.138：自动维护状态 + 今日取价
+    liveAuto: { cls: '', title: '自动维护中', sub: '' },
+    liveCopperText: '—',
+    liveCopperSub: '今日尚未取价',
+    liveLeadText: '—',
+    liveLeadSub: '今日尚未取价',
+    liveTodayText: '',
     // v1.6.25：后台导入任务列表（可同时多个，互不覆盖）—— 每项 {taskId,name,mode,state,total,written,skipped,failed,pct}
     importJobs: [],
     kbUploadList: [],   // v1.6.126：文件上传记录（已完成/未学完/失败）
@@ -486,9 +493,55 @@ Page(themed({
         const t = r.tables || {};
         const ct = t.copper ? ((t.copper.source === 'uploaded' ? t.copper.name : '内置价库') + ' · ' + (t.copper.models || 0) + ' 款') : '';
         const bt = t.battery ? ((t.battery.source === 'uploaded' ? t.battery.name : '内置价库') + ' · ' + (t.battery.models || 0) + ' 规格') : '';
+        // v1.8.138：自动维护状态（每天 10:00 自动取价）与今日取价价格
+        const pad2 = function (n) { return n < 10 ? ('0' + n) : String(n); };
+        const clockOf = function (ts) { if (!ts) return ''; const d = new Date(Number(ts) + 8 * 3600 * 1000); return pad2(d.getUTCHours()) + ':' + pad2(d.getUTCMinutes()); };
+        const today = r.date || '';
+        const autoDay = r.autoCronDay || '';
+        const autoErr = r.autoErr || '';
+        const cnHour = Number(r.cnHour) || 0;
+        let cls = '', title = '自动维护中', sub = '每天 10:00 自动取价并同步铜缆 / 光缆 / 电池商品价';
+        if (autoDay === today) {
+          cls = 'kb-auto-strip-ok';
+          title = '自动维护正常 · 今日已自动取价';
+          sub = '今日 ' + (clockOf(r.autoCronAt || r.updatedAt) || '10:00') + ' 自动取价并同步商品价 · 每天 10:00 定时执行';
+        } else if (autoErr && r.autoTryDay === today) {
+          cls = 'kb-auto-strip-err';
+          title = '自动维护异常 · 今日自动取价未成功';
+          sub = (clockOf(r.autoTryAt) ? ('今日 ' + clockOf(r.autoTryAt) + ' 尝试：') : '') + autoErr + '（后续每小时自动重试，也可点下方「刷新今日价」）';
+        } else if (r.mode === 'manual') {
+          cls = 'kb-auto-strip-warn';
+          title = '自动维护中 · 今日为管理员手工设定价';
+          sub = '每天 10:00 自动取价；管理员手工设定优先，不会被自动覆盖';
+        } else if (cnHour >= 11) {
+          cls = 'kb-auto-strip-err';
+          title = '自动维护待检查 · 今日 10:00 未见取价记录';
+          sub = '可能定时任务未触发或正在重试；可点下方「刷新今日价」立刻取价';
+        } else if (cnHour >= 10) {
+          title = '自动维护中 · 今日 10:00 自动取价处理中';
+          sub = '稍候片刻，取价完成后这里会显示今日价格与时间';
+        } else {
+          title = '自动维护中 · 等待今日 10:00 自动取价';
+        }
+        const srcTxt = function (v) {
+          const x = String(v || '');
+          if (/worldmetalres/i.test(x)) return '在线抓取（长江现货）';
+          if (/管理员/.test(x)) return '管理员手工设定';
+          if (/离线/.test(x)) return '离线缓存（未能在线刷新）';
+          if (/当日缓存/.test(x)) return '当日缓存';
+          return x || '—';
+        };
+        const cu = r.copper != null ? String(r.copper) : '';
+        const pb = r.lead != null ? String(r.lead) : '';
+        const upd = clockOf(r.autoCronAt || r.updatedAt);
+        const todayText = '取价日期 ' + (today || '—') + (upd ? (' · 写入时间 ' + upd) : '') + ' · 铜：' + srcTxt(r.sourceCopper) + ' · 铅：' + srcTxt(r.sourceLead);
         that.setData({
           livePrice: r, livePriceStats: r.stats || null, livePriceTables: r.tables || null,
           liveTableCopperText: ct, liveTableBatteryText: bt,
+          liveAuto: { cls: cls, title: title, sub: sub },
+          liveCopperText: cu || '—', liveCopperSub: cu ? ('元/吨 → 铜缆价档 ' + (r.copperRef != null ? r.copperRef : '—')) : '今日尚未取价',
+          liveLeadText: pb || '—', liveLeadSub: pb ? ('元/吨 → 电池价档 ' + (r.leadBand != null ? r.leadBand : '—')) : '今日尚未取价',
+          liveTodayText: todayText,
           liveCopperInput: r.copper != null ? String(r.copper) : '', liveLeadInput: r.lead != null ? String(r.lead) : ''
         });
       }

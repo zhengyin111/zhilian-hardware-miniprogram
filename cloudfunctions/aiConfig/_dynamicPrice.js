@@ -213,8 +213,10 @@ async function getLivePrice(opts) {
             mode: 'auto',
             updatedAt: Date.now(),
           };
-          if (manual && manual.autoCronDay) rec.autoCronDay = manual.autoCronDay;
-          if (manual && manual.productsAt) rec.productsAt = manual.productsAt;
+          // 保留当日自动维护标记（避免自动抓价写回时把 10:00 定时任务的痕迹清掉）
+          ['autoCronDay', 'autoCronAt', 'productsAt', 'autoTryDay', 'autoTryAt', 'autoErr'].forEach(function (k) {
+            if (manual && manual[k] !== undefined) rec[k] = manual[k];
+          });
           await db.collection('config').doc(PRICE_DOC).set({ data: rec });
         } catch (e) {}
       }

@@ -1297,7 +1297,14 @@ async function handleKb(ev, OPENID) {
         sourceLead: rec && rec.date === day ? (rec.sourceLead || '') : '',
         updatedAt: rec && rec.date === day ? (rec.updatedAt || null) : null,
         autoCronDay: rec && rec.autoCronDay ? rec.autoCronDay : '',
+        autoCronAt: rec && rec.autoCronAt ? rec.autoCronAt : 0,
         productsAt: rec && rec.productsAt ? rec.productsAt : 0,
+        autoTryDay: rec && rec.autoTryDay ? rec.autoTryDay : '',
+        autoTryAt: rec && rec.autoTryAt ? rec.autoTryAt : 0,
+        autoErr: rec && rec.autoErr ? rec.autoErr : '',
+        autoSchedule: '10:00',
+        autoEnabled: true,
+        cnHour: Number(new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(11, 13)),
         tables: tables,
         stats: stats,
       };
@@ -1329,6 +1336,8 @@ async function handleKb(ev, OPENID) {
         sourceLead: ev.clear === true ? '' : (lead !== null ? '管理员当日设定' : ''),
         mode: ev.clear === true ? 'auto' : 'manual',
         autoCronDay: cur && cur.date === day && cur.autoCronDay ? cur.autoCronDay : '',
+        autoCronAt: cur && cur.date === day && cur.autoCronAt ? cur.autoCronAt : 0,
+        autoErr: '',
         updatedBy: OPENID,
         updatedAt: Date.now(),
       };

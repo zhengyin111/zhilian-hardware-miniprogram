@@ -4803,7 +4803,7 @@ _runtimeGuard.then(function () { return _t178; }).then(function () {}, function 
     'v1.8.132：aiConfig 超管接口 status/set/refresh，支持管理员手工设定当日铜/铅价与强制刷新');
   ok(/livePriceStatus, livePriceSet, livePriceRefresh/.test(sv132)
     && /onLivePriceSet/.test(kbJs132) && /onLivePriceRefresh/.test(kbJs132)
-    && /动态价库 · 当日铜\/铅价（get_live_price）/.test(kbW132)
+    && (/动态价库 · 当日铜\/铅价（get_live_price）/.test(kbW132) || /动态价库 · 自动维护与今日取价/.test(kbW132))
     && /loadCleanBase\(\);/.test(kbJs132),
     'v1.8.132：后台页面提供当日铜/铅价查看/设定/刷新，并补上干净基线状态自动加载');
 }
@@ -5138,6 +5138,37 @@ let _t18137;
     ok(m137 && m137.wholesalePrice === 152 && m137.dealerPrice === 135 && m137.retailPrice === 152,
       'v1.8.137 运行期：MF17-12 18Ah 商品价 152.1/134.55 → 成本·零售 152 / 经销商 135');
   })();
+}
+
+// ── v1.8.138：系统维护显示自动维护状态 + 今日取价，每天早上 10:00 自动取价 ──
+{
+  const dyn138 = read('cloudfunctions/aiConfig/_dynProducts.js');
+  const erpDyn138 = read('cloudfunctions/erpApi/_dynProducts.js');
+  const cfg138 = read('cloudfunctions/aiConfig/index.js');
+  const dp138 = read('cloudfunctions/aiConfig/_dynamicPrice.js');
+  const kj138 = read('miniprogram/pages/admin/kb/kb.js');
+  const kw138 = read('miniprogram/pages/admin/kb/kb.wxml');
+  const ks138 = read('miniprogram/pages/admin/kb/kb.wxss');
+  ok(dyn138 === erpDyn138 && /hourCN < 10/.test(dyn138) && /未到 10 点，等待每天 10:00 自动取价/.test(dyn138)
+    && /autoCronDay: day, autoCronAt: Date\.now\(\), autoErr: ''/.test(dyn138)
+    && /autoTryDay: day, autoTryAt: Date\.now\(\), autoErr: msg/.test(dyn138),
+    'v1.8.138：自动取价改为每天 10:00（hourCN<10 跳过），成功写 autoCronAt、失败写 autoTry/autoErr 供状态展示');
+  ok(/autoCronAt: rec && rec\.autoCronAt/.test(cfg138) && /autoTryDay: rec && rec\.autoTryDay/.test(cfg138)
+    && /autoSchedule: '10:00'/.test(cfg138) && /cnHour:/.test(cfg138) && /autoCronAt: cur && cur\.date === day && cur\.autoCronAt/.test(cfg138),
+    'v1.8.138：livePriceStatus 回传自动维护状态字段（autoCronAt/autoTry/autoErr/cnHour/10:00），手工设定保留自动记录');
+  ok(/\['autoCronDay', 'autoCronAt', 'productsAt', 'autoTryDay', 'autoTryAt', 'autoErr'\]/.test(dp138),
+    'v1.8.138：自动抓价写回当日价时保留自动维护标记（不清掉 10:00 定时任务痕迹）');
+  ok(/liveAuto: \{ cls: '', title: '自动维护中', sub: '' \}/.test(kj138) && /自动维护正常 · 今日已自动取价/.test(kj138)
+    && /自动维护异常 · 今日自动取价未成功/.test(kj138) && /自动维护中 · 今日为管理员手工设定价/.test(kj138)
+    && /自动维护待检查 · 今日 10:00 未见取价记录/.test(kj138) && /等待今日 10:00 自动取价/.test(kj138),
+    'v1.8.138：系统维护自动维护状态覆盖 正常/异常/手工价/待检查/等待10点 五种情形');
+  ok(/kb-auto-strip \{\{liveAuto\.cls\}\}/.test(kw138) && /自动维护：\{\{liveAuto\.title\}\}/.test(kw138)
+    && /今日 1#铜/.test(kw138) && /今日 1#铅/.test(kw138) && /liveCopperText/.test(kw138) && /liveLeadText/.test(kw138)
+    && /liveTodayText/.test(kw138) && /每天 10:00/.test(kw138)
+    && /\.kb-auto-strip \{/.test(ks138) && /\.kb-today-price \{/.test(ks138) && /\.kb-auto-strip-ok \{/.test(ks138),
+    'v1.8.138：系统维护界面新增自动维护状态条 + 今日 1#铜/1#铅 取价卡片，文案改每天 10:00');
+  ok(/今日 ' \+ \(clockOf\(r\.autoCronAt \|\| r\.updatedAt\)/.test(kj138) && /铜：' \+ srcTxt\(r\.sourceCopper\)/.test(kj138),
+    'v1.8.138：今日取价展示取价时间与来源（在线抓取/管理员手工/离线缓存）');
 }
 
 _runtimeGuard.then(function () { return _t18132; }).then(function () {}, function (e) { ok(false, 'v1.8.132 运行期用例异常：' + (e && e.message)); }).then(function () { return _t18133; }).then(function () {}, function (e) { ok(false, 'v1.8.133 运行期用例异常：' + (e && e.message)); }).then(function () { return _t18134; }).then(function () {}, function (e) { ok(false, 'v1.8.134 运行期用例异常：' + (e && e.message)); }).then(function () { return _t18135; }).then(function () {}, function (e) { ok(false, 'v1.8.135 运行期用例异常：' + (e && e.message)); }).then(function () { return _t18136; }).then(function () {}, function (e) { ok(false, 'v1.8.136 运行期用例异常：' + (e && e.message)); }).then(function () { return _t18137; }).then(function () {}, function (e) { ok(false, 'v1.8.137 运行期用例异常：' + (e && e.message)); }).then(function () {

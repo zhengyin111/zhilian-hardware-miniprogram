@@ -385,14 +385,17 @@ async function cronDaily(db, downloadFile, now) {
     try { await db.collection('config').doc('metalPriceDaily').update({ data: { productsAt: Date.now() } }); } catch (e) {}
     return r;
   }
-  if (hourCN < 9) return { ok: true, skipped: true, reason: '未到 9 点，等待当日行情' };
+  if (hourCN < 10) return { ok: true, skipped: true, reason: '未到 10 点，等待每天 10:00 自动取价' };
   if (doc && doc.date === day && doc.autoCronDay === day) return { ok: true, skipped: true, reason: '今日已自动更新' };
   const live = await DPRICE.getLivePrice({ db: db, downloadFile: downloadFile, forceFetch: true });
   if (live && live.stale) {
-    return { ok: false, skipped: true, errMsg: '在线抓价失败，保留昨日价，下一小时重试', live: { copper: live.copper, lead: live.lead, stale: true } };
+    // v1.8.138：记录本次自动取价失败，供后台「系统维护」如实显示自动维护状态（下一小时继续重试）
+    const msg = '在线抓价失败，保留昨日价，下一小时重试';
+    try { await db.collection('config').doc('metalPriceDaily').update({ data: { autoTryDay: day, autoTryAt: Date.now(), autoErr: msg } }); } catch (e) {}
+    return { ok: false, skipped: true, errMsg: msg, live: { copper: live.copper, lead: live.lead, stale: true } };
   }
   const res = await apply(db, { live: live, downloadFile: downloadFile });
-  try { await db.collection('config').doc('metalPriceDaily').update({ data: { autoCronDay: day, productsAt: Date.now() } }); } catch (e) {}
+  try { await db.collection('config').doc('metalPriceDaily').update({ data: { autoCronDay: day, autoCronAt: Date.now(), autoErr: '', productsAt: Date.now() } }); } catch (e) {}
   return Object.assign({ ok: !!(res && res.ok), auto: true }, res);
 }
 

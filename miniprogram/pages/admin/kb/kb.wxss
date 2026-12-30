@@ -284,3 +284,17 @@
 .kb-lp-box { background: rgba(16, 185, 129, 0.06); border-color: rgba(16, 185, 129, 0.28); }
 .kb-lp-inputs { display: flex; gap: 12rpx; margin-bottom: 12rpx; }
 .kb-lp-btn-sub { background: #0F766E; flex: 1; min-width: 160rpx; }
+
+/* v1.8.138：自动维护状态条 + 今日取价 */
+.kb-auto-strip { margin: 8rpx 0 12rpx; padding: 12rpx 14rpx; border-radius: var(--radius-sm); background: rgba(255, 255, 255, 0.72); border: 1px solid rgba(15, 118, 110, 0.25); box-sizing: border-box; }
+.kb-auto-strip-ok { border-color: rgba(5, 150, 105, 0.45); background: rgba(16, 185, 129, 0.10); }
+.kb-auto-strip-warn { border-color: rgba(217, 119, 6, 0.50); background: rgba(245, 158, 11, 0.12); }
+.kb-auto-strip-err { border-color: rgba(220, 38, 38, 0.45); background: rgba(220, 38, 38, 0.08); }
+.kb-auto-t { display: block; font-size: 24rpx; font-weight: 700; color: var(--t1, #18191C); line-height: 1.4; }
+.kb-auto-s { display: block; font-size: 22rpx; color: #4B5563; line-height: 1.5; margin-top: 4rpx; }
+.kb-today-price { margin: 8rpx 0 10rpx; padding: 12rpx 14rpx; border-radius: var(--radius-sm); background: rgba(255, 255, 255, 0.66); border: 1px solid rgba(15, 118, 110, 0.18); box-sizing: border-box; }
+.kb-today-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12rpx; padding: 4rpx 0; }
+.kb-today-l { font-size: 22rpx; color: #4B5563; flex-shrink: 0; }
+.kb-today-v { font-size: 30rpx; font-weight: 700; color: #0F766E; text-align: right; }
+.kb-today-u { font-size: 22rpx; color: #4B5563; font-weight: 400; }
+.kb-today-s { display: block; font-size: 22rpx; color: #6B7280; line-height: 1.5; margin-top: 4rpx; }

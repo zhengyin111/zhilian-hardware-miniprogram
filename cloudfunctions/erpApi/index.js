@@ -5849,7 +5849,7 @@ exports.main = async (event) => {
     //    连 start 都没有 = 触发器没跑（去查触发器）。
     //    代价是一次几十字节的小文档写，与拉 ERP 全量相比可以忽略。
     await writeCronState(Object.assign({ ok: null, phase: 'start', note: '定时同步开始' }, mark));
-    // v1.8.135：每天 9 点后首次定时触发 → 自动刷新当日 1#铜/铅价，并把商品库里的网线/电池三档价同步到今天
+    // v1.8.135/v1.8.138：每天 10:00 首次定时触发 → 自动刷新当日 1#铜/铅价，并把铜缆/光缆/电池商品三档价同步到今天
     //   失败/未到时间/今日已更新都在 cronDaily 内部判断并返回，不阻断下面的库存同步
     let dynPrice = null;
     try { dynPrice = await DYNP.cronDaily(db, cloud.downloadFile); } catch (eD) { dynPrice = { ok: false, error: String((eD && eD.message) || eD) }; }

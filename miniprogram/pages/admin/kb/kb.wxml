@@ -305,9 +305,24 @@
         </view>
         <!-- v1.8.132：动态价库（铜缆/光缆/蓄电池 + get_live_price 当日铜/铅价） -->
         <view class="kb-clean-box kb-lp-box">
-          <text class="kb-syn-master-t">动态价库 · 当日铜/铅价（get_live_price）</text>
-          <text class="kb-clean-stat">1#铜 {{livePrice.copper != null ? livePrice.copper : '—'}} 元/吨 → 铜缆档 {{livePrice.copperRef != null ? livePrice.copperRef : '—'}} ｜ 1#铅 {{livePrice.lead != null ? livePrice.lead : '—'}} 元/吨 → 电池档 {{livePrice.leadBand != null ? livePrice.leadBand : '—'}}</text>
-          <text class="kb-clean-stat">价库：铜缆 {{livePriceStats.copperModels || 0}} 款 · 光缆 {{livePriceStats.fiberModels || 0}} 款 · 蓄电池 {{livePriceStats.batteryModels || 0}} 规格 ｜ 来源：{{livePrice.mode === 'manual' ? '管理员当日设定' : (livePrice.mode === 'auto' ? '在线/当日缓存' : '尚未同步')}} · {{livePrice.date || ''}}</text>
+          <!-- v1.8.138：自动维护状态（每天 10:00 自动取价）+ 今日取价价格 -->
+          <text class="kb-syn-master-t">动态价库 · 自动维护与今日取价</text>
+          <view class="kb-auto-strip {{liveAuto.cls}}">
+            <text class="kb-auto-t">自动维护：{{liveAuto.title}}</text>
+            <text class="kb-auto-s">{{liveAuto.sub}}</text>
+          </view>
+          <view class="kb-today-price">
+            <view class="kb-today-row">
+              <text class="kb-today-l">今日 1#铜</text>
+              <text class="kb-today-v">{{liveCopperText}}<text class="kb-today-u"> {{liveCopperSub}}</text></text>
+            </view>
+            <view class="kb-today-row">
+              <text class="kb-today-l">今日 1#铅</text>
+              <text class="kb-today-v">{{liveLeadText}}<text class="kb-today-u"> {{liveLeadSub}}</text></text>
+            </view>
+            <text class="kb-today-s">{{liveTodayText}}</text>
+          </view>
+          <text class="kb-clean-stat">价库：铜缆 {{livePriceStats.copperModels || 0}} 款 · 光缆 {{livePriceStats.fiberModels || 0}} 款 · 蓄电池 {{livePriceStats.batteryModels || 0}} 规格 ｜ 模式：{{livePrice.mode === 'manual' ? '管理员当日设定' : (livePrice.mode === 'auto' ? '自动取价/当日缓存' : '尚未同步')}} · {{livePrice.date || ''}}</text>
           <view class="kb-lp-inputs">
             <input class="kb-syn-in tap-bg" type="digit" value="{{liveCopperInput}}" bindinput="onLiveCopperInput" placeholder-class="input-ph" placeholder="当日 1#铜价（元/吨）" />
             <input class="kb-syn-in kb-syn-in2 tap-bg" type="digit" value="{{liveLeadInput}}" bindinput="onLiveLeadInput" placeholder-class="input-ph" placeholder="当日 1#铅价（元/吨）" />
@@ -319,7 +334,7 @@
           </view>
           <text class="kb-syn-tip">铜缆按当日 1#铜价档（按千四舍五入）联动、蓄电池按当日 1#铅价档（500 元/档）联动、光缆为固定牌价；AI 配单报价一律只给工程商价，超出价档不外推。在线抓价失败时会标注离线缓存，可在此手工设定当日价。</text>
           <!-- v1.8.135：上传供应商原版报价表（覆盖价库 + 同步网线/电池商品价） -->
-          <text class="kb-syn-master-t">上传价表 · 网线 / 蓄电池</text>
+          <text class="kb-syn-master-t">上传价表 · 铜缆 / 蓄电池</text>
           <text class="kb-clean-stat">当前价表：铜缆 {{liveTableCopperText || '—'}} ｜ 蓄电池 {{liveTableBatteryText || '—'}}</text>
           <view class="kb-clean-ops">
             <view class="kb-clean-btn tap-bg {{liveUploadBusy ? 'kb-rv-btn-dis' : ''}}" data-kind="copper" bindtap="onDynTableTap" hover-stay-time="80" hover-class="tap-bg-pressed">上传网线/铜缆报价表</view>
@@ -328,7 +343,7 @@
           <view class="kb-clean-ops">
             <view class="kb-clean-btn kb-lp-btn-sub tap-bg {{liveUploadBusy ? 'kb-rv-btn-dis' : ''}}" bindtap="onDynProductsSync" hover-stay-time="80" hover-class="tap-bg-pressed">立即同步铜缆/光缆/电池商品价</view>
           </view>
-          <text class="kb-syn-tip">上传原版 .xlsx 报价表：自动解析铜价档/铅价档并覆盖内置价库，同时把商品库里的网线/铜缆、光缆、电池三档价更新为当日档位。每日 9 点后后台定时任务会自动刷新当日铜/铅价并同步商品价，平时无需手工上传；更换价表时再传即可。</text>
+          <text class="kb-syn-tip">上传原版 .xlsx 报价表：自动解析铜价档/铅价档并覆盖内置价库，同时把商品库里的网线/铜缆、光缆、电池三档价更新为当日档位。每天 10:00 后台定时任务会自动取价（当日 1#铜 / 1#铅）并同步铜缆 / 光缆 / 电池商品价，平时无需手工上传；更换价表时再传即可。</text>
         </view>
         <text wx:if="{{cleanBaseOn}}" class="kb-syn-tip">内置基线已开启：聊天不再自动学习、也不再需要手动上传知识；配单只按上方内置知识与技能包执行，升级在后台点「导入 / 升级内置包」。</text>
         <block wx:if="{{!cleanBaseOn}}">
