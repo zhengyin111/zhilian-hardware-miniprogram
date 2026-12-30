@@ -4639,6 +4639,17 @@ _runtimeGuard.then(function () { return _t178; }).then(function () {}, function 
     'v1.8.126：回答卡片显示「已保留原表」提示，点提示/文件直接导出原表增补');
 }
 
+// ── v1.8.127：结果页读原表的 SheetJS 不能跨分包 require（pages/ai → pages/admin 运行时报 module is not defined）──
+{
+  const rj127 = read('miniprogram/pages/ai/result.js');
+  ok(/require\('\.\/vendor\/xlsx\.full\.min\.js'\)/.test(rj127) && !/require\('\.\.\/admin\/vendor\/xlsx\.full\.min\.js'\)/.test(rj127),
+    'v1.8.127：result.js 改为要求 pages/ai 分包内的 ./vendor/xlsx.full.min.js（不再跨分包引用 pages/admin）');
+  ok(require('fs').existsSync(require('path').join(__dirname, '../miniprogram/pages/ai/vendor/xlsx.full.min.js')),
+    'v1.8.127：pages/ai/vendor/xlsx.full.min.js 文件存在（随 pages/ai 分包加载）');
+  ok(/不能跨分包 require/.test(rj127) && /读取表格失败/.test(rj127),
+    'v1.8.127：注释说明跨分包限制，读取失败提示保留');
+}
+
 _runtimeGuard.then(function () {
   console.log('\nAI 模块守门汇总：失败 ' + bad + ' 条（bad=' + bad + '）');
   if (bad) console.log('AI 模块守门：' + bad + ' 项失败');

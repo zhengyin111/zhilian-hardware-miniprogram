@@ -15,7 +15,9 @@ let XLSX_ERR = '';
 //   导出清单只走主包内 xlsx-lite，不再在页面加载时加载 SheetJS（避免分包未加载时一进页就报引擎错误）。
 function loadXLSX() {
   if (XLSX) return XLSX;
-  try { XLSX = require('../admin/vendor/xlsx.full.min.js'); XLSX_ERR = ''; } catch (e) { XLSX = null; XLSX_ERR = (e && e.message) || String(e); }
+  // v1.8.127：★ 不能跨分包 require（pages/ai → pages/admin 运行时报 module is not defined）——
+  //   在 pages/ai 自己分包内放一份 xlsx.full.min.js，随 pages/ai 分包一起加载。
+  try { XLSX = require('./vendor/xlsx.full.min.js'); XLSX_ERR = ''; } catch (e) { XLSX = null; XLSX_ERR = (e && e.message) || String(e); }
   return XLSX;
 }
 let XL = null;
