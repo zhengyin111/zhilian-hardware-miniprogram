@@ -5171,6 +5171,20 @@ let _t18137;
     'v1.8.138：今日取价展示取价时间与来源（在线抓取/管理员手工/离线缓存）');
 }
 
+// ── v1.8.139：系统维护面板正文整体可滚动（动态价库区块加入后内容超高滑不动） ──
+{
+  const kw139 = read('miniprogram/pages/admin/kb/kb.wxml');
+  const ks139 = read('miniprogram/pages/admin/kb/kb.wxss');
+  ok(/<scroll-view scroll-y class="kb-rv-body" catchtap="noop">/.test(kw139)
+    && /<\/scroll-view>\s*<\/view>\s*<\/view>\s*\n?\s*<!-- ─+ v1\.8\.11：知识沉淀审阅弹层/.test(kw139),
+    'v1.8.139：系统维护面板正文包进 kb-rv-body scroll-view（内容超高可上下滑动）');
+  ok(/\.kb-rv-body \{ flex: 1; height: 0; min-height: 0; \}/.test(ks139)
+    && /\.kb-rv-his-scroll \{ margin-top: 16rpx; \}/.test(ks139) && !/\.kb-rv-his-scroll \{ flex: 1/.test(ks139),
+    'v1.8.139：kb-rv-body 占满剩余高度；旧 kb-rv-his-scroll 改普通视图由外层统一滚动');
+  ok(/<view class="kb-rv-his-scroll">\s*\n\s*<view wx:if="\{\{!synItems\.length\}\}"/.test(kw139) && !/<scroll-view scroll-y class="kb-rv-his-scroll">\s*\n\s*<view wx:if="\{\{!synItems\.length\}\}"/.test(kw139),
+    'v1.8.139：自动学习历史列表不再内嵌 scroll-view（避免外层滚动容器内高度塌陷）');
+}
+
 _runtimeGuard.then(function () { return _t18132; }).then(function () {}, function (e) { ok(false, 'v1.8.132 运行期用例异常：' + (e && e.message)); }).then(function () { return _t18133; }).then(function () {}, function (e) { ok(false, 'v1.8.133 运行期用例异常：' + (e && e.message)); }).then(function () { return _t18134; }).then(function () {}, function (e) { ok(false, 'v1.8.134 运行期用例异常：' + (e && e.message)); }).then(function () { return _t18135; }).then(function () {}, function (e) { ok(false, 'v1.8.135 运行期用例异常：' + (e && e.message)); }).then(function () { return _t18136; }).then(function () {}, function (e) { ok(false, 'v1.8.136 运行期用例异常：' + (e && e.message)); }).then(function () { return _t18137; }).then(function () {}, function (e) { ok(false, 'v1.8.137 运行期用例异常：' + (e && e.message)); }).then(function () {
   console.log('\nAI 模块守门汇总：失败 ' + bad + ' 条（bad=' + bad + '）');
   if (bad) console.log('AI 模块守门：' + bad + ' 项失败');

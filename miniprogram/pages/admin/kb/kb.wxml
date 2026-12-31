@@ -279,6 +279,8 @@
           <text class="kb-rv-title">{{cleanBaseOn ? '⚙️ 系统维护' : '🧠 自动学习'}}</text>
           <view class="kb-rv-close tap-bg" bindtap="closeSyn" hover-stay-time="80" hover-class="tap-bg-pressed" aria-label="关闭自动学习">✕</view>
         </view>
+        <!-- v1.8.139：面板正文整体可滚动 —— 系统维护模式下内容（基线 + 动态价库 + 上传价表）超高时之前滑不动 -->
+        <scroll-view scroll-y class="kb-rv-body" catchtap="noop">
         <!-- v1.8.24：总开关（v1.8.134：内置基线开启后不再需要自动学习总开关） -->
         <view wx:if="{{!cleanBaseOn}}" class="kb-syn-master">
           <view class="kb-syn-master-l">
@@ -353,7 +355,7 @@
           <input class="kb-syn-in kb-syn-in2 tap-bg" value="{{synGroup}}" bindinput="onSynGroup" placeholder-class="input-ph" placeholder="同义词，逗号分隔（如 光分路器,分路器）" confirm-type="done" />
           <view class="kb-syn-btn tap-bg {{synAdding ? 'kb-rv-btn-dis' : ''}}" bindtap="addSyn" hover-stay-time="80" hover-class="tap-bg-pressed">{{synAdding ? '保存中…' : '＋ 添加'}}</view>
         </view>
-        <scroll-view scroll-y class="kb-rv-his-scroll">
+        <view class="kb-rv-his-scroll">
           <view wx:if="{{!synItems.length}}" class="kb-syn-empty">{{synLoading ? '加载中…' : '还没有自动学到的同义叫法'}}</view>
           <view wx:for="{{synItems}}" wx:key="id" class="kb-syn-item">
             <view class="kb-syn-item-l">
@@ -382,8 +384,9 @@
             <text class="kb-syn-log-t">{{item.text}}</text>
             <text class="kb-syn-log-time">{{item.timeText}}</text>
           </view>
-        </scroll-view>
+        </view>
         </block>
+        </scroll-view>
       </view>
     </view>
     <!-- ───────── v1.8.11：知识沉淀审阅弹层（堆叠卡片左右滑 + 历史记录留存） ───────── -->
