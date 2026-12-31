@@ -5241,6 +5241,18 @@ let _t18137;
     'v1.8.142：内置规则库增加「库内无货也必须出清单」规则');
 }
 
+// ── v1.8.143：系统维护面板「今日尚未取价」假故障 —— createDynamicPrice 缺方法 ──
+{
+  const dp143 = read('cloudfunctions/aiConfig/_dynamicPrice.js');
+  const dp143b = read('cloudfunctions/aiChat/_dynamicPrice.js');
+  const dp143c = read('cloudfunctions/erpApi/_dynamicPrice.js');
+  const factory = /createDynamicPrice: function \(db, downloadFile\) \{[\s\S]*?dayKeyCN: dayKeyCN,[\s\S]*?loadPriceData: loadPriceData,[\s\S]*?roundK: roundK,[\s\S]*?bandOfLead: bandOfLead,/.test(dp143);
+  ok(factory,
+    'v1.8.143：createDynamicPrice 返回对象补齐 dayKeyCN/loadPriceData/roundK/bandOfLead（livePriceStatus 调 dayKeyCN、livePriceSet 调 loadPriceData/roundK/bandOfLead，缺失 → TypeError → 面板永远显示「今日尚未取价」默认值）');
+  ok(dp143 === dp143b && dp143 === dp143c,
+    'v1.8.143：_dynamicPrice.js 三份副本（aiChat/aiConfig/erpApi）已同步为修复版');
+}
+
 _runtimeGuard.then(function () { return _t18132; }).then(function () {}, function (e) { ok(false, 'v1.8.132 运行期用例异常：' + (e && e.message)); }).then(function () { return _t18133; }).then(function () {}, function (e) { ok(false, 'v1.8.133 运行期用例异常：' + (e && e.message)); }).then(function () { return _t18134; }).then(function () {}, function (e) { ok(false, 'v1.8.134 运行期用例异常：' + (e && e.message)); }).then(function () { return _t18135; }).then(function () {}, function (e) { ok(false, 'v1.8.135 运行期用例异常：' + (e && e.message)); }).then(function () { return _t18136; }).then(function () {}, function (e) { ok(false, 'v1.8.136 运行期用例异常：' + (e && e.message)); }).then(function () { return _t18137; }).then(function () {}, function (e) { ok(false, 'v1.8.137 运行期用例异常：' + (e && e.message)); }).then(function () {
   console.log('\nAI 模块守门汇总：失败 ' + bad + ' 条（bad=' + bad + '）');
   if (bad) console.log('AI 模块守门：' + bad + ' 项失败');

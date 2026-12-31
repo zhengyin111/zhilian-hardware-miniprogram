@@ -477,6 +477,15 @@ module.exports = {
       stats: stats,
       hydrate: function (o) { return hydrate(db, downloadFile, !!(o && o.force)); },
       resetOverrideCache: resetOverrideCache,
+      // v1.8.143-fix：★ 补齐调用方用到但此前缺失的纯函数 —— aiConfig livePriceStatus 调 dayKeyCN、
+      //   livePriceSet 调 loadPriceData/roundK/bandOfLead，之前不在返回对象里 → TypeError →
+      //   「系统维护」面板的动态价状态接口必挂（刷新成功也显示「今日尚未取价」）。注意 bandOfLead /
+      //   roundK 是无状态纯函数，挂到工厂对象上不影响 db/downloadFile 闭包。
+      dayKeyCN: dayKeyCN,
+      loadPriceData: loadPriceData,
+      roundK: roundK,
+      bandOfLead: bandOfLead,
+      money: money,
     };
   },
   hydrate: hydrate,
