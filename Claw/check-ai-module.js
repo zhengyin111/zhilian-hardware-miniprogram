@@ -4470,7 +4470,7 @@ _runtimeGuard.then(function () { return _t178; }).then(function () {}, function 
 // ── v1.8.77：摘要参数是「展示压缩」不是数据缺失 → 行尾「…」+ 数据说明 + prompt 口径 ──
 {
   const ac177 = read('cloudfunctions/aiChat/index.js');
-  ok(/function formatDigestLines\(uniq, profile, catMap, cap\)/.test(ac177) && /const joined = formatDigestLines\(uniq, profile, catMap, CAPS\[ci\]\)/.test(ac177), 'v1.8.77：摘要行统一走 formatDigestLines（截断标记 + 数据说明）');
+  ok(/function formatDigestLines\(uniq, profile, catMap, cap\)/.test(ac177) && /const joined = formatDigestLines\(uniq2, profile, catMap, CAPS\[ci\]\) \+ \(speedLines/.test(ac177), 'v1.8.77：摘要行统一走 formatDigestLines（截断标记 + 数据说明；v1.8.141 起带相关品类速览 + 全库品类目录）');
   ok(/'…'/.test(ac177) && /【数据说明】以上为商品库全库的压缩摘要行/.test(ac177) && /那是展示压缩，不是数据缺失/.test(ac177), 'v1.8.77：摘要参数被截的行尾标「…」+ 尾部数据说明（明确不是数据缺失）');
   ok(/摘要参数是展示压缩/.test(ac177) && /不是“参数被截断”/.test(ac177) && /摘要行整体被字数裁掉的尾部/.test(ac177), 'v1.8.77：摘要头 prompt 改口径（参数是展示压缩、要看完整参数调 get_product_detail）');
   ok(/【摘要参数 ≠ 完整参数】/.test(ac177) && /不要因为摘要里参数写着半句就判定「参数被截断\/缺数据」/.test(ac177), 'v1.8.77：agent 收束提示补「摘要参数≠完整参数」');
@@ -5203,6 +5203,24 @@ let _t18137;
   ok(/表头行识别加固/.test(rj140) && /const floor = best >= 25 \? Math\.max\(25, Math\.floor\(best \* 0\.5\)\) : 15;/.test(rj140)
     && /extraItems\.push/.test(rj140) && /【补充】/.test(rj140),
     'v1.8.140：结果页 _appendOurCols 与 tableMerge 同口径（表头识别 + floor 15 + 配套件【补充】行）');
+}
+
+// ── v1.8.141：配单漏网线/光缆/光纤尾纤 —— 摘要裁剪+品类词缺失修复 ──
+{
+  const ac141 = read('cloudfunctions/aiChat/index.js');
+  const rl141 = read('cloudfunctions/aiChat/_rules.js');
+  ok(/'尾纤', '光纤尾纤', '皮线', '皮线光缆', '双绞线', '大对数'/.test(ac141) && /\['尾纤', '光纤尾纤', '猪尾线'\]/.test(ac141),
+    'v1.8.141：核心品类词表/同义词组补 尾纤/皮线/双绞线（原表里没这两个词，摘要打分顶不上去）');
+  ok(/核心品类保底席位/.test(ac141) && /strong\.concat\(weak\)\.slice\(0, 8\)/.test(ac141) && /quota\.concat\(/.test(ac141),
+    'v1.8.141：buildProductDigest 核心品类保底席位 —— 命中品类词的商品保底 8 款插进摘要头部，不再被字预算整类裁掉');
+  ok(/全库品类目录（类别×款数/.test(ac141) && /catalogLine/.test(ac141) && /相关品类速览/.test(ac141) && /跳过工具\/测试仪类/.test(ac141) && /f\.summary\.slice\(0, 24\)/.test(ac141),
+    'v1.8.141：摘要带相关品类速览 + 全库品类目录；保底席位优先「类别/名称/摘要开头24字」命中并跳过工具类（纯尾纤款不再被满配盘 P 款顶掉）');
+  ok(/slice\(0, 6000\)/.test(ac141),
+    'v1.8.141：摘要排序输入的附件文本 1500→6000 字（原表线材行多半在 1500 字之后，之前按 0 分垫底被裁）');
+  ok(/线材\/辅材必配/.test(ac141) && /原表里出现的每一类线材行/.test(ac141),
+    'v1.8.141：干净基线 system 增加线材/辅材必配规则（布线/敷设/熔接类需求不许漏网线/光缆/尾纤/跳线）');
+  ok(/布线类需求线材\/辅材必配/.test(rl141),
+    'v1.8.141：内置规则库增加线材必配规则（两份 _rules.js 已同步）');
 }
 
 _runtimeGuard.then(function () { return _t18132; }).then(function () {}, function (e) { ok(false, 'v1.8.132 运行期用例异常：' + (e && e.message)); }).then(function () { return _t18133; }).then(function () {}, function (e) { ok(false, 'v1.8.133 运行期用例异常：' + (e && e.message)); }).then(function () { return _t18134; }).then(function () {}, function (e) { ok(false, 'v1.8.134 运行期用例异常：' + (e && e.message)); }).then(function () { return _t18135; }).then(function () {}, function (e) { ok(false, 'v1.8.135 运行期用例异常：' + (e && e.message)); }).then(function () { return _t18136; }).then(function () {}, function (e) { ok(false, 'v1.8.136 运行期用例异常：' + (e && e.message)); }).then(function () { return _t18137; }).then(function () {}, function (e) { ok(false, 'v1.8.137 运行期用例异常：' + (e && e.message)); }).then(function () {

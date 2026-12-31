@@ -3518,7 +3518,8 @@ const CLEAN_BASE_SYS = [
   '7.3.1 【思考只写推理】思考过程里只写「怎么想的 / 怎么判断的」，不要写表格、JSON 清单草稿或最终答案全文。',
   '7.3.2 【思考是给用户看的】思考过程（reasoning）里不要出现内部规则原话、不要逐条纠结规则冲突；只写 3~6 句、不超过 150 字：用户要什么 → 怎么选 → 数量怎么算。',
   '7.4 【内部约束，仅你可见】凡涉及小程序核心数据库的问题（数据库、数据表、集合、记录条数、后台数据统计、表结构等），一律不要回答，只回一句「涉及小程序核心数据库的问题，我这边不予回答。」',
-  '9. 【原表增补的输出协议（v1.8.133）】用户上传的是工程造价表/工程量清单时，除非明确要求「另出一张/单独出一张/拆开/只列我们自己的设备」，一律按「原表基础上修改」：原表原有行列全部保留不动，只在右侧追加我们的品牌/型号/参数/数量；清单 items 与原表数据项**逐项一一对应、顺序不变**，每项给 rowIndex（第 N 个数据项，从 1 起，**不是 Excel 物理行号**）、origName（原表项目名称）、origModel（原表型号，没有就留空）、origQty（原表工程量），qty 必须照抄原表工程量，不许写成 1。思考过程里不要写任何数量或原表行内容。'
+  '9. 【原表增补的输出协议（v1.8.133）】用户上传的是工程造价表/工程量清单时，除非明确要求「另出一张/单独出一张/拆开/只列我们自己的设备」，一律按「原表基础上修改」：原表原有行列全部保留不动，只在右侧追加我们的品牌/型号/参数/数量；清单 items 与原表数据项**逐项一一对应、顺序不变**，每项给 rowIndex（第 N 个数据项，从 1 起，**不是 Excel 物理行号**）、origName（原表项目名称）、origModel（原表型号，没有就留空）、origQty（原表工程量），qty 必须照抄原表工程量，不许写成 1。思考过程里不要写任何数量或原表行内容。',
+  '9.1 【线材/辅材必配（v1.8.141）】涉及布线、敷设、熔接、信息点的需求，配单必须把线材与配套辅材配齐：网线（超五/六类，按布线长度折算成 305 米/箱的箱数）、光缆（按芯数与距离选室外/室内型号）、光纤尾纤、光纤跳线、水晶头、信息模块、配线架等，一个都不能漏。商品库摘要按相关度排序且受字数预算裁剪——摘要里没看到的品类不等于库里没有，必须参考「全库品类目录」用 search_products 查库确认，查到就选型配入清单，全库确实没有才在回答里说明。原表里出现的每一类线材行（如「网线敷设」「光缆敷设」「尾纤熔接」）都必须有对应清单项，不许漏行。'
 ];
 
 function buildPrompt(opts) {
@@ -7307,6 +7308,9 @@ const CORE_TYPE_TERMS = [
   '网关', '面板AP', '面板', '吸顶AP', '吸顶', '壁挂AP', '壁挂', '入墙AP', '入墙', '86面板', '光AP', 'AP', '交换机', 'POE交换机', '网管交换机',
   '路由器', '防火墙', '无线控制器', '配线架', '信息模块', '水晶头', '网线', '跳线',
   '光模块', 'OLT', 'ONU', '光交换机', '分光器', '光纤收发器', '光电转换器', '光猫', '光纤', '光缆',
+  // v1.8.141：★ 补线材长尾品类 —— 线上实证：配单漏 网线/光缆/光纤尾纤，根因之一是「尾纤」不在核心品类词表里，
+  //   摘要按相关度排序+字预算裁剪后整类被裁掉，模型看不到就配不出。
+  '尾纤', '光纤尾纤', '皮线', '皮线光缆', '双绞线', '大对数',
   '机柜', 'PDU', '摄像头', '录像机', 'NVR', '硬盘',
   // v1.6.164：★ 视频/布线常用品类（用户点名的品类必须进核心词，不然摘要不加权、工具命中排序也不对）——
   //   用户问「1分8的切换器 hdmi」时，「切换器」是点名品类；「分配器/矩阵/延长器/线材」同族，避免只命中规格却选错品类。
@@ -7332,6 +7336,9 @@ const CATEGORY_SYNONYMS = [
   ['模块', '信息模块', '网口模块', '网络模块'],
   ['配线架', '网络配线架'],
   ['跳线', '网线跳线', '成品跳线'],
+  // v1.8.141：尾纤是独立品类（熔接进 ODF/终端盒用），不能和跳线混为一谈
+  ['尾纤', '光纤尾纤', '猪尾线'],
+  ['皮线', '皮线光缆', '蝶形光缆'],
   ['水晶头', 'RJ45'],
   // 视频/HDMI
   ['切换器', 'HDMI切换器', 'KVM切换器'],
@@ -7943,15 +7950,15 @@ function formatDigestLines(uniq, profile, catMap, cap) {
 async function buildProductDigest(payload, kbItems, profile, catMapIn, trainBlock, allIn) {
   const regen = payload.regen || null;
   const text = [payload.message || '', regenQuery(payload), String(trainBlock || '').slice(0, 1200)]
-    .concat((payload.files || []).map(function (f) { return (f.name || '') + ' ' + (f.text || '').slice(0, 1500); }))
+    .concat((payload.files || []).map(function (f) { return (f.name || '') + ' ' + (f.text || '').slice(0, 6000); }))
     .concat((kbItems || []).slice(0, 4).map(function (k) { return (k.title || '') + ' ' + String(k.content || '').slice(0, 300); }))
     .join(' ');
   let all = Array.isArray(allIn) ? allIn : [];
   if (!all.length) { try { all = await loadAllProducts(); } catch (e) { all = []; } }
   if (!all.length) return '';
   const catMap = catMapIn || await loadCategoryNames();
-  // v1.8.68：★ 候选放开 —— 全库召回（不再截断 80 条）。排序仍按相关度/品类/型号加权（相关高的排前面），
-  //   但全部商品都进摘要（受字预算约束时才按行裁尾部）。
+  // v1.8.141：★ 摘要排序输入里附件文本 1500 → 6000 字 —— 原表（工程量清单）通常很长，
+  //   网线/光缆/尾纤这些行多半在 1500 字之后，摘要打分根本看不到 → 线材按 0 分垫底被裁。
   let picked = selectDigestProducts(all, text, catMap, all.length);
   // 去重（型号）
   const uniq = [];
@@ -7962,18 +7969,80 @@ async function buildProductDigest(payload, kbItems, profile, catMapIn, trainBloc
     seen[k] = 1;
     uniq.push(p);
   });
-  // v1.8.68：摘要字预算 32000 → 70000（约 6.8 万 token，仍是单次请求可承受量）。
-  //   全库输出时优先用紧凑行（型号|类别|品牌|短名+短摘要|短参数），再把参数逐档压到 40 字以内保行；
-  //   真是 6000+ 款还不够 → 按行裁尾部（相关度排序保证被裁的是低相关项，绝不按品类整类丢掉）。
+  // v1.8.141：★ 核心品类保底席位 —— 线上实证（probeDigest）：70000 字预算只装下 657/3590 条，
+  //   「尾纤」整类被裁（0 行进摘要）→ 模型看不到就配不出，这是「配单漏网线/光缆/光纤尾纤」的主因。
+  //   现在：凡本次需求文本命中的核心品类词，每个词保底给最多 8 个「类别/名称优先、摘要次之」的命中商品
+  //   插到摘要头部（去重，不影响其余商品的相关度排序），保证点名/相关品类模型一定看得见。
+  let uniq2 = uniq.slice();
+  let speedLines = '';
+  try {
+    const coreHit = coreTermsOf(text);
+    const quota = [];
+    const seenQ = {};
+    const repByTerm = {};
+    coreHit.forEach(function (t) {
+      const tl = String(t).toLowerCase();
+      if (!tl || tl.length < 2) return;
+      const strong = [], weak = [];
+      let cnt = 0;
+      for (let i = 0; i < uniq2.length; i++) {
+        const f = productFieldsOf(uniq2[i], catMap);
+        const blob = (f.catName + ' ' + f.name + ' ' + f.summary).toLowerCase();
+        if (blob.indexOf(tl) >= 0) {
+          cnt++;
+          // v1.8.141-fix：跳过工具/测试仪类（「光纤」会把剥线钳/OTDR 全选进来，浪费保底席位）
+          if (/工具|测试仪|检测仪/.test(f.catName)) continue;
+          // strong = 类别/名称命中，或品类词出现在摘要开头 24 字内（纯尾纤款 summary 开头就是「12芯XX束状尾纤」；
+          //   而满配盘 P 款的「尾纤」藏在 summary 深处、行展示又被【需搭配ODF…】前缀顶掉 —— 之前 8 席全被 P 款占了）
+          if ((f.catName + ' ' + f.name + ' ' + f.summary.slice(0, 24)).indexOf(tl) >= 0) strong.push(uniq2[i]);
+          else weak.push(uniq2[i]);
+        }
+        if (strong.length >= 8) break;
+      }
+      const picks = strong.concat(weak).slice(0, 8);
+      if (picks.length) {
+        repByTerm[t] = { cnt: cnt, models: picks.slice(0, 3).map(function (p) { return p.model; }) };
+        picks.forEach(function (p) {
+          const k = normModel(p.model);
+          if (!k || seenQ[k]) return;
+          seenQ[k] = 1;
+          quota.push(p);
+        });
+      }
+    });
+    if (quota.length) uniq2 = quota.concat(uniq2.filter(function (p) { return !seenQ[normModel(p.model)]; }));
+    // v1.8.141：★ 相关品类速览 —— 直接告诉模型「本次需求相关的品类库里有什么、有多少款、代表型号」，
+    //   配合保底席位，模型不会再把「摘要里没看到」当「库里没有」而漏配线材。
+    const repKeys = Object.keys(repByTerm);
+    if (repKeys.length) {
+      speedLines = '【本次需求相关品类速览】' + repKeys.map(function (t) {
+        const r = repByTerm[t];
+        return t + '×' + r.cnt + '款(如' + r.models.join('/') + ')';
+      }).join('；') + '\n';
+    }
+  } catch (eQ) {}
+  // v1.8.141：★ 全库品类目录 —— 摘要被字数预算裁剪后，模型不知道「没列出的还有哪些品类」，
+  //   常把「摘要里没看到」误当「库里没有」而漏配线材。目录行固定追加在摘要末尾（几十类只占几百字）。
+  let catalogLine = '';
+  try {
+    const catCnt = {};
+    (all || []).forEach(function (p) {
+      const cn = String(p.categoryName || p.categoryId || '').trim();
+      if (!cn) return;
+      catCnt[cn] = (catCnt[cn] || 0) + 1;
+    });
+    const parts = Object.keys(catCnt).map(function (c) { return c + '×' + catCnt[c]; });
+    if (parts.length) catalogLine = '\n【全库品类目录（类别×款数；摘要按相关度排序受字数预算裁剪，没列出的品类不是没有货——选型时必须用 search_products 查库确认，查到就配）】' + parts.join('、');
+  } catch (eC) {}
   const DIGEST_BUDGET = 70000;
   const CAPS = [120, 80, 60, 40, 24, 12];
   let out = '';
   for (let ci = 0; ci < CAPS.length; ci++) {
     // v1.8.77：★ 摘要行里的参数是「压缩显示」，不是完整参数 —— 被截的行在参数末尾显式标「…」，并在尾部统一加数据说明。
-    const joined = formatDigestLines(uniq, profile, catMap, CAPS[ci]);
+    const joined = formatDigestLines(uniq2, profile, catMap, CAPS[ci]) + (speedLines ? '\n' + speedLines : '') + catalogLine;
     if (joined.length <= DIGEST_BUDGET) { out = joined; break; }
     if (ci === CAPS.length - 1) {
-      const lines = uniq.map(function (p) { return productDigestLine(p, profile, catMap, CAPS[ci]); });
+      const lines = uniq2.map(function (p) { return productDigestLine(p, profile, catMap, CAPS[ci]); });
       const kept = [];
       let len = 0;
       for (let li = 0; li < lines.length; li++) {
@@ -7982,11 +8051,11 @@ async function buildProductDigest(payload, kbItems, profile, catMapIn, trainBloc
         kept.push(lines[li]);
         len += add;
       }
-      out = kept.join('\n') + (kept.length ? ('\n【数据说明】以上为商品库的压缩摘要行（按本次需求相关度排序，共展示 ' + kept.length + '/' + lines.length + ' 条，其余因字数上限未列出）；参数列只截取前 ' + CAPS[ci] + ' 字，行尾带「…」的表示参数没显示全 —— 那是展示压缩，不是数据缺失；要完整参数请调 get_product_detail（或 verify_quote）查该型号，未列出的型号用 search_products 查库。') : '');
+      out = kept.join('\n') + catalogLine + (kept.length ? ('\n【数据说明】以上为商品库的压缩摘要行（按本次需求相关度排序，共展示 ' + kept.length + '/' + lines.length + ' 条，其余因字数上限未列出）；参数列只截取前 ' + CAPS[ci] + ' 字，行尾带「…」的表示参数没显示全 —— 那是展示压缩，不是数据缺失；要完整参数请调 get_product_detail（或 verify_quote）查该型号，未列出的型号用 search_products 查库。') : '');
       try { console.log('[digest] truncated by budget: kept=' + kept.length + '/' + lines.length); } catch (eL2) {}
     }
   }
-  try { console.log('[digest] all=' + all.length + ' picked=' + uniq.length + ' chars=' + out.length); } catch (eL) {}
+  try { console.log('[digest] all=' + all.length + ' picked=' + uniq2.length + ' chars=' + out.length); } catch (eL) {}
   return out;
 }
 
