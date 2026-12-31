@@ -533,6 +533,25 @@ function _appendOurCols(aoa, items) {
   const cellText = function (v) { return String(v == null ? '' : v).replace(/\s+/g, ' ').trim(); };
   const posNum = function (v) { const n = Number(String(v == null ? '' : v).replace(/[^0-9.]/g, '')); return isFinite(n) && n > 0 ? n : 0; };
   const normKey = function (s) { return cellText(s).toLowerCase().replace(/[\s()（）*×·\-_/]/g, ''); };
+  // v1.8.140：与 tableMerge 同口径 —— 名称关键词相似度（配套件不抢占原表行，见云函数注释）
+  const STOP_RE = /^(安装|敷设|布放|布线|调试|测试|施工|工程|系统|项目|材料|辅材|配件|以及|综合)$/;
+  const tokensOf = function (s) {
+    const segs = String(s || '').match(/[A-Za-z0-9]+|[\u4e00-\u9fa5]{2,}/g) || [];
+    const out = [];
+    segs.forEach(function (seg) {
+      if (/^[A-Za-z0-9]+$/.test(seg)) { out.push(seg.toLowerCase()); return; }
+      for (let i = 0; i + 1 < seg.length; i++) out.push(seg.slice(i, i + 2));
+    });
+    return out.filter(function (t) { return t && !STOP_RE.test(t); });
+  };
+  const nameSimScore = function (a, b) {
+    const ta = tokensOf(a), tb = tokensOf(b);
+    if (!ta.length || !tb.length) return 0;
+    const seen = {}; const hit = {}; let n = 0;
+    tb.forEach(function (t) { seen[t] = true; });
+    ta.forEach(function (t) { if (seen[t] && !hit[t]) { hit[t] = true; n++; } });
+    return n;
+  };
   const findCol = function (head, re, ex) {
     for (let i = 0; i < head.length; i++) if (re.test(head[i]) && !(ex && ex.test(head[i]))) return i;
     return -1;
@@ -540,8 +559,17 @@ function _appendOurCols(aoa, items) {
   aoa = (aoa || []).map(function (r) { return (r || []).slice(); });
   if (!aoa.length) return { aoa: aoa, headIdx: 0, baseW: 0, changed: 0, head: [], missing: [], unmatched: 0 };
   let headIdx = -1;
-  for (let hi = 0; hi < Math.min(aoa.length, 6); hi++) {
-    if ((aoa[hi] || []).some(function (h) { return /型号|品牌|名称|项目名称|规格|序号|工程量/i.test(String(h || '')); })) { headIdx = hi; break; }
+  // v1.8.140：与 tableMerge 同口径 —— 表头行识别加固（标题行含「工程量清单」不再误判）
+  let headHits = -1;
+  const HEAD_RE = /序号|项目名称|品名|设备名称|名称|特征描述|项目特征|规格|型号|品牌|单位|工程量|数量|no\.?|name|spec|qty|unit/i;
+  for (let hi = 0; hi < Math.min(aoa.length, 10); hi++) {
+    const hits = (aoa[hi] || []).filter(function (h) { return HEAD_RE.test(String(h || '')); }).length;
+    if (hits >= 2 && hits > headHits) { headHits = hits; headIdx = hi; }
+  }
+  if (headIdx < 0) {
+    for (let hi = 0; hi < Math.min(aoa.length, 6); hi++) {
+      if ((aoa[hi] || []).some(function (h) { return /型号|品牌|名称|项目名称|规格|序号|工程量/i.test(String(h || '')); })) { headIdx = hi; break; }
+    }
   }
   if (headIdx < 0) headIdx = 0;
   const head = (aoa[headIdx] || []).map(function (h) { return String(h || ''); });
@@ -602,6 +630,9 @@ function _appendOurCols(aoa, items) {
     if (descHit) sc += 20;
     if (it.origQty != null && Number(it.origQty) > 0 && Number(it.origQty) === Number(d.qty)) sc += 15;
     if (it.origUnit && d.unit && cellText(it.origUnit) === cellText(d.unit)) sc += 5;
+    // v1.8.140：名称关键词相似度（与 tableMerge 同口径）
+    const nsim = nameSimScore((it.origName || '') + ' ' + (it.model || '') + ' ' + (it.name || ''), d.name + ' ' + d.desc);
+    if (nsim >= 2) sc += 16; else if (nsim >= 1) sc += 10;
     const ord = it.origRowOrdinal != null ? Number(it.origRowOrdinal) : (it.rowIndex != null ? Number(it.rowIndex) : null);
     if (ord >= 1 && dataRows[ord - 1] && dataRows[ord - 1].idx === d.idx) sc += 12;
     if (dataRows[k] && dataRows[k].idx === d.idx) sc += 6; // 纯顺序兜底
@@ -616,10 +647,13 @@ function _appendOurCols(aoa, items) {
   });
   cands.sort(function (a, b) { return (b.order[0].sc - a.order[0].sc) || (a.k - b.k); });
   const used = {};
+  const extraItems = [];
   let changed = 0, unmatched = 0;
   cands.forEach(function (c) {
+    // v1.8.140：无强锚定的项必须有真实信号（≥15）才落行 —— 纯顺序分（12/6）不再足以落行，
+    //   配套件（原表无对应行，如 ODF 空箱）判为 extra，不抢占原表行
     const best = c.order[0] ? c.order[0].sc : 0;
-    const floor = best >= 25 ? Math.max(25, Math.floor(best * 0.5)) : 6;
+    const floor = best >= 25 ? Math.max(25, Math.floor(best * 0.5)) : 15;
     let pick = null;
     for (let j = 0; j < c.order.length; j++) {
       const o = c.order[j];
@@ -628,7 +662,17 @@ function _appendOurCols(aoa, items) {
       pick = o;
       break;
     }
-    if (!pick) { unmatched++; return; }
+    if (!pick) {
+      unmatched++;
+      extraItems.push({
+        name: cellText(c.it.name) || cellText(c.it.model),
+        model: cellText(c.it.model),
+        brand: cellText(c.it.brand || ''),
+        qty: Number(c.it.qty) > 0 ? Number(c.it.qty) : 1,
+        param: paramTextOfItem(c.it) || cellText(c.it.summary || '')
+      });
+      return;
+    }
     used[pick.di] = true;
     const it = c.it;
     const r = dataRows[pick.di].idx;
@@ -653,7 +697,19 @@ function _appendOurCols(aoa, items) {
     if (used[di]) return;
     missing.push({ rowNo: d.idx + 1, name: d.name, qty: String(d.qty) });
   });
-  return { aoa: aoa, headIdx: headIdx, baseW: baseW, changed: changed, head: head, C_BRAND: C_BRAND, C_MODEL: C_MODEL, C_PARAM: C_PARAM, C_QTY: C_QTY, missing: missing, unmatched: unmatched };
+  // v1.8.140：★ 原表无对应行的项（配套件）追加到表尾（与 tableMerge 同口径）
+  (extraItems || []).forEach(function (x) {
+    const row = [];
+    for (let c = 0; c <= C_QTY; c++) row.push('');
+    if (idxName >= 0) row[idxName] = '【补充】' + (x.name || x.model || '');
+    if (idxQty >= 0) row[idxQty] = x.qty || 1;
+    row[C_BRAND] = x.brand || '';
+    row[C_MODEL] = x.model || '';
+    row[C_PARAM] = x.param || '';
+    row[C_QTY] = x.qty || 1;
+    aoa.push(row);
+  });
+  return { aoa: aoa, headIdx: headIdx, baseW: baseW, changed: changed, head: head, C_BRAND: C_BRAND, C_MODEL: C_MODEL, C_PARAM: C_PARAM, C_QTY: C_QTY, missing: missing, unmatched: unmatched, extraItems: extraItems };
 }
 
 if (typeof module !== 'undefined' && module.exports) module.exports._appendOurCols = _appendOurCols;

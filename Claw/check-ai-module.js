@@ -4891,11 +4891,13 @@ let _t18133;
     const idxRes = TM133.appendOurCols(aoa133, onlyIdx);
     ok(idxRes.changed === 4 && idxRes.aoa[3][idxRes.C_MODEL] === 'M0' && idxRes.aoa[6][idxRes.C_MODEL] === 'M3',
       'v1.8.133 运行期反向注入：即使只有 rowIndex=1..4（子表头夹在中间），也不再整体错位一行');
-    const collide = TM133.appendOurCols(aoa133, [
+    const collide = TM133.appendOurCols(aoa133.map(function (r) { return (r || []).slice(); }), [
       Object.assign({}, anchored[0], { model: 'A1' }),
       Object.assign({}, anchored[0], { model: 'A2' })
     ]);
-    ok(collide.aoa[3][collide.C_MODEL] === 'A1' && !/A2/.test(collide.aoa.map(function (r) { return r[collide.C_MODEL]; }).join('|')),
+    // v1.8.140：重复锚定的第二项不落到任何「原表行」；作为配套件允许出现在表尾【补充】行
+    const collideOrigModels = collide.aoa.slice(0, aoa133.length).map(function (r) { return r[collide.C_MODEL]; }).join('|');
+    ok(collide.aoa[3][collide.C_MODEL] === 'A1' && !/A2/.test(collideOrigModels),
       'v1.8.133 运行期反向注入：重复锚定不把第二项顺延到其他原表行（不串位）');
     const mr = T133.resolveMeasureRow({ rowIndex: 2, qty: 8 }, 1, mt133.rows);
     ok(!!mr && mr.name === 'POE交换机', 'v1.8.133 运行期：resolveMeasureRow 按 rowIndex+工程量锁定原表项');
@@ -5183,6 +5185,24 @@ let _t18137;
     'v1.8.139：kb-rv-body 占满剩余高度；旧 kb-rv-his-scroll 改普通视图由外层统一滚动');
   ok(/<view class="kb-rv-his-scroll">\s*\n\s*<view wx:if="\{\{!synItems\.length\}\}"/.test(kw139) && !/<scroll-view scroll-y class="kb-rv-his-scroll">\s*\n\s*<view wx:if="\{\{!synItems\.length\}\}"/.test(kw139),
     'v1.8.139：自动学习历史列表不再内嵌 scroll-view（避免外层滚动容器内高度塌陷）');
+}
+
+// ── v1.8.140：原表增补行匹配加固（表头识别 + 配套件不抢占原表行） ──
+{
+  const tm140 = read('cloudfunctions/tableMerge/index.js');
+  const ac140 = read('cloudfunctions/aiChat/index.js');
+  const rj140 = read('miniprogram/pages/ai/result.js');
+  ok(/表头行识别加固/.test(tm140) && /HEAD_RE/.test(tm140) && /hits >= 2 && hits > headHits/.test(tm140),
+    'v1.8.140：tableMerge 表头识别加固 —— 标题行含「工程量清单」不再误判成表头（数据行全解析不出的主因）');
+  ok(/nameSimScore/.test(tm140) && /const floor = best >= 25 \? Math\.max\(25, Math\.floor\(best \* 0\.5\)\) : 15;/.test(tm140)
+    && /extraItems\.push/.test(tm140) && /【补充】/.test(tm140) && /extraItems: extraItems/.test(tm140),
+    'v1.8.140：tableMerge 纯顺序分不再足以落行（floor 15），配套件判 extra 并以【补充】行追加表尾');
+  ok(/function assignMeasureRows\(items, rows\)/.test(ac140) && /配套件不再顶位/.test(ac140) && /_mrs\[_qi\]/.test(ac140)
+    && /assignMeasureRows: assignMeasureRows/.test(ac140),
+    'v1.8.140：aiChat 清单×原表行全局一对一分配 assignMeasureRows（配套件返回 null 不顶位），主流程接入并导出');
+  ok(/表头行识别加固/.test(rj140) && /const floor = best >= 25 \? Math\.max\(25, Math\.floor\(best \* 0\.5\)\) : 15;/.test(rj140)
+    && /extraItems\.push/.test(rj140) && /【补充】/.test(rj140),
+    'v1.8.140：结果页 _appendOurCols 与 tableMerge 同口径（表头识别 + floor 15 + 配套件【补充】行）');
 }
 
 _runtimeGuard.then(function () { return _t18132; }).then(function () {}, function (e) { ok(false, 'v1.8.132 运行期用例异常：' + (e && e.message)); }).then(function () { return _t18133; }).then(function () {}, function (e) { ok(false, 'v1.8.133 运行期用例异常：' + (e && e.message)); }).then(function () { return _t18134; }).then(function () {}, function (e) { ok(false, 'v1.8.134 运行期用例异常：' + (e && e.message)); }).then(function () { return _t18135; }).then(function () {}, function (e) { ok(false, 'v1.8.135 运行期用例异常：' + (e && e.message)); }).then(function () { return _t18136; }).then(function () {}, function (e) { ok(false, 'v1.8.136 运行期用例异常：' + (e && e.message)); }).then(function () { return _t18137; }).then(function () {}, function (e) { ok(false, 'v1.8.137 运行期用例异常：' + (e && e.message)); }).then(function () {

@@ -30,9 +30,36 @@ function appendOurCols(aoa, items) {
   //   「主材费/辅材费」子表头时整体错位一行；冲突时又顺延到任意非空行，导致串位。
   //   现在先从 AOA 解析出结构化数据行（序号/名称/特征描述/品牌/型号/单位/工程量），
   //   再用 aiChat 下发的确定性锚点多信号打分、强锚定优先、一对一分配，冲突不顺延。
+  // v1.8.140：★ 配套件不再抢占原表行 —— 实证：原表只有「熔纤盘」相关行，AI 清单按组合选型
+  //   多给了配套件（ABS 熔纤盘要搭配 ODF 空箱），零真实锚点的项靠「纯顺序分 6 分」也能过
+  //   旧 floor，被硬塞到下一个原表行上，把后面所有行的「我们的列」全部顶错。
+  //   现在：① 名称/型号做关键词相似度加分；② 无任何真实信号（名称/序号/行号佐证/型号/
+  //   特征/工程量相等）的项一律不落行，判为「原表无对应行」→ 以【补充】行追加到表尾。
   const cellText = function (v) { return String(v == null ? '' : v).replace(/\s+/g, ' ').trim(); };
   const posNum = function (v) { const n = Number(String(v == null ? '' : v).replace(/[^0-9.]/g, '')); return isFinite(n) && n > 0 ? n : 0; };
   const normKey = function (s) { return cellText(s).toLowerCase().replace(/[\s()（）*×·\-_/]/g, ''); };
+  // v1.8.140：名称关键词相似度 —— 取中文 2-gram 与字母数字段，剔除通用施工词后比交集；
+  //   「ABS熔纤盘」vs「光纤熔纤盘安装」→ 命中 熔纤/纤盘；「ODF空箱」vs「光纤熔纤盘安装」→ 0 命中
+  const STOP_RE = /^(安装|敷设|布放|布线|调试|测试|施工|工程|系统|项目|材料|辅材|配件|敷设|以及|综合)$/;
+  const tokensOf = function (s) {
+    const segs = String(s || '').match(/[A-Za-z0-9]+|[\u4e00-\u9fa5]{2,}/g) || [];
+    const out = [];
+    segs.forEach(function (seg) {
+      if (/^[A-Za-z0-9]+$/.test(seg)) { out.push(seg.toLowerCase()); return; }
+      for (let i = 0; i + 1 < seg.length; i++) out.push(seg.slice(i, i + 2));
+    });
+    return out.filter(function (t) { return t && !STOP_RE.test(t); });
+  };
+  const nameSimScore = function (a, b) {
+    const ta = tokensOf(a), tb = tokensOf(b);
+    if (!ta.length || !tb.length) return 0;
+    const seen = {};
+    tb.forEach(function (t) { seen[t] = true; });
+    const hit = {};
+    let n = 0;
+    ta.forEach(function (t) { if (seen[t] && !hit[t]) { hit[t] = true; n++; } });
+    return n;
+  };
   const findCol = function (head, re, ex) {
     for (let i = 0; i < head.length; i++) if (re.test(head[i]) && !(ex && ex.test(head[i]))) return i;
     return -1;
@@ -41,8 +68,19 @@ function appendOurCols(aoa, items) {
   aoa = (aoa || []).map(function (r) { return (r || []).slice(); });
   if (!aoa.length) return { aoa: aoa, headIdx: 0, baseW: 0, changed: 0, head: [], missing: [], unmatched: 0 };
   let headIdx = -1;
-  for (let hi = 0; hi < Math.min(aoa.length, 6); hi++) {
-    if ((aoa[hi] || []).some(function (h) { return /型号|品牌|名称|项目名称|规格|序号|工程量/i.test(String(h || '')); })) { headIdx = hi; break; }
+  // v1.8.140：★ 表头行识别加固 —— 标题行「XX弱电工程工程量清单」含「工程量」被误判成表头，
+  //   真表头没识别到 → 数据行全解析不出来 → 我们的四列全空（「没有对应到原行」的主因）。
+  //   现在：取前 10 行里「表头关键词命中数最多」的行，且至少命中 2 个不同关键词才认定。
+  let headHits = -1;
+  const HEAD_RE = /序号|项目名称|品名|设备名称|名称|特征描述|项目特征|规格|型号|品牌|单位|工程量|数量|no\.?|name|spec|qty|unit/i;
+  for (let hi = 0; hi < Math.min(aoa.length, 10); hi++) {
+    const hits = (aoa[hi] || []).filter(function (h) { return HEAD_RE.test(String(h || '')); }).length;
+    if (hits >= 2 && hits > headHits) { headHits = hits; headIdx = hi; }
+  }
+  if (headIdx < 0) {
+    for (let hi = 0; hi < Math.min(aoa.length, 6); hi++) {
+      if ((aoa[hi] || []).some(function (h) { return /型号|品牌|名称|项目名称|规格|序号|工程量/i.test(String(h || '')); })) { headIdx = hi; break; }
+    }
   }
   if (headIdx < 0) headIdx = 0;
   const head = (aoa[headIdx] || []).map(function (h) { return String(h || ''); });
@@ -104,6 +142,9 @@ function appendOurCols(aoa, items) {
     if (descHit) sc += 20;
     if (it.origQty != null && Number(it.origQty) > 0 && Number(it.origQty) === Number(d.qty)) sc += 15;
     if (it.origUnit && d.unit && cellText(it.origUnit) === cellText(d.unit)) sc += 5;
+    // v1.8.140：名称关键词相似度 —— 名称相近（含叫法差异，如「ABS熔纤盘」vs「光纤熔纤盘安装」）给中等级分
+    const nsim = nameSimScore((it.origName || '') + ' ' + (it.model || '') + ' ' + (it.name || ''), d.name + ' ' + d.desc);
+    if (nsim >= 2) sc += 16; else if (nsim >= 1) sc += 10;
     // rowIndex / origRowOrdinal 只当「第 N 个数据项」（从 1 起），不再当物理行偏移
     const ord = it.origRowOrdinal != null ? Number(it.origRowOrdinal) : (it.rowIndex != null ? Number(it.rowIndex) : null);
     if (ord >= 1 && dataRows[ord - 1] && dataRows[ord - 1].idx === d.idx) sc += 12;
@@ -120,11 +161,14 @@ function appendOurCols(aoa, items) {
   // 强锚定先挑行；已占用的行只改选下一个「未占用且有信号」的行，绝不顺延到任意行
   cands.sort(function (a, b) { return (b.order[0].sc - a.order[0].sc) || (a.k - b.k); });
   const used = {};
+  const extraItems = [];
   let changed = 0, unmatched = 0;
   cands.forEach(function (c) {
     // 有强锚定（≥25）时，首选行被占也只能改选同样强的行，绝不落到弱顺序行造成串位
+    // v1.8.140：无强锚定的项至少要有「真实信号」（工程量相等 15 / 名称相似 10+ 不会过 15，
+    // 型号相等 25 / 名称精确 30 / 序号 40 / 行号佐证 100）；纯顺序分（12/6）不再足以落行
     const best = c.order[0] ? c.order[0].sc : 0;
-    const floor = best >= 25 ? Math.max(25, Math.floor(best * 0.5)) : 6;
+    const floor = best >= 25 ? Math.max(25, Math.floor(best * 0.5)) : 15;
     let pick = null;
     for (let j = 0; j < c.order.length; j++) {
       const o = c.order[j];
@@ -133,7 +177,18 @@ function appendOurCols(aoa, items) {
       pick = o;
       break;
     }
-    if (!pick) { unmatched++; return; }
+    if (!pick) {
+      // v1.8.140：原表无对应行（配套件/补充项，如 ODF 空箱）—— 不抢占任何原表行
+      unmatched++;
+      extraItems.push({
+        name: cellText(c.it.name) || cellText(c.it.model),
+        model: cellText(c.it.model),
+        brand: cellText(c.it.brand),
+        qty: Number(c.it.qty) > 0 ? Number(c.it.qty) : 1,
+        param: paramOf(c.it) || cellText(c.it.summary)
+      });
+      return;
+    }
     used[pick.di] = true;
     const it = c.it;
     const r = dataRows[pick.di].idx;
@@ -158,7 +213,20 @@ function appendOurCols(aoa, items) {
     if (used[di]) return;
     missing.push({ rowNo: d.idx + 1, name: d.name, qty: String(d.qty) });
   });
-  return { aoa: aoa, headIdx: headIdx, baseW: baseW, changed: changed, head: head, C_BRAND: C_BRAND, C_MODEL: C_MODEL, C_PARAM: C_PARAM, C_QTY: C_QTY, missing: missing, unmatched: unmatched };
+  // v1.8.140：★ 原表无对应行的项（配套件/补充项）追加到表尾 —— 原表原有行列不动，
+  //   末尾加行：项目名称标注【补充】，我们的品牌/型号/参数/数量照填，保证配套件不丢
+  (extraItems || []).forEach(function (x) {
+    const row = [];
+    for (let c = 0; c <= C_QTY; c++) row.push('');
+    if (idxName >= 0) row[idxName] = '【补充】' + (x.name || x.model || '');
+    if (idxQty >= 0) row[idxQty] = x.qty || 1;
+    row[C_BRAND] = x.brand || '';
+    row[C_MODEL] = x.model || '';
+    row[C_PARAM] = x.param || '';
+    row[C_QTY] = x.qty || 1;
+    aoa.push(row);
+  });
+  return { aoa: aoa, headIdx: headIdx, baseW: baseW, changed: changed, head: head, C_BRAND: C_BRAND, C_MODEL: C_MODEL, C_PARAM: C_PARAM, C_QTY: C_QTY, missing: missing, unmatched: unmatched, extraItems: extraItems };
 }
 
 
@@ -204,6 +272,7 @@ exports.main = async (event) => {
       changed: res.changed,
       totalRows: res.aoa.length,
       missing: (res.missing || []).map(function (m) { return { rowNo: m.rowNo, name: m.name, qty: m.qty }; }),
+      extra: (res.extraItems || []).map(function (x) { return { name: x.name, model: x.model, qty: x.qty }; }),
       outName: base + '_已增补我们的型号.xlsx'
     };
   } catch (e) {

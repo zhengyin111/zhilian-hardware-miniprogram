@@ -3401,6 +3401,98 @@ function resolveMeasureRow(it, qi, rows) {
   return rows[qi] || null;
 }
 
+// v1.8.140：★ 清单 × 原表行全局一对一分配（配套件不再顶位）——
+//   实证：原表只有「熔纤盘」相关行，AI 按组合选型多给了配套件（ABS 熔纤盘需搭配 ODF 空箱），
+//   旧 resolveMeasureRow 的顺序兜底 rows[qi] 把配套件锚到下一个原表行，后续项整体错一行。
+//   分配次序：① origName/origModel 精确 → ② origName 关键词相似 → ③ rowIndex（第N项/行号）+工程量吻合
+//   → ④ 剩余项与剩余行数量相等时按顺序对位（v1.8.133 兼容）；数量不等时按名称相似度贪心分配，
+//   分不到任何行的项（配套件/补充项）返回 null，由 tableMerge 以【补充】行落到表尾。
+function assignMeasureRows(items, rows) {
+  const out = new Array((items || []).length).fill(null);
+  if (!rows || !rows.length || !items || !items.length) return out;
+  const eq = function (a, b) { return String(a == null ? '' : a).trim() === String(b == null ? '' : b).trim(); };
+  const STOP_RE = /^(安装|敷设|布放|布线|调试|测试|施工|工程|系统|项目|材料|辅材|配件|以及|综合)$/;
+  const tokensOf = function (s) {
+    const segs = String(s || '').match(/[A-Za-z0-9]+|[\u4e00-\u9fa5]{2,}/g) || [];
+    const out2 = [];
+    segs.forEach(function (seg) {
+      if (/^[A-Za-z0-9]+$/.test(seg)) { out2.push(seg.toLowerCase()); return; }
+      for (let i = 0; i + 1 < seg.length; i++) out2.push(seg.slice(i, i + 2));
+    });
+    return out2.filter(function (t) { return t && !STOP_RE.test(t); });
+  };
+  const nameSim = function (a, b) {
+    const ta = tokensOf(a), tb = tokensOf(b);
+    if (!ta.length || !tb.length) return 0;
+    const seen = {}; const hit = {}; let n = 0;
+    tb.forEach(function (t) { seen[t] = true; });
+    ta.forEach(function (t) { if (seen[t] && !hit[t]) { hit[t] = true; n++; } });
+    return n;
+  };
+  const usedR = {}; const usedI = {};
+  const take = function (qi, r) { out[qi] = rows[r]; usedR[r] = 1; usedI[qi] = 1; };
+  // ① 精确锚
+  items.forEach(function (it, qi) {
+    if (!it || usedI[qi]) return;
+    const nm = String(it.origName || '').trim();
+    if (nm) for (let i = 0; i < rows.length; i++) if (!usedR[i] && eq(rows[i].name, nm)) return take(qi, i);
+    const md = String(it.origModel || '').trim();
+    if (md) for (let i = 0; i < rows.length; i++) if (!usedR[i] && eq(rows[i].model, md) && md !== rows[i].brand) return take(qi, i);
+  });
+  // ② 名称相似锚（取相似度最高的未占行，同分取工程量一致的）
+  items.forEach(function (it, qi) {
+    if (!it || usedI[qi]) return;
+    const nm = String(it.origName || '').trim();
+    if (!nm) return;
+    let bi = -1, bs = 0;
+    for (let i = 0; i < rows.length; i++) {
+      if (usedR[i]) continue;
+      let sc = nameSim(nm, rows[i].name);
+      if (sc > 0 && Number(rows[i].qty) === Number(it.qty)) sc += 0.5;
+      if (sc > bs) { bs = sc; bi = i; }
+    }
+    if (bi >= 0 && bs >= 1) take(qi, bi);
+  });
+  // ③ rowIndex + 工程量吻合（仅当 origName 为空或与该行有词汇重叠，防止配套件硬指到别的行）
+  items.forEach(function (it, qi) {
+    if (!it || usedI[qi] || it.rowIndex == null) return;
+    const ri = Number(it.rowIndex);
+    const nm = String(it.origName || '').trim();
+    const nmOk = function (r) { return !nm || nameSim(nm, r.name) >= 1; };
+    const qtyEq = function (r) { return Number(it.qty) > 0 && Number(r.qty) === Number(it.qty); };
+    if (ri >= 1 && ri <= rows.length && !usedR[ri - 1] && qtyEq(rows[ri - 1]) && nmOk(rows[ri - 1])) return take(qi, ri - 1);
+    for (let i = 0; i < rows.length; i++) if (!usedR[i] && Number(rows[i].rowNo) === ri && qtyEq(rows[i]) && nmOk(rows[i])) return take(qi, i);
+  });
+  // ④ 剩余项 × 剩余行
+  const remI = []; items.forEach(function (it, qi) { if (it && !usedI[qi]) remI.push(qi); });
+  const remR = []; for (let i = 0; i < rows.length; i++) if (!usedR[i]) remR.push(i);
+  if (remI.length && remR.length) {
+    if (remI.length === remR.length) {
+      // 数量相等：按原顺序一对一（v1.8.133 兼容 —— 合规清单 1:1 顺序不变）
+      remI.forEach(function (qi, k) { take(qi, remR[k]); });
+    } else {
+      // 数量不等（清单里混了配套件）：按名称相似度贪心分配；相似度为 0 的项不分配
+      const sims = remI.map(function (qi) {
+        const it = items[qi];
+        const nm = String(it.origName || '').trim();
+        let bi = -1, bs = 0;
+        remR.forEach(function (r) {
+          if (usedR[r]) return;
+          let sc = nm ? nameSim(nm, rows[r].name) : 0;
+          if (sc > 0 && Number(rows[r].qty) === Number(it.qty)) sc += 0.5;
+          if (sc > bs) { bs = sc; bi = r; }
+        });
+        return { qi: qi, bi: bi, bs: bs };
+      }).sort(function (a, b) { return b.bs - a.bs; });
+      sims.forEach(function (s) {
+        if (usedI[s.qi] || s.bi < 0 || s.bs < 1 || usedR[s.bi]) return;
+        take(s.qi, s.bi);
+      });
+    }
+  }
+  return out;
+}
+
 // 组装 prompt
 // v1.8.130：干净基线专用 system —— 只保留输出协议 / 安全口径，不含任何旧配单规则。
 //   选型与交付依据全部来自 WorkBuddy 移交知识与技能 + 商品库事实。
@@ -6623,8 +6715,11 @@ async function runTask(taskId, payload, openid, preHost) {
 
     // 6) 型号 → 商品库匹配 + 价格按身份回填（AI 不报价）
     let quoteItems = [];
-    if (parsed.items.length) {
-      await pushStep(taskId, 'price', '匹配商品库', '正在匹配 ' + parsed.items.length + ' 个候选型号', 'running');
+      if (parsed.items.length) {
+        // v1.8.140：全局一对一分配（在拼 quoteItems 前一次性算好每项的原表行锚点）
+        let _mrs = null;
+        try { _mrs = assignMeasureRows(parsed.items, _measureRows); } catch (eAs) { _mrs = null; }
+        await pushStep(taskId, 'price', '匹配商品库', '正在匹配 ' + parsed.items.length + ' 个候选型号', 'running');
       const models = parsed.items.map(function (it) { return it.model; });
       const matched = await matchProducts(models);
       // 补全商品字段（列表查询只有摘要字段；这里按 id 取详情，拿到 unit / summary / images[0]）
@@ -6649,8 +6744,9 @@ async function runTask(taskId, payload, openid, preHost) {
         let _origQty = 0;
         // v1.8.133：★ 原表行锚点由程序解析结果确定（不是模型自报的 rowIndex），
         //   导出「原表增补」时按这些锚点与原表逐行一对一匹配，彻底避免整表错位一行。
+        // v1.8.140：改用全局一对一分配 assignMeasureRows —— 配套件（原表无对应行）不再顶位错行
         let _mr = null;
-        try { _mr = resolveMeasureRow(it, _qi, _measureRows); } catch (eMr) {}
+        try { _mr = (_mrs && _mrs[_qi]) || null; } catch (eMr) {}
         try {
           if (_mr && _mr.qty > 0) {
             _origQty = Number(_mr.qty);
@@ -10211,4 +10307,4 @@ function runCheckWarn(ctx) {
   return _checkWarn;
 }
 
-exports._test = { collapseMultiCore: collapseMultiCore, digestParamFacts: digestParamFacts, parseMeasureTable: parseMeasureTable, resolveMeasureRow: resolveMeasureRow, xlsxToText: xlsxToText, extractCompanionModels: extractCompanionModels, buildCompanionMaps: buildCompanionMaps, companionHintOf: companionHintOf, runCheckWarn: runCheckWarn, CATEGORY_SYNONYMS: CATEGORY_SYNONYMS, parseQtyLinkRules: parseQtyLinkRules, applyTrainingQtyRules: applyTrainingQtyRules, applyTrainingQtyRulesEx: applyTrainingQtyRulesEx, qtyLinkKey: qtyLinkKey, synonymGroupOf: synonymGroupOf, expandSynonyms: expandSynonyms, detectSynonymPairs: detectSynonymPairs, isTrainingMemory: isTrainingMemory, formatTrainingMemoryBlock: formatTrainingMemoryBlock, trainingMemoryRow: trainingMemoryRow, _setLearnedSynonymsForTest: function (g) { _learnedSynonyms = g; _learnedSynAt = Date.now(); }, quickUnits: quickUnits, runScheduledChatResume: runScheduledChatResume, kbUnitsFromMatrix: kbUnitsFromMatrix, tableHeadModel: tableHeadModel, productKbItem: productKbItem, simpleHash: simpleHash, loadAllProducts: loadAllProducts, productSummaryLine: productSummaryLine, callChatModelStream: callChatModelStream, deriveFollowUps: deriveFollowUps, followUpNorm: followUpNorm, followUpsRelevant: followUpsRelevant, extractTextFollowUps: extractTextFollowUps, paramTextOf: paramTextOf, paramColTextOf: paramColTextOf, toChineseThought: toChineseThought, parseModelOutput: parseModelOutput, buildPrompt: buildPrompt, regenQuery: regenQuery, cleanSensitiveText: cleanSensitiveText, cleanKbCountClaim: cleanKbCountClaim, cleanDbClaim: cleanDbClaim, isKbCountQuestion: isKbCountQuestion, isDbQuestion: isDbQuestion, normModel: normModel, stockHintOf: stockHintOf, priceOfProduct: priceOfProduct, xlsxToText: xlsxToText, pdfToText: pdfToText, docxToText: docxToText, textToItems: textToItems, tableTextToItems: tableTextToItems, searchKnowledge: searchKnowledge, resolveEmbedConfig: resolveEmbedConfig, rankByEmbedding: rankByEmbedding, rankByEmbedding2: rankByEmbedding2, kwScoreOf: kwScoreOf, isCheapAsk: isCheapAsk, seriesKeyOf: seriesKeyOf, specKeyOf: specKeyOf, salvageModelJson: salvageModelJson, buildSlowModelHint: buildSlowModelHint, normalizeOpenRoles: normalizeOpenRoles, platformOpenForRole: platformOpenForRole, imageMimeOf: imageMimeOf, fileToDataUrl: fileToDataUrl, coreTermsOf: coreTermsOf, mentionedBrandsOf: mentionedBrandsOf, selectDigestProducts: selectDigestProducts, productDigestLine: productDigestLine, formatDigestLines: formatDigestLines, agentToolsFor: agentToolsFor, execAgentTool: execAgentTool, runAgentLoop: runAgentLoop, runAgentLoopStream: runAgentLoopStream, stripCodeNoise: stripCodeNoise, stripDsml: stripDsml, cleanThoughtNoise: cleanThoughtNoise, stripThinkLeak: stripThinkLeak, isPreferenceMemory: isPreferenceMemory, prefRuleLine: prefRuleLine, brandFilterOf: brandFilterOf, buildAuthoritativeFacts: buildAuthoritativeFacts, AGENT_MAX_LOOPS: AGENT_MAX_LOOPS, AGENT_TOOL_WHITELIST: AGENT_TOOL_WHITELIST, AGENT_DANGER_TOOLS: AGENT_DANGER_TOOLS, callChatModel: callChatModel, isCleanBaseOn: isCleanBaseOn, CLEAN_BASE_SYS: CLEAN_BASE_SYS, DPRICE: DPRICE, effectiveToolWhitelist: effectiveToolWhitelist };
+exports._test = { collapseMultiCore: collapseMultiCore, digestParamFacts: digestParamFacts, parseMeasureTable: parseMeasureTable, resolveMeasureRow: resolveMeasureRow, assignMeasureRows: assignMeasureRows, xlsxToText: xlsxToText, extractCompanionModels: extractCompanionModels, buildCompanionMaps: buildCompanionMaps, companionHintOf: companionHintOf, runCheckWarn: runCheckWarn, CATEGORY_SYNONYMS: CATEGORY_SYNONYMS, parseQtyLinkRules: parseQtyLinkRules, applyTrainingQtyRules: applyTrainingQtyRules, applyTrainingQtyRulesEx: applyTrainingQtyRulesEx, qtyLinkKey: qtyLinkKey, synonymGroupOf: synonymGroupOf, expandSynonyms: expandSynonyms, detectSynonymPairs: detectSynonymPairs, isTrainingMemory: isTrainingMemory, formatTrainingMemoryBlock: formatTrainingMemoryBlock, trainingMemoryRow: trainingMemoryRow, _setLearnedSynonymsForTest: function (g) { _learnedSynonyms = g; _learnedSynAt = Date.now(); }, quickUnits: quickUnits, runScheduledChatResume: runScheduledChatResume, kbUnitsFromMatrix: kbUnitsFromMatrix, tableHeadModel: tableHeadModel, productKbItem: productKbItem, simpleHash: simpleHash, loadAllProducts: loadAllProducts, productSummaryLine: productSummaryLine, callChatModelStream: callChatModelStream, deriveFollowUps: deriveFollowUps, followUpNorm: followUpNorm, followUpsRelevant: followUpsRelevant, extractTextFollowUps: extractTextFollowUps, paramTextOf: paramTextOf, paramColTextOf: paramColTextOf, toChineseThought: toChineseThought, parseModelOutput: parseModelOutput, buildPrompt: buildPrompt, regenQuery: regenQuery, cleanSensitiveText: cleanSensitiveText, cleanKbCountClaim: cleanKbCountClaim, cleanDbClaim: cleanDbClaim, isKbCountQuestion: isKbCountQuestion, isDbQuestion: isDbQuestion, normModel: normModel, stockHintOf: stockHintOf, priceOfProduct: priceOfProduct, xlsxToText: xlsxToText, pdfToText: pdfToText, docxToText: docxToText, textToItems: textToItems, tableTextToItems: tableTextToItems, searchKnowledge: searchKnowledge, resolveEmbedConfig: resolveEmbedConfig, rankByEmbedding: rankByEmbedding, rankByEmbedding2: rankByEmbedding2, kwScoreOf: kwScoreOf, isCheapAsk: isCheapAsk, seriesKeyOf: seriesKeyOf, specKeyOf: specKeyOf, salvageModelJson: salvageModelJson, buildSlowModelHint: buildSlowModelHint, normalizeOpenRoles: normalizeOpenRoles, platformOpenForRole: platformOpenForRole, imageMimeOf: imageMimeOf, fileToDataUrl: fileToDataUrl, coreTermsOf: coreTermsOf, mentionedBrandsOf: mentionedBrandsOf, selectDigestProducts: selectDigestProducts, productDigestLine: productDigestLine, formatDigestLines: formatDigestLines, agentToolsFor: agentToolsFor, execAgentTool: execAgentTool, runAgentLoop: runAgentLoop, runAgentLoopStream: runAgentLoopStream, stripCodeNoise: stripCodeNoise, stripDsml: stripDsml, cleanThoughtNoise: cleanThoughtNoise, stripThinkLeak: stripThinkLeak, isPreferenceMemory: isPreferenceMemory, prefRuleLine: prefRuleLine, brandFilterOf: brandFilterOf, buildAuthoritativeFacts: buildAuthoritativeFacts, AGENT_MAX_LOOPS: AGENT_MAX_LOOPS, AGENT_TOOL_WHITELIST: AGENT_TOOL_WHITELIST, AGENT_DANGER_TOOLS: AGENT_DANGER_TOOLS, callChatModel: callChatModel, isCleanBaseOn: isCleanBaseOn, CLEAN_BASE_SYS: CLEAN_BASE_SYS, DPRICE: DPRICE, effectiveToolWhitelist: effectiveToolWhitelist };
