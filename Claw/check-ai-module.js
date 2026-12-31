@@ -5223,6 +5223,24 @@ let _t18137;
     'v1.8.141：内置规则库增加线材必配规则（两份 _rules.js 已同步）');
 }
 
+// ── v1.8.142：其他品类/型号召回补漏 + 库内无货也必须出清单 ──
+{
+  const ac142 = read('cloudfunctions/aiChat/index.js');
+  const rl142 = read('cloudfunctions/aiChat/_rules.js');
+  ok(/'显示器', '监视器', '拼接屏', '电视墙'/.test(ac142) && /'门禁', '门禁控制器', '读卡器'/.test(ac142) && /'广播', '音柱', '喇叭', '调音台'/.test(ac142) && /'UPS', '不间断电源', '蓄电池'/.test(ac142),
+    'v1.8.142：核心品类词表补安防/门禁/广播/机房长尾品类（probeDigest 实测显示器/广播摘要 0 行）');
+  ok(/\['显示器', '监视器', '监控显示器'/.test(ac142) && /\['门禁', '门禁控制器', '出入控制器'/.test(ac142) && /\['空调', '精密空调'/.test(ac142),
+    'v1.8.142：同义词组补显示器/门禁/UPS/空调/防雷/桥架/线管组');
+  ok(/库内暂无货品类/.test(ac142) && /zeroKeys\.push\(t\)/.test(ac142),
+    'v1.8.142：摘要速览显式上报「命中品类词但库里 0 款」的品类，模型不用试错即知库内无货');
+  ok(/库内无货也必须出清单（v1\.8\.142）/.test(ac142) && /9\.2 【库内无货也必须出清单/.test(ac142) && /库外采购·暂无货，价格待询/.test(ac142),
+    'v1.8.142：干净基线 system 9.2 库内无货也必须出清单（标注库外采购，不许漏项）');
+  ok(/漏项比标「暂无货」严重得多/.test(ac142) && /绝不许把库里没有的需求改成库里有的其他品类来"顶替"/.test(ac142),
+    'v1.8.142：普通基线规则 2/2.1/2.4 同步「库里查不到仍出清单行 + 不许拿其他品类顶替」');
+  ok(/库内无货也必须出清单（不许漏项）/.test(rl142) && /库外采购/.test(rl142),
+    'v1.8.142：内置规则库增加「库内无货也必须出清单」规则');
+}
+
 _runtimeGuard.then(function () { return _t18132; }).then(function () {}, function (e) { ok(false, 'v1.8.132 运行期用例异常：' + (e && e.message)); }).then(function () { return _t18133; }).then(function () {}, function (e) { ok(false, 'v1.8.133 运行期用例异常：' + (e && e.message)); }).then(function () { return _t18134; }).then(function () {}, function (e) { ok(false, 'v1.8.134 运行期用例异常：' + (e && e.message)); }).then(function () { return _t18135; }).then(function () {}, function (e) { ok(false, 'v1.8.135 运行期用例异常：' + (e && e.message)); }).then(function () { return _t18136; }).then(function () {}, function (e) { ok(false, 'v1.8.136 运行期用例异常：' + (e && e.message)); }).then(function () { return _t18137; }).then(function () {}, function (e) { ok(false, 'v1.8.137 运行期用例异常：' + (e && e.message)); }).then(function () {
   console.log('\nAI 模块守门汇总：失败 ' + bad + ' 条（bad=' + bad + '）');
   if (bad) console.log('AI 模块守门：' + bad + ' 项失败');
