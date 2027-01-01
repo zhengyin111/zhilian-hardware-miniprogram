@@ -59,7 +59,8 @@ Module._load = function (request, parent, isMain) {
     getAllProducts: async () => S.products, peekProducts: () => S.products,
     subscribeProducts: () => {}, invalidateProducts: () => {},
     fetchByCategory: async () => [], getDataSource: () => 'cloud',
-    getLastErrorText: () => ''
+    getLastErrorText: () => '',
+    getTierVersion: () => 0   // v1.8.146：首页渲染缓存 key 带价档版本号，守门 stub 给常量
   };
   // v1.3.53：首页引入 services/rank（排序数据层）。守门里不跑真实网络，统一给空实现。
   if (request.indexOf('services/rank') >= 0) return {

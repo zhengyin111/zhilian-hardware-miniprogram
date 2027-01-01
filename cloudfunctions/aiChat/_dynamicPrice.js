@@ -124,17 +124,32 @@ function fetchMetal(metal, hostPath) {
         });
         res.on('end', function () {
           const html = chunks.join('');
-          // v1.8.135：页面 div 带了 data-v-xxx 属性，旧正则写死 class 后紧跟 > 匹配不到 → 放宽为 [^>]*
-          const re = /<div class="region-product"[^>]*>([^<]+)<\/div>\s*<div class="region-name"[^>]*>([^<]+)<\/div>\s*<div class="price"[^>]*>([\d,]+)<\/div>(?:\s*<div class="change[^"]*"[^>]*>([^<]*)<\/div>)?/g;
+          // v1.8.146：长江现货页改版——「1#铜 · 长江现货」从 div 块变成**表格行**：
+          //   <div class="region-product">1#铜</div><div class="region-name">长江现货</div></td>
+          //   <td class="price th-pc-col">98,500</td>（h5 视图 date 列还插在中间）
+          //   旧正则要求 price 是紧跟的 <div class="price">，表格形态整条漏抓 → 「今日铜价没抓到」。
+          //   新解析：先锚 product+region 两件套，再在后方 500 字符窗口里抓第一个 price
+          //   （div 与 td 两种形态都兼容，class 用前缀匹配），并顺带抓报价日期。
+          const anchor = /<div class="region-product"[^>]*>([^<]+)<\/div>\s*<div class="region-name"[^>]*>([^<]+)<\/div>/g;
           let m;
           let fallback = null;
-          while ((m = re.exec(html)) !== null) {
+          while ((m = anchor.exec(html)) !== null) {
             const name = String(m[1]).trim();
             const region = String(m[2]).trim();
             if (region !== '长江现货') continue;
-            const val = Number(String(m[3]).replace(/,/g, ''));
+            const win = html.slice(m.index + m[0].length, m.index + m[0].length + 500);
+            const pm = win.match(/class="price[^"]*"[^>]*>([\d,]+)</);
+            if (!pm) continue;
+            const dm = win.match(/<td[^>]*>(\d{4}-\d{2}-\d{2})<\/td>/);
+            const val = Number(String(pm[1]).replace(/,/g, ''));
             if (!isFinite(val) || val <= 0) continue;
-            const item = { price: val, change: String(m[4] || '').trim(), source: WORLD_METAL + (metal === '1#铜' ? 'copper' : 'lead') };
+            const item = {
+              price: val,
+              change: '',
+              date: dm ? dm[1] : '',
+              // 休市日页面显示的是上一交易日价，来源里带上日期，面板如实展示（不假装今日实时价）
+              source: WORLD_METAL + (metal === '1#铜' ? 'copper' : 'lead') + (dm ? '（' + dm[1] + '）' : '')
+            };
             // 铜：页面「1#铜 · 长江现货」已改名为「无氧铜丝(硬) · 长江现货」（长江现货铜价），先认精确名，再认这个兜底
             if (name === metal) return finish(item);
             if (metal === '1#铜' && name === '无氧铜丝(硬)') fallback = item;

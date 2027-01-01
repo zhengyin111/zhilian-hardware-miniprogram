@@ -1,6 +1,6 @@
 const { themed } = require('../../utils/theme');
 // pages/index/index.js
-const { getAllProducts, loadProductsInc, getLastLoadMode, peekProducts, peekProductsLoose, filterVisible, commitProducts, subscribeProducts, invalidateProducts, fetchByCategory, getDataSource, getLastErrorText, getProductsHealth } = require('../../services/product');
+const { getAllProducts, loadProductsInc, getLastLoadMode, peekProducts, peekProductsLoose, filterVisible, commitProducts, subscribeProducts, invalidateProducts, fetchByCategory, getDataSource, getLastErrorText, getProductsHealth, getTierVersion } = require('../../services/product');
 const { copySimple } = require('../../utils/clipboard');
 const { writeCatNameMap } = require('../../utils/constants');
 // 身份切换入口只在「我的」页（首页那条身份条已在 v1.0.106 移除）
@@ -962,7 +962,14 @@ const sortBy = this.data.sortBy || 'default';
     const PAGE = N;
     const hasAny = all.length > 0;
     const prevProducts = this.data.products || [];
-    const srcKey = (this._searchSrcKey = (mode === 'preview' ? 'p:' : 'c:') + (this.data.activeCat || '') + '|' + (this.data.brandFilters || []).join(',') + '|' + (this.data.sortBy || '') + '|' + (this.data.stockOnly ? 1 : 0));
+    // 🚨 v1.8.146：srcKey 必须带上**价档版本号**（getTierVersion）。
+    //    修复「进主页不显示成本/经销商价格，点别的类目才刷出来」：
+    //    首帧用磁盘瘦身缓存渲染（只有零售价），结果被 _syncCache 缓存；登录后价档
+    //    窄带**原地填充**到商品对象上再重跑渲染时，srcKey 没变 → 命中缓存复用无价档的
+    //    旧渲染结果 → diffPages 逐项同引用判零差异 → 连 setData 都不带 products，
+    //    页面就卡在无价档状态，直到切类目 key 变了才重新切片。带上版本号后 band 一变
+    //    缓存必失效，重切片 + 下方 forceSet 保证价档真正上屏。
+    const srcKey = (this._searchSrcKey = (mode === 'preview' ? 'p:' : 'c:') + (this.data.activeCat || '') + '|' + (this.data.brandFilters || []).join(',') + '|' + (this.data.sortBy || '') + '|' + (this.data.stockOnly ? 1 : 0) + '|t' + getTierVersion());
     const kwKey = kw || '';
     const cache = this._syncCache = this._syncCache || {};
     let nextProducts;
@@ -980,12 +987,18 @@ const sortBy = this.data.sortBy || 'default';
     }
     const prodPatch = diffPages(prevProducts, nextProducts);
     const prodPatchKeys = Object.keys(prodPatch);
+    // v1.8.146：srcKey 与上一次不同 = 筛选条件或价档版本变了 → 强制重传 products。
+    //    渲染项与 this.all 是同一批对象引用（价档原地填充），diffPages 的引用比较
+    //    察觉不到字段级变化；key 变化时必须整段重传（60 条引用传递成本极低）。
+    const forceProducts = (this._lastApplySrcKey !== srcKey);
+    this._lastApplySrcKey = srcKey;
+    const prodPatchKeys2 = forceProducts ? ['*'] : prodPatchKeys;
     // v1.6.88：页 diff —— 只有变化的项才走 setData（清空搜索时 60 条里多半没变 → 只写差异项）
     //   🚨 用「整段 products 数组」而不是 products[i] 路径键：路径键在真机小程序里支持，
     //      但任何 mock / 测试的 setData（Object.assign）都不认 → 结果被吞（守门当场抓到）。
     //      商品对象是同一批引用，数组重传只是引用传递，成本远低于重新渲染。
     const prodData = {};
-    if (prodPatchKeys.length) prodData.products = nextProducts;
+    if (prodPatchKeys2.length) prodData.products = nextProducts;
     // 同步缓存命中且首屏无差异 → 不需要 setData products（清空搜索常见：回到原来那页完全一样）
     this.setData(Object.assign(prodData, {
       loading: hasAny ? false : this.data.loading,

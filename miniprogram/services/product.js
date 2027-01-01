@@ -484,6 +484,10 @@ function mergeDelta(base, delta) {
 // → 授权用户看到的价档全错，还会一路传导到购物车与报价单（utils/cart.js 取 auth.priceForRole）。
 // ⚠️ 只在**内存**里回填；落盘仍走 _slimProduct（只留零售价）—— 铁律不破。
 // ⚠️ 服务端只会下发**本账号该看的档位**：null = 无权/无值，不写。
+// 🚨 v1.8.146 价档版本号：band 应用是**原地改对象**，而首页渲染层（_syncCache + diffPages
+//    引用比较）感知不到同引用对象的字段变化 → 「进主页看不到成本/经销价，点别的类目才出来」。
+//    这里每次真的写入了新值就 _tierVer++，首页把它拼进渲染缓存 key，band 一变缓存必失效。
+let _tierVer = 0;
 function applyTierBand(list, band) {
   if (!Array.isArray(list) || !list.length) return list;
   if (!Array.isArray(band) || !band.length) return list;
@@ -493,17 +497,24 @@ function applyTierBand(list, band) {
     if (!row || !row.length || !row[0]) continue;
     map[row[0]] = row;
   }
+  let changed = false;
   for (let i = 0; i < list.length; i++) {
     const p = list[i];
     if (!p || !p.id) continue;
     const row = map[p.id];
     if (!row) continue;
-    if (row[1] != null) p.wholesalePrice = row[1];   // 成本价
-    if (row[2] != null) p.dealerPrice = row[2];       // 经销商价
-    if (row[3]) p.stockStatus = row[3];               // 库存标识 '' = 无快照，不覆盖
+    if (row[1] != null && row[1] !== p.wholesalePrice) { p.wholesalePrice = row[1]; changed = true; }   // 成本价
+    if (row[2] != null && row[2] !== p.dealerPrice) { p.dealerPrice = row[2]; changed = true; }       // 经销商价
+    if (row[3] && row[3] !== p.stockStatus) { p.stockStatus = row[3]; changed = true; }               // 库存标识 '' = 无快照，不覆盖
   }
+  if (changed) _tierVer++;
   return list;
 }
+
+// v1.8.146：价档版本号（applyTierBand 实际写入新值时递增）。
+// 首页渲染缓存 key 必须带上它：band 是原地改对象，渲染层靠引用比较察觉不到字段变化，
+// 不带版本号就会出现「进主页看不到成本/经销价，点别的类目才刷出来」。
+function getTierVersion() { return _tierVer; }
 
 // 当前身份是否需要价档/库存档位。
 // ⚠️ 这个函数**只用于诊断/兜底**，不作为「能不能用增量」的判据 ——
@@ -817,5 +828,6 @@ module.exports = {
   getDataSource,
   getLastErrorText,
   getProductsHealth,
+  getTierVersion,
   isLoadIncomplete
 };
