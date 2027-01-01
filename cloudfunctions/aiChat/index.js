@@ -1537,15 +1537,18 @@ async function expandCombinedItems(items, firstPass) {
   return out;
 }
 
-// v1.8.152：库内有货却被模型写成「品类（型号待确认）」→ 按图纸描述词确定性匹配库内真实型号
+// v1.8.152 / v1.8.153：库内有货却被模型写成「品类（型号待确认）」→ 按图纸描述词确定性匹配库内真实型号
 //   背景：截图实证「单孔信息插座面板 + 六类免打模块（型号待确认）」「六类非屏蔽网线（铜缆动态价，型号待确认）」
 //   「六类水晶头（型号待确认）」——库里 面板/模块/网线/水晶头 全都有货有价，却被标未匹配。
-//   原则：只按用户/图纸描述里的品类+规格词硬匹配（等级/屏蔽/免打/口数），匹配不到就不猜、保留待确认。
+//   v1.8.153 起覆盖到 光缆/配线架/理线架/网络跳线/光纤跳线/终端盒·ODF/耦合器/光模块/机柜，并固化默认首选款。
+//   原则：只按用户/图纸描述里的品类+规格词硬匹配（等级/屏蔽/芯数/口数/长度/接口），匹配不到就不猜、保留待确认。
 function placeholderNeedOf(model) {
   const m = String(model || '').trim();
   if (!m) return '';
   if (/库外采购|规格待询|暂无货/.test(m)) return '';
-  const isPlaceholder = /待确认|待定|待确定/.test(m) || (/面板|模块|网线|水晶头|配线架/.test(m) && !/[A-Za-z]+\d[A-Za-z0-9-]*/.test(m));
+  const isPlaceholder = /待确认|待定|待确定/.test(m)
+    || (/面板|模块|网线|水晶头|配线架|理线架|跳线|光缆|光纤|尾纤|终端盒|ODF|光交箱|分纤箱|耦合器|法兰|光模块|机柜|接续盒|熔纤盘/.test(m)
+        && !/[A-Za-z]+\d[A-Za-z0-9-]*/.test(m));
   if (!isPlaceholder) return '';
   return m
     .replace(/[（(][^（）()]*[）)]/g, '')
@@ -1557,61 +1560,355 @@ function splitNeedSegments(need) {
     .map(function (x) { return String(x || '').replace(/^[、，,；;\s]+|[、，,；;\s]+$/g, '').trim(); })
     .filter(function (x) { return x.length >= 2; });
 }
+
+// v1.8.153：固化默认首选款 —— 未指定型号时按需求描述取此表（库内不存在该型号时自然回落同规格最低价）
+//   改默认款：改这里 + _rules.js「库内无货也必须出清单」⑤ + aiChat CLEAN_BASE_SYS 9.3⑤ 三处保持一致。
+const PREFERRED_MODELS = [
+  // 面板（86型网络面板）
+  { kind: 'panel', re: /面板.*lc|lc.*面板/, model: 'CMBLC01H' },
+  { kind: 'panel', re: /光纤|面板.*sc|sc.*面板/, model: 'CMBSC01H' },
+  { kind: 'panel', re: /四口|4口/, model: 'CSIP304H' },
+  { kind: 'panel', re: /双口|双孔|2口/, model: 'CSIP302H' },
+  { kind: 'panel', re: /面板|插座/, model: 'CSIP301H' },
+  // 模块
+  { kind: 'module', re: /免打.*电话|电话.*免打/, model: 'CMK3003H' },
+  { kind: 'module', re: /电话|语音|rj11/, model: 'SIM-301' },
+  { kind: 'module', re: /超六类.*屏蔽|屏蔽.*超六类/, model: 'CMK6A01X' },
+  { kind: 'module', re: /超六类.*直通|直通.*超六类/, model: 'CMK6A02X' },
+  { kind: 'module', re: /超六类.*打线|打线.*超六类/, model: 'CMK6A001' },
+  { kind: 'module', re: /超六类|cat6a/, model: 'CMK6A002' },
+  { kind: 'module', re: /六类.*直通|直通.*六类/, model: 'CMK6102G' },
+  { kind: 'module', re: /六类.*打线|打线.*六类/, model: 'SIM-601' },
+  { kind: 'module', re: /六类.*屏蔽|屏蔽.*六类/, model: 'WNDF6001' },
+  { kind: 'module', re: /六类|cat6/, model: 'CMK6003H' },
+  { kind: 'module', re: /超五类.*直通|直通.*超五类/, model: 'CMK5102G' },
+  { kind: 'module', re: /超五类.*打线|打线.*超五类/, model: 'SIM-501' },
+  { kind: 'module', re: /超五类.*屏蔽|屏蔽.*超五类/, model: 'WNDF5001' },
+  { kind: 'module', re: /超五类|cat5e/, model: 'CMK5003H' },
+  // 水晶头
+  { kind: 'crystal', re: /超六类|cat6a/, model: 'CRJ6A050U' },
+  { kind: 'crystal', re: /六类.*屏蔽|屏蔽.*六类/, model: 'CRC6050F' },
+  { kind: 'crystal', re: /超五类.*屏蔽|屏蔽.*超五类/, model: 'CRF5050F' },
+  { kind: 'crystal', re: /超五类|cat5e|百兆/, model: 'CRJ5050U' },
+  { kind: 'crystal', re: /电话|语音|rj11/, model: 'C6P4C100' },
+  { kind: 'crystal', re: /水晶头|rj45/, model: 'CRJ6050U' },
+  // 网线（默认 305米/箱 工程线；100米/卷 需需求写明 100米）
+  { kind: 'cable', re: /超六类.*屏蔽|屏蔽.*超六类/, model: 'CLC6A57F' },
+  { kind: 'cable', re: /超六类|cat6a/, model: 'CLC6A57' },
+  { kind: 'cable', re: /六类.*室外|室外.*六类/, model: 'LCO-6305' },
+  { kind: 'cable', re: /六类.*屏蔽|屏蔽.*六类/, model: 'CX6305FP' },
+  { kind: 'cable', re: /六类|cat6/, model: 'CXC6305D' },
+  { kind: 'cable', re: /超五类.*室外|室外.*超五类/, model: 'LCO-5305C' },
+  { kind: 'cable', re: /超五类.*屏蔽|屏蔽.*超五类/, model: 'CL5305FP' },
+  { kind: 'cable', re: /超五类|cat5e/, model: 'CXC5305S' },
+  // 网络配线架
+  { kind: 'patchpanel', re: /语音|电话|rj11/, model: 'CVDF250G' },
+  { kind: 'patchpanel', re: /ddf/, model: 'SWCDDF8' },
+  { kind: 'patchpanel', re: /超六类|cat6a/, model: 'CNDF-6A24' },
+  { kind: 'patchpanel', re: /六类.*48|48.*六类/, model: 'NDF-648G' },
+  { kind: 'patchpanel', re: /超五类.*48|48.*超五类/, model: 'NDF-548' },
+  { kind: 'patchpanel', re: /超五类|cat5e/, model: 'CNDF524W' },
+  { kind: 'patchpanel', re: /配线架/, model: 'CNDF624D' },
+  // 理线架
+  { kind: 'manager', re: /48口|48位/, model: 'CLXJ048' },
+  { kind: 'manager', re: /毛刷/, model: 'CLXJ001' },
+  { kind: 'manager', re: /理线架/, model: 'CLXJ024' }
+];
+
+function wiringKindOf(t) {
+  if (/光模块|光纤模块|sfp|光收发/.test(t)) return 'sfp';
+  if (/水晶头/.test(t)) return 'crystal';
+  if (/光纤配线架|odf|光交箱|光交|分纤箱|终端盒|接续盒|束状尾纤|尾纤|熔纤盘|预端接/.test(t)) return 'odf';
+  if (/理线架/.test(t)) return 'manager';
+  if (/配线架/.test(t)) return 'patchpanel';
+  if (/面板|插座/.test(t)) return 'panel';
+  if (/模块/.test(t)) return 'module';
+  if (/耦合器|法兰/.test(t)) return 'coupler';
+  if (/光缆/.test(t)) return 'fibercable';
+  if (/网线|双绞线|网络线/.test(t)) return 'cable';
+  if (/跳线/.test(t)) return /光纤|单模|多模|sc|lc|fc|st|om3|om4|mpo|铠装/.test(t) ? 'fiberjumper' : 'netjumper';
+  if (/机柜/.test(t)) return 'cabinet';
+  return '';
+}
+function needLenOf(t) {
+  const m = String(t || '').match(/(\d+(?:\.\d+)?)(?:米|m(?!m))/);
+  return m ? Number(m[1]) : 0;
+}
+function needCoreOf(t) {
+  const m = String(t || '').match(/(\d+)芯/);
+  return m ? Number(m[1]) : 0;
+}
+function needPortOf(t) {
+  const m = String(t || '').match(/(\d+)(?:口|孔)/);
+  if (m) return Number(m[1]);
+  if (/单口|单孔/.test(t)) return 1;
+  if (/双口|双孔/.test(t)) return 2;
+  if (/四口|四孔/.test(t)) return 4;
+  return 0;
+}
+function summaryPortOf(sm) {
+  const m = String(sm || '').match(/(\d+)(?:口|孔)/);
+  if (m) return Number(m[1]);
+  if (/单口|单孔/.test(sm)) return 1;
+  if (/双口|双孔/.test(sm)) return 2;
+  if (/四口|四孔/.test(sm)) return 4;
+  return 0;
+}
+function wiringHasLen(sm, L) {
+  const n = String(L).replace(/\.0$/, '').replace('.', '\\.');
+  return new RegExp('(^|[^0-9.])' + n + '\\s*(?:米|m(?![0-9a-z]))').test(sm);
+}
+function wiringLevelOf(x) {
+  if (/超六类|cat6a/.test(x)) return '6a';
+  if (/超五类|cat5e/.test(x)) return '5e';
+  if (/七类|cat7/.test(x)) return '7';
+  if (/八类|cat8/.test(x)) return '8';
+  if (/六类|cat6/.test(x)) return '6';
+  return '';
+}
+function preferredModelOf(kind, t) {
+  for (let i = 0; i < PREFERRED_MODELS.length; i++) {
+    const p = PREFERRED_MODELS[i];
+    if (p.kind === kind && p.re.test(t)) return p.model;
+  }
+  const core = needCoreOf(t), len = needLenOf(t), port = needPortOf(t);
+  if (kind === 'fibercable') {
+    const indoor = /室内/.test(t) && !/室外/.test(t);
+    if (/皮线/.test(t)) {
+      const mp = indoor ? { '1': 'BGJX1050', '2': 'BGJX2050', '4': 'BGJX4050' } : { '1': 'BGJY1050', '2': 'BGJY2050', '4': 'BGJY4050' };
+      return mp[String(core || '1')] || (indoor ? 'BGJX1050' : 'BGJY1050');
+    }
+    if (/gyta|层绞|铠装|室外/.test(t)) {
+      const mp = { '4': 'BGYTA-4C-2KM', '6': 'BGYTA-6C-2KM', '12': 'BGYTA-12C-2KM', '16': 'BGYTA-16C-2KM', '24': 'BGYTA-24C-2KM', '36': 'BGYTA-36C-2KM', '48': 'BGYTA-48C-2KM' };
+      return mp[String(core || '12')] || '';
+    }
+    return '';
+  }
+  if (kind === 'netjumper') {
+    const L = String(len || 1).replace(/\.0$/, '');
+    if (/超六类|cat6a/.test(t)) return ({ '0.5': 'LC-16005G', '1': 'LC-16010G', '1.5': 'LC-16015G', '2': 'LC-16020G', '3': 'LC-16030G' })[L] || '';
+    if (/超五类|cat5e/.test(t)) return ({ '0.5': 'LC-2005C', '1': 'LC-2010C', '1.5': 'LC-2015C', '2': 'LC-2020C', '3': 'LC-2030C', '5': 'LC-2050C' })[L] || '';
+    return ({ '0.5': 'LC-12005G', '1': 'LC-1201G', '1.5': 'LC-12015G', '2': 'LC-1202G', '3': 'LC-1203G', '5': 'LC-1205G', '10': 'LC-1210G' })[L] || '';
+  }
+  if (kind === 'fiberjumper') {
+    const L = len || 3;
+    if (/mpo/.test(t)) return '';
+    if (/铠装/.test(t)) {
+      const mp1 = { 'sc-sc': 'FSCK-0101', 'lc-lc': 'FLCK-0101', 'sc-lc': 'FSLK-0101', 'lc-sc': 'FSLK-0101', 'sc-fc': 'FSFK-0101', 'fc-sc': 'FSFK-0101', 'lc-fc': 'FLFK-0101', 'fc-lc': 'FLFK-0101', 'fc-fc': 'FFCK-0101' };
+      const mp3 = { 'lc-lc': 'FLCK-0103', 'sc-sc': 'FSCK-0103', 'sc-lc': 'FSLK-0103', 'lc-sc': 'FSLK-0103', 'sc-fc': 'FSFK-0103', 'fc-sc': 'FSFK-0103', 'lc-fc': 'FLFK-0103', 'fc-lc': 'FLFK-0103', 'fc-fc': 'FFCK-0103' };
+      const ifs = ['sc', 'lc', 'fc', 'st'].filter(function (x) { return new RegExp('(^|[^a-z])' + x + '([^a-z]|$)').test(t); });
+      const key = ifs.length >= 2 ? ifs[0] + '-' + ifs[1] : (ifs[0] ? ifs[0] + '-' + ifs[0] : '');
+      return (L === 1 ? mp1 : mp3)[key] || '';
+    }
+    if (L !== 3) return '';
+    if (/多模/.test(t)) {
+      if (/lc-lc/.test(t)) return /om3/.test(t) ? 'FOC-1030' : 'FMC-204';
+      return '';
+    }
+    if (/lc-lc/.test(t)) return 'FSC-107A';
+    if (/sc-lc|lc-sc/.test(t)) return 'FSC-108A';
+    if (/sc-fc|fc-sc/.test(t)) return 'FSC-102';
+    if (/lc-fc|fc-lc/.test(t)) return 'FSC-110A';
+    if (/sc-st|st-sc/.test(t)) return 'FSC-106';
+    if (/fc-st|st-fc/.test(t)) return 'FSC-104';
+    if (/st-st/.test(t)) return 'FSC-105';
+    if (/fc-fc/.test(t)) return 'FSC-103';
+    return 'FSC-101';
+  }
+  if (kind === 'odf') {
+    const c = String(core || '');
+    const ifs = ['sc', 'lc', 'fc', 'st'].filter(function (x) { return new RegExp('(^|[^a-z])' + x + '([^a-z]|$)').test(t); });
+    if (/odf|光纤配线架/.test(t)) return ({ '24': 'ODF-1024', '48': 'ODF-1048B', '72': 'ODF-1072B', '96': 'ODF-1096', '144': 'ODF-1144' })[c] || '';
+    if (/分纤箱/.test(t)) return ({ '12': 'BFQ00012', '24': 'BFQ00024', '48': 'BFQ00048', '72': 'BFQ00072', '96': 'BFQ00096', '144': 'BFQ00144' })[c] || '';
+    if (/终端盒/.test(t)) {
+      if (/满配/.test(t)) {
+        if (port === 8 || c === '8') return 'FWBO-188S-S';
+        if (ifs.indexOf('lc') >= 0) return 'FWBO-144L-S';
+        if (ifs.indexOf('fc') >= 0) return 'FWBO-144F-S';
+        return 'FWBO-144S-S';
+      }
+      return (port === 8 || c === '8') ? 'FWBO-108KF' : 'FBM-104KF';
+    }
+    if (/尾纤/.test(t)) {
+      if (/单模/.test(t)) {
+        if (ifs.indexOf('lc') >= 0) return 'FLS-1210';
+        if (ifs.indexOf('fc') >= 0) return 'FFS-1210';
+        if (ifs.indexOf('st') >= 0) return 'FTS-1210';
+        return 'FSS-1210';
+      }
+      if (/多模/.test(t)) {
+        if (ifs.indexOf('lc') >= 0) return 'FLM-1210';
+        if (ifs.indexOf('fc') >= 0) return 'FFM-1210';
+        if (ifs.indexOf('st') >= 0) return 'FTM-1210';
+        return 'FSM-1210';
+      }
+    }
+    return '';
+  }
+  if (kind === 'coupler') {
+    if (/冷接/.test(t)) return 'OCC-101';
+    if (/快速连接/.test(t)) return 'OCS-301';
+    const dbl = /双工/.test(t);
+    if (/sc/.test(t)) return dbl ? 'OCS-201' : 'OCS-101';
+    if (/lc/.test(t)) return dbl ? 'OCL-201' : 'OCL-101';
+    if (/fc/.test(t)) return 'OCF-101';
+    if (/st/.test(t)) return 'OCT-101';
+    return 'OCS-101';
+  }
+  if (kind === 'sfp') {
+    if (/电口/.test(t)) return /万兆|10g/.test(t) ? 'BGR0010G' : 'BGR0125G';
+    if (/万兆|10g/.test(t)) return /多模/.test(t) ? 'BGM0004G' : 'BGM0003G';
+    if (/单模/.test(t) && !/单纤/.test(t)) return 'BSFP-SM20';
+    return '';
+  }
+  if (kind === 'cabinet') {
+    const u = (t.match(/(\d+)u/) || [])[1] || '';
+    if (/服务器/.test(t) && u === '42') return 'CJG4260G';
+    return ({ '6': 'CJG0654J', '9': 'CJG0954J', '12': 'CJG1254J', '18': 'CJG1866J', '22': 'XC312606', '42': 'XC320606' })[u] || '';
+  }
+  return '';
+}
+function wiringCatOk(kind, cat, sm) {
+  switch (kind) {
+    case 'panel': return cat === '模块面板配线架' && sm.indexOf('面板') >= 0;
+    case 'module': return cat === '模块面板配线架' && sm.indexOf('模块') >= 0;
+    case 'crystal': return cat === '水晶头';
+    case 'cable': return cat === '网线';
+    case 'patchpanel': return cat === '模块面板配线架' && sm.indexOf('配线架') >= 0 && sm.indexOf('理线架') < 0;
+    case 'manager': return cat === '模块面板配线架' && sm.indexOf('理线架') >= 0;
+    case 'fibercable': return cat === '光缆';
+    case 'netjumper': return /网络跳线/.test(cat) || cat === '电话跳线';
+    case 'fiberjumper': return /光纤跳线/.test(cat);
+    case 'odf': return cat === 'ODF架终端盒预端接' || cat === 'ODF机柜，光交箱，分纤箱';
+    case 'coupler': return cat === '耦合器冷接子';
+    case 'sfp': return cat === '光模块';
+    case 'cabinet': return cat === '机柜';
+  }
+  return false;
+}
+function wiringSpecOk(kind, sm, t, has, len, core, port) {
+  // ① 品类专属排除 / 硬约束
+  if (kind === 'panel') {
+    if (has(/光纤|sc|lc/)) { if (sm.indexOf('光纤') < 0) return false; }
+    else if (/光纤|hdmi|含模块/.test(sm)) return false;
+    if (!has(/电话|语音/) && /语音/.test(sm)) return false;
+    if (port && summaryPortOf(sm) !== port) return false;
+  } else if (kind === 'module') {
+    if (!has(/电话|语音/) && /电话|语音/.test(sm)) return false;
+    if (!has(/光纤|hdmi/) && /光纤|hdmi/.test(sm)) return false;
+    if (has(/免打/)) { if (sm.indexOf('免打') < 0) return false; }
+    else if (has(/打线/)) { if (sm.indexOf('打线') < 0) return false; }
+    else if (has(/直通/)) { if (sm.indexOf('直通') < 0) return false; }
+  } else if (kind === 'crystal') {
+    if (sm.indexOf('水晶头') < 0 && !has(/直通|延长/)) return false;
+    if (!has(/电话|语音|rj11|6p|c6p/) && /电话|语音|话机|听筒|6p|4p4c|rj11/.test(sm)) return false;
+    if (has(/电话|语音|rj11|6p|c6p/) && !/电话|语音|6p|4p4c|rj11/.test(sm)) return false;
+  } else if (kind === 'cable') {
+    if (has(/室外/) && !/室外/.test(sm)) return false;
+    if (has(/室内/) && !/室内/.test(sm)) return false;
+    if (has(/安防/) && !/安防/.test(sm)) return false;
+    const bx = t.match(/(100|305)(?:米|m)/);
+    if (bx && !new RegExp('(^|[^0-9.])' + bx[1] + '\\s*(?:米|m(?![0-9a-z]))').test(sm)) return false;
+  } else if (kind === 'patchpanel') {
+    if (!has(/语音|电话|rj11|ddf|110/) && /语音|电话|rj11|ddf|110|三通/.test(sm)) return false;
+    if (has(/语音|电话|rj11/) && !/语音|rj11|电话/.test(sm)) return false;
+    if (has(/ddf/) && !/ddf/.test(sm)) return false;
+    if (port && summaryPortOf(sm) !== port) return false;
+    if (has(/空架|空盘|空箱/)) { if (!/空架|空盘|空箱/.test(sm)) return false; }
+    else if (/空架/.test(sm)) return false;
+  } else if (kind === 'fibercable') {
+    if (core && !new RegExp('(^|[^0-9])' + core + '芯').test(sm)) return false;
+    if (has(/室外/) && !/室外/.test(sm)) return false;
+    if (has(/室内/) && !/室内/.test(sm)) return false;
+    if (has(/皮线/) && !/皮线/.test(sm)) return false;
+    if (has(/gyta|层绞/) && !/gyta|层绞/.test(sm)) return false;
+    if (len >= 100 && !new RegExp('(^|[^0-9.])' + len + '\\s*(?:米|m(?![0-9a-z]))').test(sm)) return false;
+  } else if (kind === 'netjumper') {
+    if (!wiringHasLen(sm, len || 1)) return false;
+    if (!has(/电话|语音|rj11/) && /电话|语音|rj11/.test(sm)) return false;
+  } else if (kind === 'fiberjumper') {
+    if (!wiringHasLen(sm, len || 3)) return false;
+    if (has(/铠装/) && !/铠装/.test(sm)) return false;
+    if (has(/双芯/) && !has(/单芯/) && !/双芯/.test(sm)) return false;
+    if (has(/单芯/) && !has(/双芯/) && !/单芯/.test(sm)) return false;
+  } else if (kind === 'odf') {
+    if (core && !new RegExp('(^|[^0-9])' + core + '芯').test(sm)) return false;
+    if (port && summaryPortOf(sm) !== port) return false;
+    if (has(/odf|光纤配线架/) && !/odf|光纤配线架/.test(sm)) return false;
+    if (has(/分纤箱/) && !/分纤箱/.test(sm)) return false;
+    if (has(/光交箱|交接箱/) && !/交接箱|光交/.test(sm)) return false;
+    if (has(/终端盒/) && !/终端盒/.test(sm)) return false;
+    if (has(/接续盒|接头盒/) && !/接续盒|接头盒/.test(sm)) return false;
+    if (has(/尾纤/) && !/尾纤/.test(sm)) return false;
+    if (has(/熔纤盘|满配盘/) && !/熔纤盘|满配盘/.test(sm)) return false;
+    if (has(/满配/) && !/满配/.test(sm)) return false;
+    if (!has(/满配/) && has(/终端盒/) && /满配/.test(sm)) return false;
+  } else if (kind === 'coupler') {
+    if (has(/冷接/) && !/冷接/.test(sm)) return false;
+    if (has(/快速连接/) && !/快速连接/.test(sm)) return false;
+    if (!has(/冷接|快速连接/) && /冷接|快速连接|保护套管|熔接保护|热缩|保护管/.test(sm)) return false;
+    if (has(/双工/) && !has(/单工/) && !/双工/.test(sm)) return false;
+    if (has(/单工/) && !has(/双工/) && !/单工/.test(sm)) return false;
+  } else if (kind === 'sfp') {
+    if (has(/25g/) && !/25g/.test(sm)) return false;
+    if (has(/40g/) && !/40g/.test(sm)) return false;
+    if (has(/100g/) && !/100g/.test(sm)) return false;
+    if (has(/万兆|10g/) && !/万兆|10g/.test(sm)) return false;
+    if (has(/千兆|1\.25g/) && !/千兆|1\.25g/.test(sm)) return false;
+    if (has(/单纤/) && !/单纤/.test(sm)) return false;
+    if (has(/双纤/) && !/双纤/.test(sm)) return false;
+    if (has(/单模/) && !has(/多模/) && !/单模/.test(sm)) return false;
+    if (has(/多模/) && !has(/单模/) && !/多模/.test(sm)) return false;
+    if (!has(/电口/) && /电口/.test(sm)) return false;
+  } else if (kind === 'cabinet') {
+    const u = t.match(/(\d+)u/);
+    if (u && !new RegExp('(^|[^0-9])' + u[1] + 'u').test(sm)) return false;
+    if (has(/服务器/) && !/服务器/.test(sm)) return false;
+    if (!has(/服务器/) && /服务器/.test(sm)) return false;
+  }
+  // ② 等级（超六类/六类/超五类…）：需求点明就必须一致
+  const nLvl = wiringLevelOf(t);
+  if (nLvl && wiringLevelOf(sm) !== nLvl) return false;
+  // ③ 屏蔽：需求写非屏蔽 → 只要非屏蔽/UTP；写屏蔽 → 排除非屏蔽
+  if (/屏蔽/.test(t) && !/非屏蔽|utp/.test(t)) {
+    if (!/屏蔽/.test(sm) || /非屏蔽|utp/.test(sm)) return false;
+  } else if (/非屏蔽|utp/.test(t)) {
+    if (!/非屏蔽|utp/.test(sm)) return false;
+  }
+  // ④ 光纤接口（SC/LC/FC/ST/MPO）
+  if (kind === 'fiberjumper' || kind === 'fibercable' || kind === 'odf' || kind === 'coupler' || kind === 'sfp' || kind === 'panel') {
+    const ifs = ['sc', 'lc', 'fc', 'st', 'mpo'].filter(function (x) { return new RegExp('(^|[^a-z])' + x + '([^a-z]|$)').test(t); });
+    for (let i = 0; i < ifs.length; i++) { if (sm.indexOf(ifs[i]) < 0) return false; }
+  }
+  // ⑤ 单模/多模、OM3/OM4（光纤类 + 光模块）
+  if (kind === 'fiberjumper' || kind === 'odf' || kind === 'sfp' || kind === 'fibercable') {
+    if (has(/单模/) && !has(/多模/) && !/单模/.test(sm)) return false;
+    if (has(/多模/) && !has(/单模/) && !/多模/.test(sm)) return false;
+    if (has(/om4/) && !/om4/.test(sm)) return false;
+    else if (has(/om3/) && !/om3/.test(sm)) return false;
+  }
+  return true;
+}
 function resolveNeedProduct(need, allProds) {
   const t = String(need || '').replace(/\s+/g, '').toLowerCase();
   if (!t || !Array.isArray(allProds) || !allProds.length) return null;
   const has = function (re) { return re.test(t); };
+  const kind = wiringKindOf(t);
+  if (!kind) return null;
+  const pref = preferredModelOf(kind, t);
+  const len = needLenOf(t), core = needCoreOf(t), port = needPortOf(t);
   const cands = [];
   for (let i = 0; i < allProds.length; i++) {
     const p = allProds[i];
     if (!p) continue;
     const cat = String(p.categoryName || '');
-    const s = (String(p.summary || '') + ' ' + cat + ' ' + String(p.model || '')).toLowerCase();
-    let score = 0;
-    // ① 品类闸门（不认识的品类一律不猜）
-    if (has(/水晶头/)) {
-      if (cat.indexOf('水晶头') < 0) continue;
-      if (!has(/电话|语音|听筒/) && /电话|语音|听筒/.test(s)) continue;
-      score += 10;
-    } else if (has(/网线|双绞线|网络线/)) {
-      if (cat !== '网线') continue;
-      score += 10;
-    } else if (has(/模块/)) {
-      if (cat !== '模块面板配线架' || s.indexOf('模块') < 0) continue;
-      if (!has(/电话|语音/) && /电话|语音/.test(s)) continue;
-      score += 10;
-    } else if (has(/面板|插座/)) {
-      if (cat !== '模块面板配线架' || s.indexOf('面板') < 0) continue;
-      if (!has(/光纤|hdmi|sc|lc/) && /光纤|hdmi|sc单模|lc单模/.test(s)) continue;
-      score += 10;
-    } else {
-      continue;
-    }
-    // ② 规格硬约束：等级
-    if (has(/超六类|cat6a/)) { if (!/超六类|cat6a/.test(s)) continue; score += 6; }
-    else if (has(/六类|cat6/)) { if (!/六类|cat6/.test(s) || /超六类|cat6a/.test(s)) continue; score += 6; }
-    else if (has(/超五类|cat5e/)) { if (!/超五类|cat5e/.test(s)) continue; score += 6; }
-    else if (has(/七类|八类/)) { if (!/七类|八类/.test(s)) continue; score += 6; }
-    // ③ 屏蔽：明确写非屏蔽 → 只要非屏蔽/UTP；写屏蔽 → 排除非屏蔽
-    if (has(/非屏蔽/)) {
-      if (/屏蔽/.test(s) && !/非屏蔽|utp/.test(s)) continue;
-      if (!/非屏蔽|utp/.test(s)) continue;
-      score += 3;
-    } else if (has(/屏蔽/) && !has(/非屏蔽/)) {
-      if (!/屏蔽/.test(s) || /非屏蔽/.test(s)) continue;
-      score += 3;
-    }
-    // ④ 免打 / 打线 / 直通
-    if (has(/免打/)) { if (s.indexOf('免打') < 0) continue; score += 4; }
-    else if (has(/打线/)) { if (s.indexOf('打线') < 0) continue; score += 4; }
-    else if (has(/直通/)) { if (s.indexOf('直通') < 0) continue; score += 4; }
-    // ⑤ 口数/孔数（面板）
-    if (has(/单口|单孔|1口/)) { if (!/单口|单孔/.test(s)) continue; score += 4; }
-    else if (has(/双口|双孔|2口/)) { if (!/双口|双孔/.test(s)) continue; score += 4; }
-    else if (has(/四口|4口/)) { if (!/四口/.test(s)) continue; score += 4; }
-    // ⑥ 偏好：胜为（综合布线自有品牌）+2；未点名「安防」时安防专用款降权
+    const sm = (String(p.summary || '') + ' ' + String(p.model || '')).toLowerCase();
+    if (!wiringCatOk(kind, cat, sm)) continue;
+    if (!wiringSpecOk(kind, sm, t, has, len, core, port)) continue;
+    let score = 10;
+    if (pref && String(p.model || '').toUpperCase() === pref.toUpperCase()) score += 50;
     if (p.brand === '胜为') score += 2;
-    if (/安防/.test(s) && !has(/安防/)) score -= 2;
+    if (/安防/.test(sm) && !has(/安防/)) score -= 2;
     const rp = Number(p.retailPrice);
     cands.push({ p: p, score: score, rp: isFinite(rp) && rp > 0 ? rp : 1e9 });
   }
@@ -3738,7 +4035,7 @@ const CLEAN_BASE_SYS = [
   '9. 【原表增补的输出协议（v1.8.133）】用户上传的是工程造价表/工程量清单时，除非明确要求「另出一张/单独出一张/拆开/只列我们自己的设备」，一律按「原表基础上修改」：原表原有行列全部保留不动，只在右侧追加我们的品牌/型号/参数/数量；清单 items 与原表数据项**逐项一一对应、顺序不变**，每项给 rowIndex（第 N 个数据项，从 1 起，**不是 Excel 物理行号**）、origName（原表项目名称）、origModel（原表型号，没有就留空）、origQty（原表工程量），qty 必须照抄原表工程量，不许写成 1。思考过程里不要写任何数量或原表行内容。',
   '9.1 【线材/辅材必配（v1.8.141）】涉及布线、敷设、熔接、信息点的需求，配单必须把线材与配套辅材配齐：网线（超五/六类，按布线长度折算成 305 米/箱的箱数）、光缆（按芯数与距离选室外/室内型号）、光纤尾纤、光纤跳线、水晶头、信息模块、配线架等，一个都不能漏。商品库摘要按相关度排序且受字数预算裁剪——摘要里没看到的品类不等于库里没有，必须参考「全库品类目录」用 search_products 查库确认，查到就选型配入清单，全库确实没有才在回答里说明。原表里出现的每一类线材行（如「网线敷设」「光缆敷设」「尾纤熔接」）都必须有对应清单项，不许漏行。',
   '9.2 【库内无货也必须出清单（v1.8.142）】商品库/工具查不到某品类或某型号时，**绝不许因为「库里没有」就漏项**：① 摘要末尾的「相关品类速览 / 全库品类目录」显示某品类 0 款 = 库里暂无货，该品类仍按需求规格出清单行，model 写「品类名+关键规格（库外采购·规格待询）」，note 标「库外采购·暂无货，价格待询」；② 原表增补模式下，原表的每一行都必须有对应清单项（rowIndex/origName/origQty 照旧），库里没有对应产品就照常出该行并标注库外采购；③ 绝不许把库里没有的需求改成库里有的其他品类来"顶替"——那是漏项+错配双重错误；④ 系统渲染清单时会把带「库外采购」备注的行正常展示，价格列为空不影响出单。',
-  '9.3 【布线品类必须给库内真实型号（v1.8.152）】综合布线类（信息面板/信息模块/网线/水晶头/配线架/跳线等，胜为库内均有大量型号且有价格）必须给出库内真实型号：图纸/清单只写了品类描述（如「单孔信息插座面板」「六类免打模块」「六类非屏蔽网线」「六类水晶头」）时，先按品类+规格（六类/超五类、非屏蔽/屏蔽、免打/打线、单口/双口/四口）从商品库摘要或 search_products 查出真实型号再填进 items.model，铜缆网线/光缆同时用 query_dynamic_price 查动态价；**除非全库品类目录确认该品类 0 款，否则严禁把 model 写成「品类名（型号待确认）」「（待确认）」「（型号待定）」这类占位写法**（占位写法会被判未匹配、拿不到价格）；只有库里确实 0 款的品类（如摄像机/门禁）才写「XX（库外采购·规格待询）」并在 note 标「库外采购·暂无货，价格待询」。'
+  '9.3 【布线品类必须给库内真实型号（v1.8.152）】综合布线类（信息面板/信息模块/网线/水晶头/配线架/跳线等，胜为库内均有大量型号且有价格）必须给出库内真实型号：图纸/清单只写了品类描述（如「单孔信息插座面板」「六类免打模块」「六类非屏蔽网线」「六类水晶头」）时，先按品类+规格（六类/超五类、非屏蔽/屏蔽、免打/打线、单口/双口/四口）从商品库摘要或 search_products 查出真实型号再填进 items.model，铜缆网线/光缆同时用 query_dynamic_price 查动态价；**除非全库品类目录确认该品类 0 款，否则严禁把 model 写成「品类名（型号待确认）」「（待确认）」「（型号待定）」这类占位写法**（占位写法会被判未匹配、拿不到价格）；只有库里确实 0 款的品类（如摄像机/门禁）才写「XX（库外采购·规格待询）」并在 note 标「库外采购·暂无货，价格待询」；⑤ 布线/光缆/配线架/跳线/终端盒等未指定具体型号时，直接按固化默认款填写（均为库内真实型号，与后台自动回填一致）：面板 单口 CSIP301H、双口 CSIP302H、四口 CSIP304H、SC光纤面板 CMBSC01H、LC光纤面板 CMBLC01H；模块 六类免打 CMK6003H、六类打线 SIM-601、六类屏蔽免打 WNDF6001、超六类免打 CMK6A002、超五类免打 CMK5003H；水晶头 六类 CRJ6050U、超五类 CRJ5050U、六类屏蔽 CRC6050F；网线 六类非屏蔽 CXC6305D、超五类非屏蔽 CXC5305S、超六类非屏蔽 CLC6A57、六类屏蔽 CX6305FP、六类室外 LCO-6305；配线架 六类24口 CNDF624D、六类48口 NDF-648G、超五类24口 CNDF524W、超五类48口 NDF-548、超六类24口 CNDF-6A24、语音 CVDF250G；理线架 24口 CLXJ024、48口 CLXJ048、毛刷 CLXJ001；网络跳线 六类 LC-1201G(1m)/LC-1202G(2m)/LC-1203G(3m)、超五类 LC-2010C(1m)、超六类 LC-16010G(1m)；光纤跳线 单模 SC-SC FSC-101 / LC-LC FSC-107A / SC-LC FSC-108A（3米）、多模OM3 LC-LC FOC-1030、铠装 LC-LC 1米 FLCK-0101；光缆 GYTA室外单模 12芯 BGYTA-12C-2KM（4/6/16/24/36/48芯按芯数对应）、室内1芯皮线 BGJX1050、室外2芯皮线 BGJY2050；终端盒 4口 FBM-104KF、8口 FWBO-108KF、4口SC满配 FWBO-144S-S；ODF 24芯 ODF-1024；束状尾纤 12芯SC FSS-1210；分纤箱 24芯 BFQ00024；耦合器 SC-SC OCS-101、LC-LC双工 OCL-201；光模块 千兆单模双纤 BSFP-SM20、万兆单模双纤 BGM0003G、万兆多模 BGM0004G、千兆电口 BGR0125G；机柜 42U网络 XC320606、12U CJG1254J、22U XC312606、42U服务器 CJG4260G。用户点名其他型号时以点名为准；改默认款以 aiChat 的 PREFERRED_MODELS 为准。'
 ];
 
 function buildPrompt(opts) {
