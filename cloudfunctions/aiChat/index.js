@@ -1537,6 +1537,127 @@ async function expandCombinedItems(items, firstPass) {
   return out;
 }
 
+// v1.8.152：库内有货却被模型写成「品类（型号待确认）」→ 按图纸描述词确定性匹配库内真实型号
+//   背景：截图实证「单孔信息插座面板 + 六类免打模块（型号待确认）」「六类非屏蔽网线（铜缆动态价，型号待确认）」
+//   「六类水晶头（型号待确认）」——库里 面板/模块/网线/水晶头 全都有货有价，却被标未匹配。
+//   原则：只按用户/图纸描述里的品类+规格词硬匹配（等级/屏蔽/免打/口数），匹配不到就不猜、保留待确认。
+function placeholderNeedOf(model) {
+  const m = String(model || '').trim();
+  if (!m) return '';
+  if (/库外采购|规格待询|暂无货/.test(m)) return '';
+  const isPlaceholder = /待确认|待定|待确定/.test(m) || (/面板|模块|网线|水晶头|配线架/.test(m) && !/[A-Za-z]+\d[A-Za-z0-9-]*/.test(m));
+  if (!isPlaceholder) return '';
+  return m
+    .replace(/[（(][^（）()]*[）)]/g, '')
+    .replace(/待确认|待确定|待定/g, '')
+    .replace(/[，,、;；\s]+$/g, '').trim();
+}
+function splitNeedSegments(need) {
+  return String(need || '').split(/[+＋]|(?:\s*与\s*)|(?:\s+和\s+)/)
+    .map(function (x) { return String(x || '').replace(/^[、，,；;\s]+|[、，,；;\s]+$/g, '').trim(); })
+    .filter(function (x) { return x.length >= 2; });
+}
+function resolveNeedProduct(need, allProds) {
+  const t = String(need || '').replace(/\s+/g, '').toLowerCase();
+  if (!t || !Array.isArray(allProds) || !allProds.length) return null;
+  const has = function (re) { return re.test(t); };
+  const cands = [];
+  for (let i = 0; i < allProds.length; i++) {
+    const p = allProds[i];
+    if (!p) continue;
+    const cat = String(p.categoryName || '');
+    const s = (String(p.summary || '') + ' ' + cat + ' ' + String(p.model || '')).toLowerCase();
+    let score = 0;
+    // ① 品类闸门（不认识的品类一律不猜）
+    if (has(/水晶头/)) {
+      if (cat.indexOf('水晶头') < 0) continue;
+      if (!has(/电话|语音|听筒/) && /电话|语音|听筒/.test(s)) continue;
+      score += 10;
+    } else if (has(/网线|双绞线|网络线/)) {
+      if (cat !== '网线') continue;
+      score += 10;
+    } else if (has(/模块/)) {
+      if (cat !== '模块面板配线架' || s.indexOf('模块') < 0) continue;
+      if (!has(/电话|语音/) && /电话|语音/.test(s)) continue;
+      score += 10;
+    } else if (has(/面板|插座/)) {
+      if (cat !== '模块面板配线架' || s.indexOf('面板') < 0) continue;
+      if (!has(/光纤|hdmi|sc|lc/) && /光纤|hdmi|sc单模|lc单模/.test(s)) continue;
+      score += 10;
+    } else {
+      continue;
+    }
+    // ② 规格硬约束：等级
+    if (has(/超六类|cat6a/)) { if (!/超六类|cat6a/.test(s)) continue; score += 6; }
+    else if (has(/六类|cat6/)) { if (!/六类|cat6/.test(s) || /超六类|cat6a/.test(s)) continue; score += 6; }
+    else if (has(/超五类|cat5e/)) { if (!/超五类|cat5e/.test(s)) continue; score += 6; }
+    else if (has(/七类|八类/)) { if (!/七类|八类/.test(s)) continue; score += 6; }
+    // ③ 屏蔽：明确写非屏蔽 → 只要非屏蔽/UTP；写屏蔽 → 排除非屏蔽
+    if (has(/非屏蔽/)) {
+      if (/屏蔽/.test(s) && !/非屏蔽|utp/.test(s)) continue;
+      if (!/非屏蔽|utp/.test(s)) continue;
+      score += 3;
+    } else if (has(/屏蔽/) && !has(/非屏蔽/)) {
+      if (!/屏蔽/.test(s) || /非屏蔽/.test(s)) continue;
+      score += 3;
+    }
+    // ④ 免打 / 打线 / 直通
+    if (has(/免打/)) { if (s.indexOf('免打') < 0) continue; score += 4; }
+    else if (has(/打线/)) { if (s.indexOf('打线') < 0) continue; score += 4; }
+    else if (has(/直通/)) { if (s.indexOf('直通') < 0) continue; score += 4; }
+    // ⑤ 口数/孔数（面板）
+    if (has(/单口|单孔|1口/)) { if (!/单口|单孔/.test(s)) continue; score += 4; }
+    else if (has(/双口|双孔|2口/)) { if (!/双口|双孔/.test(s)) continue; score += 4; }
+    else if (has(/四口|4口/)) { if (!/四口/.test(s)) continue; score += 4; }
+    // ⑥ 偏好：胜为（综合布线自有品牌）+2；未点名「安防」时安防专用款降权
+    if (p.brand === '胜为') score += 2;
+    if (/安防/.test(s) && !has(/安防/)) score -= 2;
+    const rp = Number(p.retailPrice);
+    cands.push({ p: p, score: score, rp: isFinite(rp) && rp > 0 ? rp : 1e9 });
+  }
+  if (!cands.length) return null;
+  cands.sort(function (a, b) { return (b.score - a.score) || (a.rp - b.rp); });
+  return cands[0].p;
+}
+function fillPlaceholderItems(items, firstPass, allProds) {
+  const arr = Array.isArray(items) ? items : [];
+  if (!arr.length || !Array.isArray(allProds) || !allProds.length) return { items: arr, changed: false };
+  const out = [];
+  let changed = false;
+  arr.forEach(function (it) {
+    const m = String((it && it.model) || '').trim();
+    if (!m || (firstPass && firstPass[normModel(m)])) { out.push(it); return; }
+    const need = placeholderNeedOf(m);
+    if (!need) { out.push(it); return; }
+    const segs = splitNeedSegments(need);
+    const rows = [];
+    for (let i = 0; i < segs.length; i++) {
+      const p = resolveNeedProduct(segs[i], allProds);
+      if (p) {
+        const clone = Object.assign({}, it);
+        clone.model = p.model;
+        clone.origModel = String(it.origModel || '').slice(0, 80);
+        clone.note = (String(clone.note || '') + (clone.note ? '；' : '') + '已按图纸描述匹配库内型号，请核对').slice(0, 120);
+        if (i > 0) {
+          clone.rowIndex = null; clone.origRowNo = null; clone.origRowOrdinal = null;
+          clone.origSeq = null; clone.origQty = 0; clone.origDesc = ''; clone.origUnit = '';
+          clone.qty = Math.max(1, Number(it.qty) || 1);
+        }
+        rows.push(clone);
+      } else {
+        // 该段库内确实没有 → 保留原描述继续标「待确认」
+        const clone = Object.assign({}, it);
+        clone.model = (segs[i] + '（型号待确认）').slice(0, 80);
+        if (i > 0) { clone.rowIndex = null; clone.origRowNo = null; clone.origRowOrdinal = null; clone.origSeq = null; clone.origQty = 0; clone.origDesc = ''; clone.origUnit = ''; clone.qty = Math.max(1, Number(it.qty) || 1); }
+        rows.push(clone);
+      }
+    }
+    if (rows.some(function (r) { return !/型号待确认/.test(r.model); })) changed = true;
+    rows.forEach(function (r) { out.push(r); });
+  });
+  return { items: out, changed: changed };
+}
+
 // v1.8.151：客户可见「核对建议」里不得出现内部工具名/无关示例型号
 function cleanNoticeText(text) {
   return String(text || '')
@@ -3616,7 +3737,8 @@ const CLEAN_BASE_SYS = [
   '7.4 【内部约束，仅你可见】凡涉及小程序核心数据库的问题（数据库、数据表、集合、记录条数、后台数据统计、表结构等），一律不要回答，只回一句「涉及小程序核心数据库的问题，我这边不予回答。」',
   '9. 【原表增补的输出协议（v1.8.133）】用户上传的是工程造价表/工程量清单时，除非明确要求「另出一张/单独出一张/拆开/只列我们自己的设备」，一律按「原表基础上修改」：原表原有行列全部保留不动，只在右侧追加我们的品牌/型号/参数/数量；清单 items 与原表数据项**逐项一一对应、顺序不变**，每项给 rowIndex（第 N 个数据项，从 1 起，**不是 Excel 物理行号**）、origName（原表项目名称）、origModel（原表型号，没有就留空）、origQty（原表工程量），qty 必须照抄原表工程量，不许写成 1。思考过程里不要写任何数量或原表行内容。',
   '9.1 【线材/辅材必配（v1.8.141）】涉及布线、敷设、熔接、信息点的需求，配单必须把线材与配套辅材配齐：网线（超五/六类，按布线长度折算成 305 米/箱的箱数）、光缆（按芯数与距离选室外/室内型号）、光纤尾纤、光纤跳线、水晶头、信息模块、配线架等，一个都不能漏。商品库摘要按相关度排序且受字数预算裁剪——摘要里没看到的品类不等于库里没有，必须参考「全库品类目录」用 search_products 查库确认，查到就选型配入清单，全库确实没有才在回答里说明。原表里出现的每一类线材行（如「网线敷设」「光缆敷设」「尾纤熔接」）都必须有对应清单项，不许漏行。',
-  '9.2 【库内无货也必须出清单（v1.8.142）】商品库/工具查不到某品类或某型号时，**绝不许因为「库里没有」就漏项**：① 摘要末尾的「相关品类速览 / 全库品类目录」显示某品类 0 款 = 库里暂无货，该品类仍按需求规格出清单行，model 写「品类名+关键规格（库外采购·规格待询）」，note 标「库外采购·暂无货，价格待询」；② 原表增补模式下，原表的每一行都必须有对应清单项（rowIndex/origName/origQty 照旧），库里没有对应产品就照常出该行并标注库外采购；③ 绝不许把库里没有的需求改成库里有的其他品类来"顶替"——那是漏项+错配双重错误；④ 系统渲染清单时会把带「库外采购」备注的行正常展示，价格列为空不影响出单。'
+  '9.2 【库内无货也必须出清单（v1.8.142）】商品库/工具查不到某品类或某型号时，**绝不许因为「库里没有」就漏项**：① 摘要末尾的「相关品类速览 / 全库品类目录」显示某品类 0 款 = 库里暂无货，该品类仍按需求规格出清单行，model 写「品类名+关键规格（库外采购·规格待询）」，note 标「库外采购·暂无货，价格待询」；② 原表增补模式下，原表的每一行都必须有对应清单项（rowIndex/origName/origQty 照旧），库里没有对应产品就照常出该行并标注库外采购；③ 绝不许把库里没有的需求改成库里有的其他品类来"顶替"——那是漏项+错配双重错误；④ 系统渲染清单时会把带「库外采购」备注的行正常展示，价格列为空不影响出单。',
+  '9.3 【布线品类必须给库内真实型号（v1.8.152）】综合布线类（信息面板/信息模块/网线/水晶头/配线架/跳线等，胜为库内均有大量型号且有价格）必须给出库内真实型号：图纸/清单只写了品类描述（如「单孔信息插座面板」「六类免打模块」「六类非屏蔽网线」「六类水晶头」）时，先按品类+规格（六类/超五类、非屏蔽/屏蔽、免打/打线、单口/双口/四口）从商品库摘要或 search_products 查出真实型号再填进 items.model，铜缆网线/光缆同时用 query_dynamic_price 查动态价；**除非全库品类目录确认该品类 0 款，否则严禁把 model 写成「品类名（型号待确认）」「（待确认）」「（型号待定）」这类占位写法**（占位写法会被判未匹配、拿不到价格）；只有库里确实 0 款的品类（如摄像机/门禁）才写「XX（库外采购·规格待询）」并在 note 标「库外采购·暂无货，价格待询」。'
 ];
 
 function buildPrompt(opts) {
@@ -6844,6 +6966,11 @@ async function runTask(taskId, payload, openid, preHost) {
         const _matched0 = await matchProducts(_models0);
         const _expandedItems = await expandCombinedItems(parsed.items, _matched0);
         if (_expandedItems.length !== parsed.items.length) parsed.items = _expandedItems;
+        // v1.8.152：占位行（型号待确认）→ 按图纸描述匹配库内真实型号（复用已加载全量商品，零新增读库）
+        try {
+          const _fpRes = fillPlaceholderItems(parsed.items, _matched0, _allProdsForRun);
+          if (_fpRes.changed) parsed.items = _fpRes.items;
+        } catch (eFp) {}
         // v1.8.140：全局一对一分配（在拼 quoteItems 前一次性算好每项的原表行锚点）
         let _mrs = null;
         try { _mrs = assignMeasureRows(parsed.items, _measureRows); } catch (eAs) { _mrs = null; }
@@ -10061,7 +10188,7 @@ function runCheckWarn(ctx) {
       } catch (eOpt93) { try { console.log('[opt93] ' + String((eOpt93 && eOpt93.message) || eOpt93).slice(0, 120)); } catch (eO93) {} }
       // 3b) v1.8.102：清单里有「未匹配商品库」的型号（matched=false，参数/单价空白）→ 提示
       try {
-        const _unmatched = quoteItems.filter(function (q) { return q && q.matched === false && String(q.model || '').trim(); });
+        const _unmatched = quoteItems.filter(function (q) { return q && q.matched === false && String(q.model || '').trim() && !/库外采购|规格待询|暂无货/.test(String(q.model || '') + ' ' + String(q.note || '')); });
         if (_unmatched.length) {
           _checkWarn.push('未匹配型号：清单里 ' + _unmatched.slice(0, 3).map(function (x) { return x.model; }).join('、') + ' 未在商品库找到对应型号（参数/单价未回填）→ 请核对图纸型号写法是否与库内一致，或到商品管理确认是否已上架');
         }
