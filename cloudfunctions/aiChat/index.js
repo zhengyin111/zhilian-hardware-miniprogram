@@ -34,6 +34,8 @@ const GROWTH = require('./_growth');
 const REVOKE = require('./_revoke');
 // v1.8.132：WorkBuddy 三张动态价库（铜缆/光缆/蓄电池）+ get_live_price 当日铜/铅价
 const DPRICE = require('./_dynamicPrice').createDynamicPrice(db, cloud.downloadFile);
+// v1.8.150：★ DWG/DXF 云端原地解析（纯 JS，无第三方转换、图纸不出云）
+const CADTEXT = require('./_cadText');
 
 // ── 基础工具 ─────────────────────────────────────────────────
 function normModel(m) {
@@ -2107,6 +2109,7 @@ function fileToText(buf, name) {
   if (ext === 'csv') return buf.toString('utf8');
   if (/^(pdf)$/i.test(ext)) return pdfToText(buf, 400000);
   if (/^(docx?)$/i.test(ext)) return docxToText(buf, 400000);
+  if (/^(dwg|dxf)$/i.test(ext)) return CADTEXT.cadToText(buf, name, 400000);   // v1.8.150：CAD 图纸原地解析
   if (/^(jpg|jpeg|png|webp|gif|bmp)$/i.test(ext)) return '';   // 图片跳过（zip 里不处理图片）
   return buf.toString('utf8').slice(0, 400000);
 }
@@ -2140,6 +2143,7 @@ async function parseKbFile(payload) {
   }
   if (/^(pdf)$/i.test(ext)) return textToItems(pdfToText(buf, 400000), payload.name);
   if (/^(docx?)$/i.test(ext)) return textToItems(docxToText(buf, 400000), payload.name);
+  if (/^(dwg|dxf)$/i.test(ext)) return textToItems(CADTEXT.cadToText(buf, payload.name, 400000), payload.name);
   if (/^(jpg|jpeg|png|webp|gif|bmp)$/i.test(ext)) throw new Error('图片暂时不能拆成知识条目，请用文本类文件');
   return textToItems(buf.toString('utf8').slice(0, 400000), payload.name);
 }
@@ -2864,6 +2868,7 @@ async function _runKbAiLearnBody(t, taskId, openid, started, budgetMs, host) {
         else if (ext === 'csv') text = buf.toString('utf8');
         else if (/^(pdf)$/i.test(ext)) text = pdfToText(buf, 400000);
         else if (/^(docx?)$/i.test(ext)) text = docxToText(buf, 400000);
+        else if (/^(dwg|dxf)$/i.test(ext)) text = CADTEXT.cadToText(buf, payload.name, 400000);
         else text = buf.toString('utf8');
         units = aiLearnUnits(text).slice(0, KB_AI_UNITS_CAP);   // v1.6.80：不按 1600 截断
       }
@@ -3769,6 +3774,13 @@ function buildPrompt(opts) {
   if (files.length) parts.push('【本次附件（仅作本次任务输入：若是工程造价表/工程量清单，默认在原表基础上修改 —— 原表原有行列不动，只在原型号参数后追加我们的型号/参数列，除非用户明确要求「另出一张」；不要把它当作知识来源）】\n' + files.map(function (f) {
     return '--- ' + (f.name || '文件') + ' ---\n' + String(f.text || '').slice(0, 6000);
   }).join('\n'));
+  // v1.8.150：CAD 图纸直读后的配单要求 —— 只列实读型号，重复次数仅参考，不臆测点位
+  if (files.some(function (f) { return f && (f.kind === 'cad' || /\.(dwg|dxf)$/i.test(String(f.name || ''))); })) {
+    parts.push('【图纸配单说明】\n上面的「CAD 图纸解析结果」是从图纸里实读出的文字标注与图块统计。\n'
+      + '1) 只把图中明确出现的设备、空开、线缆型号与规格纳入清单，按商品库匹配我方型号与价格；\n'
+      + '2) 标注的重复次数只作数量参考，图中未明写数量的项在备注标「数量待核对」，不要凭图名或经验臆测点位；\n'
+      + '3) 若解析结果显示「解析失败 / 超出上限 / 未读出图元」，请如实告知并请用户另存 DXF、导出 PDF 或设备材料表，不要编造清单。');
+  }
   // v1.8.109：★ 若附件是「工程量清单」，单独把每行的「工程量（数量）」摆成表 —— items[i].qty 必须=原表该行工程量；
   //   用户实证：原表 工程量 1/8/24/4，AI 输出的清单数量全写成 1（模型没把「工程量」列当数量）。
   if (files.length) {
@@ -3981,7 +3993,7 @@ function salvageModelJson(text) {
 //   展开看到像乱码且像另一套方案；这里剥掉 Markdown 表格行、代码围栏、裸 JSON 行。
 // v1.8.124：★ 思考泄漏清洗 —— 模型会在 reasoning 里复述系统规则/提示词原文（「按规则 9…」「本次系统提示说『纯技术问答…』」），
 //   甚至整段纠结规则冲突，用户看到一屏内部话术。这里按句剔除这类内部元话语，只留技术推理。
-const THINK_LEAK_RE = /(规则\s*\d|规则[一二三四五六七八九十]|硬规则|硬约束|规则冲突|规则库|规则要求|规则明确|系统提示|本次提示|系统要求|系统契约|输出契约|提示词|system\s*prompt|JSON\s*契约|纯技术问答|意图路由|路由到|分流|被判|判成|判为|本次不是配单|不要生成配单清单|不需要生成配单清单|不需要配单|不要输出\s*JSON|输出\s*JSON|JSON\s*格式|不要调用工具|无需调用工具|用户说[：:]|用户的意思是|本次系统|系统说|提示说|规则说|思考过程(?:里)?(?:不要|不能|别)|我该听|听哪个|这里有冲突|有冲突|优先级最高|不要表格|不是配单|知识库摘录|商品摘要作答|单独成段|最核心的判断放在开头)/i;
+const THINK_LEAK_RE = /(规则\s*\d|规则[一二三四五六七八九十]|硬规则|硬约束|规则冲突|规则库|规则要求|规则明确|系统提示|本次提示|系统要求|系统契约|输出契约|提示词|system\s*prompt|JSON\s*契约|纯技术问答|意图路由|路由到|分流|被判|判成|判为|本次不是配单|不要生成配单清单|不需要生成配单清单|不需要配单|不要输出\s*JSON|输出\s*JSON|JSON\s*格式|不要调用工具|无需调用工具|用户说[：:]|用户的意思是|本次系统|系统说|提示说|规则说|思考过程(?:里)?(?:不要|不能|别)|我该听|听哪个|这里有冲突|有冲突|优先级最高|不要表格|不是配单|知识库摘录|商品摘要作答|单独成段|最核心的判断放在开头|按照规则|按规则|依据规则|这里的工具|工具只有|可用工具|工具列表|工具调用|search_h_products|search_products|getProducts|dwg2dxf|cad_takeoff|capability\.py|bootstrap\.py|ezdxf|LibreDWG|ODA File Converter|本地 Python|本机无转换器)/i;
 function stripThinkLeak(text) {
   const raw = String(text || '');
   if (!raw || !THINK_LEAK_RE.test(raw)) return raw;
@@ -5269,6 +5281,24 @@ async function runTask(taskId, payload, openid, preHost) {
   try { _modLastAct = Date.now(); _modStart = Date.now(); } catch (eLA) {}
   try {
     await pushStep(taskId, 'parse', '理解需求', (payload.message || '').slice(0, 80) + ((payload.files || []).length ? ('，附件 ' + payload.files.length + ' 个') : ''));
+    // v1.8.150：★ CAD 图纸在云端异步任务里原地读取（客户端 callFunction 有 3s 上限，云端 0.88MB 实测约 8s）
+    //   客户端只传 fileID，这里下载 → 解析成设备文字标注/块统计 → 回填 text，后续 buildMessages 自动带上。
+    if ((payload.files || []).some(function (f) { return f && f.fileID && /\.(dwg|dxf)$/i.test(String(f.name || '')) && !f.text; })) {
+      await pushStep(taskId, 'parse', '读取图纸', '正在识别图内设备标注与图块…');
+      for (let _ci = 0; _ci < (payload.files || []).length; _ci++) {
+        const _cf = payload.files[_ci];
+        if (!_cf || !_cf.fileID || _cf.text || !/\.(dwg|dxf)$/i.test(String(_cf.name || ''))) continue;
+        try {
+          const _dl = await cloud.downloadFile({ fileID: _cf.fileID });
+          _cf.text = (_dl && _dl.fileContent)
+            ? CADTEXT.cadToText(_dl.fileContent, _cf.name, 10000)
+            : '【图纸下载失败】未能取得文件内容，请重新上传或提供设备材料表。';
+        } catch (eCad) {
+          _cf.text = '【图纸下载失败】' + String((eCad && eCad.message) || eCad || '未知错误').slice(0, 80) + '，请重新上传或提供设备材料表。';
+        }
+      }
+      try { await setTask(taskId, { payload: payload, updatedAt: Date.now() }); } catch (eSaveP) {}
+    }
     // v1.6.72：涉及小程序核心数据库的问题 → 一律拒答，不调模型
     if (!(payload.files || []).length && isDbQuestion(payload.message)) {
       await setTask(taskId, {
@@ -8784,6 +8814,7 @@ exports.main = async (event) => {
         if (/^(xlsx?)$/i.test(ext)) { kind = 'xlsx'; text = xlsxToText(buf, 10000); }
         else if (/^(pdf)$/i.test(ext)) { kind = 'pdf'; text = pdfToText(buf, 10000); }
         else if (/^(docx?)$/i.test(ext)) { kind = 'docx'; text = docxToText(buf, 10000); }
+        else if (/^(dwg|dxf)$/i.test(ext)) { kind = 'cad'; text = CADTEXT.cadToText(buf, name, 10000); }   // v1.8.150：DWG/DXF 直接解析
         else if (/^(jpg|jpeg|png|webp|gif|bmp)$/i.test(ext)) { kind = 'image'; text = ''; }
         else { kind = 'text'; text = buf.toString('utf8').slice(0, 10000); }
         return { success: true, kind: kind, text: text, name: name };
@@ -8815,6 +8846,8 @@ exports.main = async (event) => {
           items = textToItems(pdfToText(buf, 20000), name);
         } else if (/^(docx?)$/i.test(ext)) {
           items = textToItems(docxToText(buf, 20000), name);
+        } else if (/^(dwg|dxf)$/i.test(ext)) {
+          items = textToItems(CADTEXT.cadToText(buf, name, 20000), name);
         } else if (/^(txt|md|json|log)$/i.test(ext)) {
           items = textToItems(buf.toString('utf8').slice(0, 20000), name);
         } else if (/^(jpg|jpeg|png|webp|gif|bmp)$/i.test(ext)) {

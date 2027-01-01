@@ -1363,7 +1363,12 @@ const __compCfg = ({
             : /^(xlsx?)$/i.test(ext) ? 'xlsx'
             : /^(pdf)$/i.test(ext) ? 'pdf'
             : /^(docx?)$/i.test(ext) ? 'docx'
+            : /^(dwg|dxf)$/i.test(ext) ? 'cad'
             : 'text';
+          // v1.8.150：CAD 图纸直接解析上限 20MB，选文件时就提示，避免白等上传
+          if (kind === 'cad' && f.size && f.size > 20 * 1024 * 1024) {
+            wx.showToast({ title: '图纸超过20MB，建议拆分或给材料表', icon: 'none', duration: 2500 });
+          }
           if (ai.isPlainTextFile(name)) {
             try {
               const text = await readTextFile(f.path);
@@ -1595,15 +1600,21 @@ const __compCfg = ({
       for (let i = 0; i < filesForRun.length; i++) {
         const f = filesForRun[i];
         if (f.fileID) {
-          const pr = await callFunction('aiChat', { action: 'parseFile', fileID: f.fileID, name: f.name, kind: f.kind });
-          // v1.6.160：★ 图片必须把 fileID 一起带给后端 —— 后端要下载图片做 dataURL 交给视觉模型；
-          //   之前这里只带 name/kind/text，fileID 丢了 → 后端 `imgFiles.filter(f=>f.fileID)` 为空 → 模型只能看到文件名
-          filePayload.push({ name: f.name, kind: pr && pr.kind ? pr.kind : f.kind, text: (pr && pr.text) || '', fileID: f.fileID });
+          // v1.8.150：CAD 图纸云端解析约 8s，超出客户端 callFunction 3s 上限 → 只传 fileID，
+          //   由云端配单任务异步下载并原地解析（进度显示「读取图纸」），客户端零等待。
+          if (f.kind === 'cad' || /\.(dwg|dxf)$/i.test(String(f.name || ''))) {
+            filePayload.push({ name: f.name, kind: 'cad', text: '', fileID: f.fileID });
+          } else {
+            const pr = await callFunction('aiChat', { action: 'parseFile', fileID: f.fileID, name: f.name, kind: f.kind });
+            // v1.6.160：★ 图片必须把 fileID 一起带给后端 —— 后端要下载图片做 dataURL 交给视觉模型；
+            //   之前这里只带 name/kind/text，fileID 丢了 → 后端 `imgFiles.filter(f=>f.fileID)` 为空 → 模型只能看到文件名
+            filePayload.push({ name: f.name, kind: pr && pr.kind ? pr.kind : f.kind, text: (pr && pr.text) || '', fileID: f.fileID });
+          }
         } else {
           filePayload.push({ name: f.name, kind: f.kind || 'text', text: f.text || '' });
         }
       }
-    } catch (e) { filePayload = files.map(function (f) { return { name: f.name, kind: 'text', text: f.text || '' }; }); }
+    } catch (e) { filePayload = filesForRun.map(function (f) { return { name: f.name, kind: f.kind || 'text', text: f.text || '', fileID: f.fileID || '' }; }); }
 
     // 历史（只发 user/assistant 的纯文本，最多 6 条）—— 只取「本会话」的消息，不串历史会话
     // v1.6.152：history 带上上一轮清单（items 简表）→ 用户续问「这套方案改成…」时模型记得配过什么
