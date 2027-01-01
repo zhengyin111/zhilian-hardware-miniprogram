@@ -1472,6 +1472,83 @@ async function matchProducts(models) {
   return out;
 }
 
+// v1.8.151：图纸合并标注拆行 —— 图纸常把两款并列写成 "CSIP301H + CMK6003H"，
+//   normModel 会把它当成一整个型号 → 精确匹配必失败 → 明明库里有货有价却报「未匹配」。
+//   仅在整串精确匹配不到时，按连接符拆开并逐款查库；能查到库内真型号才拆行，不臆测。
+function splitCombinedModel(model) {
+  const s = String(model || '').trim();
+  if (!/[+＋/、,&＆]|(?:\s*与\s*)|\s{2,}/.test(s)) return [];
+  const parts = s.split(/[+＋/、,&＆]|\s*与\s*|\s+/)
+    .map(function (x) { return String(x || '').trim().replace(/^[（(【\[]+|[）)】\]]+$/g, '').trim(); })
+    .filter(function (x) { return x.length >= 4 && x.length <= 60 && /[A-Za-z]/.test(x) && /\d/.test(x); });
+  const seen = {};
+  return parts.filter(function (x) { const k = normModel(x); if (!k || seen[k]) return false; seen[k] = 1; return true; });
+}
+async function expandCombinedItems(items, firstPass) {
+  const arr = Array.isArray(items) ? items : [];
+  if (!arr.length || !firstPass) return arr;
+  const tokens = [], owners = [];
+  arr.forEach(function (it, idx) {
+    const m = String((it && it.model) || '').trim();
+    if (!m || firstPass[normModel(m)]) return;
+    const parts = splitCombinedModel(m);
+    if (parts.length < 2) return;
+    parts.forEach(function (p) { tokens.push(p); owners.push(idx); });
+  });
+  if (!tokens.length) return arr;
+  let hitMap = {};
+  try { hitMap = await matchProducts(tokens); } catch (e) { return arr; }
+  const byOwner = {};
+  tokens.forEach(function (t, i) {
+    const p = hitMap[normModel(t)];
+    if (!p) return;
+    const oi = owners[i];
+    if (!byOwner[oi]) byOwner[oi] = { models: [], hitRaw: {} };
+    if (byOwner[oi].models.indexOf(p.model) < 0) byOwner[oi].models.push(p.model);
+    byOwner[oi].hitRaw[normModel(t)] = true;
+  });
+  const out = [];
+  arr.forEach(function (it, idx) {
+    const h = byOwner[idx];
+    if (!h || !h.models.length) { out.push(it); return; }
+    const parts = splitCombinedModel(String((it && it.model) || ''));
+    h.models.forEach(function (md, j) {
+      const clone = Object.assign({}, it);
+      clone.model = md;
+      clone.note = (String(clone.note || '') + (clone.note ? '；' : '') + '图纸合并标注拆分').slice(0, 120);
+      if (j > 0) {
+        // 同一原表行拆出的后续行不再抢占原表行锚点与工程量
+        clone.rowIndex = null; clone.origRowNo = null; clone.origRowOrdinal = null;
+        clone.origSeq = null; clone.origQty = 0; clone.origDesc = ''; clone.origUnit = '';
+        clone.qty = Math.max(1, Number(it.qty) || 1);
+      }
+      out.push(clone);
+    });
+    const rest = parts.filter(function (p) { return !h.hitRaw[normModel(p)]; });
+    if (rest.length) {
+      const clone = Object.assign({}, it);
+      clone.model = rest.join(' + ').slice(0, 80);
+      clone.note = (String(clone.note || '') + (clone.note ? '；' : '') + '其余标注未在商品库匹配').slice(0, 120);
+      clone.rowIndex = null; clone.origRowNo = null; clone.origRowOrdinal = null;
+      clone.origSeq = null; clone.origQty = 0; clone.origDesc = ''; clone.origUnit = '';
+      out.push(clone);
+    }
+  });
+  return out;
+}
+
+// v1.8.151：客户可见「核对建议」里不得出现内部工具名/无关示例型号
+function cleanNoticeText(text) {
+  return String(text || '')
+    .replace(/价格口径|对外报价口径/g, '报价方式')
+    .replace(/选型口径|判断口径/g, '选型要求')
+    .replace(/计算口径|折算口径/g, '计算方式')
+    .replace(/口径/g, '方式')
+    .replace(/\s*\b(search_h_products|search_products|get_product_detail|match_product|verify_quote|list_categories|check_duplicate)\b\s*/gi, '商品库核对')
+    .replace(/（\s*用商品库核对[^）]*）/g, '')
+    .replace(/请用商品库核对[^，。；\n]*/g, '请核对库内型号');
+}
+
 
 // v1.6.141：模型表现统计 —— 每次对话任务结束写一条到 aiModelStats 集合（按天聚合，供超管看板）。
 //   记录：date / model / ok / fail / totalMs / avgMs / degraded。读改写在 aiConfig 里做（避免本函数权限问题）。
@@ -6762,6 +6839,11 @@ async function runTask(taskId, payload, openid, preHost) {
     // 6) 型号 → 商品库匹配 + 价格按身份回填（AI 不报价）
     let quoteItems = [];
       if (parsed.items.length) {
+        // v1.8.151：先做一次精确匹配；合并标注（如 "CSIP301H + CMK6003H"）查不到时拆成库内真型号行
+        const _models0 = parsed.items.map(function (it) { return it.model; });
+        const _matched0 = await matchProducts(_models0);
+        const _expandedItems = await expandCombinedItems(parsed.items, _matched0);
+        if (_expandedItems.length !== parsed.items.length) parsed.items = _expandedItems;
         // v1.8.140：全局一对一分配（在拼 quoteItems 前一次性算好每项的原表行锚点）
         let _mrs = null;
         try { _mrs = assignMeasureRows(parsed.items, _measureRows); } catch (eAs) { _mrs = null; }
@@ -6988,7 +7070,7 @@ async function runTask(taskId, payload, openid, preHost) {
     if (_checkWarn && _checkWarn.length && !_noticeOut) {
       const _wList = _checkWarn.slice(0, 3).map(function (w) { return '· ' + String(w || '').replace(/[；。]+$/, ''); });
       if (_checkWarn.length > 3) _wList.push('· 另有 ' + (_checkWarn.length - 3) + ' 条类似建议');
-      _noticeOut = '💡 核对建议（清单已生成，以下供参考）\n' + _wList.join('\n') + '\n确认没问题可直接忽略；要调整就点下方「备选型号」，或直接告诉我改哪一行。';
+      _noticeOut = cleanNoticeText('💡 核对建议（清单已生成，以下供参考）\n' + _wList.join('\n') + '\n确认没问题可直接忽略；要调整就点下方「备选型号」，或直接告诉我改哪一行。');
     }
     // v1.8.54：产品关联（必配关系）校验缺必配项 → 提示（数量联动已在上面自动补齐）
     if (_mergedNote117 && !_noticeOut) _noticeOut = _mergedNote117;
@@ -9971,7 +10053,7 @@ function runCheckWarn(ctx) {
               if (!m) return;
               const cap = Number(m[1]) || 0;
               if (cap > 0 && cap < _needClient) {
-                _checkWarn.push('带机量：你提到需要带机 ' + _needClient + ' 人，但清单里的网关 ' + q.model + ' 推荐带机只有 ' + cap + ' 台 → 带机量不够，应换带机量 ≥' + _needClient + ' 的网关/路由（用 search_products 查「网关 带机」按参数里的带机量挑够的型号）');
+                _checkWarn.push('带机量：你提到需要带机 ' + _needClient + ' 人，但清单里的网关 ' + q.model + ' 推荐带机只有 ' + cap + ' 台 → 带机量不够，应换带机量 ≥' + _needClient + ' 的网关/路由');
               }
             });
           }
@@ -9981,7 +10063,7 @@ function runCheckWarn(ctx) {
       try {
         const _unmatched = quoteItems.filter(function (q) { return q && q.matched === false && String(q.model || '').trim(); });
         if (_unmatched.length) {
-          _checkWarn.push('未匹配型号：清单里 ' + _unmatched.slice(0, 3).map(function (x) { return x.model; }).join('、') + ' 在商品库里没匹配到（参数/单价为空）→ 该型号可能不在库内或已下架，请用 search_products 确认并换成本库真实型号（如 RG-NBS3100-24GT4SFP-P / RG-ES209GC-P 等）');
+          _checkWarn.push('未匹配型号：清单里 ' + _unmatched.slice(0, 3).map(function (x) { return x.model; }).join('、') + ' 未在商品库找到对应型号（参数/单价未回填）→ 请核对图纸型号写法是否与库内一致，或到商品管理确认是否已上架');
         }
       } catch (eUnm) {}
       // 4) 成本口径：「最便宜 / 预算低」这类，只做提示（不替换），让 AI 下一轮按用户要求重选
