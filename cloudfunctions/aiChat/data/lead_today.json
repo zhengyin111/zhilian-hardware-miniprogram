@@ -1,9 +1,9 @@
 {
-  "date": "2026-12-30",
-  "lead": 15725.0,
+  "date": "2026-12-31",
+  "lead": 15575.0,
   "band": 15500,
   "band_label": "15500-15999",
-  "change": "▼ -25",
-  "source": "https://www.worldmetalres.com/zh/lead",
+  "change": "▼ -150",
+  "source": "长江现货 1#铅 2026-12-31 15,575 元/吨（worldmetalres 实抓，离线兜底快照）",
   "unit": "元/吨"
 }
