@@ -688,7 +688,7 @@ Page(themed({
     //    「一秒就拿到 1000 条，却要等 7 秒才看见货」的真因就在这里，不是网络慢。
     if (!this.unsub) {
       this.unsub = subscribeProducts((next) => {
-        this.all = next || [];
+        this._setAll(next || []);
         this.applyFilter();            // 纯本地计算（类别过滤/品牌计数/排序），无网络
         // 🚨 首屏埋点：任意一批上屏（磁盘缓存 / 首批 1000 条 / 续拉中间批次）都算「用户已看见货」。
         //    只记一次，取最早的那次 —— 这才是用户真实感知的首屏。
@@ -712,7 +712,7 @@ Page(themed({
     const earlyList = peekProductsLoose();
     const earlyCache = !!(earlyList && earlyList.length);
     if (earlyCache) {
-      this.all = earlyList;
+      this._setAll(earlyList);
       this.applyFilter();            // 纯本地计算（类别过滤/品牌计数/排序），无网络
       if (launchT0) this._firstPaintMs = Date.now() - launchT0;
     } else {
@@ -744,7 +744,7 @@ Page(themed({
     //    落地之前就 return，那时 dropHidden 只能原样返回（身份未明时过滤会把管理员的
     //    隐藏商品误剔）。此处 openid 已就绪，裁剪口径才是准的；同时保证写回磁盘的
     //    列表与当前身份一致 —— 否则管理员下次冷启动会「少货」。
-    this.all = filterVisible(list || []);
+    this._setAll(filterVisible(list || []));
     // 并行预取时可能按访客指纹落了库，登录态落地后用真实身份指纹重写，
     // 避免下次进入因 key 不匹配而重复回源（改数据路径已 invalidateProducts，所见即库不受影响）。
     commitProducts(this.all);
@@ -846,7 +846,7 @@ Page(themed({
     this.setData({ retrying: true });
     try {
       const list = await getAllProducts({ force: true });
-      this.all = filterVisible(list || []);
+      this._setAll(filterVisible(list || []));
       commitProducts(this.all);
       await this.applyFilter();
     } catch (e) { /* 仍然失败：保持原样，提示条继续留着 */ }
@@ -904,6 +904,8 @@ let list = kw ? fastFilter(pool, kw) : filterList(pool, cat, kw, effCatIds);
           if (idx2[p.id] === undefined) { idx2[p.id] = mainAll.length; mainAll.push(p); }
           else { mainAll[idx2[p.id]] = p; }
         });
+        self._allVer = (self._allVer || 0) + 1;
+        self._syncCache = {};
         self.applyFilter();
       }).catch(function () {});
     }
@@ -969,7 +971,7 @@ const sortBy = this.data.sortBy || 'default';
     //    旧渲染结果 → diffPages 逐项同引用判零差异 → 连 setData 都不带 products，
     //    页面就卡在无价档状态，直到切类目 key 变了才重新切片。带上版本号后 band 一变
     //    缓存必失效，重切片 + 下方 forceSet 保证价档真正上屏。
-    const srcKey = (this._searchSrcKey = (mode === 'preview' ? 'p:' : 'c:') + (this.data.activeCat || '') + '|' + (this.data.brandFilters || []).join(',') + '|' + (this.data.sortBy || '') + '|' + (this.data.stockOnly ? 1 : 0) + '|t' + getTierVersion());
+    const srcKey = (this._searchSrcKey = (mode === 'preview' ? 'p:' : 'c:') + (this.data.activeCat || '') + '|' + (this.data.brandFilters || []).join(',') + '|' + (this.data.sortBy || '') + '|' + (this.data.stockOnly ? 1 : 0) + '|t' + getTierVersion() + '|a' + (this._allVer || 0));
     const kwKey = kw || '';
     const cache = this._syncCache = this._syncCache || {};
     let nextProducts;
@@ -1014,6 +1016,17 @@ const sortBy = this.data.sortBy || 'default';
       searchTotal: mode === 'preview' ? -1 : (kw ? list.length : 0)   // -1 = 预览态（总数待提交后给出）
     }));
     if (kw && mode === 'preview') { try { this.reportSearchHit(); } catch (eR) {} }
+  },
+
+  // 🚨 v1.8.148：**唯一**的 this.all 写入口。数据集一换（首帧瘦身缓存 → 带价档的正式列表），
+  //    立刻递增版本并清空渲染同步缓存，避免渲染层复用旧的无价档结果。
+  //    v1.8.146 只拼了 getTierVersion()，但价档版本号在数据到 this.all 之前就已递增，
+  //    首帧瘦身渲染已带着新版本号入缓存 → 正式数据到达后 srcKey 没变 → 命中旧缓存卡住。
+  _setAll(list) {
+    this.all = list || [];
+    this._allVer = (this._allVer || 0) + 1;
+    this._syncCache = {};
+    return this.all;
   },
 
   // 常规过滤入口：品牌条 / 限定提示一并刷新
@@ -1510,7 +1523,7 @@ async loadStock(opts) {
   // 空状态里的「重新加载」：清空缓存 + 强制回源，数据刚变更（seed / 导入）后可手动拉最新商品
   reload() {
     invalidateProducts();
-    this.all = [];
+    this._setAll([]);
     this.setData({ loading: true, skeleton: true, products: [], mismatch: false });
     this.loadProducts().then(() => {
       fb.info('已重新加载 · ' + (this.data.build || ''));

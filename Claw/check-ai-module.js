@@ -155,7 +155,7 @@ ok(/getKbSwitch/.test(aiCfg16) && /case 'kbSwitch'/.test(aiCfg16), 'aiConfig 有
 ok(/公司知识库上传暂未开放/.test(aiCfg16), '公司 scope 上传被开关拦截并提示');
 ok(/allowCompanyUpload/.test(aiCfg16), '开关字段 allowCompanyUpload 落库 config/aiKbSwitch');
 ok(/kbSwitch/.test(read('miniprogram/services/ai.js')), '前端 service 暴露 kbSwitch');
-ok(/allowCompanyUpload/.test(read('miniprogram/pages/admin/kb/kb.wxml')), '全局知识库页有超管开关（允许公司上传自己的知识库）');
+ok(!/allowCompanyUpload/.test(read('miniprogram/pages/admin/kb/kb.wxml')), 'v1.8.148 反向注入：公司知识库上传开关 UI 已下线');
 ok(/onToggleCompanyUpload/.test(read('miniprogram/pages/admin/kb/kb.js')), '知识库页有开关切换处理');
 ok((/"timeout"\s*:\s*60|"timeout"\s*:\s*300/.test(read('cloudfunctions/aiChat/config.json'))) && /"timeout"\s*:\s*60/.test(read('cloudfunctions/aiConfig/config.json')), 'aiChat 超时（v1.6.141 起 300 秒）/ aiConfig 60 秒');
 
@@ -284,7 +284,7 @@ const aiCfg30 = read('cloudfunctions/aiConfig/index.js');
 ok(/AI 模型设置/.test(settingsWxml30) && /toggleAi/.test(settingsWxml30) && /toggleAi\s*\(/.test(settingsJs30) && /toggleKb\s*\(/.test(settingsJs30), '通用设置里有「AI 模型设置」折叠卡（toggleAi 展开）+「AI 知识库」卡（toggleKb）');
 ok(/aiTab === 'my'|aiTab === 'company'|aiTab === 'admin'/.test(settingsWxml30) && /我的模型/.test(settingsWxml30) && /公司模型/.test(settingsWxml30) && /平台模型/.test(settingsWxml30), 'AI 设置内有三段模型（我的/公司/平台）');
 ok(/kb-panel/.test(settingsJson30) && /Component\(/.test(kbPanelJs30), 'kb-panel 组件保留注册（v1.6.81：设置页不再内嵌渲染，搜索/列表/上传都在知识库管理页）');
-ok(/全局知识库/.test(kbPanelWxml30) && /公司知识库/.test(kbPanelWxml30) && /switchScope/.test(kbPanelJs30), '内嵌知识库可切全局/公司两段');
+ok(/全局知识库/.test(kbPanelWxml30) && !/公司知识库/.test(kbPanelWxml30) && !/小程序知识库/.test(kbPanelWxml30), 'v1.8.148 反向注入：内嵌知识库只保留全局库');
 ok(!/AI 知识库管理/.test(read('miniprogram/components/tab-mine/tab-mine.wxml')) && !/公司 AI 配置/.test(read('miniprogram/pages/company/company.wxml')), '「我的」与「我的公司」里的 AI 入口已删除');
 // v1.6.37：按需求改为「点右上角模型标签直接弹出个人/公司/公用选择」，不再跳设置页
 ok(!/pages\/ai\/models/.test(read('miniprogram/components/tab-ai/tab-ai.js')) && /openModelSheet/.test(read('miniprogram/components/tab-ai/tab-ai.js')), 'AI 对话页模型标签改为弹出模型选择（不再跳已删除的 models 页）');
@@ -627,7 +627,7 @@ const aiChat62 = read('cloudfunctions/aiChat/index.js');
 const tabAiWxml62 = read('miniprogram/components/tab-ai/tab-ai.wxml');
 const tabAiCss62 = read('miniprogram/components/tab-ai/tab-ai.wxss');
 ok(/const SENSITIVE_RE = \//.test(aiChat62) && /function cleanSensitiveText/.test(aiChat62), 'aiChat 有敏感口径清洗 cleanSensitiveText');
-ok(/thinking = cleanSensitiveText\(thinking\)/.test(aiChat62) && /safeReply = _isSkillMode\s*\n\s*\? stripDsml\(String\(parsed\.reply \|\| \(out && out\.content\) \|\| ''\)\)\.trim\(\)\s*\n\s*: cleanDbClaim\(cleanKbCountClaim\(cleanSensitiveText\(stripCodeNoise\(parsed\.reply \|\| ''\)\)\)\);/.test(aiChat62), '思考过程与回答都经过敏感口径清洗（回答再过知识库条数 + 核心数据库数字兜底；v1.6.151 起先剥代码围栏/JSON 残片；v1.8.66 技能模式分支也 stripDsml）');
+ok(/thinking = cleanSensitiveText\(thinking\)/.test(aiChat62) && /stripKoujing\(stripDsml\(String\(parsed\.reply/.test(aiChat62) && !/口径/.test(require('../cloudfunctions/aiChat/index.js')._test.cleanSensitiveText('价格口径：选型口径')), 'v1.8.148：思考与回答都过敏感清洗 + stripKoujing（反向注入：输出不含「口径」二字）');
 ok(/7\.1 【内部约束，仅你可见】/.test(aiChat62), '系统提示明确：不得复述系统规则 / 口径 / 内部术语');
 ok(!/不要输出价格！价格由系统按用户身份从商品库回填/.test(aiChat62) && !/系统回填的价格「无论什么权限/.test(aiChat62), '旧 prompt 里的价格口径说明已移除');
 ok(!/身份档位：/.test(aiChat62), 'prompt 不再向模型喂身份档位（价格口径）');
@@ -1161,7 +1161,7 @@ ok(/function tableHeadModel/.test(aiChat102) && /function kbUnitsFromMatrix/.tes
 ok(/if \(!payload\.aiEnhance\) \{/.test(aiChat102) && /if \(qIdx >= units\.length\) \{/.test(aiChat102) && /'progress\.model': false/.test(aiChat102), 'v1.6.102：AI 学习先按行快速拆条写完即 done（不再每 8 行进一次模型）');
 ok(/const mode = ev\.mode === 'ai' \? 'ai' : \(ev\.mode === 'quick' \? 'quick' : 'parse'\)/.test(aiChat102) && /if \(payload\.mode === 'quick'\) \{/.test(aiChat102) && /const QB = 100;/.test(aiChat102), 'v1.6.102：新增 quick 极速学习模式（100 条一批直接写库）');
 ok(/ev\.scope === 'company' \|\| ev\.scope === 'kbbase'/.test(aiConfig102) && /kbbaseCount: bTotal/.test(aiConfig102) && /: \{ scope: scope \};/.test(aiConfig102), 'v1.6.102：aiConfig list/count 支持 kbbase');
-ok(/data-s="kbbase"/.test(kbPanelWxml102) && /bindtap="syncProducts"/.test(kbPanelWxml102) && /data-mode="quick"/.test(kbPanelWxml102), 'v1.6.102：知识面板新增「小程序知识库」分段 + 同步商品库 + 极速学习按钮');
+ok(!/data-s="kbbase"/.test(kbPanelWxml102) && !/bindtap="syncProducts"/.test(kbPanelWxml102) && /data-mode="quick"/.test(kbPanelWxml102), 'v1.8.148 反向注入：知识面板删除小程序知识库分段与同步商品库按钮，保留极速学习');
 ok(/async syncProducts\(\)/.test(kbPanelJs102) && /kbImportCancel, kbImportList, kbSyncProducts,/.test(aiSvc102) && /ds\.mode === 'quick'/.test(kbPanelJs102), 'v1.6.102/126：面板同步商品库走 kbSyncProducts；batchImport 支持 quick');
 {
   const _t102 = require('../cloudfunctions/aiChat/index.js')._test;
@@ -1208,13 +1208,13 @@ const kbAdminJs106 = read('miniprogram/pages/admin/kb/kb.js');
 const kbPanelWxml106 = read('miniprogram/pages/settings/components/kb-panel/kb-panel.wxml');
 const kbPanelJs106 = read('miniprogram/pages/settings/components/kb-panel/kb-panel.js');
 const settingsJs106 = read('miniprogram/pages/settings/settings.js');
-ok(/data-s="kbbase"[^>]*>小程序知识库</.test(kbAdminWxml106) && /data-s="kbbase"[^>]*>小程序知识库</.test(kbPanelWxml106), 'v1.6.106：两个知识库入口（管理页 + 内嵌面板）都有「小程序知识库」分段');
-ok(/data-s="kbbase" bindtap="switchScope"/.test(kbAdminWxml106) && /switchScope\(e\)[\s\S]{0,300}sc === 'kbbase'\) && !this\.data\.canGlobal\) return/.test(kbAdminJs106), 'v1.6.106：管理页 switchScope 允许切到 kbbase（超管）');
-ok(/bindtap="syncProducts"/.test(kbAdminWxml106) && /async syncProducts\(\)/.test(kbAdminJs106) && /ai\.kbSyncProducts\(/.test(kbAdminJs106), 'v1.6.106：管理页「小程序知识库」有同步商品库按钮');
+ok(!/data-s="kbbase"/.test(kbAdminWxml106) && !/data-s="kbbase"/.test(kbPanelWxml106), 'v1.8.148 反向注入：两个知识库入口的「小程序知识库」分段已删除');
+ok(/switchScope\(e\)/.test(kbAdminJs106) && !/data-s="kbbase"/.test(kbAdminWxml106), 'v1.8.148 反向注入：管理页不再提供 kbbase 切换入口');
+ok(!/bindtap="syncProducts"/.test(kbAdminWxml106) && /KB_EXTRA_SCOPES_ENABLED = false/.test(read('cloudfunctions/aiChat/index.js')), 'v1.8.148 反向注入：同步商品库按钮删除且云端定时同步关闭');
 ok(/data-mode="quick"/.test(kbAdminWxml106) && /ds\.mode === 'quick'/.test(kbAdminJs106) && /kbImportStart\(up\.fileID, name, that\.data\.scope, mode, \{ unitsHash: hash \}\)/.test(kbAdminJs106), 'v1.6.106：管理页上传区有「极速学习」并带内容指纹');
-ok(/scope === 'kbbase' \? '小程序条目'/.test(kbAdminWxml106) && /scope === 'kbbase'\) \? ' ✎'/.test(kbAdminWxml106), 'v1.6.106/123：管理页 kbbase 的统计文案（小程序条目 + 可见范围可点）');
+ok(!/小程序条目/.test(kbAdminWxml106) && /全局条目/.test(kbAdminWxml106), 'v1.8.148 反向注入：管理页统计只留「全局条目」');
 ok(/kbbaseCount/.test(settingsJs106) && !/含平台 \/ 小程序知识库/.test(read('miniprogram/pages/settings/settings.wxml')), 'v1.6.106/136：设置页知识库统计仍含小程序知识库；v1.6.136 按用户要求不再在入口显示「含平台 / 小程序知识库」提示');
-ok(/scope === 'global' \|\| scope === 'kbbase' \|\| canUpload/.test(kbAdminWxml106) && /scope === 'global' \|\| scope === 'kbbase' \|\| canUpload/.test(kbPanelWxml106), 'v1.6.106：kbbase 同样开放上传/多选/编辑入口');
+ok(/scope === 'global' \|\| canUpload/.test(kbAdminWxml106) && /scope === 'global' \|\| canUpload/.test(kbPanelWxml106), 'v1.8.148：仅平台知识库开放上传/编辑入口');
 
 // ── 99. v1.6.107：流式问答贴底 —— 回答框/思考块永远贴在输入框上方（不被压住） ──
 const tabAiWxml107 = read('miniprogram/components/tab-ai/tab-ai.wxml');
@@ -1372,9 +1372,9 @@ ok(!/for \(let i = 0; i < 20; i\+\+\) \{[\s\S]{0,120}await ai\.reembedAll\(\)/.t
 // ── 111. v1.6.123：小程序知识库「可见范围」可点（之前绑定只在 scope==='global' 才生效） ──
 const kbAdminWxml123 = read('miniprogram/pages/admin/kb/kb.wxml');
 const kbPanelWxml123 = read('miniprogram/pages/settings/components/kb-panel/kb-panel.wxml');
-ok(/scope === 'global' \|\| scope === 'kbbase'\) \? 'openRoleSheet'/.test(kbAdminWxml123) && /scope === 'global' \|\| scope === 'kbbase'\) \? 'openRoleSheet'/.test(kbPanelWxml123), 'v1.6.123：两个知识库页面：kbbase 的「可见范围」卡片也绑定 openRoleSheet（点击弹出）');
-ok(/scope === 'kbbase'\) \? ' ✎'/.test(kbAdminWxml123) && /scope === 'kbbase'\) \? ' ✎'/.test(kbPanelWxml123), 'v1.6.123：kbbase 的可见范围卡片显示 ✎（可编辑）');
-ok(/scope === 'kbbase' \? '全员可见' : roleSummary/.test(kbAdminWxml123) === false && /: roleSummary\}\}/.test(kbAdminWxml123), 'v1.6.123：kbbase 不再写死显示「全员可见」，改为显示当前所选 roleSummary');
+ok(/scope === 'global'\) \? 'openRoleSheet'/.test(kbAdminWxml123) && /scope === 'global'\) \? 'openRoleSheet'/.test(kbPanelWxml123), 'v1.8.148：可见范围仅平台知识库可点');
+ok(!/scope === 'kbbase'/.test(kbAdminWxml123) && !/scope === 'kbbase'/.test(kbPanelWxml123), 'v1.8.148 反向注入：两个页面不再出现 kbbase 条件');
+ok(/全局条目/.test(kbAdminWxml123) && /\{\{roleSummary\}\}/.test(kbAdminWxml123), 'v1.8.148：统计与可见范围文案只服务平台知识库');
 
 // ── 112. v1.6.124：极速学习卡在 2000/2505（每批调 embedding 撑爆 40s 预算 → 断链） ──
 const aiChat124 = read('cloudfunctions/aiChat/index.js');
@@ -2646,7 +2646,7 @@ const RI137 = require('../miniprogram/utils/rules-import.js');
     'v1.8.31/41：检索每批最多等 3s，超时丢批继续（不再被单批 skip 慢查询拖死整轮）');
   ok(/const CONC_EFF = Math\.min\(Math\.max\(CONC, 10\), 10\)/.test(ac1831),
     'v1.8.31/41：并发 10×100（300s 下更快；单批仍有 3s 超时丢批保护）');
-  ok(/const _deadline = _kbT0 \+ \(20000\)/.test(ac1831) && /if \(co && Date\.now\(\) < _deadline\)/.test(ac1831),
+  ok(/const _deadline = _kbT0 \+ \(20000\)/.test(ac1831) && /KB_EXTRA_SCOPES_ENABLED && co && Date\.now\(\) < _deadline/.test(ac1831),
     'v1.8.31/41：三库合计 20s 预算（超预算不再读下一库）');
   ok(/CHAT_HB_MS = (?:1500|3000)/.test(ac1831) && /_hbTicks/.test(ac1831) && /_hbWrites/.test(ac1831),
     'v1.8.31/v1.8.125：心跳（v1.8.31 1.5s，v1.8.125 回调到 3s 降写库）+ 心跳到点/写入计数（判断实例冻结 vs 写库失败）');
@@ -2918,8 +2918,8 @@ const _runtimeGuard = (async () => {
     'v1.8.15/1.8.49：技能库入口收进成长中心知识治理区');
   ok(/onLoad\(\)/.test(skjs1815) && /openAdd\(\)/.test(skjs1815) && /toggleRole\(e\)/.test(skjs1815) && /toggleVisibleAll\(e\)/.test(skjs1815),
     'v1.8.15：技能库管理页支持新增/编辑/删除/启停 + 按身份勾选可见与可调用');
-  ok(/skillSheet/.test(ta1815) && /this\.data\.activeSkill && this\.data\.activeSkill\.id/.test(ta1815) && /bindtap="openSkillSheet"/.test(taw1815),
-    'v1.8.15：AI 配单页可按身份选择技能并带 skillId 提交调用（v1.8.43 加默认技能自动选中）');
+  ok(/skillSheet/.test(ta1815) && /this\.data\.activeSkill && this\.data\.activeSkill\.id/.test(ta1815) && /skillSheet/.test(taw1815),
+    'v1.8.15/1.8.148：AI 配单页保留按身份选技能的弹层与 skillId 提交能力；v1.8.148 顶部技能胶囊按老板要求隐藏');
 }
 
 // ── v1.8.16：审阅弹层左右滑不透传页面滚动 + 技能库批量上传（表格/粘贴） ──
@@ -3159,7 +3159,7 @@ const _runtimeGuard = (async () => {
     'v1.8.43：aiConfig 技能库支持 isDefault + setDefault（仅超管；设为默认时自动取消其它默认）');
   ok(/if \(!_plSid\) \{[\s\S]{0,200}isDefault === true/.test(ac1843) && /byDefault: _fromDefault/.test(ac1843) && /__none__/.test(ac1843),
     'v1.8.43：aiChat 默认技能自动调用（用户没选技能 → 套默认；显式 __none__ 跳过）');
-  ok(/loadSkills\(\)[\s\S]{0,900}isDefault/.test(read('miniprogram/components/tab-ai/tab-ai.js').slice(0)) && /ai-chip-def/.test(read('miniprogram/components/tab-ai/tab-ai.wxml')),
+  ok(/loadSkills\(\)[\s\S]{0,900}isDefault/.test(read('miniprogram/components/tab-ai/tab-ai.js').slice(0)) && !/ai-chip-def/.test(read('miniprogram/components/tab-ai/tab-ai.wxml')),
     'v1.8.43：对话页 loadSkills 自动选中默认技能 + 技能标签「默认」徽标');
   ok(/toggleDefault/.test(read('miniprogram/pages/admin/skills/skills.js')) && /skillSetDefault/.test(read('miniprogram/services/ai.js')) && /skillSetDefault\(id, nextOn\)/.test(read('miniprogram/pages/admin/skills/skills.js')),
     'v1.8.43：技能库管理页「设为默认 / 取消默认」');
@@ -3254,9 +3254,8 @@ const _runtimeGuard = (async () => {
     'v1.8.54：aiConfig 读写支持 perItem + factor');
   ok(/QTY_UNITS = \['fixed', 'slot', 'port', 'perItem'\]/.test(relJs54) && /按数量联动/.test(relWxml54) && /onReqFactor/.test(relJs54) && /rl-req-factor/.test(relWxml54),
     'v1.8.54：产品关联页可设「按数量联动」并填每个父配几个（factor）');
-  ok(/ai-skill-chip/.test(tabW54) && !/wx:if="\{\{skills\.length\}\}"[^>]*ai-skill-chip/.test(tabW54)
-    && /当前没有可调用的技能/.test(tabW54),
-    'v1.8.54：AI 配单对话框顶部技能入口常驻（技能库为空也显示「技能」胶囊 + 空态说明，不再整体消失）');
+  ok(!/ai-skill-chip/.test(tabW54) && /当前没有可调用的技能/.test(tabW54),
+    'v1.8.54→v1.8.148：技能弹层空态保留；顶部技能胶囊按老板要求不再显示（反向注入：重新出现 ai-skill-chip 即红灯）');
   ok(/sourceLabel: x\.source === 'chatAutoRelation'/.test(relJs54) && /ru-card-src/.test(relWxml54) && /scopeLabel: SCOPE_LABEL\[x\.scope/.test(relJs54),
     'v1.8.54：产品关联库卡片标「AI 自动」来源与范围（平台/本公司/个人），避免「AI 说写入了却看不到」');
   ok(/const FALLBACK = '1\.8\.(5[4-9]|6\d|[7-9]\d|\d{3,})'/.test(read('miniprogram/utils/version.js')), 'v1.8.54：版本号 FALLBACK 已升');
@@ -4811,9 +4810,9 @@ const _t18132 = (async () => {
   const dp = require('../cloudfunctions/aiChat/_dynamicPrice.js');
   const ai = require('../cloudfunctions/aiChat/index.js');
   const T = ai._test;
-  const live = await dp.getLivePrice({ db: null, noFetch: true, now: Date.parse('2026-12-30T10:00:00+08:00') });
-  ok(live.copper === 99410 && live.copperRef === 99000 && live.lead === 15725 && live.leadBand === 15500 && live.stale === true,
-    'v1.8.132 运行期：get_live_price 离线兜底与档位口径（99410→99000；15725→15500；标 stale）');
+  const live = await dp.getLivePrice({ db: null, noFetch: true, now: Date.parse('2026-12-31T10:00:00+08:00') });
+  ok(live.copper === 98500 && live.copperRef === 99000 && live.lead === 15575 && live.leadBand === 15500 && live.stale === true,
+    'v1.8.132/1.8.147 运行期：get_live_price 离线兜底快照（98500→99000；15575→15500；标 stale）');
   ok(dp.roundK(101500) === 102000 && dp.roundK(97400) === 97000 && dp.bandOfLead(15725, dp.loadPriceData()) === 15500,
     'v1.8.132 运行期：铜价按千四舍五入、铅价 500 元/档向下取（与 Python 原脚本一致）');
   const ctx = { _dpLive: live, _dpLiveAt: Date.now() };

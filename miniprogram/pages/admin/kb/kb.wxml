@@ -7,31 +7,29 @@
 <!-- pages/admin/kb/kb.wxml —— AI 知识库管理（超管全局 / 公司管理员本公司）（v1.6.0） -->
 <view class="page">
   <view class="glass-bg"></view>
-  <!-- v1.6.82：身份判定完成前不渲染正文（避免首帧闪出「公司知识库 + 上传区」再跳成平台知识库） -->
+  <!-- v1.6.82：身份判定完成前不渲染正文（避免首帧闪出「正文」再跳成平台知识库） -->
   <!-- v1.8.135：内置基线状态（cleanBaseOn）返回前也不渲染正文 —— 否则会先闪一下旧版「上传维护」界面再跳成新版 -->
   <view wx:if="{{!kbReady || !baseReady}}" class="kb-loading"><text class="kb-loading-t">加载中…</text></view>
   <view wx:else class="kb-page">
     <!-- v1.6.30：内嵌在「通用设置 → AI 设置」里时隐藏返回头（由父级折叠卡承载标题） -->
     <view class="kb-head" wx:if="{{!embedded}}">
       <text class="kb-back tap-bg" bindtap="goBack" hover-stay-time="80" hover-class="tap-bg-pressed" aria-label="返回">‹</text>
-      <text class="kb-title">{{scope === 'company' ? '公司知识库' : (scope === 'kbbase' ? '小程序知识库' : '平台知识库')}}</text>
-      <view class="kb-chip"><text class="kb-chip-t">{{scope === 'company' ? '公司' : '超管'}}</text></view>
+      <text class="kb-title">平台知识库</text>
+      <view class="kb-chip"><text class="kb-chip-t">超管</text></view>
     </view>
-    <!-- v1.6.30：分段（平台知识库 / 公司知识库）—— v1.6.81 独立页也显示（超管两段都能切） -->
+    <!-- v1.6.30：分段（平台知识库） -->
     <view class="kb-seg" wx:if="{{canGlobal || canCompany}}">
       <view wx:if="{{canGlobal}}" class="kb-seg-i tap-bg {{scope === 'global' ? 'kb-seg-on' : ''}}" data-s="global" bindtap="switchScope" hover-stay-time="80" hover-class="tap-bg-pressed">平台知识库<text wx:if="{{globalPendingCount > 0}}" class="kb-seg-badge">{{globalPendingCount > 99 ? '99+' : globalPendingCount}}</text></view>
-      <!-- v1.6.106：小程序知识库（与平台知识库平权；超管可见，含商品库一键同步；只与商品库互通，不参与沉淀推送） -->
-      <view wx:if="{{canGlobal}}" class="kb-seg-i tap-bg {{scope === 'kbbase' ? 'kb-seg-on' : ''}}" data-s="kbbase" bindtap="switchScope" hover-stay-time="80" hover-class="tap-bg-pressed">小程序知识库</view>
-      <view wx:if="{{canCompany}}" class="kb-seg-i tap-bg {{scope === 'company' ? 'kb-seg-on' : ''}}" data-s="company" bindtap="switchScope" hover-stay-time="80" hover-class="tap-bg-pressed">公司知识库<text wx:if="{{companyPendingCount > 0}}" class="kb-seg-badge">{{companyPendingCount > 99 ? '99+' : companyPendingCount}}</text></view>
+      <!-- v1.6.106：v1.8.148：仅保留平台知识库 -->
     </view>
-    <!-- v1.8.11：知识沉淀审阅入口（只在平台库 / 公司库显示；小程序知识库保持不变，只与商品库互通） -->
+    <!-- v1.8.11：知识沉淀审阅入口（仅平台库显示） -->
     <view wx:if="{{!cleanBaseOn && (scope === 'global' || scope === 'company') && (canGlobal || canCompany)}}" class="kb-review-entry tap-bg" bindtap="openReview" hover-stay-time="80" hover-class="tap-bg-pressed">
       <view class="kb-review-entry-l">
         <text class="kb-review-entry-t">🗂 知识沉淀审阅</text>
         <text class="kb-review-entry-s">普通用户与管理员触发的知识候选 · 左滑丢弃 / 右滑采用写入</text>
       </view>
       <view class="kb-review-entry-r">
-        <text wx:if="{{(scope === 'company' ? companyPendingCount : globalPendingCount) > 0}}" class="kb-seg-badge kb-seg-badge-lg">{{scope === 'company' ? companyPendingCount : globalPendingCount}}</text>
+        <text wx:if="{{(scope === 'company' ? companyPendingCount : globalPendingCount) > 0}}" class="kb-seg-badge kb-seg-badge-lg">{{globalPendingCount > 99 ? '99+' : globalPendingCount}}</text>
         <text class="kb-review-entry-a">进入 ›</text>
       </view>
     </view>
@@ -48,16 +46,16 @@
         <text class="kb-review-entry-a">管理 ›</text>
       </view>
     </view>
-    <view wx:if="{{embedded && !canGlobal && !canCompany}}" class="kb-noauth"><text class="kb-noauth-t">当前身份没有知识库管理权限（全局库归超管，公司库归公司管理员）</text></view>
+    <view wx:if="{{embedded && !canGlobal && !canCompany}}" class="kb-noauth"><text class="kb-noauth-t">当前身份没有知识库管理权限</text></view>
 
     <!-- 统计 -->
     <view class="kb-stats">
-      <view class="kb-stat"><text class="kb-stat-v">{{kbTotal || items.length}}</text><text class="kb-stat-l">{{scope === 'company' ? '本公司条目' : (scope === 'kbbase' ? '小程序条目' : '全局条目')}}</text></view>
+      <view class="kb-stat"><text class="kb-stat-v">{{kbTotal || items.length}}</text><text class="kb-stat-l">全局条目</text></view>
       <!-- v1.6.18：点「可见范围」弹出多选（访客 / 工程商 / 经销商）—— 之前点了没反应 -->
-      <!-- v1.6.123：★ 小程序知识库（kbbase）也要能点「可见范围」—— 之前只有 scope==='global' 才绑 openRoleSheet，kbbase 点了没反应 -->
-      <view class="kb-stat {{(scope === 'global' || scope === 'kbbase') ? 'kb-stat-tap tap-scale' : ''}}" data-scope="{{scope}}" bindtap="{{(scope === 'global' || scope === 'kbbase') ? 'openRoleSheet' : ''}}" hover-class="{{(scope === 'global' || scope === 'kbbase') ? 'tap-scale-pressed' : ''}}" hover-stay-time="80">
-        <text class="kb-stat-v">{{scope === 'company' ? (companyName || '—') : roleSummary}}</text>
-        <text class="kb-stat-l">可见范围{{(scope === 'global' || scope === 'kbbase') ? ' ✎' : ''}}</text>
+      <!-- v1.6.123：点「可见范围」弹出多选（访客 / 工程商 / 经销商） -->
+      <view class="kb-stat {{(scope === 'global') ? 'kb-stat-tap tap-scale' : ''}}" data-scope="{{scope}}" bindtap="{{(scope === 'global') ? 'openRoleSheet' : ''}}" hover-class="{{(scope === 'global') ? 'tap-scale-pressed' : ''}}" hover-stay-time="80">
+        <text class="kb-stat-v">{{roleSummary}}</text>
+        <text class="kb-stat-l">可见范围{{(scope === 'global') ? ' ✎' : ''}}</text>
       </view>
     </view>
 
@@ -69,17 +67,9 @@
 
     <!-- ───────── 上传维护 ───────── -->
     <block wx:if="{{!cleanBaseOn && kbTab === 'upload'}}">
-    <!-- v1.6.16：超管在全局知识库页顶部开关「允许公司上传自己的知识库」 -->
-    <view wx:if="{{scope === 'global'}}" class="kb-switch">
-      <view class="kb-switch-l">
-        <text class="kb-switch-t">允许公司上传自己的知识库</text>
-        <text class="kb-switch-s">关闭后，各公司管理员无法上传 / 编辑本公司知识库（已上传的仍可被读取）</text>
-      </view>
-      <switch checked="{{allowCompanyUpload}}" disabled="{{savingSwitch}}" bindchange="onToggleCompanyUpload" color="#2563EB" />
-    </view>
 
-    <!-- 上传入口（公司 scope：开关关闭时隐藏并提示） -->
-    <view wx:if="{{scope === 'global' || scope === 'kbbase' || canUpload}}" class="kb-up">
+    <!-- 上传入口 -->
+    <view wx:if="{{scope === 'global' || canUpload}}" class="kb-up">
       <text class="kb-up-t">上传知识库</text>
       <text class="kb-up-s">支持粘贴文本 / PDF / 表格 / 图片</text>
       <view class="kb-up-btn tap-bg" bindtap="openAdd" hover-stay-time="80" hover-class="tap-bg-pressed">＋ 增加一条新知识</view>
@@ -92,15 +82,9 @@
       <view class="kb-up-btn kb-up-btn-quick tap-bg" bindtap="batchImport" data-mode="quick" hover-stay-time="80" hover-class="tap-bg-pressed">⚡ 极速学习（按行拆条，最快 · 推荐）</view>
       <!-- v1.6.21：AI 学习 —— 把文件交给模型理解并拆成知识条目（任何格式都能懂） -->
       <view class="kb-up-btn kb-up-btn-ai tap-bg" bindtap="batchImport" data-mode="ai" hover-stay-time="80" hover-class="tap-bg-pressed">🤖 AI 学习（模型理解，任意格式）</view>
-      <!-- v1.6.102：小程序知识库专属 —— 把「小程序商品库」的型号/参数一键同步成知识条目 -->
-      <view wx:if="{{scope === 'kbbase'}}" class="kb-up-btn kb-up-btn-sync tap-bg" bindtap="syncProducts" hover-stay-time="80" hover-class="tap-bg-pressed">{{syncing ? '⏳ 正在同步商品库…' : '🔄 同步小程序商品库（型号 + 参数）'}}</view>
-      <text wx:if="{{scope === 'kbbase'}}" class="kb-up-s">同步会把小程序里全部商品的型号/名称/品牌/参数写成知识条目；新品或改参数后点一次即可，已同步且没变的会跳过。</text>
+      <!-- v1.6.102：v1.8.148：只保留平台知识库 -->
     </view>
-    <view wx:elif="{{scope === 'company'}}" class="kb-up kb-up-off">
-      <text class="kb-up-t">公司知识库上传暂未开放</text>
-    </view>
-
-    <!-- v1.6.25：后台导入任务列表（可同时多个，各自进度、互不覆盖） -->
+<!-- v1.6.25：后台导入任务列表（可同时多个，各自进度、互不覆盖） -->
     <!-- v1.6.31：每个任务可暂停 / 继续 / 取消；paused 显示「已暂停」，pending 显示「云端排队中」 -->
     <view wx:if="{{importJobs.length}}" class="kb-jobs">
       <view class="kb-jobs-h"><text class="kb-jobs-t">📥 正在处理（{{importJobs.length}} 个）</text><text class="kb-jobs-tip">可离开本页，后台继续</text></view>
@@ -164,9 +148,9 @@
       <view class="kb-list-top">
         <text class="kb-list-h">全部条目（{{kbTotal ? kbTotal : filtered.length}}）</text>
         <view class="kb-list-ops">
-          <text wx:if="{{!selectMode && (scope === 'global' || scope === 'kbbase' || canUpload) && filtered.length}}" class="kb-op tap-bg" bindtap="openSelect" hover-stay-time="80" hover-class="tap-bg-pressed">多选</text>
+          <text wx:if="{{!selectMode && (scope === 'global' || canUpload) && filtered.length}}" class="kb-op tap-bg" bindtap="openSelect" hover-stay-time="80" hover-class="tap-bg-pressed">多选</text>
           <!-- v1.6.112：按关键词整批清理（把某个文件上传产生的旧条目一次删掉，不用一条条勾） -->
-          <text wx:if="{{!selectMode && (scope === 'global' || scope === 'kbbase' || canUpload) && filtered.length}}" class="kb-op kb-op-bulk tap-bg" bindtap="openBulkClean" hover-stay-time="80" hover-class="tap-bg-pressed">批量清理</text>
+          <text wx:if="{{!selectMode && (scope === 'global' || canUpload) && filtered.length}}" class="kb-op kb-op-bulk tap-bg" bindtap="openBulkClean" hover-stay-time="80" hover-class="tap-bg-pressed">批量清理</text>
           <block wx:if="{{selectMode}}">
             <text class="kb-op tap-bg" bindtap="toggleSelectAll" hover-stay-time="80" hover-class="tap-bg-pressed">{{selectedCount >= filtered.length && filtered.length ? '取消全选' : '全选'}}</text>
             <text class="kb-op kb-op-cancel tap-bg" bindtap="cancelSelect" hover-stay-time="80" hover-class="tap-bg-pressed">完成</text>
@@ -177,7 +161,7 @@
         <view class="kb-item-h">
           <view wx:if="{{selectMode}}" class="kb-item-ck {{item.checked ? 'on' : ''}}"><text wx:if="{{item.checked}}">✓</text></view>
           <text class="kb-item-t">{{item.title}}</text>
-          <view wx:if="{{!selectMode && (scope === 'global' || scope === 'kbbase' || canUpload)}}" class="kb-item-ops">
+          <view wx:if="{{!selectMode && (scope === 'global' || canUpload)}}" class="kb-item-ops">
             <text class="kb-op tap-bg" data-id="{{item.id}}" catchtap="openEdit" hover-stay-time="80" hover-class="tap-bg-pressed">编辑</text>
             <text class="kb-op kb-op-del tap-bg" data-id="{{item.id}}" catchtap="doRemove" hover-stay-time="80" hover-class="tap-bg-pressed">删除</text>
           </view>
@@ -403,14 +387,10 @@
             <text>平台知识库</text>
             <text wx:if="{{globalPendingCount > 0}}" class="kb-seg-badge">{{globalPendingCount}}</text>
           </view>
-          <view wx:if="{{canCompany}}" class="kb-rv-scope tap-bg {{reviewScope === 'company' ? 'kb-rv-scope-on' : ''}}" data-s="company" bindtap="switchReviewScope" hover-stay-time="80" hover-class="tap-bg-pressed">
-            <text>公司知识库</text>
-            <text wx:if="{{companyPendingCount > 0}}" class="kb-seg-badge">{{companyPendingCount}}</text>
-          </view>
         </view>
 
         <view class="kb-rv-modes">
-          <view class="kb-rv-mode tap-bg {{reviewMode === 'pending' ? 'kb-rv-mode-on' : ''}}" data-m="pending" bindtap="setReviewMode" hover-stay-time="80" hover-class="tap-bg-pressed">待审卡片（{{reviewScope === 'company' ? companyPendingCount : globalPendingCount}}）</view>
+          <view class="kb-rv-mode tap-bg {{reviewMode === 'pending' ? 'kb-rv-mode-on' : ''}}" data-m="pending" bindtap="setReviewMode" hover-stay-time="80" hover-class="tap-bg-pressed">待审卡片（{{globalPendingCount}}）</view>
           <view class="kb-rv-mode tap-bg {{reviewMode === 'history' ? 'kb-rv-mode-on' : ''}}" data-m="history" bindtap="setReviewMode" hover-stay-time="80" hover-class="tap-bg-pressed">历史记录（全部留存）</view>
         </view>
 
