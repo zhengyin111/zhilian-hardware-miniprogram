@@ -93,6 +93,7 @@ const CATALOG = [
   P('LC-16010G', '超六、七、八类网络跳线', '胜为超六类非屏蔽网络跳线 黑色 1米 LC-16010G，CAT6A RJ45公对公 UTP 万兆 黑色线材 24AWG CCA', 4.4),
   P('WLC1001G', '超五类网络跳线', '胜为超五类百兆PVC网络连接线 铜包铝 黑色 1m，RJ45公对公 CAT5e百兆 PVC黑色线材', 3.7),
   // 光纤跳线
+  P('FSC-101X', '单模光纤跳线', '胜为电信级SC-SC单模单芯3米 9/125，电信级光纤跳线 SC-SC UPC 单模单芯 9/125 A级纤芯', 7),
   P('FSC-101', '单模光纤跳线', '胜为电信级SC-SC单模单芯3米 9/125，电信级光纤跳线 SC-SC UPC 单模单芯 9/125 A级纤芯', 7),
   P('FSC-1011', '单模光纤跳线', '胜为电信级SC-SC单模单芯1米 9/125，电信级光纤跳线 SC-SC UPC 单模单芯 9/125 A级纤芯', 7),
   P('FSC-107A', '单模光纤跳线', '胜为电信级光纤跳线LC-LC单模单芯3米，电信级光纤跳线 LC-LC UPC 单模单芯 9/125 A级纤芯', 12),
@@ -181,7 +182,7 @@ eq('超五类跳线 1m', 'LC-2010C', '超五类1m跳线 → LC-2010C');
 eq('超六类跳线 1米', 'LC-16010G', '超六类1米跳线 → LC-16010G');
 
 console.log('— 光纤跳线 / 终端盒 / ODF / 耦合器 / 光模块 / 机柜 —');
-eq('SC-SC单模光纤跳线 3米', 'FSC-101', 'SC-SC单模3米 → FSC-101');
+eq('SC-SC单模光纤跳线 3米', 'FSC-101X', 'SC-SC单模3米 → FSC-101X（与 FSC-101/1011 同规格时取固化首选）');
 eq('LC-LC单模光纤跳线 3米', 'FSC-107A', 'LC-LC单模3米 → FSC-107A');
 eq('SC-LC单模光纤跳线 3米', 'FSC-108A', 'SC-LC单模3米 → FSC-108A');
 eq('LC-LC多模OM3光纤跳线 3米', 'FOC-1030', 'LC-LC多模OM3 3米 → FOC-1030');
@@ -244,7 +245,7 @@ const RULES_C = fs.readFileSync(path.join(ROOT, 'cloudfunctions/aiConfig/_rules.
 ok(RULES_A === RULES_C && /固化默认款/.test(RULES_A) && /CNDF624D/.test(RULES_A) && /BGYTA-12C-2KM/.test(RULES_A), '两份 _rules.js 一致且含固化默认款清单');
 const i93 = IDX.indexOf('9.3 【布线品类必须给库内真实型号');
 ok(i93 > 0 && /固化默认款/.test(IDX.slice(i93, i93 + 4000)) && /BGYTA-12C-2KM/.test(IDX.slice(i93, i93 + 4000)), '干净基线 9.3 同步固化默认款清单');
-const prefInText = ['CSIP301H', 'CMK6003H', 'CRJ6050U', 'CXC6305D', 'CNDF624D', 'CLXJ024', 'BGYTA-12C-2KM', 'FSC-101', 'FBM-104KF', 'OCS-101', 'BSFP-SM20', 'XC320606'];
+const prefInText = ['CSIP301H', 'CMK6003H', 'CRJ6050U', 'CXC6305D', 'CNDF624D', 'CLXJ024', 'BGYTA-12C-2KM', 'FSC-101X', 'FBM-104KF', 'OCS-101', 'BSFP-SM20', 'XC320606'];
 ok(prefInText.every(m => RULES_A.indexOf(m) >= 0), '规则清单覆盖 面板/模块/水晶头/网线/配线架/理线架/光缆/光纤跳线/终端盒/耦合器/光模块/机柜 代表型号');
 
 console.log('\n结果：' + pass + ' 通过 / ' + fail + ' 失败');
