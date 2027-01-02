@@ -45,9 +45,14 @@ async function genThumb(fileID) {
   return up.fileID || '';
 }
 
-// 待处理判定：thumb 为空字符串或字段不存在
+// 待处理判定：thumb 为空字符串或字段不存在，且不是「已确认无图」的商品
+// 🚨 无图商品的 thumb 只能写空串，若不加 thumbNoImg 标记，它永远命中「thumb 为空」，
+//    造成 remaining 永远不为 0、前端循环空转卡死后半截商品永远轮不到（实测只补了 260/1791）。
 function pendingWhere() {
-  return _.or([{ thumb: _.eq('') }, { thumb: _.exists(false) }]);
+  return _.and([
+    _.or([{ thumb: _.eq('') }, { thumb: _.exists(false) }]),
+    _.or([{ thumbNoImg: _.exists(false) }, { thumbNoImg: _.eq(false) }])
+  ]);
 }
 
 
@@ -103,6 +108,7 @@ exports.main = async (event) => {
 
     let idx = 0;
     let lastId = cursor;
+    let skipped = 0;
     async function worker() {
       while (idx < rows.length && (Date.now() - t0) < BUDGET_MS) {
         const i = idx++;
@@ -110,18 +116,25 @@ exports.main = async (event) => {
         const firstImg = (p.images && p.images[0]) || '';
         let thumbVal = '';
         let ok = false;
+        const noImg = !firstImg;
         if (firstImg.indexOf('cloud://') === 0) {
           try { thumbVal = await genThumb(firstImg); ok = !!thumbVal; } catch (e) { ok = false; }
-        } else {
-          // 首图是外部 URL / 无图：直接复用首图标记为非空，避免反复重扫
+        } else if (!noImg) {
+          // 首图是外部 URL：直接复用首图标记为非空，避免反复重扫
           thumbVal = firstImg; ok = true;
+        } else {
+          // 无图商品：thumb 保持空，但打上 thumbNoImg 标记移出待处理集合
+          ok = true;
         }
         try {
-          await col.doc(p._id).update({ data: { thumb: thumbVal || '', updatedAt: db.serverDate() } });
+          const upd = { thumb: thumbVal || '', updatedAt: db.serverDate() };
+          if (noImg) upd.thumbNoImg = true;
+          await col.doc(p._id).update({ data: upd });
         } catch (e) { ok = false; }
         processed++;
-        if (ok && thumbVal) done++; else failed++;
-        lastId = p._id;
+        if (noImg && ok) skipped++;
+        else if (ok && thumbVal) done++; else failed++;
+        if (String(p._id) > String(lastId)) lastId = p._id;
       }
     }
     const workers = [];
@@ -132,7 +145,7 @@ exports.main = async (event) => {
     let left = 0;
     try { left = (await col.where(base).count()).total; } catch (e) {}
     return {
-      success: true, processed: processed, done: done, failed: failed,
+      success: true, processed: processed, done: done, failed: failed, skipped: skipped,
       remaining: left, finished: left === 0, cursor: lastId
     };
   } catch (e) {

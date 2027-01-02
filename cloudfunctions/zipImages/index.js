@@ -422,7 +422,7 @@ async function processBatch(id, job) {
         //    被替换掉的那张旧图（这正是「传了图但看着没变」的真实原因）。
         //    清空后立刻回落 images[0]（新封面）；300px 缩略图由 genThumbs 接力回填。
         const upRes = await db.collection('products').doc(prod._id)
-          .update({ data: { images: merged, thumb: '', updatedAt: db.serverDate() } });
+          .update({ data: { images: merged, thumb: '', thumbNoImg: false, updatedAt: db.serverDate() } });
         const upN = upRes && upRes.stats ? upRes.stats.updated : 0;
         if (!upN) {
           // 🚨 update 静默 0 行兜底（项目铁律）：set 是整文档替换，必须带上完整字段，否则会把商品其它字段抹掉
@@ -430,6 +430,7 @@ async function processBatch(id, job) {
           delete full._id;
           full.images = merged;
           full.thumb = '';
+          full.thumbNoImg = false;
           full.updatedAt = db.serverDate();
           await db.collection('products').doc(prod._id).set({ data: full });
         }

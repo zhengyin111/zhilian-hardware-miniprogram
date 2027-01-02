@@ -207,6 +207,8 @@ exports.main = async (event) => {
     //    卡片取的是 `thumb || images[0]`，thumb 清空后自然回落（此时 images 也为空 → 显示占位）。
     const noImageLeft = !(doc.images && doc.images.length);
     doc.thumb = noImageLeft ? '' : (thumbVal || oldThumb || '');
+    // 无图打标：占位给 genThumbs 跳过；补图后清掉标记让缩略图回填还能轮到它
+    doc.thumbNoImg = noImageLeft;
     if (targetId) {
       await col.doc(targetId).update({ data: doc });
       // 旧图 / 旧缩略图不再被这件商品引用 → 从云存储真删掉。
