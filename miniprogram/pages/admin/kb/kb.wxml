@@ -19,20 +19,10 @@
     </view>
     <!-- v1.6.30：分段（平台知识库） -->
     <view class="kb-seg" wx:if="{{canGlobal || canCompany}}">
-      <view wx:if="{{canGlobal}}" class="kb-seg-i tap-bg {{scope === 'global' ? 'kb-seg-on' : ''}}" data-s="global" bindtap="switchScope" hover-stay-time="80" hover-class="tap-bg-pressed">平台知识库<text wx:if="{{globalPendingCount > 0}}" class="kb-seg-badge">{{globalPendingCount > 99 ? '99+' : globalPendingCount}}</text></view>
+      <view wx:if="{{canGlobal}}" class="kb-seg-i tap-bg {{scope === 'global' ? 'kb-seg-on' : ''}}" data-s="global" bindtap="switchScope" hover-stay-time="80" hover-class="tap-bg-pressed">平台知识库</view>
       <!-- v1.6.106：v1.8.148：仅保留平台知识库 -->
     </view>
-    <!-- v1.8.11：知识沉淀审阅入口（仅平台库显示） -->
-    <view wx:if="{{!cleanBaseOn && (scope === 'global' || scope === 'company') && (canGlobal || canCompany)}}" class="kb-review-entry tap-bg" bindtap="openReview" hover-stay-time="80" hover-class="tap-bg-pressed">
-      <view class="kb-review-entry-l">
-        <text class="kb-review-entry-t">🗂 知识沉淀审阅</text>
-        <text class="kb-review-entry-s">普通用户与管理员触发的知识候选 · 左滑丢弃 / 右滑采用写入</text>
-      </view>
-      <view class="kb-review-entry-r">
-        <text wx:if="{{(scope === 'company' ? companyPendingCount : globalPendingCount) > 0}}" class="kb-seg-badge kb-seg-badge-lg">{{globalPendingCount > 99 ? '99+' : globalPendingCount}}</text>
-        <text class="kb-review-entry-a">进入 ›</text>
-      </view>
-    </view>
+    <!-- v1.8.155：知识沉淀审阅入口已停用（无待审业务，入口与计数定时器一并移除） -->
     <!-- v1.8.23 / v1.8.134：入口按基线切换 —— 内置基线开启时这里就是「系统维护」（内置技能升级 + 动态价库），
          不再展示自动学习；关闭时仍是原来的自动学习面板 -->
     <view wx:if="{{scope === 'global' && canGlobal}}" class="kb-review-entry kb-syn-entry tap-bg" bindtap="openSyn" hover-stay-time="80" hover-class="tap-bg-pressed">

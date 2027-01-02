@@ -9,6 +9,8 @@ const { copySimple } = require('../../../utils/clipboard');
 // 🚨 管理页必须用 getRealProducts（不回落到示例数据）：真实商品只在数据库里。
 const { getRealProducts, invalidateProducts, getLastErrorText } = require('../../../services/product');
 const { callFunction } = require('../../../utils/cloud');
+// 品牌/类别配置本地缓存（首页用）：管理端保存后清掉，回首页立刻拿到最新配置（v1.8.155）
+const metaCache = require('../../../utils/meta-cache');
 const { isAdmin, isRealAdmin, getRole, getRealRole, getViewAs, setViewAs, isPlatformManager } = require('../../../utils/auth');
 const { writeCatNameMap } = require('../../../utils/constants');
 const { confirm } = require('../../../utils/modal');
@@ -1212,6 +1214,7 @@ Page(themed({
       // 只传名字，云端会保留「不在 items 里」的那些，隐藏状态不受排序影响。
 
       const save = await callFunction('brandMeta', { action: 'save', items, deleted: (this._brandHidden || []).slice() });
+      try { metaCache.clear('brandMeta'); } catch (eMc) {}
       if (!save || save.success === false) throw new Error((save && save.errMsg) || '保存顺序失败');
 
       // 回读校验：云端前 N 位必须与本地完全一致。万一云函数做过重排，这里立刻暴露，不假装成功。
@@ -1390,6 +1393,7 @@ Page(themed({
         const i = curHidden.indexOf(ed.origName); if (i >= 0) curHidden.splice(i, 1);
       }
       const save = await callFunction('brandMeta', { action: 'save', items, deleted: curHidden });
+      try { metaCache.clear('brandMeta'); } catch (eMc) {}
       if (!save || save.success === false) throw new Error((save && save.errMsg) || '保存失败');
       wx.hideLoading();
       const brandMetaMap = {};
@@ -1438,6 +1442,7 @@ Page(themed({
       const curHidden = (this._brandHidden || []).slice();
       if (curHidden.indexOf(name) < 0) curHidden.push(name);
       const save = await callFunction('brandMeta', { action: 'save', items, deleted: curHidden });
+      try { metaCache.clear('brandMeta'); } catch (eMc) {}
       if (!save || save.success === false) throw new Error((save && save.errMsg) || '删除失败');
       wx.hideLoading();
       const brandMetaMap = {};
@@ -1619,6 +1624,7 @@ Page(themed({
         items: order.map(function (c, i) { return catToSave(Object.assign({}, c, { ord: i + 1 })); }),
         deleted: (this._catDeleted || []).slice()
       });
+      try { metaCache.clear('categoryMeta'); } catch (eMc) {}
       if (!save || save.success === false) throw new Error((save && save.errMsg) || '保存顺序失败');
       const chk = await callFunction('categoryMeta', { action: 'get' });
       const cloudOrd = {};
@@ -1702,6 +1708,7 @@ Page(themed({
       const deleted = Array.from(new Set([].concat((res && res.deleted) || [], ids))).filter((d) => d && d !== UNCAT_ID);
       step = '保存类别配置';
       const save = await callFunction('categoryMeta', { action: 'save', items: items, deleted: deleted });
+      try { metaCache.clear('categoryMeta'); } catch (eMc) {}
       if (!save || save.success === false) throw new Error((save && save.errMsg) || '删除失败');
       // 🚨 删除即彻底：同上，批量删除也同步写本地，保证首页同步消失。
       try { wx.setStorageSync('catDeletedLocal', deleted); } catch (e) {}

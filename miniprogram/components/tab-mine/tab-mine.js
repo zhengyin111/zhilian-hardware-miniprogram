@@ -119,12 +119,15 @@ const __pageCfg = ({
     // 收起管理入口 / 换回顾客角标；顺带强制刷新 pendingCounts 角标，避免残留 99+。
     const app = getApp();
     if (app && typeof app.refreshProfile === 'function') {
-      if (!this._refreshing) {
+      // v1.8.155：切到「我的」不再每次都打 login（原每次 onShow 一次）—— 30 秒内复用上次刷新结果；
+      //   身份真的变了（撤权/换绑）refreshProfile 内部会自己强制刷 pendingCounts，这里不再重复 sync(true)。
+      const _now = Date.now();
+      if (!this._refreshing && (!this._profileAt || (_now - this._profileAt) > 30000)) {
         this._refreshing = true;
+        this._profileAt = _now;
         Promise.resolve(app.refreshProfile()).then(() => {
           this.applyTodos();
           this.renderProfile();
-          try { todos.sync(true); } catch (e) {}
         }).catch(() => {}).then(() => { this._refreshing = false; });
       }
     }

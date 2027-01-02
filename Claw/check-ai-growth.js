@@ -118,15 +118,16 @@ ok(!/bindtap="openKbReview"/.test(setWxml) && !/bindtap="openRules"/.test(setWxm
   && !/bindtap="openRelations"/.test(setWxml) && !/bindtap="openSkills"/.test(setWxml)
   && !/bindtap="openModelStats"/.test(setWxml),
   'v1.8.49：设置页不再平铺审阅/规则/关联/技能/模型表现入口');
-ok(/k: 'review', label: '沉淀审阅'/.test(grJs) && /async loadReview\(\)/.test(grJs)
-  && /async decidePending\(e\)/.test(grJs) && /goManage\(e\)/.test(grJs)
+ok(!/k: 'review', label: '沉淀审阅'/.test(grJs) && !/tab: 'review'/.test(grJs)
+  && /goManage\(e\)/.test(grJs)
   && /pages\/admin\/rules\/rules/.test(grJs) && /pages\/admin\/relations\/relations/.test(grJs)
   && /pages\/admin\/skills\/skills/.test(grJs) && /pages\/admin\/model-stats\/model-stats/.test(grJs),
-  'v1.8.49：成长中心增设「沉淀审阅」一级 tab 与知识治理跳转区（原页面全部保留）');
-ok(/bindtap="decidePending"/.test(grWxml) && /bindtap="goManage"/.test(grWxml)
+  'v1.8.155：成长中心停用「沉淀审阅」一级 tab（无待审业务，改为默认落冲突复审），知识治理跳转区保留');
+ok(!/bindtap="decidePending"/.test(grWxml) && !/wx:elif="\{\{tab === 'review'/.test(grWxml)
+  && /bindtap="goManage"/.test(grWxml)
   && /gr-gov-i/.test(grWxml) && /gr-gov-i/.test(grWxss) && /var\(--radius-pill\)/.test(grWxss)
   && !/font-size:\s*18rpx/.test(grWxss) && /kb-entry-card/.test(setWxss),
-  'v1.8.49：沉淀审阅采用/丢弃、知识治理跳转与新增卡片样式符合 UI 规范');
+  'v1.8.155：成长中心移除沉淀审阅采用/丢弃卡片，知识治理跳转与卡片样式保留');
 ok(/function memLongList\(opts\)/.test(read('miniprogram/services/ai.js'))
   && /Object\.assign\(\{ scopeGroup: 'kb', action: 'memLongList' \}, opts\)/.test(read('miniprogram/services/ai.js'))
   && /ai\.memLongList\(\{ mine: true \}\)/.test(grJs),
@@ -149,8 +150,8 @@ ok(/const REVOKE = require\('\.\/_revoke'\)/.test(chat51)
   'v1.8.51：AI 撤销意图独立路由并自动停用/撤回对应知识板块');
 ok(/status: existing \? \(existing\.status === 'ignored' \? 'ignored' : 'approved'\) : 'approved'/.test(chat51)
   && /status: 'approved', why: it\.why/.test(chat51)
-  && /bindtap="decidePending"/.test(grWxml) && /aiKbPending/.test(read('cloudfunctions/aiConfig/index.js')),
-  'v1.8.51：数量联动/长期记忆 AI 自动生效，仅沉淀审阅 aiKbPending 保留超管审核');
+  && !/bindtap="decidePending"/.test(grWxml) && /aiKbPending/.test(read('cloudfunctions/aiConfig/index.js')),
+  'v1.8.51/1.8.155：数量联动/长期记忆 AI 自动生效；沉淀审阅停用后不再有待审卡片（aiKbPending 仅留历史数据与兜底跳过）');
 
 // ── 8d. v1.8.52：库存快照文档 ID 纠正 + 断点空 map 根治 ──
 ok(/const ids = \['snapshot', 'stockSnapshot'\]/.test(chat)

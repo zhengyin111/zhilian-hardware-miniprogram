@@ -63,12 +63,26 @@ function erpUnmark(orderIds) {
 }
 
 // —— 直连 ERP（管家婆云辉煌）开单 ——
+// v1.8.155：getConfig 读的是「开单是否启用直连」这类低频配置，订单详情 / ERP 配置页每次打开都拉
+//   （7 天约 113 次）。改为内存缓存 10 分钟；保存配置成功立刻失效，不会读到旧开关。
+const _ERP_CFG_TTL = 10 * 60 * 1000;
+let _erpCfgCache = { at: 0, data: null };
 function erpApiGetConfig() {
-  return callFunction('erpApi', { action: 'getConfig' });
+  const now = Date.now();
+  if (_erpCfgCache.data && (now - _erpCfgCache.at) < _ERP_CFG_TTL) return Promise.resolve(_erpCfgCache.data);
+  return callFunction('erpApi', { action: 'getConfig' }).then(function (r) {
+    if (r && r.success !== false) _erpCfgCache = { at: Date.now(), data: r };
+    return r;
+  });
 }
 
 function erpApiSaveConfig(patch) {
-  return callFunction('erpApi', Object.assign({ action: 'saveConfig' }, patch));
+  _erpCfgCache = { at: 0, data: null };
+  return callFunction('erpApi', Object.assign({ action: 'saveConfig' }, patch)).then(function (r) {
+    // 保存成功后缓存已是空的，下次读取自然拿到新配置；失败也清缓存（保守）
+    _erpCfgCache = { at: 0, data: null };
+    return r;
+  });
 }
 
 function erpApiTest() {

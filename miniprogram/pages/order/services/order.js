@@ -131,8 +131,10 @@ async function pushOrderToErp({ orderId, billDiscount, etypeid }) {
 }
 
 // 读ERP 直连配置：订单详情要据此判断「开单到ERP」按钮是否可用（未启用则给出引导）
+// v1.8.155：改走 services/erp 的带缓存读取（10 分钟），避免每次进订单详情都打一次 getConfig
+const erpSvc = require('../../../services/erp');
 async function getErpApiConfig() {
-  return callFunction('erpApi', { action: 'getConfig' });
+  return erpSvc.erpApiGetConfig();
 }
 
 // 撤销已开单：删除 ERP 单据 + 清除小程序侧开单标记，订单回到「待开单」。

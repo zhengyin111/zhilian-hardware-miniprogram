@@ -1777,7 +1777,7 @@ const RI137 = require('../miniprogram/utils/rules-import.js');
   ok(/预算不足不再静默 return/.test(ac145) && /预算不够也给出可读答复/.test(ac145) && (ac145.match(/buildSlowModelHint\(payload\.message/g) || []).length >= 2, 'v1.6.145：预算耗尽不再静默 return（任务停在 running 让前端干等 330s），改为给出可读答复');
   ok(/Cannot access '\.\*' before initialization/.test(ac145) && /这次生成遇到内部错误（代码逻辑异常：/.test(ac145) && /代码逻辑异常/.test(ac145), 'v1.6.145/79：内部异常（ReferenceError 等）转成中文可读提示，并带上真实原因（v1.8.79 起括号里附原因），不把英文原文丢给用户');
   ok(/then\(function \(rr\) \{[\s\S]{0,120}lastKick = 0/.test(sv145) && /resume 失败/.test(sv145), 'v1.6.145：resume 补发失败时不吞错、重置 lastKick 下轮重试');
-  ok(/\(Date\.now\(\) - Number\(r\.lastBeat\)\) < 60000\) \{ lastActive = Date\.now\(\); \}/.test(sv145), 'v1.6.145：心跳判活窗口 20s→60s（续跑刚起、准备阶段无写入不被误判）');
+  ok(/\(Date\.now\(\) - Number\(r\.lastBeat\)\) < 60000\) \{ lastActive = effNow\(\); \}/.test(sv145), 'v1.6.145/1.8.155：心跳判活窗口 20s→60s（续跑刚起、准备阶段无写入不被误判）；v1.8.155 计时改用 effNow（退后台冻结，回前台再续）');
 }
 
 // ── 133. v1.6.146：平台模型按身份开放（访客 / 工程商 / 经销商 可多选）──
@@ -2414,17 +2414,18 @@ const RI137 = require('../miniprogram/utils/rules-import.js');
     && /kbPendingCount, kbPendingList/.test(s11)
     && /scopeHint: d\.scopeHint/.test(s11),
     'v1.8.11：服务层暴露角标计数、列表接口，proposeRule 透传目标库提示');
-  ok(/kbPendingTotal > 0/.test(sw11) && /bindtap="openKbMaintain"/.test(sw11) && /_kbBadgeTimer/.test(set11)
-    && /clearInterval\(this\._kbBadgeTimer\)/.test(set11) && /bindtap="decidePending"/.test(read('miniprogram/pages/admin/growth/growth.wxml')),
-    'v1.8.11/1.8.49/1.8.134：设置页知识库入口保留数字角标与维护入口，沉淀审阅并入成长中心，定时器在隐藏/销毁时清理');
+  ok(!/kbPendingTotal > 0/.test(sw11) && /bindtap="openKbMaintain"/.test(sw11) && !/_kbBadgeTimer/.test(set11)
+    && !/loadKbPendingCount/.test(set11) && !/bindtap="decidePending"/.test(read('miniprogram/pages/admin/growth/growth.wxml')),
+    'v1.8.11/1.8.49/1.8.134/1.8.155：设置页保留「知识库维护」入口；知识沉淀审阅停用后移除待审数字角标、60s 轮询定时器与成长中心采用/丢弃卡片');
   ok(/class="kb-seg-badge"/.test(kw11) && /catchtouchmove="onCardTouchMove"/.test(kw11)
     && /bindtap="onReviewBtn"/.test(kw11) && /reviewHistory/.test(kw11)
-    && /scope === 'global' \|\| scope === 'company'/.test(kw11)
-    && !/wx:for="\{\{reviewHistory\}\}"[\s\S]{0,80}kbbase/.test(kw11),
-    'v1.8.11：管理页分段数字角标、审阅入口（小程序库不显示）、堆叠滑卡按钮与历史记录齐全');
+    && /scope === 'global' \|\| canUpload/.test(kw11)
+    && !/wx:for="\{\{reviewHistory\}\}"[\s\S]{0,80}kbbase/.test(kw11)
+    && !/bindtap="openReview"/.test(kw11),
+    'v1.8.11/1.8.155：管理页堆叠滑卡按钮与历史记录保留；知识沉淀审阅入口（openReview）已停用移除');
   ok(/Math\.abs\(dx\) >= 90/.test(kb11) && /if \(Math\.abs\(dx\) >= 90\) this\._doReviewDecision\(dx > 0\)/.test(kb11)
-    && /clearInterval\(this\._badgeTimer\)/.test(kb11) && /ai\.confirmLearn\(top\.id, approve\)/.test(kb11),
-    'v1.8.11：左滑(dx<-90)丢弃、右滑(dx>90)采用写入，调 confirmLearn，页面隐藏清理角标定时器');
+    && !/_badgeTimer/.test(kb11) && /ai\.confirmLearn\(top\.id, approve\)/.test(kb11),
+    'v1.8.11/1.8.155：左滑(dx<-90)丢弃、右滑(dx>90)采用写入，调 confirmLearn；审阅角标定时器已随入口停用移除');
   ok(/item\.kbPending\.canReview !== false/.test(tw11) && /已推送\{\{item\.kbPending\.pushedToLabel/.test(tw11)
     && /scopeHint: msg\.ruleScopeHint/.test(ta11),
     'v1.8.11：聊天页普通用户只显示「已推送管理员审核」，无确认写入权限；目标库提示透传');
@@ -2841,12 +2842,14 @@ const _runtimeGuard = (async () => {
   ok(/const PRODUCT_KB_SYNC_GAP_MS = 10 \* 60 \* 1000;/.test(ac1813) && /const PRODUCT_KB_SYNC_LEASE_MS = 4 \* 60 \* 1000;/.test(ac1813)
     && /doc\('aiKbProductSync'\)/.test(ac1813) && /skipped: 'cooldown'/.test(ac1813) && /skipped: 'lease'/.test(ac1813),
     'v1.8.13：定时商品知识库同步加 10 分钟冷却 + 4 分钟租约，避免实例并发重复全量同步');
-  ok(/const baseInterval = opts\.interval \|\| 0;/.test(sv1813) && /if \(elapsed < 8000\) return 800;/.test(sv1813)
-    && /if \(elapsed < 30000\) return 1500;/.test(sv1813) && /return 3000;/.test(sv1813)
-    && /setTimeout\(tick, intervalAt\(Date\.now\(\) - startedAt\)\);/.test(sv1813),
-    'v1.8.13：waitTask 阶梯轮询（8s 内 800ms / 30s 内 1.5s / 之后 3s），不再全程 800ms');
-  ok(/that\.loadKbPendingCount\(\); \}, 60000\);/.test(st1813) && /that\.loadPendingCounts\(\); \}, 60000\);/.test(kb1813),
-    'v1.8.13：设置页/知识库页待审角标轮询 20s/15s → 60s');
+  ok(/const baseInterval = opts\.interval \|\| 0;/.test(sv1813) && /if \(elapsed < 4000\) return 700;/.test(sv1813)
+    && /if \(elapsed < 12000\) return 1500;/.test(sv1813) && /if \(elapsed < 30000\) return 2200;/.test(sv1813)
+    && /if \(elapsed < 60000\) return 3000;/.test(sv1813) && /return 3500;/.test(sv1813)
+    && /setTimeout\(tick, intervalAt\(effNow\(\) - startedAt\)\);/.test(sv1813),
+    'v1.8.13/1.8.155：waitTask 阶梯轮询（4s 内 700ms / 12s 内 1.5s / 30s 内 2.2s / 60s 内 3s / 之后 3.5s），不再全程 800ms');
+  ok(!/loadKbPendingCount/.test(st1813) && !/loadPendingCounts/.test(kb1813)
+    && !/_kbBadgeTimer/.test(st1813) && !/_badgeTimer/.test(kb1813),
+    'v1.8.13/1.8.155：设置页/知识库页待审角标 60s 轮询随知识沉淀审阅停用整块移除（不再后台定时调 pendingCounts）');
   ok(/now - this\._bgRefreshAt > 5 \* 60 \* 1000/.test(ix1813), 'v1.8.13：首页回栏后台刷新 60s → 5 分钟');
   ok(/setTimeout\(tick, 4000\)/.test(kbp1813) && /setTimeout\(tick, 2400\)/.test(kbp1813),
     'v1.8.13：知识库导入轮询 2s/1.2s → 4s/2.4s');

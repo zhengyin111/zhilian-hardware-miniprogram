@@ -5,6 +5,7 @@ const ai = require('../../services/ai');
 const cart = require('../../utils/cart');
 const { callFunction } = require('../../utils/cloud');
 const tabTransition = require('../../utils/tab-transition');
+const { waitReady } = require('../../utils/auth');
 
 // v1.6.153：★ 思考流水「分批」的展示口径（纯函数，便于维护与测试）
 //   后端 thinkLog: [{id, kind, title, text, tools[], status}] →
@@ -1076,20 +1077,25 @@ const __compCfg = ({
     // v1.6.9：恢复出的聊天记录，进来时滚到底部（看到最新一条）
     // v1.6.107：切回 AI 栏时强制贴底（之前可能被上滑过）
     if (this.data.messages && this.data.messages.length) { this.setData({ stickBottom: true }); this._scrollBottom(true); }
-    // 每次回到本页刷新模型标签 + 知识库条数
-    ai.getModels().then((res) => {
-      if (res && res.success) {
-        // v1.6.30：优先用服务端算好的 effectiveMode 对账（退出再进不再把平台模型显示成个人模型）
-        // v1.6.37：同时把三段可用性算成弹层选项 + 右上角标签带模型名
-        const mode = (res.effectiveMode !== undefined ? res.effectiveMode : ai.getUseMode()) || ai.getUseMode();
-        if (res.effectiveMode && ai.getUseMode() !== res.effectiveMode) ai.setUseMode(res.effectiveMode);
-        this._applyModels(res, mode);
-      }
+    // v1.8.155：先等登录就绪（waitReady）再发 aiConfig 请求 ——
+    //   以前本组件 onShow 早于 login 回包时就会打 getModels / skills / kbPendingStatus，
+    //   身份未落地被云端拒绝或拿到空结果（7 天 133 次无效 aiConfig 调用）。
+    waitReady().then(() => {
+      // 每次回到本页刷新模型标签 + 知识库条数
+      ai.getModels().then((res) => {
+        if (res && res.success) {
+          // v1.6.30：优先用服务端算好的 effectiveMode 对账（退出再进不再把平台模型显示成个人模型）
+          // v1.6.37：同时把三段可用性算成弹层选项 + 右上角标签带模型名
+          const mode = (res.effectiveMode !== undefined ? res.effectiveMode : ai.getUseMode()) || ai.getUseMode();
+          if (res.effectiveMode && ai.getUseMode() !== res.effectiveMode) ai.setUseMode(res.effectiveMode);
+          this._applyModels(res, mode);
+        }
+      }).catch(function () {});
+      // v1.8.14：管理员审完后，提交人聊天卡回写「已采用写入 / 已丢弃」
+      try { this._refreshKbPendingStatus(); } catch (eKbS) {}
+      // v1.8.15：刷新按身份可见且可调用的技能库
+      try { this.loadSkills(); } catch (eSk) {}
     }).catch(function () {});
-    // v1.8.14：管理员审完后，提交人聊天卡回写「已采用写入 / 已丢弃」
-    try { this._refreshKbPendingStatus(); } catch (eKbS) {}
-    // v1.8.15：刷新按身份可见且可调用的技能库
-    try { this.loadSkills(); } catch (eSk) {}
     // v1.8.17：从云端拉一次历史配单并与本机合并（换设备也能看到历史；拉完刷新历史列表）
     // v1.8.103：★ 选文件/拍照回来（onShow 被系统再次触发）时不拉云端历史回填 —— 用户正在空白新对话里选文件，
     //   60 天内刚选过（< 3 秒）就跳过本次；正常切栏/首次进入仍同步

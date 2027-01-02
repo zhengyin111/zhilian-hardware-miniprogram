@@ -4,7 +4,7 @@ const { themed } = require('../../../utils/theme');
 const ai = require('../../../services/ai');
 
 const TABS = [
-  { k: 'review', label: '沉淀审阅' },
+  // v1.8.155：「沉淀审阅」tab 停用（无待审业务，入口移除）
   { k: 'conflict', label: '冲突复审' },
   { k: 'feedback', label: '反馈归因' },
   { k: 'eval', label: '评测回归' },
@@ -50,7 +50,7 @@ function hitKw(item, kw) {
 
 Page(themed({
   data: {
-    tabs: TABS, govLinks: GOV_LINKS, tab: 'review', tabLabel: '沉淀审阅', canReview: false, loading: true,
+    tabs: TABS, govLinks: GOV_LINKS, tab: 'conflict', tabLabel: '冲突复审', canReview: false, loading: true,
     kw: '',
     reviewScope: 'global', reviewMode: 'pending', reviewCards: [], reviewHistory: [],
     reviewCount: 0, reviewLoading: false, reviewActing: false,
@@ -78,11 +78,11 @@ Page(themed({
     try {
       const r = await ai.feedbackCases();
       const canReview = !!(r && r.canReview);
-      let tab = this._initTab || (canReview ? 'review' : 'memory');
+      let tab = this._initTab || (canReview ? 'conflict' : 'memory');
       this._initTab = '';
       if (!canReview || !TABS.some(function (t) { return t.k === tab; })) tab = 'memory';
       wx.setNavigationBarTitle({ title: canReview ? 'AI 成长中心' : '我的 AI 长期记忆' });
-      this.setData({ canReview: canReview, tab: tab, tabLabel: (TABS.find(function (t) { return t.k === tab; }) || TABS[5]).label });
+      this.setData({ canReview: canReview, tab: tab, tabLabel: (TABS.find(function (t) { return t.k === tab; }) || TABS[TABS.length - 1]).label });
       await this.loadTab(tab);
     } catch (e) {
       wx.showToast({ title: '加载失败', icon: 'none' });
@@ -90,7 +90,7 @@ Page(themed({
   },
 
   async loadTab(tab) {
-    if (tab === 'review') await this.loadReview();
+    if (tab === 'review') await this.loadMemory();
     else if (tab === 'feedback') await this.loadFeedback();
     else if (tab === 'eval') await this.loadEval();
     else if (tab === 'conflict') await this.loadConflict();

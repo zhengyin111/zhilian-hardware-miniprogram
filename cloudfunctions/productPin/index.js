@@ -52,13 +52,12 @@ async function resolveDocs(ids) {
 exports.main = async (event) => {
   const { OPENID } = cloud.getWXContext();
   if (!OPENID) return { success: false, errMsg: '未登录' };
-  let admin = false;
-  try { admin = await isAdminOpenid(OPENID); } catch (e) { admin = false; }
-  if (!admin) return { success: false, errMsg: '无权限（仅管理员）' };
-
   const ev = event || {};
 
   // ── 读取：所有账号可读（首页排序要用），只返回排序字段 ──
+  // 🚨 v1.8.155：原代码把「仅管理员」判断放在 get 分支之前，注释写着「所有账号可读」实际却拒绝
+  //   普通用户（7 天 102 次「无权限（仅管理员）」）→ 置顶顺序只对管理员生效、普通用户看不到。
+  //   现改为：读走 get 无需管理员；写（下方 write）仍严格校验管理员。
   if (ev.action === 'get') {
     try {
       // 只取「置顶过」的商品：全量 2600 款没必要下发，未置顶的一律按默认顺序。
@@ -84,6 +83,11 @@ exports.main = async (event) => {
       }
     }
   }
+
+  // 写操作（置顶 / 取消置顶）必须是管理员
+  let admin = false;
+  try { admin = await isAdminOpenid(OPENID); } catch (e) { admin = false; }
+  if (!admin) return { success: false, errMsg: '无权限（仅管理员）' };
 
   // ── 写入（置顶 / 取消置顶）──
   // 🚨 action 名固定为 'write'，不接受其它值：默认分支（action 为空或拼错）

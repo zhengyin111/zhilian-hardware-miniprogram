@@ -377,22 +377,47 @@ function chatRunTask(taskId) {
 //   - 不再按固定总时长 70s 判超时；只要云端任务还在推进（步骤/草稿/心跳变化）就一直等；
 //   - 停止推进（静默）超过 150s 才判「处理超时」；轮询请求连续失败 90s 才收手；最长 10 分钟兜底；
 //   - 云端定时器（taskResume）会在任务卡死时自动续跑，前端等到的就是最终结果。
+// v1.8.155：小程序退到后台时暂停任务轮询（回前台自动继续）——
+//   后台期间没人看思考过程，继续每几秒 poll 一次纯属烧调用次数。
+let _appHidden = false;
+let _appVisHook = false;
+function _ensureAppVisHook() {
+  if (_appVisHook) return;
+  _appVisHook = true;
+  try {
+    if (typeof wx !== 'undefined' && wx.onAppHide) wx.onAppHide(function () { _appHidden = true; });
+    if (typeof wx !== 'undefined' && wx.onAppShow) wx.onAppShow(function () { _appHidden = false; });
+  } catch (e) { /* 非小程序环境（守门夹具）忽略 */ }
+}
+function _isAppHidden() { return _appHidden; }
+
 function waitTask(taskId, opts) {
   opts = opts || {};
-  // v1.8.13：阶梯轮询 —— 前 8s 用 800ms 保思考流顺滑；8~30s 降到 1.5s；30s 后 3s。
-  //   原来全程 800ms，一条 60s 配单要 75 次 poll、2 分钟任务要 150 次，是云开发调用次数的最大头。
+  // v1.8.155：阶梯轮询再放宽 —— 前 4s 用 700ms 保「开始思考」即时感；4~12s 1.5s；12~30s 2.2s；30~60s 3s；60s 后 3.5s。
+  //   （v1.8.13 是 0~8s 800ms / 8~30s 1500ms / 30s 后 3000ms；7 天里 aiChat 仍有 1200 次 poll）
   //   调用方显式传了 interval 则保持固定间隔（兼容旧调用）。
   const baseInterval = opts.interval || 0;
   const intervalAt = function (elapsed) {
     if (baseInterval) return baseInterval;
-    if (elapsed < 8000) return 800;
-    if (elapsed < 30000) return 1500;
-    return 3000;
+    if (elapsed < 4000) return 700;
+    if (elapsed < 12000) return 1500;
+    if (elapsed < 30000) return 2200;
+    if (elapsed < 60000) return 3000;
+    return 3500;
   };
   const idleTimeout = opts.idleTimeout || 330000;   // v1.6.144：300s 预算下模型可能 2 分钟没动静，等 150s 会误判超时 → 放到 330s
   const failTimeout = opts.failTimeout || 90000;    // 轮询本身连续失败的最长等待
   const maxTotal = opts.maxTotal || 960000;         // 兜底最长等待（v1.6.144：300s×2 次 + 余量）
+  _ensureAppVisHook();
   const startedAt = Date.now();
+  // v1.8.155：后台隐藏期间不计入等待/超时（否则退后台一分钟回来就被判「处理超时」）
+  let hiddenAcc = 0;
+  let hiddenAt = 0;
+  const noteVisible = function () {
+    if (_isAppHidden()) { if (!hiddenAt) hiddenAt = Date.now(); }
+    else if (hiddenAt) { hiddenAcc += Date.now() - hiddenAt; hiddenAt = 0; }
+  };
+  const effNow = function () { return Date.now() - hiddenAcc - (hiddenAt ? (Date.now() - hiddenAt) : 0); };
   let lastActive = Date.now();
   let lastSig = '';
   let lastFail = 0;
@@ -403,7 +428,10 @@ function waitTask(taskId, opts) {
     // v1.6.91：stop() 要能真正停掉等待（之前只置标志，Promise 永远悬着 → 「停止生成」按钮无效）
     const stop = function () { stopped = true; try { resolve({ success: false, status: 'stopped' }); } catch (e) {} };
     const tick = async function () {
+      noteVisible();
       if (stopped) return;
+      // v1.8.155：退到后台 → 不 poll，每秒轻量检查一次是否回到前台（零网络请求）
+      if (_isAppHidden()) { setTimeout(tick, 1000); return; }
       try {
         const r = await pollTask(taskId);
         lastFail = 0;
@@ -449,17 +477,17 @@ function waitTask(taskId, opts) {
         }
         const steps = (r && Array.isArray(r.steps)) ? r.steps.length : 0;
         const sig = [r && r.status, steps, (r && r.phase) || '', ((r && r.replyDraft) || '').length, ((r && r.thinkingDraft) || '').length, (r && r.lastBeat) || 0].join('|');
-        if (sig !== lastSig) { lastSig = sig; lastActive = Date.now(); }
+        if (sig !== lastSig) { lastSig = sig; lastActive = effNow(); }
         // 云端心跳（lastBeat）：60 秒内还在写 = 任务活着（v1.6.145：20s→60s，避免续跑刚启动、准备阶段暂无写入时被误判）
-        else if (r && r.lastBeat && (Date.now() - Number(r.lastBeat)) < 60000) { lastActive = Date.now(); }
-        if (Date.now() - lastActive > idleTimeout) { resolve({ success: false, status: 'error', error: '处理超时（云端长时间没有进展），请稍后重试或重新提问' }); return; }
-        if (Date.now() - startedAt > maxTotal) { resolve({ success: false, status: 'error', error: '处理超时，请稍后重试' }); return; }
+        else if (r && r.lastBeat && (Date.now() - Number(r.lastBeat)) < 60000) { lastActive = effNow(); }
+        if (effNow() - lastActive > idleTimeout) { resolve({ success: false, status: 'error', error: '处理超时（云端长时间没有进展），请稍后重试或重新提问' }); return; }
+        if (effNow() - startedAt > maxTotal) { resolve({ success: false, status: 'error', error: '处理超时，请稍后重试' }); return; }
       } catch (e) {
-        if (!lastFail) lastFail = Date.now();
-        if (Date.now() - lastFail > failTimeout) { resolve({ success: false, status: 'error', error: (e && e.message) || '查询超时，请重试' }); return; }
+        if (!lastFail) lastFail = effNow();
+        if (effNow() - lastFail > failTimeout) { resolve({ success: false, status: 'error', error: (e && e.message) || '查询超时，请重试' }); return; }
       }
       if (stopped) return;
-      setTimeout(tick, intervalAt(Date.now() - startedAt));
+      setTimeout(tick, intervalAt(effNow() - startedAt));
     };
     tick();
     if (opts.signal && typeof opts.signal === 'object') opts.signal.stop = stop;

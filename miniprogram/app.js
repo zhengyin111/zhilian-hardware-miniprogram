@@ -147,6 +147,10 @@ App({
   // 重新拉取登录态（角色 / 价格授权），用于授权变更后即时刷新界面
   async refreshProfile() {
     try {
+      // v1.8.155：记录刷新前的身份指纹 —— 身份（角色/超管/公司管理员/账号）没变时
+      //   不强制重拉 pendingCounts（走 60s 缓存），变了才 force 刷新，避免每次切到「我的」白打一次
+      const _idSig = () => { const g = this.globalData || {}; return [g.openid, g.role, g.realRole, g.isSuper, g.companyAdmin, g.companyStaff].join('|'); };
+      const _sigBefore = _idSig();
       // 走 utils/cloud 封装，失败时输出可执行的中文提示（如「云函数未部署」）
       const result = (await callFunction('login')) || {};
       this.globalData.openid = result.openid || '';
@@ -191,7 +195,10 @@ App({
       try {
         const todos = require('./utils/todos');
         todos.recompute();
-        todos.sync(true);
+        // v1.8.155：身份变了（含冷启动首次登录，_sigBefore 为空）才强制拉 pendingCounts；
+        //   身份没变时按 60s 缓存复用，避免每次刷新登录态都白打一次 pendingCounts。
+        const _sigAfter = _idSig();
+        todos.sync(_sigAfter !== _sigBefore);
       } catch (e) {}
       wx.setStorageSync('openid', this.globalData.openid);
       // 落一份「登录态兜底缓存」：只存身份识别类字段（openid / 是否已注册 / 头像昵称 / 手机号），

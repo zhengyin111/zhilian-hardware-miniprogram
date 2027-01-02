@@ -42,39 +42,7 @@
 
     <view wx:if="{{loading}}" class="gr-empty"><text class="gr-empty-t">正在加载…</text></view>
 
-    <!-- ① 知识沉淀审阅（v1.8.49：由知识库页弹层提升为一级 tab） -->
-    <block wx:elif="{{tab === 'review' && canReview}}">
-      <view class="gr-bar">
-        <view class="gr-scopes">
-          <text class="gr-scope {{reviewScope === 'global' ? 'gr-scope-on' : ''}} tap-bg" data-s="global" bindtap="switchReviewScope" hover-stay-time="80" hover-class="tap-bg-pressed">平台知识库（{{globalPendingCount}}）</text>
-          <text class="gr-scope {{reviewScope === 'company' ? 'gr-scope-on' : ''}} tap-bg" data-s="company" bindtap="switchReviewScope" hover-stay-time="80" hover-class="tap-bg-pressed">公司知识库（{{companyPendingCount}}）</text>
-        </view>
-        <text class="gr-btn tap-bg" hover-stay-time="80" hover-class="tap-bg-pressed" bindtap="loadReview">刷新</text>
-      </view>
-      <view wx:if="{{reviewLoading}}" class="gr-empty"><text class="gr-empty-t">正在读取待审沉淀…</text></view>
-      <view wx:elif="{{kw && !reviewCardsV.length}}" class="gr-empty gr-kw-empty"><text class="gr-empty-t">没有匹配「{{kw}}」的待审沉淀</text><text class="gr-btn tap-bg" hover-stay-time="80" hover-class="tap-bg-pressed" bindtap="clearKw">清除搜索</text></view>
-      <view wx:elif="{{!reviewCardsV.length}}" class="gr-empty"><text class="gr-empty-t">暂无待审沉淀</text><text class="gr-empty-s">AI 自动生效的规则、数量联动与偏好修正会留档到这里，由超管审阅采用归档或丢弃。</text></view>
-      <view wx:for="{{reviewCardsV}}" wx:for-item="c" wx:key="id" class="gr-card">
-        <view class="gr-card-h"><text class="gr-tag">⏳ {{c.scopeName}} · {{c.sourceLabel}}</text><text class="gr-time">{{c.timeText}}</text></view>
-        <view class="gr-q">{{c.title}}</view>
-        <view wx:if="{{c.principle}}" class="gr-attr-s">{{c.principle}}</view>
-        <view wx:if="{{c.question}}" class="gr-meta">来源对话：{{c.question}}</view>
-        <view class="gr-card-f">
-          <text class="gr-meta">待审 {{reviewCount}} 条</text>
-          <view class="gr-acts">
-            <text class="gr-btn tap-bg" hover-stay-time="80" hover-class="tap-bg-pressed" data-id="{{c.id}}" data-approve="0" bindtap="decidePending">丢弃</text>
-            <text class="gr-btn gr-btn-ok tap-bg" hover-stay-time="80" hover-class="tap-bg-pressed" data-id="{{c.id}}" data-approve="1" bindtap="decidePending">采用写入</text>
-          </view>
-        </view>
-      </view>
-      <view wx:if="{{reviewHistory.length}}" class="gr-card">
-        <text class="gr-card-t">历史审阅记录（全部留存）</text>
-        <view wx:for="{{reviewHistoryV}}" wx:for-item="h" wx:key="id" class="gr-row">
-          <text class="gr-row-l">{{h.title}}</text>
-          <text class="gr-row-r">{{h.statusLabel}} · {{h.timeText}}</text>
-        </view>
-      </view>
-    </block>
+    <!-- v1.8.155：① 知识沉淀审阅 tab 已停用（无待审业务，入口移除） -->
 
     <!-- ③ 反馈归因 -->
     <block wx:elif="{{tab === 'feedback' && canReview}}">

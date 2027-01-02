@@ -12,8 +12,8 @@
 const { callFunction } = require('../utils/cloud');
 
 const CACHE_KEY = 'productRankCacheV1';
-const CACHE_TTL = 10 * 60 * 1000;   // 榜单缓存 10 分钟
-const FLUSH_INTERVAL = 20000;        // 上报节流：20 秒或攒够一批就发
+const CACHE_TTL = 30 * 60 * 1000;   // 榜单缓存 30 分钟（v1.8.155：10→30，热度按天级变化）
+const FLUSH_INTERVAL = 60000;        // 上报节流：60 秒或攒够一批就发（v1.8.155：20→60，合并零散上报）
 const FLUSH_SIZE = 30;               // 与云函数 MAX_REPORT 对齐
 const REPORT_MAX = 30;
 
@@ -30,7 +30,7 @@ let sortCache = { ts: 0, by: '' };
 // 口径白名单：与云端 SORT_MODES 保持一致。非法值一律回 default，
 // 绝不让一个拼错的值让全站货架排不出东西。
 const SORT_MODES = ['default', 'search', 'used', 'stock'];
-const SORT_CACHE_TTL = 5 * 60 * 1000;
+const SORT_CACHE_TTL = 30 * 60 * 1000;   // v1.8.155：5→30 分钟（全局排序口径极少变）
 
 function normSortBy(x) {
   const v = String((x == null ? '' : x)).trim();

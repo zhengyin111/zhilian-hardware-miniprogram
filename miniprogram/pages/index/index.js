@@ -20,6 +20,8 @@ const rank = require('../../services/rank');
 const fb = require('../../utils/feedback');
 // 首页运营弹窗的决策层（频控 / 排队 / 时机）：v1.5.24 只做「站内页跳转」一种形态
 const popupUtil = require('../../utils/popup');
+// 配置型元数据（brandMeta / categoryMeta / popupMeta）本地缓存：1 天有效，管理端保存时主动清（v1.8.155）
+const metaCache = require('../../utils/meta-cache');
 // 三栏左右切换的水滴过渡（custom-tab-bar 记方向，目标页 onShow 消费）
 const tabTransition = require('../../utils/tab-transition');
 // v1.5.136：单页面三栏宿主 —— 产品/购物车/我的 都在本页内切换，dock 不再 switchTab
@@ -49,7 +51,12 @@ function brandPxToRpx(px) {
 //    （快照落后本整点时这个节奏会一直持续），前台开一小时就是 60 次读。
 //    翻倍到 2 分钟后同场景读请求直接减半；代价只是状态条「x 分钟前」每 2 分钟才重算一次。
 //    这是唯一能在「用户开着页面不动」时继续烧额度的路径，不能再回到 60s。
-const STOCK_TICK_MS = 2 * 60 * 1000;
+// 🚨 v1.8.155：2 分钟 → 10 分钟。云端库存每小时整点才同步一次，2 分钟轮询远快于数据变化
+//    （7 天 stockAll 约 804 次，是 erpApi 的最大头）。10 分钟 + 下方兜底 30 分钟，
+//    整点后最迟 10 分钟内仍能捕获新快照；页面隐藏 / 切走由 stopStockAutoAlign 停表，不后台空转。
+const STOCK_TICK_MS = 10 * 60 * 1000;
+// 兜底重读间隔：快照已捕获到本整点后，每 30 分钟再轻读一次（防云端延迟触发 / 漏捕获）
+const STOCK_RECHECK_MS = 30 * 60 * 1000;
 const STOCK_SYNC_HOUR_FROM = 8;   // 与云端触发器 8~19 点保持一致（其余时段读也是旧值，不浪费请求）
 const STOCK_SYNC_HOUR_TO = 19;
 // 快照超过这个时长没动（白天）→ 前端自驱补刷一次（v1.5.17）。
@@ -1293,9 +1300,9 @@ async loadStock(opts) {
     const needSync = !this.data.stockAt
       || Number(this.data.stockAt) < hourStart
       || !this._stockLastSilentAt
-      || (Date.now() - this._stockLastSilentAt) >= 5 * 60 * 1000;
+      || (Date.now() - this._stockLastSilentAt) >= STOCK_RECHECK_MS;
     if (!needSync) return;
-    // 两次静默读取至少隔一个 tick（2 分钟）—— 与 setInterval 绑死，**别再写死 60s**：
+    // 两次静默读取至少隔一个 tick（10 分钟）—— 与 setInterval 绑死，**别再写死 60s**：
     // 这个数才是「真花钱的那道闸」，比上面那条 5 分钟兜底更紧。写死 60s 就等于每分钟读一次库，
     // 而且快照一见落后就无限持续（2026-12-14 线上就是每分钟一次）。
     if (this.data.stockAt && this._stockLastSilentAt && (Date.now() - this._stockLastSilentAt) < STOCK_TICK_MS) return;
@@ -1638,7 +1645,12 @@ async loadStock(opts) {
     // 避免品牌条「先空一下再回来」的二次闪动。
     if (typeof this._brandMetaReady !== 'boolean') this._brandMetaReady = false;
     try {
-      const res = await callFunction('brandMeta', { action: 'get' });
+      // v1.8.155：先读本地缓存（1 天有效；管理员保存品牌配置时清缓存）→ 命中就不打 brandMeta
+      let res = metaCache.get('brandMeta');
+      if (!res || !Array.isArray(res.items)) {
+        res = await callFunction('brandMeta', { action: 'get' });
+        if (res && res.success !== false && Array.isArray(res.items)) metaCache.put('brandMeta', res);
+      }
       if (res && res.success !== false && Array.isArray(res.items)) {
         const map = {};
         (res.items || []).forEach(function (m) {
@@ -1911,15 +1923,19 @@ async loadStock(opts) {
   // 只发请求、不做合并：让 loadProducts 能在等登录/商品的同时就把它发出去。
   // 失败一律返回空集合 —— 类别有本地兜底，绝不因为这一个请求把首页打断。
   async fetchCategoryMeta() {
-    // 刻意**不做内存缓存**：管理员刚在商品管理里新增/删除类别，回到首页必须立刻看到，
-    // 缓存 10 分钟会变成「类别改了不生效」这种更难受的 bug。这里只负责「提前发出去」。
+    // v1.8.155：改为本地缓存 1 天（metaCache）。管理员在商品管理里保存类别时主动清缓存 →
+    //   回到首页立刻看到最新类别，不靠短 TTL 赌；普通用户也不再每次冷启动都拉一次 categoryMeta。
+    const cached = metaCache.get('categoryMeta');
+    if (cached && Array.isArray(cached.cats)) return cached;
     try {
       const res = await callFunction('categoryMeta', { action: 'get' });
       const ok = res && res.success !== false;
-      return {
+      const out = {
         cats: (ok && Array.isArray(res.items)) ? (res.items || []) : [],
         deleted: (res && Array.isArray(res.deleted)) ? res.deleted.filter(Boolean) : []
       };
+      if (ok) metaCache.put('categoryMeta', out);
+      return out;
     } catch (e) {
       return { cats: [], deleted: [] };
     }
@@ -2250,11 +2266,13 @@ async loadStock(opts) {
   async loadHomePopup(force) {
     const now = Date.now();
     const c = this._popupCfg;
-    if (!force && c && (now - c.at) < 10 * 60 * 1000) return c.data;
+    // v1.8.155：弹窗配置按天缓存（当天首次进首页才查一次）；管理员保存后 popupDirty 会清空 _popupCfg 强制重查
+    const day = new Date(now).toDateString();
+    if (!force && c && c.day === day) return c.data;
     try {
       const res = await callFunction('popupMeta', { action: 'get' });
       const data = (res && res.success !== false) ? res : null;
-      this._popupCfg = { at: now, data: data };
+      this._popupCfg = { at: now, day: day, data: data };
       // 目标页面的 tabBar 标记：tabBar 页必须 switchTab，用 navigateTo 会直接失败
       const tabs = {};
       ((data && data.targets) || []).forEach(function (t) { if (t && t.path) tabs[t.path] = !!t.tab; });

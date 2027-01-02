@@ -628,45 +628,10 @@ async function upsertPendingQtyRule(rule, meta) {
     // v1.8.39：先写永久记忆（aiLearnMem）—— 无论是否生成待审条目，下次配单都按此联动（管理员丢弃才作废）
     let _memId = '';
     try { const _mr = await recordQtyMemRule(rule, meta); _memId = (_mr && _mr._id) || ''; } catch (eM0) {}
-    let scope = 'global', companyId = '', scopeName = '平台知识库', targetRole = 'super';
-    try {
-      if (meta.companyId && !meta.isAdmin) {
-        let sw = null;
-        try { const r = await db.collection('config').doc('aiKbSwitch').get(); const sd = r && r.data; sw = Array.isArray(sd) ? sd[0] : sd; } catch (eSw) {}
-        if (sw && sw.allowCompanyUpload) { scope = 'company'; companyId = String(meta.companyId); scopeName = '公司知识库'; targetRole = 'manager'; }
-        else return null;   // 公司知识库未开启 → 不推公司，也不越权写平台
-      }
-    } catch (eRt) { scope = 'global'; }
-    const intentKey = ('qtyrule:' + qtyLinkKey(rule.a, rule.b)).slice(0, 34);
-    // 已有同 key 的待审 / 已入知识库沉淀 → 跳过（不重复）
-    try {
-      const dupP = await db.collection('aiKbPending').where({ intentKey: intentKey, status: 'pending' }).limit(1).get();
-      if (dupP && dupP.data && dupP.data.length) return dupP.data[0];
-    } catch (eD1) {}
-    try {
-      const dupK = await db.collection('aiKnowledge').where({ intentKey: intentKey }).limit(1).get();
-      if (dupK && dupK.data && dupK.data.length) return null;
-    } catch (eD2) {}
-    const now = Date.now();
-    const title = ('【训练沉淀·数量联动】' + rule.a + '与' + rule.b).slice(0, 80);
-    const principle = rule.a + ' 和 ' + rule.b + ' 必须同一数量（清单里同时出现时数量保持一致，按用户给的数量或先出现的那类为准）';
-    const evidence = String(meta.evidence || '').slice(0, 300);
-    const question = String(meta.question || '').slice(0, 300);
-    const doc = {
-      status: 'pending', scope: scope, companyId: companyId, scopeName: scopeName, targetRole: targetRole,
-      title: title, intentKey: intentKey,
-      content: '【判断原则】' + principle + '\n【适用场景 / 触发特征】清单里同时出现「' + rule.a + '」和「' + rule.b + '」时，两类数量保持一致\n'
-        + (evidence ? ('【来源例证】' + evidence + '\n') : '')
-        + '说明：AI 在配单时发现「' + rule.a + '」与「' + rule.b + '」数量不一致并已按联动修正，该联动已自动生效；此条留作沉淀审阅，超管采用后同步归档进知识库。',
-      tags: ['训练沉淀', '数量联动', '平台训练'], source: 'aiQtyRuleLearn',
-      memoryKind: 'training', trainedBy: meta.openid || '', originBy: meta.openid || '', createdBy: meta.openid || '',
-      originRoleLabel: 'AI 自动抓取', question: question, principle: principle,
-      ruleA: rule.a, ruleB: rule.b, learnMemId: _memId,
-      createdAt: now, updatedAt: now
-    };
-    const res = await ensureWriteAdd('aiKbPending', doc);
-    if (!res) return null;
-    return Object.assign({ _id: res && res._id }, doc);
+    // v1.8.155：知识沉淀审阅入口已停用 → 不再往 aiKbPending 写待审条目（无人处理只会堆积垃圾记录）；
+    //   永久记忆 aiLearnMem（recordQtyMemRule）照常写入，下次配单照旧自动生效。
+    //   原待审写入块（aiKbPending / aiKnowledge 查重 + doc 组装）已随之删除，_memId 仅用于日志排查。
+    return _memId ? { _id: _memId, memOnly: true } : null;
   } catch (eUR) { return null; }
 }
 // v1.8.39：★ 已确认的数量联动记忆（程序抓取 → 管理员采用一次 → 此后每次配单必带，含未采用的「待审」）

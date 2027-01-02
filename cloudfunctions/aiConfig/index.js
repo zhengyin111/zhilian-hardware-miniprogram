@@ -3220,6 +3220,8 @@ async function handleGrowth(ev, OPENID) {
     try { const g = await db.collection('aiFeedbackCase').doc(id).get(); doc = g && g.data ? (Array.isArray(g.data) ? g.data[0] : g.data) : null; } catch (e) {}
     if (!doc) return { success: false, errMsg: '案例不存在' };
     if (decision === 'toPending') {
+      // v1.8.155：知识沉淀审阅入口已停用 → 「转待审」不再写 aiKbPending（无人审核只会产生垃圾记录）
+      return { success: true, skipped: true, reason: '知识沉淀审阅已停用，无需转待审' };
       const atts = Array.isArray(doc.attribution) ? doc.attribution : [];
       const idx = Number(ev.idx) || 0;
       const a = atts[idx] || atts[0];

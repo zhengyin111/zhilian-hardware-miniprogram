@@ -335,7 +335,6 @@ Page(themed({
     //   · 公司管理员：只有公司段
     //   · 其他人：无权限提示
     const opts = options || {};
-    this._autoOpenReview = opts.openReview === '1' || opts.openReview === 1 || opts.review === '1';
     this._pendingPool = [];
     const embedded = opts.embedded === '1' || opts.embedded === 1;
     // v1.6.83：?tab=list=条目管理（从「查看知识库条目」进）；?tab=upload=上传维护（从「上传与维护」进）；缺省 upload
@@ -357,7 +356,6 @@ Page(themed({
       this.setData({ scope: scope, embedded: true, canGlobal: canGlobal, canCompany: canCompany, kbTab: kbTab, kbReady: true });
       this.load();
       this.restoreImportJobs();
-      this.loadPendingCounts();
       try { this.loadCleanBase(); } catch (eCB0) {}
       return;
     }
@@ -382,7 +380,6 @@ Page(themed({
     this.load();
     // v1.6.19：恢复上次未完成的后台导入任务（出去再进来也能看到进度、继续轮询）
     this.restoreImportJobs();
-    this.loadPendingCounts();
     try { this.loadCleanBase(); } catch (eCB0) {}
   },
   // v1.6.83：两个入口切换（上传维护 / 知识条目）—— 同一页两段，不必来回去设置页
@@ -403,7 +400,6 @@ Page(themed({
     this.setData({ scope: sc, kw: '', filtered: [], items: [], kbTotal: 0, kbHasMore: false, kbSkip: 0 });
     this.load({ silent: true });
     this.restoreImportJobs();
-    this.loadPendingCounts();
   },
   // v1.6.20：页面重新显示时补拉一次后台导入进度（离开期间轮询停了）
   onShow() {
@@ -421,23 +417,13 @@ Page(themed({
     this.resumeImportJobs();
     // v1.6.126：同步刷新「文件上传记录」
     try { this.loadKbUploadList(); } catch (e) {}
-    // v1.8.11：刷新待审角标并开启 15s 轻量轮询（页面隐藏/销毁时清理定时器，防泄漏）
-    this.loadPendingCounts();
-    const that = this;
-    if (this._badgeTimer) clearInterval(this._badgeTimer);
-    this._badgeTimer = setInterval(function () { that.loadPendingCounts(); }, 60000);
-    if (this._autoOpenReview) {
-      this._autoOpenReview = false;
-      this.openReview();
-    }
+    // v1.8.155：知识沉淀审阅入口已停用 → 不再每 60 秒拉 kbPendingCount（原纯空转）
   },
   // v1.6.78：页面销毁/隐藏 → 旧轮询链停（否则离开页面还在每 1.2s 轮询 kbImportPoll，频频撞 3 秒超时）
   onUnload() {
     this._dead = true; this._watchGen = (this._watchGen || 0) + 1; this._importWatching = false;
-    if (this._badgeTimer) { clearInterval(this._badgeTimer); this._badgeTimer = null; }
   },
   onHide() {
-    if (this._badgeTimer) { clearInterval(this._badgeTimer); this._badgeTimer = null; }
   },
 
   // ── v1.8.23：★ 自动学习面板 —— 超管查看 / 删除 AI 自学的同义叫法，助它越用越准且可纠偏 ──
@@ -787,31 +773,9 @@ Page(themed({
       }
     });
   },
-  // ── v1.8.11：知识沉淀审阅（待审堆叠卡左右滑 + 历史记录留存；小程序知识库 kbbase 不参与） ──
-  loadPendingCounts() {
-    const that = this;
-    if (!this.data.canGlobal && !this.data.canCompany) return;
-    Promise.resolve(ai.kbPendingCount()).then(function (r) {
-      if (!r || !r.success) return;
-      that.setData({
-        globalPendingCount: Number(r.globalCount) || 0,
-        companyPendingCount: Number(r.companyCount) || 0
-      });
-    }).catch(function () {});
-  },
-  openReview(e) {
-    const ds = (e && e.currentTarget && e.currentTarget.dataset) || {};
-    let sc = ds.s || (this.data.scope === 'company' ? 'company' : 'global');
-    if (sc !== 'company') sc = 'global';
-    if (sc === 'global' && !this.data.canGlobal && this.data.canCompany) sc = 'company';
-    if (sc === 'company' && !this.data.canCompany) sc = this.data.canGlobal ? 'global' : sc;
-    this.setData({ reviewOpen: true, reviewScope: sc, reviewMode: 'pending', touchStyle: '', dragDx: 0, reviewHistory: [], reviewOpenStyle: 'overflow: hidden;' });
-    this.loadReviewPending();
-    this.loadReviewHistory();
-  },
+  // v1.8.155：待审角标计数与审阅入口方法已移除（知识沉淀审阅停用）
   closeReview() {
     this.setData({ reviewOpen: false, touchStyle: '', dragDx: 0, reviewOpenStyle: '' });
-    this.loadPendingCounts();
   },
   switchReviewScope(e) {
     const sc = e.currentTarget.dataset.s === 'company' ? 'company' : 'global';
@@ -885,7 +849,6 @@ Page(themed({
         reviewActing: false, touchStyle: '', dragDx: 0
       });
       wx.showToast({ title: approve ? '已采用写入知识库' : '已丢弃（记录已留存）', icon: 'none', duration: 1400 });
-      that.loadPendingCounts();
       that.loadReviewHistory();
     }).catch(function () {
       that.setData({ reviewActing: false, touchStyle: '', dragDx: 0 });

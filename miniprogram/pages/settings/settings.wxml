@@ -316,7 +316,6 @@
       <view class="sf-left">
         <view class="sf-ic">📚</view>
         <text class="set-h">AI 知识库</text>
-        <text wx:if="{{kbPendingTotal > 0}}" class="kb-num-badge">{{kbPendingTotal > 99 ? '99+' : kbPendingTotal}}</text>
       </view>
       <view class="sf-right">
         <text class="sf-sum">{{kbSum}}</text>

@@ -8,7 +8,10 @@
 // 身份换算（管理员 ↔ 经销商视角切换）在本地 derive() 里做，不重新打接口：
 //   管理员视角：管理员的待办集中在「订单管理」「客户与授权」，「我的订单」不重复挂角标；
 //   顾客 / 经销商视角：「我的订单」显示本人未完成订单数，管理入口角标归 0。
-// 节流：sync() 默认 2 秒内合并重复调用（三个 tab 页 onShow 都会触发，避免来回切页刷接口读数）。
+// 缓存（v1.8.155）：sync() 默认在缓存有效期 STALE_MS（60s）内直接复用上次结果，不再打接口 ——
+//   三个 tab 页 onShow、custom-tab-bar 切栏都会触发 sync()，以前只做了 2 秒节流，
+//   来回切栏/切页每次都真发 pendingCounts（7 天 1558 次，调用量第 2 大来源）。
+//   强制刷新走 sync(true)（登录身份落定、下单/发货/审核等动作后），不会漏实时性。
 const { callFunction } = require('./cloud');
 const { isDealerView } = require('./auth');
 
@@ -83,12 +86,14 @@ function onChange(fn) {
   };
 }
 
-// 拉取待处理计数：默认 2 秒节流；force=true 立即拉（下单 / 发货 / 审核等动作后可用）
+// 拉取待处理计数：默认在缓存有效期（60s）内复用结果；force=true 立即拉（下单 / 发货 / 审核等动作后可用）
 function sync(force) {
   const now = Date.now();
   if (!force) {
     if (loading) return Promise.resolve(derive());
-    if (at && now - at < 2000) return Promise.resolve(derive());
+    // v1.8.155：以前这里只拦 2 秒（节流），60 秒缓存形同虚设 → 每次切 tab 都真发一次；
+    //   现在缓存未过期且非强制刷新时直接复用，角标数据本身分钟级变化，无感知。
+    if (at && now - at < STALE_MS) return Promise.resolve(derive());
   }
   loading = true;
   return callFunction('pendingCounts', {}).then(function (res) {

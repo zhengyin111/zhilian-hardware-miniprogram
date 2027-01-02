@@ -256,30 +256,51 @@ t('3 分钟内不重复请求（窗口内最多 3 次尝试）', () => at(2026, 
 
 // 🚨 v1.5.76：上面那条只断「窗口内不重复」，**断不出闸到底多宽** —— 把闸改回写死 60s 它照样绿，
 //    而线上就是「每分钟一次读」把额度烧穿的。所以这里把闸的宽度两头都钉死：
-//    90 秒前读过 → 不许读；130 秒前读过 → 必须读。改窄/改宽都会红。
-t('静默读闸 = 2 分钟：快照落后（本该补），但 90 秒前刚读过 → 不许读', () => at(2026, 10, 30, 9, 3, async () => {
+//    9 分钟前读过 → 不许读；31 分钟前读过（已过 30 分钟兜底复读）→ 必须读。改窄/改宽都会红。
+//    v1.8.155（套餐减负）：tick 2 分钟→10 分钟，闸跟 STOCK_TICK_MS 走（=10 分钟），
+//    另加 STOCK_RECHECK_MS=30 分钟兜底复读（本整点已捕获也每半小时校一次，防快照漂移）。
+t('静默读闸 = 10 分钟（跟 STOCK_TICK_MS 走）：快照落后（本该补），但 9 分钟前刚读过 → 不许读', () => at(2026, 10, 30, 9, 3, async () => {
   const page = makePage({ stockAt: ts(2026, 10, 30, 8, 30), erpRes: { success: true, map: { a: { qty: 1 } }, updatedAt: ts(2026, 10, 30, 8, 30) } });
-  page._stockLastSilentAt = Date.now() - 90 * 1000;   // 90 秒前（> 60s，< 120s）
+  page._stockLastSilentAt = Date.now() - 9 * 60 * 1000;   // 9 分钟前（> 2 分钟旧闸，< 10 分钟新闸）
   page.tickStockAutoAlign();
   await new Promise((r) => setTimeout(r, 0));
-  assert.strictEqual(ERP.calls, 0, '90 秒就放行 = 闸还是 60s，前台一小时会打 60 次');
+  assert.strictEqual(ERP.calls, 0, '9 分钟就放行 = 闸比 tick 还窄，前台每小时会打好几次');
 }));
-t('静默读闸 = 2 分钟：快照落后，130 秒前读过 → 必须补读', () => at(2026, 10, 30, 9, 3, async () => {
+t('静默读闸 = 10 分钟：快照落后，31 分钟前读过（已过 30 分钟兜底复读）→ 必须补读', () => at(2026, 10, 30, 9, 3, async () => {
   const page = makePage({ stockAt: ts(2026, 10, 30, 8, 30), erpRes: { success: true, map: { a: { qty: 1 } }, updatedAt: ts(2026, 10, 30, 8, 30) } });
-  page._stockLastSilentAt = Date.now() - 130 * 1000;  // 130 秒前（> 2 分钟）
+  page._stockLastSilentAt = Date.now() - 31 * 60 * 1000;  // 31 分钟前（> STOCK_RECHECK_MS 30 分钟）
   page.tickStockAutoAlign();
   await new Promise((r) => setTimeout(r, 0));
   await new Promise((r) => setTimeout(r, 0));
-  assert.strictEqual(ERP.calls, 1, '超过闸宽还不读 = 状态条会一直停在旧时间');
+  assert.strictEqual(ERP.calls, 1, '超过兜底复读间隔还不读 = 状态条会一直停在旧时间');
 }));
-t('静默读闸不许写死数字（必须跟 STOCK_TICK_MS 走）', () => {
+t('本整点已捕获：30 分钟兜底复读（31 分钟前读过）→ 仍要读一次校快照', () => at(2026, 10, 30, 9, 40, async () => {
+  const page = makePage({ stockAt: ts(2026, 10, 30, 9, 0), erpRes: { success: true, map: { a: { qty: 1 } }, updatedAt: ts(2026, 10, 30, 9, 0) } });
+  page._stockLastSilentAt = Date.now() - 31 * 60 * 1000;
+  page.tickStockAutoAlign();
+  await new Promise((r) => setTimeout(r, 0));
+  await new Promise((r) => setTimeout(r, 0));
+  assert.strictEqual(ERP.calls, 1, '半小时兜底复读没生效 = 整点后快照漂了也发现不了');
+}));
+t('本整点已捕获：20 分钟前读过（未到 30 分钟兜底）→ 不再读', () => at(2026, 10, 30, 9, 40, async () => {
+  const page = makePage({ stockAt: ts(2026, 10, 30, 9, 0), erpRes: { success: true, map: { a: { qty: 1 } }, updatedAt: ts(2026, 10, 30, 9, 0) } });
+  page._stockLastSilentAt = Date.now() - 20 * 60 * 1000;
+  page.tickStockAutoAlign();
+  await new Promise((r) => setTimeout(r, 0));
+  assert.strictEqual(ERP.calls, 0, '未到兜底间隔又去读 = 没省下读库次数');
+}));
+t('静默读闸不许写死数字（必须跟 STOCK_TICK_MS 走）+ 兜底复读跟 STOCK_RECHECK_MS 走', () => {
   // 只断源码形状：写死 60*1000 的那一版在线上就是每分钟一次读，且这里不会红。
   const src = fs.readFileSync(INDEX_JS, 'utf8');
   const gate = src.match(/\(Date\.now\(\) - this\._stockLastSilentAt\) < ([^)]+)\) return;/);
   assert.ok(gate, '找不到静默读闸');
   assert.ok(/STOCK_TICK_MS/.test(gate[1]), '闸写死了：' + gate[1] + '（应引用 STOCK_TICK_MS）');
   const tick = src.match(/const STOCK_TICK_MS = ([^;]+);/);
-  assert.ok(tick && /2 \* 60 \* 1000/.test(tick[1]), 'tick 间隔被改动：' + (tick && tick[1]));
+  assert.ok(tick && /10 \* 60 \* 1000/.test(tick[1]), 'tick 间隔被改动：' + (tick && tick[1]));
+  const recheck = src.match(/\(Date\.now\(\) - this\._stockLastSilentAt\) >= ([A-Z_]+)/);
+  assert.ok(recheck && /STOCK_RECHECK_MS/.test(recheck[1]), '兜底复读条件写死了或缺失：' + (recheck && recheck[1]));
+  const rc = src.match(/const STOCK_RECHECK_MS = ([^;]+);/);
+  assert.ok(rc && /30 \* 60 \* 1000/.test(rc[1]), '兜底复读间隔被改动：' + (rc && rc[1]));
 });
 
 // ────────────────────────────────────────────

@@ -213,10 +213,7 @@ Page(themed({
     fbLoaded: false,
     isSuperAdmin: false,
     isCompanyAdminUser: false,
-    // v1.8.11：知识沉淀待审角标（平台库归超管、公司库归本公司管理员）
-    kbPendingTotal: 0,
-    kbGlobalPending: 0,
-    kbCompanyPending: 0,
+    // v1.8.155：知识沉淀审阅入口已停用（不再拉待审角标）
     allowCompanyKb: false,  // v1.6.53：是否允许公司上传知识库（默认关闭，超管显式开启才放行）
     // 我的模型（myMasked=true 表示输入框里是掩码（已保存 Key 的前4+后4），不再走 password 星号遮盖）
     myIdx: 0, myKey: '', myModel: 'deepseek-flash', myVision: '', myHasKey: false, myMask: '', myMasked: false,
@@ -860,36 +857,7 @@ Page(themed({
       // v1.6.76：知识库折叠卡摘要（每次回来刷新，学完知识回来能看到条数变化）
       that.refreshKbSum();
       if (that.data.kbOpen) that.refreshKbSum();
-      // v1.8.11：进入设置页即拉一次待审角标，并每 20s 刷新（管理员「接到推送」后入口出现数字角标）
-      that.loadKbPendingCount();
-      if (that._kbBadgeTimer) clearInterval(that._kbBadgeTimer);
-      that._kbBadgeTimer = setInterval(function () { that.loadKbPendingCount(); }, 60000);
-    });
-  },
-  onHide() {
-    if (this._kbBadgeTimer) { clearInterval(this._kbBadgeTimer); this._kbBadgeTimer = null; }
-  },
-  onUnload() {
-    if (this._kbBadgeTimer) { clearInterval(this._kbBadgeTimer); this._kbBadgeTimer = null; }
-  },
-  loadKbPendingCount() {
-    const that = this;
-    if (!this.data.isAdmin && !this.data.isCompanyAdminUser) return;
-    const ai = require('../../services/ai');
-    Promise.resolve(ai.kbPendingCount()).then(function (r) {
-      if (!r || !r.success) return;
-      that.setData({
-        kbGlobalPending: Number(r.globalCount) || 0,
-        kbCompanyPending: Number(r.companyCount) || 0,
-        kbPendingTotal: (Number(r.globalCount) || 0) + (Number(r.companyCount) || 0)
-      });
-    }).catch(function () {});
-  },
-  openKbReview() {
-    const sc = this.data.isAdmin ? 'global' : 'company';
-    wx.navigateTo({
-      url: '/pages/admin/kb/kb?scope=' + sc + '&tab=list&openReview=1',
-      fail: function () { wx.showToast({ title: '打不开知识沉淀审阅', icon: 'none' }); }
+      // v1.8.155：知识沉淀审阅已停用 → 不再进页面拉待审角标、不再开 60 秒定时器（纯空转，7 天约 180 次调用）
     });
   },
 
