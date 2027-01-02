@@ -85,7 +85,7 @@ const tabBarWxml2 = read('miniprogram/custom-tab-bar/index.wxml');
 const hostJs2 = read('miniprogram/pages/index/index.js');
 ok(/pagePath: '\/pages\/ai\/ai'/.test(tabBarJs2) && /text: 'AI配单'/.test(tabBarJs2), 'dock 新增 AI配单 入口');
 ok(/\/pages\/index\/index[\s\S]*\/pages\/ai\/ai[\s\S]*\/pages\/cart\/cart[\s\S]*\/pages\/mine\/mine/.test(tabBarJs2), 'dock 顺序：产品·AI配单·购物车·我的（AI 在购物车和产品之间）');
-ok(/text: 'AI配单'[\s\S]{0,120}\/pages\/cart\/cart/.test(tabBarJs2.replace(/\n/g, ' ')), 'AI配单 位于购物车之前 / 产品之后');
+ok(/text: 'AI配单'[\s\S]{0,200}\/pages\/cart\/cart/.test(tabBarJs2.replace(/\n/g, ' ')), 'AI配单 位于购物车之前 / 产品之后');
 ok(/flex-direction:\s*column/.test(read('miniprogram/custom-tab-bar/index.wxss')) && /gt-ic-wrap[\s\S]*gt-text/.test(tabBarWxml2), 'dock 图标在上、文字在下');
 ok(/gt-item[\s\S]*width:\s*25%|width:\s*25%/.test(read('miniprogram/custom-tab-bar/index.wxss')), '水滴滑块按四栏 25% 分配');
 ok(/_tabIdx\(key\)\s*\{\s*return key === 'ai' \? 1/.test(hostJs2), '宿主 _tabIdx 已把 ai 映射到 1');

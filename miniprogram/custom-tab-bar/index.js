@@ -52,7 +52,8 @@ const INIT_NEWYEAR = INIT_THM === 'newyear';
 
 // 顺序必须与 app.json tabBar.list 完全一致：[0]=产品 [1]=AI配单 [2]=购物车 [3]=我的
 // v1.6.2：AI 配单入口放到 dock 栏「购物车和产品之间」（索引 1），原购物车 1→2、我的 2→3。
-// 图标改用 CSS mask（形状 + 主题色随选中态变蓝），不再依赖静态 PNG 的着色。
+// 四栏图标统一实心剪影 PNG（未选中灰 / 选中蓝各一张）；v1.8.156 起 AI配单也用 PNG（tab-ai），
+// 与其他三栏同风格同色值（灰 #8A8A93 / 蓝 #2563EB），不再有 CSS 特例。
 const TABS = [
   {
     pagePath: '/pages/index/index',
@@ -63,8 +64,9 @@ const TABS = [
   {
     pagePath: '/pages/ai/ai',
     text: 'AI配单',
-    icon: 'css:ai',
-    activeIcon: 'css:ai'
+    // v1.8.156：CSS 方块换成同风格星芒剪影 PNG（灰 #8A8A93 / 蓝 #2563EB 与其他三栏一致）
+    icon: '/assets/icons/tab-ai.png',
+    activeIcon: '/assets/icons/tab-ai-active.png'
   },
   {
     pagePath: '/pages/cart/cart',

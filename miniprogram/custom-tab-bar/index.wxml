@@ -33,9 +33,9 @@
           class="gt-item tap-scale {{lit === index ? 'gt-on' : ''}}"
           hover-class="tap-scale-pressed" hover-stay-time="80"
           data-index="{{index}}" bindtap="onTabTap" aria-label="{{item.text}}">
+      <!-- v1.8.156：四栏图标统一为同风格实心剪影 PNG（AI配单原 CSS 方块已换成 tab-ai.png） -->
       <view class="gt-ic-wrap">
-        <image wx:if="{{item.icon !== 'css:ai'}}" class="gt-icon" src="{{lit === index ? item.activeIcon : item.icon}}" mode="aspectFit" />
-        <text wx:else class="gt-ai-ico">AI</text>
+        <image class="gt-icon" src="{{lit === index ? item.activeIcon : item.icon}}" mode="aspectFit" />
       </view>
       <!-- 角标挂在**底部按钮（.gt-item）的右上角**，不是图标右上角（v1.5.88）；有商品/待处理才出现 -->
       <!-- v1.6.2：四栏后新索引 0 产品 / 1 AI配单 / 2 购物车 / 3 我的 -->

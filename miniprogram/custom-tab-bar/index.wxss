@@ -177,29 +177,8 @@
   height: 32rpx;
   display: block;
 }
-/* v1.6.2：AI 配单栏图标（CSS 绘制，颜色随 .gt-on 变蓝） */
-.gt-ai-ico {
-  width: 32rpx;
-  height: 32rpx;
-  border-radius: var(--radius-sm);
-  background: currentColor;
-  color: inherit;
-  font-size: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  position: relative;
-  box-sizing: border-box;
-}
-/* 星芒（四角星）白色图形：AI 的「智能」意象，纯图形不依赖字号 */
-.gt-ai-ico::after {
-  content: '';
-  width: 18rpx;
-  height: 18rpx;
-  background: #FFFFFF;
-  clip-path: polygon(50% 0%, 61% 39%, 100% 50%, 61% 61%, 50% 100%, 39% 61%, 0% 50%, 39% 39%);
-  border-radius: var(--radius-sm);
-}
+/* v1.8.156：AI 配单栏 CSS 方块图标已移除（与另外三栏剪影 PNG 大小/颜色不一致），
+   四栏统一走 .gt-icon 图片渲染（tab-ai.png / tab-ai-active.png，同款灰 #8A8A93 / 蓝 #2563EB）。 */
 .gt-text {
   font-size: 22rpx;
   line-height: 1;
